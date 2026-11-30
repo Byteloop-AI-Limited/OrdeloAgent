@@ -84,6 +84,10 @@ class CallbackButtonData(BaseModel):
     action: str
 
 
+SIM_ORDER_ACCEPT = "/simOrderAccept"
+SIM_ORDER_DECLINE = "/simOrderDecline"
+
+
 # %%
 
 

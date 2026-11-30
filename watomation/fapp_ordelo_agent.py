@@ -84,6 +84,7 @@ from watomation.on_message_wa_handler import (
 )
 from watomation.on_callback_wa_handler import (
     dispatch_response,
+    handle_sim_order_response,
     rider_request_location,
     rider_cancel_confirm,
     handle_shift_availability,
@@ -94,6 +95,7 @@ from watomation.on_callback_wa_handler import (
     restaurant_order_accept_decline_handler,
     handle_pickup_time_selection,
     IS_DISPATCH_RESPONSE,
+    IS_SIM_ORDER_RESPONSE,
     IS_LOCATION_REQUEST,
     IS_CANCEL_CONFIRM,
     IS_SHIFT_AVAILABILITY,
@@ -224,6 +226,9 @@ wa.add_handlers(
     handlers.MessageHandler(callback=handle_wa_location_message, filters=filters.location),
     # handlers.MessageHandler(callback=process_byteloop_agent),
     handlers.MessageHandler(callback=process_wa_msg),
+    handlers.CallbackButtonHandler(
+        callback=handle_sim_order_response, filters=IS_SIM_ORDER_RESPONSE
+    ),
     handlers.CallbackButtonHandler(
         callback=dispatch_response, filters=IS_DISPATCH_RESPONSE
     ),

@@ -1,10 +1,12 @@
 -- =============================================================================================
 -- ordelo_datamodels/telegram/t_rider_invites.sql
--- Personal rider invites: issue, revoke and claim one-time rider bot links, and the durable claim alert queue (take / finish).
+-- Personal rider invites: issue, read pending, revoke and claim one-time links, and manage the durable claim alert queue.
 -- =============================================================================================
--- LIVE CHECK    pending owner rollout of migrations/telegram_rider_invites.sql (the body below is copied from it byte for byte).
+-- LIVE CHECK    apply the pending-link function and grant before exercising the WhatsApp simulation callback.
 -- OBJECTS       fn     t_rider_invite_issue(p_phone text) -> jsonb
 --                   Return the pending personal rider invite, creating a placeholder rider and invite if needed.
+--               fn     t_rider_invite_pending_link(p_phone text) -> jsonb
+--                   Return an existing pending rider invite code for the authenticated WhatsApp sender.
 --               fn     t_rider_invite_revoke(p_phone text) -> jsonb
 --                   Revoke the pending personal rider invite for a phone.
 --               fn     t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb
@@ -26,14 +28,18 @@
 --                 -> /rider-hooks/invite-alerts -> invite_alerts.sweep_pending() -> t_rider_invite_alert_take (lease, +2 min)
 --                 -> WhatsApp overwatch -> t_rider_invite_alert_finish (accepted | retry +1 min | ambiguous +1 min)
 --               Issue, revoke and claim share the per-phone advisory lock 81071 with contact linking.
+--               WhatsApp simulation tap -> rider_invites.get_pending_link() -> read the pending invite for the sender.
 -- LIFECYCLE     invite: pending -> claimed | revoked.   alert: pending -> sending -> accepted | retry | ambiguous (-> sending ...)
 --               RESULT VOCABULARY (jsonb {result, ...})
 --                 issue:  ok (+ code) | bad_phone          revoke: ok | bad_phone | no_pending
+--                 pending_link: ok (+ code) | bad_phone | no_pending
 --                 claim:  ok | replay | unavailable | tuid_taken
 --                 take:   ok (+ update_id, phone_tail, tuid, username, previous_tuid, previous_username, accepted) | empty
 --                 finish: ok | stale | invalid
 -- CALLED BY     t_rider_invite_issue:
 --                 python    channels/telegram/rider_invites.py: issue() (from scripts/create_rider_invite.py)
+--               t_rider_invite_pending_link:
+--                 python    channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)
 --               t_rider_invite_revoke:
 --                 python    channels/telegram/rider_invites.py: revoke()
 --               t_rider_invite_claim:
@@ -42,12 +48,13 @@
 --                 python    channels/telegram/rider_invites.py: take_alert() (from channels/telegram/rider/invite_alerts.py)
 --               t_rider_invite_alert_finish:
 --                 python    channels/telegram/rider_invites.py: finish_alert() (from channels/telegram/rider/invite_alerts.py)
--- PYTHON MODEL  channels/telegram/rider_invites.py (RiderInviteClaim, RiderInviteAlert outcome dataclasses)
+-- PYTHON MODEL  channels/telegram/rider_invites.py (PendingRiderInvite, RiderInviteClaim, RiderInviteAlert)
 -- SECURITY      RLS on t_invites; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).
 -- TESTS         tests/sql/test_rider_invites_sql.py
 --               tests/channels/telegram/test_rider_invite_alerts.py
+--               tests/watomation/test_on_callback_wa_handler.py (WhatsApp simulation reply)
 -- GOTCHAS       take/finish never return invite_code. Transport is at least once: an ambiguous send is retried.
---               Only issue returns the code; never log it or select invite_code when inspecting rider rows.
+--               Issue and pending_link return the code; never log it or select invite_code when inspecting rider rows.
 --               job_rider_invite_alerts() reads the due index only; it calls none of these functions.
 -- SEE ALSO      telegram/t_invites.sql
 --               telegram/job_rider_invite_alerts.sql
@@ -67,7 +74,7 @@
 --     vehicle 'TBD', status 'inactive', only when no row exists); reads t_invites (pending rider row for the phone);
 --     writes t_invites (new rider row, rest_ref and expires_at NULL; retried on a code collision). Calls gen_random_bytes.
 --   Why: one personal link per phone, idempotent so the operator CLI (scripts/create_rider_invite.py) can be re-run to
---     show the same link. This is the only function that returns a code; only the CLI displays it, never log it.
+--     show the same link. Never log the code.
 --     The lock is shared with contact linking, claim and revoke, so they cannot interleave for one phone.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.t_rider_invite_issue (p_phone text)
@@ -101,6 +108,35 @@ BEGIN
     RETURN jsonb_build_object('result', 'ok', 'code', v_code);
 END;
 $$;
+
+-- Read-only lookup for a WhatsApp reply. The pending rider index guarantees at most one match per phone.
+CREATE OR REPLACE FUNCTION public.t_rider_invite_pending_link (p_phone text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_phone text := t_rider_phone_digits(p_phone);
+    v_code text;
+BEGIN
+    IF v_phone IS NULL OR btrim(p_phone) !~ '^\+?[1-9][0-9 ().-]*$' THEN
+        RETURN jsonb_build_object('result', 'bad_phone');
+    END IF;
+
+    SELECT invite_code INTO v_code
+    FROM t_invites
+    WHERE bot_key = 'rider' AND phone_number = v_phone AND status = 'pending';
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'no_pending');
+    END IF;
+    RETURN jsonb_build_object('result', 'ok', 'code', v_code);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_rider_invite_pending_link (text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_rider_invite_pending_link (text) TO service_role;
+COMMENT ON FUNCTION public.t_rider_invite_pending_link (text) IS 'Read the pending personal rider invite for an authenticated WhatsApp sender.';
 
 -- ---------------------------------------------------------------------------------------------
 -- function t_rider_invite_revoke(p_phone text) -> jsonb

@@ -4,9 +4,16 @@
 select * from rider_registrations order by inserted_at desc;
 select * from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
 
-select * from rider_master;
+select rider_id, rider_name from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
 
+select * from rider_master order by channel;;
+select * from rider_master order bydtts desc;
 
+-- trying onboarding flow
+delete from rider_master where rider_name='lohithNwg';
+delete from rider_master where rider_id='447448440754';
+delete from rider_master where rider_id='447929843965';
+select * from rider_master where rider_id='447929843965';
 select * from ordelo_config where config_key like '%_APP_URL';
 
 select admins,* from restaurant_master where rest_ref='ELAS';
@@ -24,7 +31,7 @@ update rider_master set is_in_shift=true, town ='Dummy', vehicle_type='car' wher
 update rider_registrations set bank_account_name='REHAN ALI AWAN'
 where id=42;
 -- make this riders status=inactive
-update rider_master set status='inactive', is_in_shift=false where rider_name in ('Steven', 'Dhruva', 'Rakesh');
+update rider_master set status='inactive', is_in_shift=false where rider_name in ('Hammad');
 
 SELECT public.enquire_shift_availability();
 select enquire_admin_availability(ARRAY['ELAS']);
