@@ -1,11 +1,12 @@
 """Service-role RPCs defined in ordelo_datamodels/telegram/t_rider_invites.sql (table: telegram/t_invites.sql).
 
-issue, revoke, claim, take_alert and finish_alert map to the corresponding
-t_rider_invite_* functions. The bearer is returned only by issue(). Transport
-errors must never be formatted with the request or its arguments.
+issue, get_pending_link, revoke, claim, take_alert and finish_alert map to the
+corresponding t_rider_invite_* functions. Transport errors must never be
+formatted with the request or its arguments.
 
 Database objects (definitions under ordelo_datamodels/):
   . t_rider_invite_issue (function, ordelo_datamodels/telegram/t_rider_invites.sql): calls
+  . t_rider_invite_pending_link (function, ordelo_datamodels/telegram/t_rider_invites.sql): calls via get_pending_link for WhatsApp callbacks
   . t_rider_invite_revoke (function, ordelo_datamodels/telegram/t_rider_invites.sql): calls
   . t_rider_invite_claim (function, ordelo_datamodels/telegram/t_rider_invites.sql): calls
   . t_rider_invite_alert_take (function, ordelo_datamodels/telegram/t_rider_invites.sql): calls
@@ -15,12 +16,15 @@ Database objects (definitions under ordelo_datamodels/):
 
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Literal
 from uuid import UUID
 
 _CODE = re.compile(r"ri_[A-Za-z0-9_-]{32}")
 _START = re.compile(r"/start(?:@[A-Za-z0-9_]+)?\s+(ri_[A-Za-z0-9_-]{32})", re.IGNORECASE)
 _PHONE = re.compile(r"\+?[1-9][0-9 ().-]*")
+_RIDER_BOT_LINK = "https://t.me/ByteloopRidersBot?start="
+RIDER_JOIN_LINK = f"{_RIDER_BOT_LINK}join"
 
 
 def is_invite_code(code: str | None) -> bool:
@@ -39,6 +43,12 @@ def normalize_phone(phone: str) -> str:
     if not _PHONE.fullmatch(phone) or not 8 <= len(digits) <= 12:
         raise ValueError("Supply one international phone number with 8–12 digits.")
     return digits
+
+
+@dataclass(frozen=True)
+class PendingRiderInvite:
+    result: Literal["ok", "no_pending", "bad_phone"]
+    url: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -71,7 +81,23 @@ async def issue(phone: str) -> str:
     code = out.get("code")
     if out["result"] != "ok" or not isinstance(code, str) or not is_invite_code(code):
         raise RuntimeError("Rider invite issuance failed")
-    return f"https://t.me/ByteloopRidersBot?start={code}"
+    return f"{_RIDER_BOT_LINK}{code}"
+
+
+async def get_pending_link(phone: str) -> PendingRiderInvite:
+    try:
+        normalized_phone = normalize_phone(phone)
+    except ValueError:
+        return PendingRiderInvite("bad_phone")
+
+    out = await _rpc("t_rider_invite_pending_link", {"p_phone": normalized_phone})
+    result = out["result"]
+    if result in ("no_pending", "bad_phone"):
+        return PendingRiderInvite(result)
+    code = out.get("code")
+    if result == "ok" and isinstance(code, str) and is_invite_code(code):
+        return PendingRiderInvite("ok", f"{_RIDER_BOT_LINK}{code}")
+    raise RuntimeError("Unexpected pending rider invite result")
 
 
 async def revoke(phone: str) -> str:

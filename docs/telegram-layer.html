@@ -171,6 +171,10 @@ ul.log{padding-left:18px}ul.log li{margin:8px 0}
     <div class="note">Claiming proves the person held the link and tapped Yes. It does not prove their phone number; <code>phone_verified</code> is reserved for a later flow and is never set today.</div>
   </div>
   <div class="card">
+    <h2>Burger Nation WhatsApp rider handoff</h2>
+    <p>The <a href="../notebooks/db_queries/fake_dispatch_bnat.py">simulation notebook</a> sends the approved <code>wa_order_sim</code> template to one rider. Either quick reply sends an <strong>Open Telegram</strong> button to the WhatsApp sender. It uses the sender’s existing pending rider invite or the common RidersBot join link. Telegram handles the invite claim. See the <a href="../plans/whatsapp-rider-simulation-bnat.md#verification-and-release">verification loop and send limit</a>.</p>
+  </div>
+  <div class="card">
     <h2>Rider invite claim alerts (pg_cron, ADR 0019)</h2>
     <p>A rider claim (<code>t_rider_invite_claim</code>) queues one alert in the same transaction (<code>t_invites.rider_alert_next_at = now</code>). pg_cron <code>job_rider_invite_alerts</code> runs every minute and POSTs <code>/rider-hooks/invite-alerts</code> (through <code>app_hook_post</code>, to the server in <code>ORDELO_APP_URL</code>) only when an alert is due; the route runs <code>invite_alerts.sweep_pending()</code>, which leases each alert (<code>t_rider_invite_alert_take</code>, 2 minutes), sends it to the WhatsApp overwatch list and records <code>accepted</code>, <code>retry</code> or <code>ambiguous</code> (<code>t_rider_invite_alert_finish</code>, retried a minute later). There is no app loop.</p>
     <div class="note">To inspect, never select <code>invite_code</code> (a bearer secret).</div>
@@ -349,6 +353,7 @@ const XREF = [
   {o:"t_receipt_snapshot / t_receipt_sent / t_receipts_take", k:"RPC", def:"restaurant_ready_adjust_notices.sql", py:"ReceiptStore", h:"Receipts.send / refresh", t:"test_receipts.py, SQL test", d:"Receipt copies are ledger rows (kind receipt); a newer receipt deletes only older ones; claims are re-offered after 30 s."},
   {o:"t_notice_targets / t_notice_sent", k:"RPC", def:"restaurant_ready_adjust_notices.sql", py:"NoticeStore", h:"Notices.send", t:"test_notices.py, SQL test", d:"Where a plain notice goes and which message it replies to; one closed audit row per copy (kind notice)."},
   {o:"job_t_receipt_refresh()", k:"job", def:"restaurant_ready_adjust_notices.sql", py:"none (pg_cron every 5 s, operator step)", h:"POST /telegram/rest-admin/order-alerts {receipts}", t:"SQL test", d:"Catches a WhatsApp tap and redraws every Telegram receipt copy."},
+  {o:"t_rider_invite_pending_link(p_phone)", k:"RPC", def:"telegram/t_rider_invites.sql", py:"rider_invites.get_pending_link", h:"WhatsApp order simulation quick replies", t:"test_rider_invites_sql.py, test_on_callback_wa_handler.py", d:"Read the pending invite for the WhatsApp sender. The callback uses the common RidersBot join link when none is pending."},
   {o:"t_invites_shareable", k:"view", def:"telegram/t_invites.sql", py:"none (operators and agents)", h:"n/a", t:"n/a", d:"`t_invites` plus the ready-to-send `invite_link`, built from `ordelo_config.TGRAM_<BOT_KEY>_BOT_USERNAME`. `security_invoker`."},
   {o:"t_new_invite_code()", k:"function", def:"telegram/t_invites.sql", py:"none (column default)", h:"n/a", t:"n/a", d:"12 URL-safe characters from 9 random bytes."},
   {o:"t_invites_normalize_phone()", k:"trigger fn", def:"telegram/t_invites.sql", py:"none (trigger)", h:"n/a", t:"n/a", d:"Keeps `phone_number` digits-only."},
@@ -407,6 +412,7 @@ const TODO = [
   "Rider bot R2-R4 live since 22 Oct. R5-R6 and the inflight guard were live-tested by the owner on 23 Oct; the pause-sweep cron is active every five minutes on live (the file's one-minute target is not applied)."
 ];
 const CHANGELOG = [
+  {d:"2026-11-30", t:"Burger Nation WhatsApp simulation quick replies open the Telegram rider join flow. A read-only invite lookup and common join fallback handle both taps. fake_dispatch_bnat.py, on_callback_wa_handler.py, t_rider_invites.sql."},
   {d:"2026-11-27", t:"Rider invite claim alerts are woken by pg_cron (ADR 0019): job_rider_invite_alerts (every minute, POST only when due) → app_hook_post → /rider-hooks/invite-alerts → invite_alerts.sweep_pending(). The app loop is gone. Rider invite RPCs now live in telegram/t_rider_invites.sql. Offline and isolated-database tests only; not applied to live."},
   {d:"2026-11-18", t:"The glossary distinguishes offer acceptance, rider assignment and the kitchen receipt that tells staff when to start."},
   {d:"2026-11-17", t:"Kitchen start signal (ADR 0015): delivery holds until the open receipt says start; takeaway never holds. Every delivery gets no-rider admin cancellation. Offline checks only; live preview pending. No SQL/config change."},

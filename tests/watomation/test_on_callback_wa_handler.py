@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -75,6 +76,83 @@ def _dispatch_payload(**overrides) -> str:
     payload = {"command": "/dispatchResponse", "order_number": "ELAS-ABCD-1", "dispatch_id": 10, "status": "accepted"}
     payload.update(overrides)
     return json.dumps(payload)
+
+
+@pytest.mark.parametrize("action", ["/simOrderAccept", "/simOrderDecline"])
+@pytest.mark.parametrize("pending", [True, False])
+async def test_sim_order_replies_to_the_callback_sender(monkeypatch, patch_supabase_client, action, pending):
+    code = "ri_" + "A" * 32
+    rpc = AsyncMock(return_value={"result": "ok", "code": code} if pending else {"result": "no_pending"})
+    monkeypatch.setattr(handler.rider_invites, "_rpc", rpc)
+    callback = SimpleNamespace(
+        sender="447700900123",
+        data=json.dumps({"action": action, "recipient": "447700900456"}),
+        reply=AsyncMock(),
+    )
+
+    assert await handler.IS_SIM_ORDER_RESPONSE.check_async(None, callback)
+    assert not await handler.IS_DISPATCH_RESPONSE.check_async(None, callback)
+    await handler.handle_sim_order_response(None, callback)
+
+    rpc.assert_awaited_once_with("t_rider_invite_pending_link", {"p_phone": callback.sender})
+    callback.reply.assert_awaited_once()
+    assert callback.reply.await_args.args == (handler.SIM_ORDER_TELEGRAM_REPLY,)
+    button = callback.reply.await_args.kwargs["buttons"]
+    assert button.title == "Open Telegram"
+    assert button.url == f"https://t.me/ByteloopRidersBot?start={code if pending else 'join'}"
+    assert patch_supabase_client.calls == []
+
+
+@pytest.mark.parametrize("data", ["not json", "{}", '{"action":"/simOrderAcceptLater"}', _dispatch_payload()])
+async def test_sim_order_ignores_unrelated_callbacks(monkeypatch, data):
+    lookup = AsyncMock()
+    monkeypatch.setattr(handler.rider_invites, "get_pending_link", lookup)
+    callback = SimpleNamespace(data=data, reply=AsyncMock())
+
+    assert not await handler.IS_SIM_ORDER_RESPONSE.check_async(None, callback)
+    await handler.handle_sim_order_response(None, callback)
+
+    lookup.assert_not_awaited()
+    callback.reply.assert_not_awaited()
+
+
+async def test_sim_order_rechecks_invite_status_on_each_tap(monkeypatch):
+    code = "ri_" + "A" * 32
+    rpc = AsyncMock(side_effect=[{"result": "ok", "code": code}, {"result": "no_pending"}])
+    monkeypatch.setattr(handler.rider_invites, "_rpc", rpc)
+    callback = SimpleNamespace(sender="447700900123", data='{"action":"/simOrderAccept"}', reply=AsyncMock())
+
+    await handler.handle_sim_order_response(None, callback)
+    await handler.handle_sim_order_response(None, callback)
+
+    assert rpc.await_count == 2
+    assert [call.kwargs["buttons"].url for call in callback.reply.await_args_list] == [
+        f"https://t.me/ByteloopRidersBot?start={code}",
+        handler.rider_invites.RIDER_JOIN_LINK,
+    ]
+
+
+@pytest.mark.parametrize("outcome", [RuntimeError("lookup failure"), {"result": "ok", "code": "invalid"}])
+async def test_sim_order_lookup_failure_asks_the_rider_to_retry(monkeypatch, outcome):
+    rpc = AsyncMock(side_effect=[outcome])
+    monkeypatch.setattr(handler.rider_invites, "_rpc", rpc)
+    callback = SimpleNamespace(sender="447700900123", data='{"action":"/simOrderDecline"}', reply=AsyncMock())
+
+    await handler.handle_sim_order_response(None, callback)
+
+    callback.reply.assert_awaited_once_with(handler.SIM_ORDER_RETRY_REPLY)
+
+
+@pytest.mark.parametrize("sender", ["invalid", "447700900123"])
+async def test_sim_order_invalid_sender_does_not_get_a_link(monkeypatch, sender):
+    rpc = AsyncMock(return_value={"result": "bad_phone"})
+    monkeypatch.setattr(handler.rider_invites, "_rpc", rpc)
+    callback = SimpleNamespace(sender=sender, data='{"action":"/simOrderAccept"}', reply=AsyncMock())
+
+    await handler.handle_sim_order_response(None, callback)
+
+    callback.reply.assert_not_awaited()
+    assert rpc.await_count == (1 if sender.isdecimal() else 0)
 
 
 async def test_dispatch_response_handles_missing_and_inflight_orders(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:

@@ -1,6 +1,6 @@
 # Web storefront controls and audit alignment
 
-24 November 2026 · Implementation plan
+24 November 2026 · Implementation plan · Updated 25 November 2026 (exact two-minute auto-decline changes, [section 2](#exact-changes-25-november-2026))
 
 ## Owner decisions
 
@@ -12,6 +12,7 @@
 | STRK · Strikers | Off | Auto-decline after two minutes | 30 / 30 min |
 
 - Implement **inherit global** first. The pickup durations above provide a baseline. Changing a restaurant's duration or switching its stored override to inheritance is an independent dashboard action.
+- **Confirmed 25 November:** CRDO, CRMS and STRK each get **two minutes** to accept or decline, for delivery and collection. An order nobody answers is **auto-declined**. [Section 2](#exact-changes-25-november-2026) lists every value that changes.
 - An unanswered order remains eligible for Accept until the timeout sweep wins the decision. For example, an Accept at 2:03 succeeds if the sweep has yet to decide the order. The tracking countdown reaches zero after two minutes and the page waits for the authoritative result. Manual and timeout declines share the existing “couldn't accept your order” copy.
 - Align the price audit with the 5% offer at **BNAT, CRDO, CRMS, STRK, ELAS and SFCS**.
 - STRK remains the test restaurant. Its city, opening hours and `TEST3100` item stay as configured for testing. Commercial STRK preparation, payment service changes, delivery pricing service changes, and staff and rider readiness are in the [to-do](../docs/to-do.md#web-storefront-launch-24-nov-2026).
@@ -46,6 +47,51 @@ pickup_time = parse_db_iso(summary.dtts) + timedelta(minutes=minutes)
 **Database migration:** no DDL expected. Confirm the existing function and service-role execute grant live before deploying the Python code. If they are missing, apply the existing SQL definition first.
 
 ## 2. Configure timeout auto-decline and verify tracking
+
+### Exact changes (25 November 2026)
+
+**Status: applied to live by the owner on 25 November 2026**, with the section 3 price audit values; confirmed by a separate read-only check at 22:07 UK time. The "Now" columns show the values before the change (read at 21:56). Not yet verified with a live order.
+
+Six values change:
+
+| # | Restaurant | Setting | Now | Change to |
+| --- | --- | --- | --- | --- |
+| 1 | CRDO · Crispy Dosa | `restaurant_master.auto_accept` | `true` | **`false`** |
+| 2 | CRDO · Crispy Dosa | `CRDO_RESTAURANT_CONFIRMATION_TIMEOUT_TIME` | `3` | **`2`** |
+| 3 | CRDO · Crispy Dosa | `CRDO_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION` | no row (means accept) | **`decline`** (new row) |
+| 4 | CRMS · Creams | `CRMS_RESTAURANT_CONFIRMATION_TIMEOUT_TIME` | `3` | **`2`** |
+| 5 | CRMS · Creams | `CRMS_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION` | no row (means accept) | **`decline`** (new row) |
+| 6 | STRK · Strikers | `STRK_RESTAURANT_CONFIRMATION_TIMEOUT_TIME` | `3` | **`2`** |
+
+What each restaurant does with an unanswered order:
+
+| Restaurant | Now | After |
+| --- | --- | --- |
+| CRDO | Never asked; every order is accepted automatically | Asked; declined after 2 minutes |
+| CRMS | Asked; accepted after 3 minutes | Asked; declined after 2 minutes |
+| STRK | Asked; declined after 3 minutes | Asked; declined after 2 minutes |
+
+Unchanged:
+
+- CRMS and STRK `auto_accept` (already `false`) and the STRK action (already `decline`).
+- BNAT (auto-accept on) and every other restaurant. No global timeout key is added, because it could reach restaurants without their own value.
+- Pickup defaults, reminder offsets, application code and table definitions. The countdown reads the same policy function, so it follows the new time.
+
+**Apply with** [web_storefront_launch_settings.sql](../ordelo_datamodels/migrations/web_storefront_launch_settings.sql), one file the owner runs by hand. Part A makes these six changes and leaves BNAT alone. It stops if any order at the three restaurants is awaiting an answer or a pickup time (none were at 21:56). Part B is the price audit alignment in section 3. It replaces the two separate bundles, [confirmation policy](../notebooks/db_queries/restaurant_queries/web_storefront_confirmation_policy.sql) and [audit alignment](../notebooks/db_queries/restaurant_queries/web_offer_audit_alignment.sql): don't run those as well.
+
+**Check before applying:**
+
+| Restaurant | Telegram alert chats | Reminder offsets (seconds) | Point to settle |
+| --- | --- | --- | --- |
+| CRDO | 3 | `0,15,30,35` | Last reminder at 35 s, then 85 s of silence before the decline |
+| CRMS | 1 | `0,15,30,45` (global) | One recipient: if they miss it, the order is lost. Last reminder at 45 s |
+| STRK | 1 | `0,15,30,45,60,75,85` | One Telegram recipient, plus one on WhatsApp |
+
+- Every offset is under 120 seconds, so none has to change. Optional, owner decision: give CRDO and CRMS a reminder near 90 seconds through their own `<REF>_TGRAM_ORDER_ALERT_OFFSETS_SECS` key.
+- Recipient counts show who is configured. They don't show who is on shift; name the cover for each venue first.
+- Apply in a quiet window. The sweep runs every 10 seconds, so a decline lands shortly after two minutes.
+
+**Rollback:** set `TIME` back to `3` for all three and CRDO `auto_accept` to `true` through the audited settings path. For CRDO and CRMS, set `ACTION` to `accept`, which behaves the same as the missing row.
 
 ### Proposed changes
 

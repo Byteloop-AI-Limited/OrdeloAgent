@@ -17,6 +17,7 @@ WhatsApp callback button handler for delivery dispatch responses
     . Ready buttons sent before order_number existed (no order_number in the callback) keep the old gate path (_legacy_collection_ready)
   Functions/Classes:
     . dispatch_response - Processes rider responses to delivery dispatch assignments (rules: ordelo.dispatch_actions, D48)
+    . handle_sim_order_response - Replies to either simulated dispatch button with a Telegram rider join link
     . rider_request_location - Handles rider requests for location information
     . handle_shift_availability - Handles rider shift availability responses (rules: ordelo.rider_shift, R5: "Yes" from a
       rider whose status is not 'active' is refused; the other texts are unchanged)
@@ -43,11 +44,13 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 # %%
 import asyncio
 from pywa_async import WhatsApp, filters
+from pywa_async.types import CallbackButton, URLButton
 from config import logger
 from pywa.types import Message
 import json
 
 # project modules
+from channels.telegram import rider_invites
 from ordelo import dispatch_actions, rider_shift
 from ordelo.agents.agent_runner import run_rider_agent_w_custom_msg
 from ordelo.delivery_progress import (
@@ -58,15 +61,57 @@ from ordelo.delivery_progress import (
 from ordelo_datamodels.delivery_pymodels import DeliveryDispatch
 from utils_common.order_management import kitchen_instructions, restaurant_actions, restaurant_decision
 from utils_common.order_management.restaurant_actions import WhatsAppActor
-from utils_common.waba_utils.wa_senders import CallbackButtonData
+from utils_common.waba_utils.wa_senders import CallbackButtonData, SIM_ORDER_ACCEPT, SIM_ORDER_DECLINE
 from utils_common.tz_utils import fmt_uk_time
 
-# from utils_common.waba_utils.wa_senders import send_restaurant_pickup_time
-from pywa.types import CallbackButton
 # %%
 
 
 IS_DISPATCH_RESPONSE = filters.contains("/dispatchResponse", ignore_case=False)
+
+
+def _sim_order_action(data: str) -> str | None:
+    try:
+        action = CallbackButtonData.model_validate_json(data).action
+    except ValueError:
+        return None
+    return action if action in (SIM_ORDER_ACCEPT, SIM_ORDER_DECLINE) else None
+
+
+IS_SIM_ORDER_RESPONSE = filters.new(lambda _wa, callback: _sim_order_action(callback.data) is not None)
+
+SIM_ORDER_TELEGRAM_REPLY = (
+    "Ordelo rider orders have moved to Telegram. Tap *Open Telegram*, then tap *Start* "
+    "to join Byteloop Riders and accept new delivery orders there."
+)
+SIM_ORDER_RETRY_REPLY = "We couldn't get your Telegram link right now. Please try the button again shortly."
+
+
+async def handle_sim_order_response(_wa: WhatsApp, callback: CallbackButton) -> None:
+    """Send the Telegram handoff to the authenticated sender of either simulated order tap."""
+    action = _sim_order_action(callback.data)
+    if action is None:
+        return
+
+    try:
+        invite = await rider_invites.get_pending_link(callback.sender)
+    except Exception:
+        logger.warning("WhatsApp order simulation action={} result=lookup_failed", action)
+        await callback.reply(SIM_ORDER_RETRY_REPLY)
+        return
+
+    if invite.result == "bad_phone":
+        logger.warning("WhatsApp order simulation action={} result=invalid_sender", action)
+        return
+
+    link = invite.url or rider_invites.RIDER_JOIN_LINK
+    try:
+        await callback.reply(SIM_ORDER_TELEGRAM_REPLY, buttons=URLButton(title="Open Telegram", url=link))
+    except Exception:
+        # A provider error can contain the request and its personal invite URL.
+        logger.warning("WhatsApp order simulation action={} result=reply_failed", action)
+        return
+    logger.info("WhatsApp order simulation action={} result={} reply=accepted", action, invite.result)
 
 
 async def dispatch_response(wa: WhatsApp, msg: Message):

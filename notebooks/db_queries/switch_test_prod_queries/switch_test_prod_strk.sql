@@ -15,7 +15,7 @@ select * from rider_master where is_in_shift = true;
 DO $$
 BEGIN
     UPDATE restaurant_master
-    SET admins = ARRAY['447919202938','447448440754'],
+    SET admins = ARRAY['447919202938','447448440754','447446933210'],
         rest_stale_active_threads_minutes = 10,
         city = 'dummy',
         service_hours_json = '{
@@ -47,7 +47,7 @@ BEGIN
     set is_in_shift = true,
         town = 'dummy',
         vehicle_type = 'car'
-    where rider_name in ('lohith', 'lohithNwg');
+    where rider_name in ('lohith', 'lohithNwg','Rahul');
     
     -- Cache reset call.
     PERFORM ordelo_post('ORDELO_APP_URL', '/internal/cache/reset');
