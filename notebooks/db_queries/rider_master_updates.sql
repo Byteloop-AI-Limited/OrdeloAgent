@@ -3,6 +3,7 @@
 -- Consolidated from CommonQueries.sql and config_updates.sql.
 select * from rider_registrations order by inserted_at desc;
 select * from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
+select * from rider_master where town='Orpington' and tuid is not null order by shift_response_dtts desc, is_in_shift desc, status;
 
 select rider_id, rider_name from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
 

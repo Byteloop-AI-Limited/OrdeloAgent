@@ -1,5 +1,5 @@
 -- ============================================================
--- SFCS: Verification Queries
+-- STRK: Verification Queries
 -- ============================================================
 
 select admins, city, * from restaurant_master; 
@@ -38,10 +38,6 @@ BEGIN
         'TEST3100', 'test_3100', 'Test item', 'in stock', 10.00, 'GBP',
         'https://strikersbar.com/', 'Orpington', 'Star Burgers', '{}'::jsonb
     WHERE NOT EXISTS (SELECT 1 FROM strk_menu WHERE sku = 'test_3101');
-
-    -- UPDATE ordelo_config
-    -- SET config_value = 'https://rest-agent-test.ordelo.app'
-    -- WHERE config_key = 'SFCS_APP_URL';
 
     update rider_master
     set is_in_shift = true,
@@ -96,10 +92,3 @@ BEGIN
 END;
 $$;
 
-select * from sfcs_menu where id='100'limit 1 ;
-
-
-
-UPDATE ordelo_config
-SET config_value = 'https://sfcs-agent.fly.dev'
-WHERE config_key = 'SFCS_APP_URL';

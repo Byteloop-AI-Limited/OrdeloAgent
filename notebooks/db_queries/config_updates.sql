@@ -448,3 +448,4 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 update ordelo_config set config_value = '0,15,30,35' where config_key = 'STRK_TGRAM_ORDER_ALERT_OFFSETS_SECS';
 
 select * from ordelo_config where config_key like 'STRK%';
+

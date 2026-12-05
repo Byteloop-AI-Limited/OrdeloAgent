@@ -83,24 +83,24 @@ async def send_simulated_order(wa: WhatsApp, recipient: str, offer: SimulatedOff
 # %% Edit these inputs
 # Rerun this cell to refresh the pickup time before previewing and sending.
 recipients = [
+    # ("Lohith", "447448440754"),
     ("Amar", "447747200220"),
-    ("Lohith", "447448440754"),
-    # ("Majid", "447495654065"),
-    # ("Leonardo", "447768519536"),
-    # ("Rehan", "447765522420"),
-    # ("Rakesh", "447578401831"),
-    # ("Muhammad", "447984211602"),
+    ("Majid", "447495654065"),
+    ("Leonardo", "447768519536"),
+    ("Rehan", "447765522420"),
+    ("Rakesh", "447578401831"),
+    ("Muhammad", "447984211602"),
 ]
 offer = SimulatedOffer(
     pickup_london_time=(
         datetime.now(timezone.utc) + timedelta(minutes=25)
     ).astimezone(UK_TZ).time(),
-    dropoff_name="Breden Ellis",
-    street="11A Spur Rd, Orpington ",
-    postcode="BR6 0QR",
-    order_suffix="SKVT",
+    dropoff_name="Tarik",
+    street="The Small Hall, Charterhouse Rd, Orpington",
+    postcode=" BR6 9ET",
+    order_suffix="TKST",
     distance_miles=Decimal("0.45"),
-    payout=Decimal("6.85"),
+    payout=Decimal("7.25"),
 )
 
 # %% Preview all recipients
