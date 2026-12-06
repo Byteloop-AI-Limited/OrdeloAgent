@@ -25,6 +25,36 @@ These repositories are sibling checkouts under `/Users/basavaraj/bloop`.
 
 Trace cross-project issues through these folders as needed, reading each project's `AGENTS.md` before working there. WhatsApp ordering session validation runs from the frontend's `/api/verify-session` through OrdeloAgent's `/order-hooks/get-active-thread/{rest_ref}/{recipient}` to the restaurant agent's `/thread-hooks/get-active-thread/{rest_ref}/{recipient}`; OrdeloAgent resolves the restaurant service using `ordelo_config.<REST_REF>_APP_URL`.
 
+### Bloop project zips
+
+When asked for a "bloop zip" or to zip the sibling project code, use the reusable script [`../restaurant-agents/scripts/zip_project.sh`](../restaurant-agents/scripts/zip_project.sh). It works for any git repository and defaults to writing `/Users/basavaraj/bloop/zips/<project>-<YYYYmmdd-HHMM>.zip`. The script archives git-visible working-tree files with `git ls-files --cached --others --exclude-standard`: tracked files plus untracked files that are not ignored. It never includes `.git`; ignored artifacts such as `node_modules`, `.venv`, `.next` and caches stay out, and the script explicitly excludes `.env` and `.env.local`.
+
+For the standard three-project handoff, run:
+
+```bash
+script=/Users/basavaraj/bloop/restaurant-agents/scripts/zip_project.sh
+for repo in OrdeloAgent restaurant-agents restaurant-frontend; do
+  "$script" "/Users/basavaraj/bloop/$repo"
+done
+```
+
+Before zipping, check only git-visible filenames for possible secrets (never print file contents):
+
+```bash
+for repo in OrdeloAgent restaurant-agents restaurant-frontend; do
+  git -C "/Users/basavaraj/bloop/$repo" ls-files --cached --others --exclude-standard \
+    | rg -i '(^|/)(\.env|.*\.env|.*secret.*|.*credential.*|env_json|.*env.*\.json)' || true
+done
+```
+
+Example/test files and scripts with `secret` in their name are expected; if a real secret-looking file would be included, stop and ask the owner before archiving. After zipping, verify each archive and report its path, size and file count:
+
+```bash
+zipinfo -1 "$zip" | rg '(^|/)(\.git/|node_modules/|\.venv/|\.next/|\.env($|\.)|\.env\.local$)' | wc -l
+```
+
+The forbidden-match count must be zero.
+
 ## Project Skills
 
 - **[telegram-api](.claude/skills/telegram-api/SKILL.md)** — Use for migrating this project's WhatsApp/PyWa messaging and handlers to Telegram with aiogram 3.31.0, or implementing Telegram interactions. Includes the Ordelo message inventory, official API documentation links, implementation examples, and source references for six FastAPI/aiogram repositories. Read the skill before Telegram migration work; preserve existing delivery/payment rules and LangGraph state.
