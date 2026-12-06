@@ -135,18 +135,18 @@ Sources: [wa_senders.py](../utils_common/waba_utils/wa_senders.py), [rider tools
 
 ### Rider timing alerts: six independent buckets
 
-All six measure minutes relative to **scheduled `delivery_summary.pickup_time`**, including the picked-up phase. They are not measured from actual food collection. Defaults below are checked-in defaults, not currently verified configuration values.
+All six measure minutes relative to **scheduled `delivery_summary.pickup_time`**, including the picked-up phase. They are not measured from actual food collection. Pickup offsets and the one-minute cadence were verified live on 6 December 2026; other rows below are checked-in defaults.
 
 | Audience | Required phase | Config key | Default offsets (minutes) |
 |---|---|---|---|
-| Rider | Awaiting pickup | `ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS` | `-15,-5,2,5,7` |
+| Rider | Awaiting pickup | `ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS` | `-7,-2,2,5,7` |
 | Rider | Picked up, undelivered | `ORDELO_APP_RIDER_DELIVERY_ALERT_INTERVALS` | `30,45` |
 | Overwatch | Awaiting pickup | `rider_alert_to_overwatch_pickup_intervals` | `10` |
 | Overwatch | Picked up, undelivered | `rider_alert_to_overwatch_delivery_intervals` | `30` |
-| Restaurant admins | Awaiting pickup | `rider_alert_to_rest_admins_pickup_intervals` | `-10,2,7` |
+| Restaurant admins | Awaiting pickup | `rider_alert_to_rest_admins_pickup_intervals` | `-10,-5,-2,2,7` |
 | Restaurant admins | Picked up, undelivered | `rider_alert_to_rest_admins_delivery_intervals` | blank: wired but off by default |
 
-An absent/blank key disables its bucket. The checked-in runbook recommends a two-minute sweep so nearby offsets such as +5/+7 need not collapse; cron installation/running state is not verified here. The SQL file contains historical/destructive scratch statements: do not execute it wholesale as a runbook.
+An absent/blank key disables its bucket. The active `job_rider_pickup_alert` runs every minute (`* * * * *`, command `select job_rider_pickup_alerts();`). This limits normal scheduling lag to under one minute, excluding processing delays. Config edits affect newly seeded buckets; existing deliveries retain their checkpoint rows. The SQL file contains historical/destructive scratch statements: do not execute it wholesale as a runbook.
 
 A checkpoint row is keyed by `(dispatch_id,phase,audience,offset_minutes)`. Seeding creates missing rows. Resolution considers live dispatch state, picks the largest due offset per `(dispatch,audience)`, and leaves separate audiences independent. On webhook 2xx, the selected row becomes `sent` and older overtaken rows become `superseded`. Failed/non-2xx POSTs leave them pending for another sweep.
 

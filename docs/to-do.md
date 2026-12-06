@@ -25,9 +25,6 @@ record these as follow-ups; the organisation work documents them but does not ch
 - [ ] **Decide on `job_restaurant_confirmation_timeout`.** It is documented (`docs/delivery_process.md`, `.specify/design/`)
   but not scheduled; the 10-second `process_restaurant_confirmation` job appears to have replaced it. Done when it is
   either scheduled or moved to `_orphans/` and the docs say which job handles timeouts.
-- [ ] **Align the rider pickup-alert cadence.** `dispatch/job_rider_pickup_alerts.sql` says the sweep must run at least
-  as often as the smallest gap between two offsets (the defaults include 5 and 7 minutes, so every 2 minutes); the live
-  cron job runs every 5 minutes, so those checkpoints can collapse into one alert. Change the schedule or the offsets.
 - [ ] **Fix or drop `match_documents()`.** It declares `id uuid` but `documents.id` is text, so calling it raises
   (byteloop_agent/documents.sql).
 - [ ] **Apply or drop the unapplied indexes.** `idx_thread_active_rest_ref_last_access`

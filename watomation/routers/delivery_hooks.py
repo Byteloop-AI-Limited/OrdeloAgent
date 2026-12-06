@@ -77,7 +77,7 @@ Called by database (SQL triggers / pg_cron jobs POST to these routes):
   . delivery_timedout(): delivery_summary_timedout_whook() in ordelo_datamodels/delivery/delivery_summary.sql via trigger trigger_delivery_summary_timedout on delivery_summary
   . notify_missed_dispatches_hook(): notify_missed_dispatches() in ordelo_datamodels/dispatch/notify_missed_dispatches.sql via called by delivery_inflight_whook()
   . restaurant_confirmation_flow(): restaurant_confirmation_whook() in ordelo_datamodels/_orphans/delivery.sql via nothing (orphan candidate, unused); restaurant_updates_whook() in ordelo_datamodels/delivery/delivery_summary.sql via trigger trigger_restaurant_updates on delivery_summary
-  . rider_pickup_alerts_hook(): job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (*/5 * * * *)
+  . rider_pickup_alerts_hook(): job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (* * * * *)
   . shift_availability_enquiry_hook(): enquire_shift_availability() in ordelo_datamodels/dispatch/enquire_shift_availability.sql via pg_cron 'enquire_shift_availability' (0 11 * * *)
 (end of database objects)
 """
@@ -1206,7 +1206,7 @@ async def rider_pickup_alerts_hook(
         dict: Status of the operation and count of alerts scheduled
 
     Called by database:
-      . job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (*/5 * * * *)
+      . job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (* * * * *)
     """
     logger.info(f"rider_pickup_alerts_hook received: {payload}")
 
