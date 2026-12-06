@@ -617,7 +617,7 @@ any prompt unless `LEGACY_OWNTRACKS_PROMPTS_ENABLED` is explicitly true.
  
  - **Rider, ops & restaurant-admin alerts**
    - Function: `job_rider_pickup_alerts()` (`ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql`)
-   - Schedule: Every 2 minutes via pg_cron. The cadence must be **≤ the smallest
+   - Schedule: Every minute via pg_cron (`job_rider_pickup_alert`, verified 6 December 2026). The cadence must be **≤ the smallest
      gap between consecutive configured offsets, in any phase**, or two
      adjacent checkpoints collapse into one alert.
    - Two phases x three audiences = six buckets, all measured against the same
@@ -626,11 +626,11 @@ any prompt unless `LEGACY_OWNTRACKS_PROMPTS_ENABLED` is explicitly true.
 
      | Audience | Phase | Dispatch status | Config key | Default |
      |---|---|---|---|---|
-     | `rider` | `awaiting_pickup` | `assigned` | `ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS` | `-15,-5,2,5,7` |
+     | `rider` | `awaiting_pickup` | `assigned` | `ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS` | `-7,-2,2,5,7` |
      | `rider` | `picked_up` | `pickedup` | `ORDELO_APP_RIDER_DELIVERY_ALERT_INTERVALS` | `30,45` |
      | `ops` | `awaiting_pickup` | `assigned` | `rider_alert_to_overwatch_pickup_intervals` | `10` |
      | `ops` | `picked_up` | `pickedup` | `rider_alert_to_overwatch_delivery_intervals` | `30` |
-     | `rest_admins` | `awaiting_pickup` | `assigned` | `rider_alert_to_rest_admins_pickup_intervals` | `-10,2,7` |
+     | `rest_admins` | `awaiting_pickup` | `assigned` | `rider_alert_to_rest_admins_pickup_intervals` | `-10,-5,-2,2,7` |
      | `rest_admins` | `picked_up` | `pickedup` | `rider_alert_to_rest_admins_delivery_intervals` | *(blank = off)* |
 
      Offsets are signed minutes (negative = before pickup). Phase names are the
