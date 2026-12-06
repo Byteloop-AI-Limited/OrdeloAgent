@@ -27,33 +27,7 @@ Trace cross-project issues through these folders as needed, reading each project
 
 ### Bloop project zips
 
-When asked for a "bloop zip" or to zip the sibling project code, use the reusable script [`../restaurant-agents/scripts/zip_project.sh`](../restaurant-agents/scripts/zip_project.sh). It works for any git repository and defaults to writing `/Users/basavaraj/bloop/zips/<project>-<YYYYmmdd-HHMM>.zip`. The script archives git-visible working-tree files with `git ls-files --cached --others --exclude-standard`: tracked files plus untracked files that are not ignored. It never includes `.git`; ignored artifacts such as `node_modules`, `.venv`, `.next` and caches stay out, and the script explicitly excludes `.env` and `.env.local`.
-
-For the standard three-project handoff, run:
-
-```bash
-script=/Users/basavaraj/bloop/restaurant-agents/scripts/zip_project.sh
-for repo in OrdeloAgent restaurant-agents restaurant-frontend; do
-  "$script" "/Users/basavaraj/bloop/$repo"
-done
-```
-
-Before zipping, check only git-visible filenames for possible secrets (never print file contents):
-
-```bash
-for repo in OrdeloAgent restaurant-agents restaurant-frontend; do
-  git -C "/Users/basavaraj/bloop/$repo" ls-files --cached --others --exclude-standard \
-    | rg -i '(^|/)(\.env|.*\.env|.*secret.*|.*credential.*|env_json|.*env.*\.json)' || true
-done
-```
-
-Example/test files and scripts with `secret` in their name are expected; if a real secret-looking file would be included, stop and ask the owner before archiving. After zipping, verify each archive and report its path, size and file count:
-
-```bash
-zipinfo -1 "$zip" | rg '(^|/)(\.git/|node_modules/|\.venv/|\.next/|\.env($|\.)|\.env\.local$)' | wc -l
-```
-
-The forbidden-match count must be zero.
+Use the project-local [zip-transfer skill](.agents/skills/zip-transfer/SKILL.md) to export tracked files, a commit snapshot, or uncommitted changes from OrdeloAgent, restaurant-agents and restaurant-frontend. It defaults to the workspace's `zips/` directory and validates the Git-selected file inventory. Inspect the archive before importing. A delta checkpoints local project work in Git and leaves the imported changes uncommitted. An explicit full refresh replaces the selected project folders and commits them from the Bloop root.
 
 ## Project Skills
 
