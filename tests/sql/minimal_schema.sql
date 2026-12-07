@@ -174,6 +174,17 @@ CREATE TABLE IF NOT EXISTS public.thread (
     dtts timestamp DEFAULT current_timestamp,
     last_access_dtts timestamp DEFAULT current_timestamp
 );
+-- checkpoints: owned by langgraph-checkpoint-postgres (AsyncPostgresSaver.setup()); the columns the SQL reads.
+CREATE TABLE IF NOT EXISTS public.checkpoints (
+    thread_id text NOT NULL,
+    checkpoint_ns text NOT NULL DEFAULT '',
+    checkpoint_id text NOT NULL,
+    parent_checkpoint_id text,
+    type text,
+    checkpoint jsonb NOT NULL DEFAULT '{}',
+    metadata jsonb NOT NULL DEFAULT '{}',
+    PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
+);
 CREATE TABLE IF NOT EXISTS public.delivery_inflight (
     dispatch_id  integer PRIMARY KEY,
     order_number varchar(100) NOT NULL,

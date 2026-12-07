@@ -35,3 +35,13 @@ Live ACLs were checked after each apply. The consent table and the hint table ar
 | --- | --- | --- | --- |
 | 17:31 | `Can I collect instead?` | "Yes, you can choose collection when placing your order—just pick your town and restaurant to see the options." on the **Open menu** card | Log `conversation resumed event=exchange` |
 | 17:31 | `Do I need a postcode for that?` | "No postcode is needed for collection—just select your town and restaurant to order." ("that" resolved from stored context) | Checkpoint turns `event, user, assistant, user, assistant`; the chat number is not in the checkpoint |
+
+## Idle close (owner decisions, 7 December 2026)
+
+| UTC | Change or event | Evidence |
+| --- | --- | --- |
+| 18:00 | Dry run in a rolled-back transaction: `ordelo_wa_idle_threads(50)` returned 1 thread (the owner's chat, idle about 40 minutes, not held) | No side effects |
+| 18:01 | Applied `agent_threads/ordelo_wa_idle.sql` and the peer branch of `job_terminate_stale_active_threads_new` | Cron unchanged (`jobTerminateStaleActiveThreadsNew` active, the old shim inactive). `ordelo_wa_idle_claim` is executable by `service_role` only; the other two functions by the owner only |
+| 18:02 | First cron run with the branch | Peer log: `POST /conversation-idle-wake` 202, then `idle wake {'closed': 1}`. The chat was STOP-suppressed, so the thread was closed with no card (0 active peer threads) and no message reached the chat |
+
+The **ask** path (an idle chat with consent due receives the Yes/No card) is not yet proven live on the owner's number, because that number is now STOP-suppressed. Peer tests and SQL tests cover it, and the card itself was proven live at 17:27.

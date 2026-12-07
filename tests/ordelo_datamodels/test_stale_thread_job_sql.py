@@ -66,3 +66,19 @@ def test_stale_thread_dispatch_index_supports_prefix_and_age_lookup():
     assert "upper(split_part(thread_id, '-', 1))" in sql
     assert "last_access_dtts" in sql
     assert "WHERE is_active IS TRUE" in sql
+
+
+def test_peer_branch_posts_idle_peer_threads_directly_and_independently():
+    raw = _new_job_definition()
+    sql = _squash(raw)
+    # restaurant batches keep the peer fence
+    assert _squash("AND t.agent IS DISTINCT FROM 'ORDELO_WA'") in sql
+    assert _squash("AND upper(split_part(t.thread_id, '-', 1)) <> 'ORDELO_WA'") in sql
+    # the peer branch: its own config, selector, hook, result and exception handler
+    assert _squash("oc.config_key = 'ORDELO_WA_APP_URL'") in sql
+    assert _squash("public.ordelo_wa_idle_threads (50)") in sql
+    assert _squash("|| '/conversation-idle-wake'") in sql
+    assert _squash("'ordelo_wa_result', v_peer_result") in sql
+    branch = raw[raw.index("ORDELO_WA peer branch"):]
+    assert "EXCEPTION" in branch and "WHEN OTHERS THEN" in branch
+    assert raw.index("ORDELO_WA peer branch") > raw.index("END LOOP;")  # after, and outside, the restaurant loop

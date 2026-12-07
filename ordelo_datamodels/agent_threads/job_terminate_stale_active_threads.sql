@@ -4,13 +4,16 @@
 -- =============================================================================================
 -- LIVE CHECK    Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion in the _new selector added 2026-12-06 (S1), not yet applied.
 -- OBJECTS       fn     job_terminate_stale_active_threads_new() -> jsonb
---                   Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.
+--                   Batch idle threads per restaurant and POST them to restaurant-agents for termination; post idle ORDELO_WA
+--                   threads to the peer (ORDELO_WA_APP_URL + /conversation-idle-wake); returns a jsonb report.
 --               fn     job_terminate_stale_active_threads() -> boolean
 --                   Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads.
--- REQUIRES      none
+-- REQUIRES      agent_threads/ordelo_wa_idle.sql (ordelo_wa_idle_threads, for the peer branch only; a missing function is
+--                 caught by that branch's own exception handler and reported in ordelo_wa_result).
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
--- SIDE EFFECTS  Each run POSTs to restaurant-agents once per restaurant with stale threads.
+-- SIDE EFFECTS  Each run POSTs to restaurant-agents once per restaurant with stale threads, and at most once to the Ordelo
+--                 WhatsApp peer when it has idle threads (the peer may then send a marketing Yes/No card or close them).
 -- HOW IT FITS   Agent threads (the LangGraph conversation per WhatsApp user and agent):
 --                 thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are
 --                 written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:
@@ -22,6 +25,10 @@
 --                 restaurant_master.rest_stale_active_threads_minutes (no retained checkpoint) are batched and POSTed to the
 --                 restaurant's <REST>_APP_URL + /thread-hooks/<rest>/terminate-stale-active-threads; returns a jsonb report
 --                 (counts, HTTP successes/failures, restaurants with no URL).
+--                 Peer branch (owner decision, 7 Dec 2026): idle ORDELO_WA threads (agent_threads/ordelo_wa_idle.sql) are
+--                 POSTed as {job_run_id, thread_ids} to ORDELO_WA_APP_URL + /conversation-idle-wake (restaurant-agents
+--                 apps/ordelo_agg idle.IdleWake), never in a restaurant batch; own result 'ordelo_wa_result' and own
+--                 exception handler; skipped when ORDELO_WA_APP_URL is empty.
 -- LIFECYCLE     none
 -- CALLED BY     job_terminate_stale_active_threads_new:
 --                 cron      'jobTerminateStaleActiveThreadsNew' * * * * *
@@ -83,6 +90,9 @@ DECLARE
     v_webhook_url text;
     v_http_success_count integer := 0;
     v_http_failure_count integer := 0;
+    v_peer_url text;
+    v_peer_threads text[];
+    v_peer_result jsonb := jsonb_build_object('skipped', 'no ORDELO_WA_APP_URL');
 BEGIN
     WITH stale_active AS (
         SELECT
@@ -228,7 +238,37 @@ FROM
             END;
 END LOOP;
 
-RETURN (v_selection - 'batches') || jsonb_build_object('job_run_id', v_job_run_id, 'started_at', v_started_at, 'completed_at', clock_timestamp(), 'restaurant_batch_count', jsonb_array_length(v_selection -> 'batches'), 'http_success_count', v_http_success_count, 'http_failure_count', v_http_failure_count, 'restaurant_results', v_restaurant_results);
+-- ORDELO_WA peer branch (owner decision, 7 Dec 2026): idle peer threads go straight to the peer, never in a
+-- restaurant batch (those stay fenced above). Its own result and exception handler: a peer error never affects the
+-- restaurant handling, and an empty ORDELO_WA_APP_URL skips it. The peer re-derives everything per thread through
+-- ordelo_wa_idle_claim (agent_threads/ordelo_wa_idle.sql), so the posted ids are only a hint.
+BEGIN
+    SELECT
+        NULLIF (btrim(oc.config_value), '') INTO v_peer_url
+    FROM
+        public.ordelo_config AS oc
+    WHERE
+        oc.config_key = 'ORDELO_WA_APP_URL'
+    LIMIT 1;
+    IF v_peer_url IS NOT NULL THEN
+        v_peer_threads := public.ordelo_wa_idle_threads (50);
+        IF cardinality(v_peer_threads) = 0 THEN
+            v_peer_result := jsonb_build_object('thread_count', 0);
+        ELSE
+            v_webhook_url := rtrim(v_peer_url, '/') || '/conversation-idle-wake';
+            SELECT
+                * INTO v_response
+            FROM
+                http_post (v_webhook_url, jsonb_build_object('job_run_id', v_job_run_id, 'thread_ids', to_jsonb(v_peer_threads))::text, 'application/json');
+            v_peer_result := jsonb_build_object('thread_count', cardinality(v_peer_threads), 'webhook_url', v_webhook_url, 'http_status', v_response.status, 'success', v_response.status BETWEEN 200 AND 299);
+        END IF;
+    END IF;
+EXCEPTION
+    WHEN OTHERS THEN
+        v_peer_result := jsonb_build_object('thread_count', cardinality(v_peer_threads), 'success', FALSE, 'error', SQLERRM);
+END;
+
+RETURN (v_selection - 'batches') || jsonb_build_object('job_run_id', v_job_run_id, 'started_at', v_started_at, 'completed_at', clock_timestamp(), 'restaurant_batch_count', jsonb_array_length(v_selection -> 'batches'), 'http_success_count', v_http_success_count, 'http_failure_count', v_http_failure_count, 'restaurant_results', v_restaurant_results, 'ordelo_wa_result', v_peer_result);
 END;
 
 $$;
