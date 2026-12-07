@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**158 SQL files · 338 objects** 244 functions · 72 tables · 13 triggers · 9 views · 27 cron jobs
+**158 SQL files · 343 objects** 248 functions · 73 tables · 13 triggers · 9 views · 27 cron jobs
 
 ## Capability map
 
@@ -14,7 +14,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
 | [`ordering/`](ordering/) | Ordering and web checkout | 18 | 44 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
-| [`notifications/`](notifications/) | Customer notifications | 6 | 32 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only delivery queue and order details unlocked by a code. |
+| [`notifications/`](notifications/) | Customer notifications | 6 | 39 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only delivery queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 2 | 7 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
@@ -259,6 +259,9 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_delivery` | table |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_check` | table |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich` | table |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_private` | table | code (source grant, link sent, dispatch whose code was released). |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_check` | additions |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `order_access_grant` | additions | trig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants. |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_subscription` | additions |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_invitation` | additions |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_progress_enabled` | function |  |
@@ -274,7 +277,11 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_start` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_claim` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_verify` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_private_link_claim` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_handover_claim` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_full_grant` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_full_grant_id` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_expire_chat_grants` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_purge` | function |  |
 | [`order_customer_event.sql`](notifications/order_customer_event.sql) | `order_customer_event` | table | One progress fact per order and event_key (e.g. 'payment_authorised', 'rider_assigned:<dispatch_id>'), with a safe data payload. |
 | [`order_notification_subscription.sql`](notifications/order_notification_subscription.sql) | `order_notification_subscription` | table | Subscription of a destination to an order's events. channel: whatsapp_restaurant \| whatsapp_agg \| web_page; detail_level: full \| status_only. |

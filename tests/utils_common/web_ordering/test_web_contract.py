@@ -1137,3 +1137,31 @@ def test_early_close_and_special_hours():
 def test_dates_key_is_ignored_on_other_days():
     hours = {**_WEEK, "dates": {"2027-01-01": []}}
     assert availability.opening(hours, datetime(2026, 12, 3, 13, 0, tzinfo=availability.UK), 15)[0] is True
+
+
+@pytest.mark.parametrize('summary_status,dispatch_status,has_code', [
+    ('assigned', 'assigned', True), ('assigned', 'pickedup', True),
+    ('unassigned', 'assigned', False),   # redispatch reopened the summary: a historical assignment is not enough
+])
+async def test_handover_code_needs_the_current_assignment(monkeypatch, summary_status, dispatch_status, has_code):
+    async def one(sql, params=()):
+        if 'FROM food_order' in sql:
+            return FOOD | {'payment_status': 'authorised', 'origin_channel': 'web', 'order_number': 'ELAS-ABCD-1', 'order_id': '1', 'total_price': 10}
+        if 'FROM restaurant_master' in sql:
+            return {'rest_name': 'Elai'}
+        if 'FROM delivery_summary' in sql:
+            return {'status': summary_status, 'restaurant_confirmation_status': 'restaurant_accept', 'customer_address': 'private', 'cust_confirmation_code': 22}
+        if 'FROM delivery_dispatch' in sql:
+            return {'status': dispatch_status, 'rider_id': 'R1'}
+        if 'FROM rider_master' in sql:
+            return {'rider_name': 'Alex Private'}
+        return None
+
+    async def query(sql, params=()):
+        return []
+
+    monkeypatch.setattr(customer_order_view, 'one', one)
+    monkeypatch.setattr(customer_order_view, 'query', query)
+    view = await customer_order_view.get_view('ELAS-ABCD-1', 'full')
+    assert view['display_status'] in ('rider_assigned', 'on_its_way')
+    assert ('customer_code' in view.get('delivery', {})) is has_code

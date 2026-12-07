@@ -194,14 +194,16 @@ async def view(order_number: str, request: Request):
         request.headers.get("X-Order-Access", ""), order_number
     )
     result = await customer_order_view.get_view(order_number, grant["detail_level"])
-    if grant["detail_level"] == "full" and result["display_status"] not in {"cancelled", "delivered", "collected", "payment_not_completed"}:
-        if await progress.available(order_number):
-            if await progress.linked(order_number):
-                result["whatsapp_linked"] = True  # a chat already gets updates (chat-started order or a Send)
-            else:
-                result["whatsapp_progress"] = True
-            if await progress.details_offered(order_number):
-                result["whatsapp_details"] = True
+    if grant["detail_level"] == "full" and await progress.available(order_number):
+        terminal = result["display_status"] in {"cancelled", "delivered", "collected", "payment_not_completed"}
+        if await progress.linked(order_number):
+            result["whatsapp_linked"] = True  # a chat already gets updates (chat-started order or a Send)
+        elif not terminal:
+            result["whatsapp_progress"] = True  # a new invitation only before a terminal state
+        # The chat check for the private link stays open while a binding is live, terminal or not (ADR-0027);
+        # a link the chat itself received cannot start another check.
+        if not grant.get("chat_issued") and await progress.details_offered(order_number):
+            result["whatsapp_details"] = True
     etag = '"' + hashlib.sha256(str(result).encode()).hexdigest() + '"'
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=PRIVATE | {"ETag": etag})
@@ -291,6 +293,7 @@ async def exchange(request: Request):
         {
             "order_number": grant["order_number"],
             "page_path": f"/town/{RESTAURANTS[ref]['town']}/orders/{grant['order_number']}",
+            "chat_issued": bool(grant.get("chat_issued")),  # the browser keeps its checkout access (ADR-0027)
         },
         headers=PRIVATE,
     )

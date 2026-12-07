@@ -4,6 +4,11 @@ SQL owns invitations, progress state, and delivery claims (notifications/ordelo_
 S3: details_offered() -> ordelo_wa_rich_offer, details_start() -> ordelo_wa_rich_start (then POST peer
 /details-wake with the ticket: the peer sends a code to the linked chat), details_verify() -> ordelo_wa_rich_verify
 (the typed code plus a snapshot of items, total and restaurant phone; then the peer sends a one-time summary).
+Private access (ADR-0027): the check is bound to the full grant that started it, and a verified check commits proof
+in the same transaction. The same wake ticket then lets the peer mint the chat's own full order-page link
+(ordelo_wa_private_link_claim; the raw token exists only in the peer's send) and release the delivery handover code
+for the current assignment (ordelo_wa_handover_claim, also tried after each order-progress send). "verified" means
+the proof committed; whether WhatsApp accepted the messages is a separate, peer-side result.
 Wakeups pass a random delivery ticket; customer data stays in the peer's service-role RPC.
 """
 

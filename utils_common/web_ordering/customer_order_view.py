@@ -271,9 +271,13 @@ async def get_view(order_number, detail_level="full"):
                 or snapshot.get("display", ""),
                 "instructions": snapshot.get("instructions"),
             }
+            # Historical events can derive rider_assigned/on_its_way after a redispatch; the code needs the
+            # current assignment (same rule as ordelo_wa_handover_claim).
             if (
                 detail_level == "full"
                 and status in ("rider_assigned", "on_its_way")
+                and summary.get("status") == "assigned"
+                and dispatch.get("status") in ("assigned", "pickedup")
                 and summary.get("cust_confirmation_code") is not None
             ):
                 view["delivery"]["customer_code"] = str(

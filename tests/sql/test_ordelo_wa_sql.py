@@ -293,3 +293,145 @@ def test_rich_details_purged_with_the_destination(order):
     order.execute("UPDATE ordelo_wa_rich_check SET created_at=now()-interval '2 days'")
     assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0]["details_deleted"] == 1
     assert order.execute("SELECT count(*) FROM ordelo_wa_rich_check").fetchone()[0] == 0
+
+
+# --- private order access: full order-page link and delivery handover code (ADR-0027) ------------------------------
+
+def proved(db, code="123456"):
+    from psycopg.types.json import Jsonb
+    bind(db)
+    ticket = code_sent(db, code)
+    assert rich(db, "verify", ORDER, PAGE, sha256(code.encode()).digest(), Jsonb(DETAILS))["result"] == "verified"
+    return ticket
+
+
+def link_claim(db, ticket, token=b"chat-token"):
+    return db.execute("SELECT ordelo_wa_private_link_claim(%s, %s)", (ticket, sha256(token).hexdigest())).fetchone()[0]
+
+
+def handover(db, ticket):
+    return db.execute("SELECT ordelo_wa_handover_claim(%s)", (ticket,)).fetchone()[0]
+
+
+def chat_grant(db, token=b"chat-token"):
+    return db.execute("SELECT detail_level, expires_at > now(), source_grant_id IS NOT NULL, subscription_id IS NOT NULL "
+                      "FROM order_access_grant WHERE secret_hash = %s", (sha256(token).digest(),)).fetchone()
+
+
+def test_private_link_is_minted_once_and_dies_with_the_binding(order):
+    ticket = proved(order)
+    assert not rich(order, "offer", ORDER)                       # proof recorded
+    assert link_claim(order, ticket) == {"kind": "link", "destination": CHAT, "order_number": ORDER}
+    assert chat_grant(order) == ("full", True, True, True)
+    assert order.execute("SELECT g.expires_at <= s.expires_at FROM order_access_grant g JOIN ordelo_wa_subscription s "
+                         "ON s.id = g.subscription_id").fetchone()[0]
+    assert link_claim(order, ticket, b"again") is None           # once per proof
+    chat = sha256(b"chat-token").digest()
+    assert rich(order, "start", ORDER, chat) is None             # a chat-issued grant never extends its own proof
+    assert not call(order, "full_grant", ORDER, chat)
+    call(order, "stop", CHAT)
+    assert chat_grant(order)[1] is False                         # STOP expires the chat link
+    assert call(order, "full_grant", ORDER, PAGE)                # the checkout grant keeps working
+
+
+def test_purged_destination_expires_the_chat_link_and_the_proof(order):
+    ticket = proved(order)
+    link_claim(order, ticket)
+    order.execute("UPDATE ordelo_wa_subscription SET stopped_at=now()-interval '31 days'")
+    order.execute("SELECT ordelo_wa_purge()")
+    assert chat_grant(order)[1] is False
+    assert order.execute("SELECT count(*) FROM ordelo_wa_private").fetchone()[0] == 0
+
+
+def test_verify_matches_only_the_challenge_this_grant_started(order):
+    from psycopg.types.json import Jsonb
+    other = sha256(b"other full page").digest()
+    order.execute("INSERT INTO order_access_grant(order_number,kind,secret_hash,expires_at) "
+                  "VALUES (%s,'page_token',%s,now()+interval '1 hour')", (ORDER, other))
+    bind(order)
+    code_sent(order)                                             # started with PAGE
+    assert rich(order, "verify", ORDER, other, sha256(b"123456").digest(), Jsonb(DETAILS)) == {"result": "no_code"}
+    assert rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))["result"] == "verified"
+
+
+def test_a_legacy_summary_leaves_the_proof_offer_open(order):
+    from psycopg.types.json import Jsonb
+    bind(order)
+    order.execute("INSERT INTO ordelo_wa_rich(subscription_id, details) SELECT id, %s FROM ordelo_wa_subscription",
+                  (Jsonb(DETAILS),))
+    assert rich(order, "offer", ORDER)
+
+
+def test_expired_source_grant_blocks_the_link_and_the_code(order):
+    ticket = proved(order)
+    order.execute("UPDATE order_access_grant SET expires_at = now() - interval '1 second' WHERE secret_hash = %s",
+                  (PAGE,))
+    assert link_claim(order, ticket) is None and handover(order, ticket) is None
+
+
+def assign(db, status="assigned"):
+    db.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    db.execute("INSERT INTO delivery_summary(order_number, status) VALUES (%s, 'assigned') "
+               "ON CONFLICT (order_number) DO UPDATE SET status = 'assigned'", (ORDER,))
+    return db.execute("INSERT INTO delivery_dispatch(order_number, rider_id, status) VALUES (%s, 'R9', %s) "
+                      "RETURNING dispatch_id", (ORDER, status)).fetchone()[0]
+
+
+def test_handover_code_proof_before_assignment_then_once_per_dispatch(order):
+    ticket = proved(order)
+    assert handover(order, ticket) is None                       # no rider yet: link only
+    first = assign(order)
+    # offers to other riders are rows of their own, created at the same time and often with a higher id
+    order.execute("INSERT INTO delivery_dispatch(order_number, rider_id, status) VALUES (%s, 'R8', 'unassigned')",
+                  (ORDER,))
+    out = handover(order, ticket)
+    assert out == {"kind": "handover", "destination": CHAT, "order_number": ORDER, "code": "57"}
+    assert handover(order, ticket) is None                       # verify path and assignment wake converge
+    # redispatch: the old dispatch is cancelled before pickup and a new rider is assigned
+    order.execute("UPDATE delivery_summary SET status='unassigned' WHERE order_number=%s", (ORDER,))
+    order.execute("UPDATE delivery_dispatch SET status='declined' WHERE dispatch_id=%s", (first,))
+    assert handover(order, ticket) is None                       # stale assignment
+    assign(order)
+    assert handover(order, ticket)["code"] == "57"
+    order.execute("UPDATE delivery_summary SET status='completed' WHERE order_number=%s", (ORDER,))
+    assert handover(order, ticket) is None
+    assert "57" not in str(order.execute("SELECT row_to_json(p) FROM ordelo_wa_private p").fetchone()[0])
+
+
+def test_handover_code_after_assignment_via_the_progress_ticket(order):
+    bind(order)
+    assign(order, "pickedup")
+    delivery = order.execute("INSERT INTO ordelo_wa_delivery(subscription_id, progress, outcome) "
+                             "SELECT id, '{}', 'accepted' FROM ordelo_wa_subscription RETURNING id").fetchone()[0]
+    assert handover(order, delivery) is None                     # no proof yet: ordinary progress only
+    from psycopg.types.json import Jsonb
+    ticket = code_sent(order)
+    rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))
+    assert handover(order, delivery)["code"] == "57"
+    assert handover(order, ticket) is None
+
+
+def test_no_handover_code_for_collection_or_after_stop(order):
+    ticket = proved(order)
+    assign(order)
+    call(order, "stop", CHAT)
+    assert handover(order, ticket) is None
+    order.execute("UPDATE ordelo_wa_subscription SET stopped_at = NULL")
+    order.execute("UPDATE food_order SET action='takeaway' WHERE order_number=%s", (ORDER,))
+    assert handover(order, ticket) is None
+
+
+@pytest.mark.parametrize("role,allowed", [("anon", False), ("authenticated", False), ("service_role", True)])
+def test_private_claims_are_service_role_only(order, role, allowed):
+    import psycopg
+    order.execute(f"SET ROLE {role}")
+    try:
+        for sql in ("SELECT ordelo_wa_handover_claim(gen_random_uuid())",
+                    "SELECT ordelo_wa_private_link_claim(gen_random_uuid(), repeat('a', 64))"):
+            if allowed:
+                assert order.execute(sql).fetchone()[0] is None
+            else:
+                with pytest.raises(psycopg.errors.InsufficientPrivilege), order.transaction():
+                    order.execute(sql)
+    finally:
+        order.execute("RESET ROLE")

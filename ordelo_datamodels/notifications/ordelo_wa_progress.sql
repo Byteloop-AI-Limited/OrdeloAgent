@@ -11,6 +11,11 @@
 --               table  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.
 --               table  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).
 --               table  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.
+--               table  ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover
+--                                              code (source grant, link sent, dispatch whose code was released).
+--               alter  ordelo_wa_rich_check.page_grant_id (the full grant that started the check).
+--               alter  order_access_grant.source_grant_id, subscription_id (lineage of a chat-issued full grant).
+--               trig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants.
 --               alter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).
 --               alter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).
 --               fn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).
@@ -22,11 +27,15 @@
 --               fn     ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries.
 --               fn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.
 --               fn     ordelo_wa_finish(uuid, boolean) -> void
---               fn     ordelo_wa_rich_offer(text) -> boolean           S3: a linked chat without details yet.
---               fn     ordelo_wa_rich_start(text, bytea) -> uuid       S3 backend: a code check (full page grant), the wake ticket.
+--               fn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.
+--               fn     ordelo_wa_rich_start(text, bytea) -> uuid       backend: a code check bound to the starting full grant.
 --               fn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.
---               fn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  S3 backend: the typed code + details snapshot.
---               fn     ordelo_wa_full_grant(text, bytea) -> boolean    internal.
+--               fn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.
+--               fn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.
+--               fn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.
+--               fn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).
+--               fn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.
+--               fn     ordelo_wa_expire_chat_grants() -> trigger       internal.
 --               fn     ordelo_wa_purge() -> jsonb                       retention, daily.
 -- REQUIRES      ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,
 --                 takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron.
@@ -45,6 +54,9 @@
 --               delivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.
 --               rich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked
 --                 (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).
+--               private proof: verified -> link sent (once) -> handover code sent per current dispatch (assigned or picked
+--                 up, summary 'assigned', delivery only); deleted with the chat number. Chat-issued grant: expires at the
+--                 earlier of the source grant and the binding, or at once on STOP, replacement or purge.
 -- CALLED BY     OrdeloAgent utils_common/ordelo_wa/progress.py: available() -> ordelo_wa_progress_enabled;
 --                 invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_progress
 --                 (from watomation/routers/sweep_hooks.py customer_outbox_sweep).
@@ -52,13 +64,17 @@
 --                 ordelo_wa_redeem_invitation, ordelo_wa_status; Progress.deliver() -> ordelo_wa_claim, ordelo_wa_finish.
 --               S3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->
 --                 ordelo_wa_rich_start, details_verify() -> ordelo_wa_rich_verify; restaurant-agents progress.py
---                 Progress.details(ticket) -> ordelo_wa_rich_claim (POST /details-wake).
+--                 Progress.details(ticket) -> ordelo_wa_rich_claim (POST /details-wake), then
+--                 ordelo_wa_private_link_claim and ordelo_wa_handover_claim; Progress.deliver(ticket) ->
+--                 ordelo_wa_handover_claim after each progress send (the rider-assigned wake).
+--               utils_common/web_ordering/order_access.py verify() reads source_grant_id (chat_issued).
 --               ordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.
 -- PYTHON MODEL  none
 -- SECURITY      RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and
 --                 destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.
 --                 ordelo_wa_purge: no role but the owner (pg_cron). The random delivery ticket is an operation-specific claim.
 -- TESTS         tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,
+--                 private link and handover code,
 --                 no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)
 --               tests/watomation/routers/test_sweep_hooks.py (both queues isolated)
 -- GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.
@@ -147,13 +163,36 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_rich (
     unlocked_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Private order access (owner, ADR-0027): a check is bound to the full page grant that started it; a verified check
+-- records explicit proof for the full order-page link and the delivery handover code (ordelo_wa_private). Chat-issued
+-- page grants carry their lineage (source grant, subscription) and expire with the binding (trigger below).
+ALTER TABLE public.ordelo_wa_rich_check ADD COLUMN IF NOT EXISTS page_grant_id bigint
+    REFERENCES public.order_access_grant (id) ON DELETE CASCADE;
+ALTER TABLE public.order_access_grant ADD COLUMN IF NOT EXISTS source_grant_id bigint
+    REFERENCES public.order_access_grant (id) ON DELETE CASCADE;
+ALTER TABLE public.order_access_grant ADD COLUMN IF NOT EXISTS subscription_id uuid
+    REFERENCES public.ordelo_wa_subscription (id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS order_access_grant_subscription
+    ON public.order_access_grant (subscription_id) WHERE subscription_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS public.ordelo_wa_private (
+    subscription_id uuid PRIMARY KEY REFERENCES public.ordelo_wa_subscription ON DELETE CASCADE,
+    ticket uuid NOT NULL UNIQUE,      -- the verified check's wake ticket (checks are purged after a day; no FK)
+    page_grant_id bigint NOT NULL REFERENCES public.order_access_grant (id) ON DELETE CASCADE,
+    proved_at timestamptz NOT NULL DEFAULT now(),
+    link_sent_at timestamptz,
+    code_dispatch_id bigint,          -- the dispatch whose handover code was released; never the code itself
+    code_sent_at timestamptz
+);
+
 ALTER TABLE public.ordelo_wa_invitation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordelo_wa_subscription ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordelo_wa_delivery ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordelo_wa_rich_check ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordelo_wa_rich ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ordelo_wa_private ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ordelo_wa_invitation, public.ordelo_wa_subscription, public.ordelo_wa_delivery,
-    public.ordelo_wa_rich_check, public.ordelo_wa_rich FROM PUBLIC, anon, authenticated, service_role;
+    public.ordelo_wa_rich_check, public.ordelo_wa_rich, public.ordelo_wa_private
+    FROM PUBLIC, anon, authenticated, service_role;
 
 -- No control switch (owner, 7 Dec 2026): progress is offered on every web order, Ordelo-credited (?via=wa) or
 -- ordinary (S5), from the moment the code is deployed. Restaurant WhatsApp orders keep their own channel.
@@ -198,11 +237,8 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_issue_invitation(
     p_order_number text, p_page_hash bytea, p_invite_hash bytea
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-    IF NOT ordelo_wa_progress_enabled(p_order_number) OR NOT EXISTS (
-        SELECT 1 FROM order_access_grant WHERE order_number = p_order_number
-          AND kind = 'page_token' AND detail_level = 'full'
-          AND secret_hash = p_page_hash AND expires_at > now()
-    ) THEN RETURN false; END IF;
+    IF NOT ordelo_wa_progress_enabled(p_order_number) OR NOT ordelo_wa_full_grant(p_order_number, p_page_hash)
+    THEN RETURN false; END IF;
 
     PERFORM 1 FROM ordelo_wa_order WHERE order_number = p_order_number FOR UPDATE;
     IF EXISTS (
@@ -339,36 +375,48 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
         WHERE id = p_ticket AND outcome = 'attempted';
 $$;
 
--- S3: whether the order page should offer "Show order details in WhatsApp" (a linked chat without details yet).
+-- The order page's full grant for this order, issued at checkout (internal). A chat-issued grant (source_grant_id set)
+-- never counts: it cannot start a chat check or an invitation, so it never extends its own proof or lifetime.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_full_grant_id(p_order_number text, p_page_hash bytea)
+RETURNS bigint LANGUAGE sql STABLE SET search_path = public AS $$
+    SELECT id FROM order_access_grant WHERE order_number = p_order_number
+        AND kind = 'page_token' AND detail_level = 'full' AND secret_hash = p_page_hash AND expires_at > now()
+        AND source_grant_id IS NULL;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ordelo_wa_full_grant(p_order_number text, p_page_hash bytea)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = public AS $$
+    SELECT ordelo_wa_full_grant_id(p_order_number, p_page_hash) IS NOT NULL;
+$$;
+
+-- Whether the order page offers the chat check: a live binding without private-access proof yet. A legacy summary
+-- (ordelo_wa_rich) alone does not count, so it leaves the offer available. No order-state rule: a terminal order with
+-- a live binding can still receive its full link (the handover code has its own rule).
 CREATE OR REPLACE FUNCTION public.ordelo_wa_rich_offer(p_order_number text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     SELECT ordelo_wa_progress_enabled(p_order_number) AND EXISTS (
         SELECT 1 FROM ordelo_wa_subscription s
         WHERE s.order_number = p_order_number AND s.stopped_at IS NULL AND s.expires_at > now()
-          AND NOT EXISTS (SELECT 1 FROM ordelo_wa_rich r WHERE r.subscription_id = s.id));
+          AND s.destination IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM ordelo_wa_private p WHERE p.subscription_id = s.id));
 $$;
 
--- The order page's full grant for this order (internal; same rule as issue_invitation).
-CREATE OR REPLACE FUNCTION public.ordelo_wa_full_grant(p_order_number text, p_page_hash bytea)
-RETURNS boolean LANGUAGE sql STABLE SET search_path = public AS $$
-    SELECT EXISTS (SELECT 1 FROM order_access_grant WHERE order_number = p_order_number
-        AND kind = 'page_token' AND detail_level = 'full' AND secret_hash = p_page_hash AND expires_at > now());
-$$;
-
--- Backend: a new code check for the linked chat. Returns the ticket the peer is woken with, or NULL.
+-- Backend: a new code check for the linked chat, bound to the starting full grant. Returns the wake ticket, or NULL.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_rich_start(p_order_number text, p_page_hash bytea)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     sub uuid;
+    grant_id bigint;
     ticket uuid;
 BEGIN
-    IF NOT ordelo_wa_rich_offer(p_order_number) OR NOT ordelo_wa_full_grant(p_order_number, p_page_hash)
-    THEN RETURN NULL; END IF;
+    grant_id := ordelo_wa_full_grant_id(p_order_number, p_page_hash);
+    IF grant_id IS NULL OR NOT ordelo_wa_rich_offer(p_order_number) THEN RETURN NULL; END IF;
     SELECT id INTO sub FROM ordelo_wa_subscription
         WHERE order_number = p_order_number AND stopped_at IS NULL FOR UPDATE;
     IF (SELECT count(*) FROM ordelo_wa_rich_check WHERE subscription_id = sub
         AND created_at > now() - interval '24 hours') >= 5 THEN RETURN NULL; END IF;
-    INSERT INTO ordelo_wa_rich_check(subscription_id, expires_at) VALUES (sub, now() + interval '10 minutes')
+    INSERT INTO ordelo_wa_rich_check(subscription_id, expires_at, page_grant_id)
+        VALUES (sub, now() + interval '10 minutes', grant_id)
         RETURNING ordelo_wa_rich_check.ticket INTO ticket;
     RETURN ticket;
 END;
@@ -395,25 +443,33 @@ BEGIN
     END IF;
     IF k.claimed_at IS NOT NULL OR k.expires_at <= now()
        OR p_code_hash IS NULL OR p_code_hash !~ '^[a-f0-9]{64}$' THEN RETURN NULL; END IF;
+    -- the starting grant must still be valid when the code goes out
+    IF k.page_grant_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM order_access_grant WHERE id = k.page_grant_id AND expires_at > now()) THEN RETURN NULL; END IF;
     UPDATE ordelo_wa_rich_check SET code_hash = decode(p_code_hash, 'hex'), claimed_at = now(),
         expires_at = now() + interval '10 minutes' WHERE ticket = p_ticket;
     RETURN jsonb_build_object('kind', 'code', 'destination', s.destination, 'order_number', s.order_number);
 END;
 $$;
 
--- Backend: the code typed on the order page. On a match, stores the backend's details snapshot for the chat.
+-- Backend: the code typed on the order page, checked against the challenge that this same full grant started.
+-- On a match, in one transaction: the check is consumed, the details snapshot stored (summary), and explicit proof
+-- for the full order-page link and the handover code recorded (ordelo_wa_private).
 CREATE OR REPLACE FUNCTION public.ordelo_wa_rich_verify(p_order_number text, p_page_hash bytea, p_code_hash bytea,
     p_details jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     k ordelo_wa_rich_check%ROWTYPE;
+    grant_id bigint;
 BEGIN
-    IF NOT ordelo_wa_progress_enabled(p_order_number) OR NOT ordelo_wa_full_grant(p_order_number, p_page_hash)
+    grant_id := ordelo_wa_full_grant_id(p_order_number, p_page_hash);
+    IF NOT ordelo_wa_progress_enabled(p_order_number) OR grant_id IS NULL
        OR p_details IS NULL OR jsonb_typeof(p_details) <> 'object' OR pg_column_size(p_details) > 4000
     THEN RETURN jsonb_build_object('result', 'unavailable'); END IF;
     SELECT k2.* INTO k FROM ordelo_wa_rich_check k2 JOIN ordelo_wa_subscription s ON s.id = k2.subscription_id
         WHERE s.order_number = p_order_number AND s.stopped_at IS NULL AND s.expires_at > now()
-          AND k2.claimed_at IS NOT NULL AND k2.verified_at IS NULL
+          AND s.destination IS NOT NULL
+          AND k2.page_grant_id = grant_id AND k2.claimed_at IS NOT NULL AND k2.verified_at IS NULL
         ORDER BY k2.claimed_at DESC LIMIT 1 FOR UPDATE OF k2;
     IF NOT FOUND THEN RETURN jsonb_build_object('result', 'no_code'); END IF;
     IF k.expires_at <= now() THEN RETURN jsonb_build_object('result', 'expired'); END IF;
@@ -425,9 +481,98 @@ BEGIN
     UPDATE ordelo_wa_rich_check SET verified_at = now() WHERE ticket = k.ticket;
     INSERT INTO ordelo_wa_rich(subscription_id, details) VALUES (k.subscription_id, p_details)
         ON CONFLICT (subscription_id) DO UPDATE SET details = EXCLUDED.details, unlocked_at = now();
+    INSERT INTO ordelo_wa_private(subscription_id, ticket, page_grant_id) VALUES (k.subscription_id, k.ticket, grant_id)
+        ON CONFLICT (subscription_id) DO NOTHING;
     RETURN jsonb_build_object('result', 'verified', 'ticket', k.ticket);
 END;
 $$;
+
+-- Peer, after a verified check (same wake ticket): mint the chat-issued full page grant from the hash of a token the
+-- peer generated, once. The raw token never reaches the database or the backend. Expiry: the earlier of the source
+-- grant and the binding; the binding trigger below expires it on STOP, replacement or purge.
+-- Returns {kind:'link', destination, order_number} or NULL.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_private_link_claim(p_ticket uuid, p_token_hash text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    p ordelo_wa_private%ROWTYPE;
+    s ordelo_wa_subscription%ROWTYPE;
+    g order_access_grant%ROWTYPE;
+BEGIN
+    IF p_ticket IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$' THEN RETURN NULL; END IF;
+    SELECT * INTO p FROM ordelo_wa_private WHERE ticket = p_ticket FOR UPDATE;
+    IF NOT FOUND OR p.link_sent_at IS NOT NULL THEN RETURN NULL; END IF;
+    SELECT * INTO s FROM ordelo_wa_subscription WHERE id = p.subscription_id;
+    IF s.stopped_at IS NOT NULL OR s.expires_at <= now() OR s.destination IS NULL
+       OR NOT ordelo_wa_progress_enabled(s.order_number) THEN RETURN NULL; END IF;
+    SELECT * INTO g FROM order_access_grant WHERE id = p.page_grant_id AND expires_at > now()
+        AND source_grant_id IS NULL AND order_number = s.order_number;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    INSERT INTO order_access_grant(order_number, kind, secret_hash, detail_level, expires_at, source_grant_id,
+                                   subscription_id)
+        VALUES (s.order_number, 'page_token', decode(p_token_hash, 'hex'), 'full', least(g.expires_at, s.expires_at),
+                g.id, s.id);
+    UPDATE ordelo_wa_private SET link_sent_at = now() WHERE subscription_id = p.subscription_id;
+    RETURN jsonb_build_object('kind', 'link', 'destination', s.destination, 'order_number', s.order_number);
+END;
+$$;
+
+-- Peer: release the delivery handover code for the CURRENT dispatch, at most once per dispatch. Reached from the
+-- details wake (proof ticket) and after an order-progress send (delivery ticket); both converge on the proof row lock.
+-- Eligible only with live proof (binding active, source grant valid), a delivery order whose summary is 'assigned'
+-- and an assigned or picked-up dispatch (the latest such). The code is read here and never stored.
+-- Returns {kind:'handover', destination, order_number, code} or NULL.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_handover_claim(p_ticket uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    p ordelo_wa_private%ROWTYPE;
+    s ordelo_wa_subscription%ROWTYPE;
+    d record;
+    code integer;
+BEGIN
+    IF p_ticket IS NULL THEN RETURN NULL; END IF;
+    SELECT pr.* INTO p FROM ordelo_wa_private pr
+        WHERE pr.ticket = p_ticket
+           OR pr.subscription_id = (SELECT dl.subscription_id FROM ordelo_wa_delivery dl
+                                    WHERE dl.id = p_ticket AND dl.outcome IN ('attempted', 'accepted', 'unconfirmed'))
+        FOR UPDATE OF pr;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    SELECT * INTO s FROM ordelo_wa_subscription WHERE id = p.subscription_id;
+    IF s.stopped_at IS NOT NULL OR s.expires_at <= now() OR s.destination IS NULL
+       OR NOT ordelo_wa_progress_enabled(s.order_number) THEN RETURN NULL; END IF;
+    IF NOT EXISTS (SELECT 1 FROM order_access_grant WHERE id = p.page_grant_id AND expires_at > now()) THEN
+        RETURN NULL;
+    END IF;
+    -- Each rider offer is its own row: the current assignment is the latest assigned or picked-up one. A redispatch
+    -- reopens the summary (status 'unassigned'), so the summary check below rejects a stale assignment.
+    SELECT dd.dispatch_id, dd.status INTO d FROM delivery_dispatch dd
+        WHERE dd.order_number = s.order_number AND dd.status IN ('assigned', 'pickedup')
+        ORDER BY dd.dispatch_id DESC LIMIT 1;
+    IF NOT FOUND OR p.code_dispatch_id IS NOT DISTINCT FROM d.dispatch_id THEN RETURN NULL; END IF;
+    SELECT ds.cust_confirmation_code INTO code FROM delivery_summary ds JOIN food_order f USING (order_number)
+        WHERE ds.order_number = s.order_number AND ds.status = 'assigned' AND f.action = 'delivery';
+    IF code IS NULL THEN RETURN NULL; END IF;
+    UPDATE ordelo_wa_private SET code_dispatch_id = d.dispatch_id, code_sent_at = now()
+        WHERE subscription_id = p.subscription_id;
+    RETURN jsonb_build_object('kind', 'handover', 'destination', s.destination, 'order_number', s.order_number,
+        'code', code::text);
+END;
+$$;
+
+-- A chat-issued page grant lives only as long as its binding: STOP, replacement (the old binding is stopped first)
+-- and the retention purge (destination cleared) all expire it, whichever code path writes the subscription.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_expire_chat_grants()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+    UPDATE order_access_grant SET expires_at = now()
+        WHERE subscription_id = NEW.id AND expires_at > now();
+    RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS ordelo_wa_subscription_expire_chat_grants ON public.ordelo_wa_subscription;
+CREATE TRIGGER ordelo_wa_subscription_expire_chat_grants
+    AFTER UPDATE OF stopped_at, destination ON public.ordelo_wa_subscription
+    FOR EACH ROW WHEN (NEW.stopped_at IS NOT NULL OR NEW.destination IS NULL)
+    EXECUTE FUNCTION public.ordelo_wa_expire_chat_grants();
 
 -- Retention (owner decision 7 December 2026). Daily; safe to re-run; touches only rows past their cutoff.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_purge()
@@ -449,6 +594,8 @@ BEGIN
     -- S3: details go with the chat number; checks after a day.
     DELETE FROM ordelo_wa_rich r USING ordelo_wa_subscription s WHERE s.id = r.subscription_id AND s.destination IS NULL;
     GET DIAGNOSTICS n_rich = ROW_COUNT;
+    DELETE FROM ordelo_wa_private p USING ordelo_wa_subscription s
+        WHERE s.id = p.subscription_id AND s.destination IS NULL;
     DELETE FROM ordelo_wa_rich_check WHERE created_at < now() - interval '1 day';
     RETURN jsonb_build_object('destinations_cleared', n_destination,
         'invitations_deleted', n_invitation, 'deliveries_deleted', n_delivery, 'details_deleted', n_rich);
@@ -458,7 +605,12 @@ $$;
 REVOKE ALL ON FUNCTION public.ordelo_wa_purge() FROM PUBLIC, anon, authenticated, service_role;
 SELECT cron.schedule('job_ordelo_wa_purge', '40 3 * * *', 'SELECT public.ordelo_wa_purge()');
 
-REVOKE ALL ON FUNCTION public.ordelo_wa_full_grant(text, bytea) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ordelo_wa_full_grant(text, bytea), public.ordelo_wa_full_grant_id(text, bytea),
+    public.ordelo_wa_expire_chat_grants() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ordelo_wa_private_link_claim(uuid, text), public.ordelo_wa_handover_claim(uuid)
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_private_link_claim(uuid, text), public.ordelo_wa_handover_claim(uuid)
+    TO service_role;
 REVOKE ALL ON FUNCTION public.ordelo_wa_rich_offer(text), public.ordelo_wa_rich_start(text, bytea),
     public.ordelo_wa_rich_claim(uuid, text), public.ordelo_wa_rich_verify(text, bytea, bytea, jsonb)
     FROM PUBLIC, anon, authenticated;
