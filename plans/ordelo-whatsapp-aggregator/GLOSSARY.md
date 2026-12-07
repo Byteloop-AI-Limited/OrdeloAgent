@@ -1,13 +1,13 @@
 # Ordelo chat ordering and updates
 
-Business terms for this plan, read alongside the [canonical OrdeloAgent glossary](../../GLOSSARY.md). The [latest owner answers, 5 December 2026](decisions.md#latest-owner-answers--5-december-2026) take precedence over earlier identity, invitation and restaurant-sale attribution wording; the [accepted unchanged-payment boundary and scheduled F1 review](finance-review.md#accepted-boundary-and-schedule) distinguish reporting credit from proceeds; the final single-Send J4 decision supersedes extra-proof proposals in the [unsigned-entry comparison](unsigned-entry.md).
+Business terms for this plan, read alongside the [canonical OrdeloAgent glossary](../../GLOSSARY.md). The [6 December 2026 plain-link decision](decisions.md#owner-decision--6-december-2026-plain-shopping-link-no-entry-code) (no entry proof; anyone opening the shopping link starts a fresh order) and the [latest owner answers, 5 December 2026](decisions.md#latest-owner-answers--5-december-2026) take precedence over earlier identity, invitation and restaurant-sale attribution wording; the [accepted unchanged-payment boundary and scheduled F1 review](finance-review.md#accepted-boundary-and-schedule) distinguish reporting credit from proceeds; the final single-Send J4 decision supersedes extra-proof proposals in the [unsigned-entry comparison](unsigned-entry.md).
 
 **Shopping link**:
-A link from Ordelo chat to the existing storefront to choose food and place an order. Sharing it does not give someone the originating person's chat association or saved location.
+A plain link from Ordelo chat to the existing storefront town page, marked as a WhatsApp entry, to choose food and place a fresh order. It carries no identity, so anyone opening it, including someone it was forwarded to, starts their own order; it gives no chat association, saved details or access to existing orders.
 _Avoid_: order-update invitation, private order-page link
 
 **Verified originating chat**:
-The Ordelo conversation from which a particular order began, with destination control independently proved and that order association authorized. It receives updates exclusively from Ordelo WhatsApp, with direct-restaurant-style rich detail where authorized; the order is credited exclusively to Ordelo in accounting/reporting.
+The Ordelo conversation an order has been linked to for updates (since 6 December, by a linking step after checkout, not by the shopping link), with that order association authorized. It receives updates exclusively from Ordelo WhatsApp, with direct-restaurant-style rich detail where authorized; the order is credited exclusively to Ordelo in accounting/reporting.
 _Avoid_: any chat holding a link, invited update recipient
 
 **Shareable order-update invitation**:

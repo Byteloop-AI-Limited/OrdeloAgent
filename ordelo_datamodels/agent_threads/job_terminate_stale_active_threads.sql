@@ -2,7 +2,7 @@
 -- ordelo_datamodels/agent_threads/job_terminate_stale_active_threads.sql
 -- Every minute: per restaurant, find idle agent threads and ask restaurant-agents to terminate them.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion in the _new selector added 2026-12-06 (S1), not yet applied.
 -- OBJECTS       fn     job_terminate_stale_active_threads_new() -> jsonb
 --                   Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.
 --               fn     job_terminate_stale_active_threads() -> boolean
@@ -34,6 +34,8 @@
 -- GOTCHAS       Two versions are live: job_terminate_stale_active_threads() (old, OrdeloAgent /thread-hooks, cron INACTIVE) and
 --                 job_terminate_stale_active_threads_new() (active). Only the new one is used.
 --               The index from migrations/add_stale_thread_dispatch_index.sql was never created (docs/to-do.md).
+--               ORDELO_WA peer threads are excluded explicitly (2026-12-06, S1, not yet applied to live), although the four-character
+--                 restaurant_master join already drops them: the peer app is not a restaurant and owns its own expiry.
 -- SEE ALSO      agent_threads/job_close_thread.sql
 --               restaurant-agents thread_hooks.py
 -- =============================================================================================
@@ -96,6 +98,8 @@ BEGIN
             t.is_active IS TRUE
             AND t.last_access_dtts IS NOT NULL
             AND t.last_access_dtts < (CURRENT_TIMESTAMP - make_interval(mins => rm.rest_stale_active_threads_minutes))
+            AND t.agent IS DISTINCT FROM 'ORDELO_WA'
+            AND upper(split_part(t.thread_id, '-', 1)) <> 'ORDELO_WA'
 ),
 with_checkpoint AS (
     SELECT

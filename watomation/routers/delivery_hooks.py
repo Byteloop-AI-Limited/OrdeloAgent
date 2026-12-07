@@ -83,6 +83,7 @@ Called by database (SQL triggers / pg_cron jobs POST to these routes):
 """
 
 from utils_common.order_management.customer_keys import is_web_customer_key
+from utils_common.ordelo_wa.keys import ORDELO_WA_APP_KEY, is_peer_namespace
 from utils_common.order_management import restaurant_decision
 from utils_common.notify import customer_notifier, restaurant_notifier
 from utils_common.notify.restaurant_notifier import AutoAccepted, AutoDeclined, KitchenReceipt, NoRiderFound, RiderAlert
@@ -958,6 +959,11 @@ async def close_threads(request: Request):
         if payload and isinstance(payload, list):
             for record in payload:
                 if record.get("recipient") is None or record.get("agent") == "WEB":
+                    continue
+                # ORDELO_WA peer threads close in the peer app; the payload has no 'agent',
+                # so fence on the thread id before any phone-wide inactivation or goodbye.
+                if is_peer_namespace(record.get("thread_id")) or record.get("agent") == ORDELO_WA_APP_KEY:
+                    logger.info("close-threads: skipped ORDELO_WA peer thread")
                     continue
                 # A rider DISPATCH thread (R2): close exactly that thread and say goodbye on the job's channel (D44).
                 dispatch_thread = (

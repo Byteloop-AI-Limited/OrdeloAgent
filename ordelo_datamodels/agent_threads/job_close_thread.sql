@@ -2,7 +2,7 @@
 -- ordelo_datamodels/agent_threads/job_close_thread.sql
 -- Find OrdeloAgent threads idle longer than THREAD_INACTIVE_TIME_INTERVAL and ask the app to close them.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion added 2026-12-06 for S1, not yet applied to live.
 -- OBJECTS       fn     job_close_thread() -> boolean
 --                   POST idle active threads to /delivery-hooks/close-threads; returns whether it posted.
 -- REQUIRES      none
@@ -28,6 +28,9 @@
 -- SECURITY      job_close_thread(): executable by PUBLIC (default)
 -- TESTS         none
 -- GOTCHAS       The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).
+--               ORDELO_WA peer threads (agent 'ORDELO_WA', id 'ORDELO_WA-<uuid>') are excluded: the payload has no agent, and
+--                 close_threads() would otherwise inactivate every thread for that phone and send the operations goodbye.
+--                 close_threads() also refuses them (plans/ordelo-whatsapp-aggregator). The peer app owns their expiry.
 -- SEE ALSO      agent_threads/job_terminate_stale_active_threads.sql
 --               agent_threads/rider_threads.sql
 -- =============================================================================================
@@ -92,6 +95,8 @@ BEGIN
             AND is_active = TRUE
             AND recipient IS NOT NULL
             AND agent IS DISTINCT FROM 'WEB'
+            AND agent IS DISTINCT FROM 'ORDELO_WA'
+            AND upper(split_part(thread_id, '-', 1)) <> 'ORDELO_WA'
 )
     SELECT
         json_agg(json_build_object('thread_id', thread_id, 'recipient', recipient, 'last_access_dtts', last_access_dtts, 'is_active', is_active, 'minutes_since_last_access', minutes_since_last_access)) INTO webhook_payload

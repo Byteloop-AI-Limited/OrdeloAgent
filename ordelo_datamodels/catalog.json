@@ -33,7 +33,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "function": "job_terminate_stale_active_threads_new",
    "job": "jobTerminateStaleActiveThreadsNew",
-   "line": 284,
+   "line": 288,
    "schedule": "* * * * *"
   },
   {
@@ -132,8 +132,8 @@
    "file": "dispatch/job_rider_pickup_alerts.sql",
    "function": "job_rider_pickup_alerts",
    "job": "job_rider_pickup_alert",
-   "line": 408,
-   "schedule": "*/5 * * * *"
+   "line": 410,
+   "schedule": "* * * * *"
   },
   {
    "active": true,
@@ -150,7 +150,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "function": "job_terminate_stale_active_threads",
    "job": "job_terminate_stale_active_threads",
-   "line": 272,
+   "line": 276,
    "schedule": "*/3 * * * *"
   },
   {
@@ -365,10 +365,10 @@
     "command": "select job_rider_pickup_alerts();",
     "file": "dispatch/job_rider_pickup_alerts.sql",
     "file_active": true,
-    "file_schedule": "*/5 * * * *",
+    "file_schedule": "* * * * *",
     "function": "job_rider_pickup_alerts",
     "job": "job_rider_pickup_alert",
-    "line": 408,
+    "line": 410,
     "live_active": true,
     "live_schedule": "*/5 * * * *",
     "purpose": "Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something."
@@ -404,7 +404,7 @@
     "file_schedule": "*/3 * * * *",
     "function": "job_terminate_stale_active_threads",
     "job": "job_terminate_stale_active_threads",
-    "line": 272,
+    "line": 276,
     "live_active": false,
     "live_schedule": "*/3 * * * *",
     "purpose": "Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads."
@@ -440,7 +440,7 @@
     "file_schedule": "* * * * *",
     "function": "job_terminate_stale_active_threads_new",
     "job": "jobTerminateStaleActiveThreadsNew",
-    "line": 284,
+    "line": 288,
     "live_active": true,
     "live_schedule": "* * * * *",
     "purpose": "Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report."
@@ -1888,8 +1888,8 @@
    },
    "cron": [],
    "folder": "agent_threads",
-   "header_lines": 33,
-   "lines": 125,
+   "header_lines": 36,
+   "lines": 130,
    "objects": [
     {
      "description": "POST idle active threads to /delivery-hooks/close-threads; returns whether it posted.",
@@ -1919,11 +1919,11 @@
    ],
    "sections": {
     "CALLED BY": "job_close_thread:\n  python    watomation/routers/delivery_hooks.py: close_threads()",
-    "GOTCHAS": "The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).",
+    "GOTCHAS": "The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).\nORDELO_WA peer threads (agent 'ORDELO_WA', id 'ORDELO_WA-<uuid>') are excluded: the payload has no agent, and\n  close_threads() would otherwise inactivate every thread for that phone and send the operations goodbye.\n  close_threads() also refuses them (plans/ordelo-whatsapp-aggregator). The peer app owns their expiry.",
     "HOW IT FITS": "Agent threads (the LangGraph conversation per WhatsApp user and agent):\n  thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are\n  written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:\n    job_close_thread()                       idle OrdeloAgent threads -> POST /delivery-hooks/close-threads\n    job_terminate_stale_active_threads_new() idle restaurant threads  -> POST <REST>_APP_URL/thread-hooks/<rest>/terminate-stale-active-threads\n                                             (restaurant-agents), per restaurant, every minute\n    get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)\n  job_close_thread(): active threads whose last_access_dtts is older than ordelo_config THREAD_INACTIVE_TIME_INTERVAL\n  minutes (default 5) -> POST /delivery-hooks/close-threads. Called from Python (delivery_hooks.py), not by pg_cron.\nRider dispatch threads (ORDELO-dispatch-<id>, since R2 of docs/adr/0012-rider-threads-follow-dispatch-assignments.md) are in the same payload;\n  close_threads() closes exactly that thread (rider_thread_close, agent_threads/rider_threads.sql) whether or not a\n  cancel reason was given, and says goodbye on the job's channel (WhatsApp or Telegram). Other threads close as before.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion added 2026-12-06 for S1, not yet applied to live.",
     "OBJECTS": "fn     job_close_thread() -> boolean\n    POST idle active threads to /delivery-hooks/close-threads; returns whether it posted.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -1961,7 +1961,7 @@
      "file": "agent_threads/job_terminate_stale_active_threads.sql",
      "function": "job_terminate_stale_active_threads",
      "job": "job_terminate_stale_active_threads",
-     "line": 272,
+     "line": 276,
      "schedule": "*/3 * * * *"
     },
     {
@@ -1970,13 +1970,13 @@
      "file": "agent_threads/job_terminate_stale_active_threads.sql",
      "function": "job_terminate_stale_active_threads_new",
      "job": "jobTerminateStaleActiveThreadsNew",
-     "line": 284,
+     "line": 288,
      "schedule": "* * * * *"
     }
    ],
    "folder": "agent_threads",
-   "header_lines": 39,
-   "lines": 490,
+   "header_lines": 41,
+   "lines": 494,
    "objects": [
     {
      "description": "Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.",
@@ -2012,11 +2012,11 @@
    ],
    "sections": {
     "CALLED BY": "job_terminate_stale_active_threads_new:\n  cron      'jobTerminateStaleActiveThreadsNew' * * * * *\njob_terminate_stale_active_threads:\n  cron      'job_terminate_stale_active_threads' */3 * * * * (INACTIVE)",
-    "GOTCHAS": "Two versions are live: job_terminate_stale_active_threads() (old, OrdeloAgent /thread-hooks, cron INACTIVE) and\n  job_terminate_stale_active_threads_new() (active). Only the new one is used.\nThe index from migrations/add_stale_thread_dispatch_index.sql was never created (docs/to-do.md).",
+    "GOTCHAS": "Two versions are live: job_terminate_stale_active_threads() (old, OrdeloAgent /thread-hooks, cron INACTIVE) and\n  job_terminate_stale_active_threads_new() (active). Only the new one is used.\nThe index from migrations/add_stale_thread_dispatch_index.sql was never created (docs/to-do.md).\nORDELO_WA peer threads are excluded explicitly (2026-12-06, S1, not yet applied to live), although the four-character\n  restaurant_master join already drops them: the peer app is not a restaurant and owns its own expiry.",
     "HOW IT FITS": "Agent threads (the LangGraph conversation per WhatsApp user and agent):\n  thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are\n  written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:\n    job_close_thread()                       idle OrdeloAgent threads -> POST /delivery-hooks/close-threads\n    job_terminate_stale_active_threads_new() idle restaurant threads  -> POST <REST>_APP_URL/thread-hooks/<rest>/terminate-stale-active-threads\n                                             (restaurant-agents), per restaurant, every minute\n    get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)\n  job_terminate_stale_active_threads_new(): for each restaurant, active threads idle longer than\n  restaurant_master.rest_stale_active_threads_minutes (no retained checkpoint) are batched and POSTed to the\n  restaurant's <REST>_APP_URL + /thread-hooks/<rest>/terminate-stale-active-threads; returns a jsonb report\n  (counts, HTTP successes/failures, restaurants with no URL).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion in the _new selector added 2026-12-06 (S1), not yet applied.",
     "OBJECTS": "fn     job_terminate_stale_active_threads_new() -> jsonb\n    Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.\nfn     job_terminate_stale_active_threads() -> boolean\n    Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -4997,7 +4997,7 @@
    "called_by": {
     "job_rider_pickup_alerts": [
      {
-      "text": "'job_rider_pickup_alert' */5 * * * *",
+      "text": "'job_rider_pickup_alert' * * * * *",
       "via": "cron"
      },
      {
@@ -5021,13 +5021,13 @@
      "file": "dispatch/job_rider_pickup_alerts.sql",
      "function": "job_rider_pickup_alerts",
      "job": "job_rider_pickup_alert",
-     "line": 408,
-     "schedule": "*/5 * * * *"
+     "line": 410,
+     "schedule": "* * * * *"
     }
    ],
    "folder": "dispatch",
    "header_lines": 38,
-   "lines": 579,
+   "lines": 581,
    "objects": [
     {
      "description": "Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something.",
@@ -5056,12 +5056,12 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "job_rider_pickup_alerts:\n  cron      'job_rider_pickup_alert' */5 * * * *\n  python    ordelo/agents/rider_agent.py: notify_pickup_reminder()\n  python    utils_common/waba_utils/wa_senders.py: notify_ops_rider_alert(), notify_rest_admins_rider_alert()\n  python    watomation/routers/delivery_hooks.py: rider_pickup_alerts_hook()",
-    "GOTCHAS": "The design notes say the sweep runs every 2 minutes and that the interval must be <= the smallest gap between two\n  offsets (the defaults contain 5 and 7). The live schedule is every 5 minutes (*/5), so the 5- and 7-minute checkpoints\n  can collapse into one alert. Tracked in docs/to-do.md.\nCollapse-to-max: when several checkpoints are due at once only the largest fires; the rest become 'superseded'.",
+    "CALLED BY": "job_rider_pickup_alerts:\n  cron      'job_rider_pickup_alert' * * * * *\n  python    ordelo/agents/rider_agent.py: notify_pickup_reminder()\n  python    utils_common/waba_utils/wa_senders.py: notify_ops_rider_alert(), notify_rest_admins_rider_alert()\n  python    watomation/routers/delivery_hooks.py: rider_pickup_alerts_hook()",
+    "GOTCHAS": "Runs every minute so pre-pickup reminders are normally within one minute of their due time.\nConfig edits affect newly seeded buckets only; existing deliveries retain their checkpoint rows.\nCollapse-to-max: when several checkpoints are due at once only the largest fires; the rest become 'superseded'.",
     "HOW IT FITS": "cron 'job_rider_pickup_alert' -> job_rider_pickup_alerts():\n    (a) read the six interval keys (parse_alert_offsets) -> nothing configured: stop\n    (b) SEED     missing rider_pickup_alert rows for live dispatches\n    (c) RESOLVE  what is due now, one winner per (dispatch, audience): the largest due offset\n    (d) POST     {ORDELO_APP_URL}/delivery-hooks/rider-pickup-alerts -> rider agent, overwatch and restaurant admins\n                 (WhatsApp, and Telegram notices through utils_common/notify)\n    (e) MARK     only on 2xx: winner 'sent', overtaken checkpoints 'superseded' (at-least-once; failures retry next tick)\n  Detailed design, buckets, worked example and runbook: the comment block above the config seeds below.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "see dispatch/rider_pickup_alert.sql",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.\n2026-12-06: pickup config values and active one-minute cron verified live; function body unchanged.",
     "OBJECTS": "fn     job_rider_pickup_alerts() -> boolean\n    Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -10635,6 +10635,12 @@
       "via": "python"
      }
     ],
+    "t_rider_invite_pending_link": [
+     {
+      "text": "channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)",
+      "via": "python"
+     }
+    ],
     "t_rider_invite_revoke": [
      {
       "text": "channels/telegram/rider_invites.py: revoke()",
@@ -10644,14 +10650,20 @@
    },
    "cron": [],
    "folder": "telegram",
-   "header_lines": 57,
-   "lines": 320,
+   "header_lines": 64,
+   "lines": 356,
    "objects": [
     {
      "description": "Return the pending personal rider invite, creating a placeholder rider and invite if needed.",
      "kind": "function",
      "name": "t_rider_invite_issue",
      "signature": "t_rider_invite_issue(p_phone text) -> jsonb"
+    },
+    {
+     "description": "Return an existing pending rider invite code for the authenticated WhatsApp sender.",
+     "kind": "function",
+     "name": "t_rider_invite_pending_link",
+     "signature": "t_rider_invite_pending_link(p_phone text) -> jsonb"
     },
     {
      "description": "Revoke the pending personal rider invite for a phone.",
@@ -10703,19 +10715,19 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "t_rider_invite_issue:\n  python    channels/telegram/rider_invites.py: issue() (from scripts/create_rider_invite.py)\nt_rider_invite_revoke:\n  python    channels/telegram/rider_invites.py: revoke()\nt_rider_invite_claim:\n  python    channels/telegram/rider_invites.py: claim() (from channels/telegram/rider/router.py)\nt_rider_invite_alert_take:\n  python    channels/telegram/rider_invites.py: take_alert() (from channels/telegram/rider/invite_alerts.py)\nt_rider_invite_alert_finish:\n  python    channels/telegram/rider_invites.py: finish_alert() (from channels/telegram/rider/invite_alerts.py)",
-    "GOTCHAS": "take/finish never return invite_code. Transport is at least once: an ambiguous send is retried.\nOnly issue returns the code; never log it or select invite_code when inspecting rider rows.\njob_rider_invite_alerts() reads the due index only; it calls none of these functions.",
-    "HOW IT FITS": "scripts/create_rider_invite.py -> t_rider_invite_issue -> https://t.me/ByteloopRidersBot?start=ri_...\n/start ri_... -> t_rider_invite_claim (links rider_master and queues the alert in one transaction:\n  t_invites.rider_alert_next_at = now) -> pg_cron job_rider_invite_alerts (telegram/job_rider_invite_alerts.sql)\n  -> /rider-hooks/invite-alerts -> invite_alerts.sweep_pending() -> t_rider_invite_alert_take (lease, +2 min)\n  -> WhatsApp overwatch -> t_rider_invite_alert_finish (accepted | retry +1 min | ambiguous +1 min)\nIssue, revoke and claim share the per-phone advisory lock 81071 with contact linking.",
+    "CALLED BY": "t_rider_invite_issue:\n  python    channels/telegram/rider_invites.py: issue() (from scripts/create_rider_invite.py)\nt_rider_invite_pending_link:\n  python    channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)\nt_rider_invite_revoke:\n  python    channels/telegram/rider_invites.py: revoke()\nt_rider_invite_claim:\n  python    channels/telegram/rider_invites.py: claim() (from channels/telegram/rider/router.py)\nt_rider_invite_alert_take:\n  python    channels/telegram/rider_invites.py: take_alert() (from channels/telegram/rider/invite_alerts.py)\nt_rider_invite_alert_finish:\n  python    channels/telegram/rider_invites.py: finish_alert() (from channels/telegram/rider/invite_alerts.py)",
+    "GOTCHAS": "take/finish never return invite_code. Transport is at least once: an ambiguous send is retried.\nIssue and pending_link return the code; never log it or select invite_code when inspecting rider rows.\njob_rider_invite_alerts() reads the due index only; it calls none of these functions.",
+    "HOW IT FITS": "scripts/create_rider_invite.py -> t_rider_invite_issue -> https://t.me/ByteloopRidersBot?start=ri_...\n/start ri_... -> t_rider_invite_claim (links rider_master and queues the alert in one transaction:\n  t_invites.rider_alert_next_at = now) -> pg_cron job_rider_invite_alerts (telegram/job_rider_invite_alerts.sql)\n  -> /rider-hooks/invite-alerts -> invite_alerts.sweep_pending() -> t_rider_invite_alert_take (lease, +2 min)\n  -> WhatsApp overwatch -> t_rider_invite_alert_finish (accepted | retry +1 min | ambiguous +1 min)\nIssue, revoke and claim share the per-phone advisory lock 81071 with contact linking.\nWhatsApp simulation tap -> rider_invites.get_pending_link() -> read the pending invite for the sender.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE only. No BEGIN/COMMIT.\nApply the REQUIRES files (on live: migrations/telegram_rider_invites.sql) first.",
-    "LIFECYCLE": "invite: pending -> claimed | revoked.   alert: pending -> sending -> accepted | retry | ambiguous (-> sending ...)\nRESULT VOCABULARY (jsonb {result, ...})\n  issue:  ok (+ code) | bad_phone          revoke: ok | bad_phone | no_pending\n  claim:  ok | replay | unavailable | tuid_taken\n  take:   ok (+ update_id, phone_tail, tuid, username, previous_tuid, previous_username, accepted) | empty\n  finish: ok | stale | invalid",
-    "LIVE CHECK": "pending owner rollout of migrations/telegram_rider_invites.sql (the body below is copied from it byte for byte).",
-    "OBJECTS": "fn     t_rider_invite_issue(p_phone text) -> jsonb\n    Return the pending personal rider invite, creating a placeholder rider and invite if needed.\nfn     t_rider_invite_revoke(p_phone text) -> jsonb\n    Revoke the pending personal rider invite for a phone.\nfn     t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb\n    Claim a personal link and record one durable ops alert.\nfn     t_rider_invite_alert_take(p_lease uuid) -> jsonb\n    Lease the next due rider invite alert without returning the bearer code.\nfn     t_rider_invite_alert_finish(p_update_id bigint, p_lease uuid, p_result text, p_accepted text[]) -> jsonb\n    Record acceptance, retry or ambiguity for the current alert lease.",
-    "PYTHON MODEL": "channels/telegram/rider_invites.py (RiderInviteClaim, RiderInviteAlert outcome dataclasses)",
+    "LIFECYCLE": "invite: pending -> claimed | revoked.   alert: pending -> sending -> accepted | retry | ambiguous (-> sending ...)\nRESULT VOCABULARY (jsonb {result, ...})\n  issue:  ok (+ code) | bad_phone          revoke: ok | bad_phone | no_pending\n  pending_link: ok (+ code) | bad_phone | no_pending\n  claim:  ok | replay | unavailable | tuid_taken\n  take:   ok (+ update_id, phone_tail, tuid, username, previous_tuid, previous_username, accepted) | empty\n  finish: ok | stale | invalid",
+    "LIVE CHECK": "apply the pending-link function and grant before exercising the WhatsApp simulation callback.",
+    "OBJECTS": "fn     t_rider_invite_issue(p_phone text) -> jsonb\n    Return the pending personal rider invite, creating a placeholder rider and invite if needed.\nfn     t_rider_invite_pending_link(p_phone text) -> jsonb\n    Return an existing pending rider invite code for the authenticated WhatsApp sender.\nfn     t_rider_invite_revoke(p_phone text) -> jsonb\n    Revoke the pending personal rider invite for a phone.\nfn     t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb\n    Claim a personal link and record one durable ops alert.\nfn     t_rider_invite_alert_take(p_lease uuid) -> jsonb\n    Lease the next due rider invite alert without returning the bearer code.\nfn     t_rider_invite_alert_finish(p_update_id bigint, p_lease uuid, p_result text, p_accepted text[]) -> jsonb\n    Record acceptance, retry or ambiguity for the current alert lease.",
+    "PYTHON MODEL": "channels/telegram/rider_invites.py (PendingRiderInvite, RiderInviteClaim, RiderInviteAlert)",
     "REQUIRES": "telegram/t_invites.sql (rider columns, scope CHECKs and indexes)\ncore/rider_master.sql (invite_profile_update_id)\ntelegram/t_rider_onboarding.sql (t_rider_phone_digits)\nextension pgcrypto (gen_random_bytes)",
     "SECURITY": "RLS on t_invites; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
     "SEE ALSO": "telegram/t_invites.sql\ntelegram/job_rider_invite_alerts.sql\ntelegram/t_rider_onboarding.sql (t_rider_set_invite_profile)\nplans/telegram-rider-invites.md\ndocs/adr/0019-scheduled-work-is-owned-by-pg-cron.md",
     "SIDE EFFECTS": "none when applied (functions only). issue inserts a placeholder rider_master row ('TBD', inactive) if needed.",
-    "TESTS": "tests/sql/test_rider_invites_sql.py\ntests/channels/telegram/test_rider_invite_alerts.py"
+    "TESTS": "tests/sql/test_rider_invites_sql.py\ntests/channels/telegram/test_rider_invite_alerts.py\ntests/watomation/test_on_callback_wa_handler.py (WhatsApp simulation reply)"
    },
    "see_also": [
     "telegram/t_invites.sql",
@@ -10726,9 +10738,10 @@
    ],
    "tests": [
     "tests/sql/test_rider_invites_sql.py",
-    "tests/channels/telegram/test_rider_invite_alerts.py"
+    "tests/channels/telegram/test_rider_invite_alerts.py",
+    "tests/watomation/test_on_callback_wa_handler.py (WhatsApp simulation reply)"
    ],
-   "title": "Personal rider invites: issue, revoke and claim one-time rider bot links, and the durable claim alert queue (take / finish)."
+   "title": "Personal rider invites: issue, read pending, revoke and claim one-time links, and manage the durable claim alert queue."
   },
   {
    "called_by": {
@@ -12692,7 +12705,7 @@
    "file": "agent_threads/job_close_thread.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 41,
+   "line": 44,
    "role": "definition",
    "signature": "job_close_thread() -> boolean"
   },
@@ -12833,7 +12846,7 @@
   "job_rider_pickup_alerts": {
    "called_by": [
     {
-     "text": "'job_rider_pickup_alert' */5 * * * *",
+     "text": "'job_rider_pickup_alert' * * * * *",
      "via": "cron"
     },
     {
@@ -12853,7 +12866,7 @@
    "file": "dispatch/job_rider_pickup_alerts.sql",
    "folder": "dispatch",
    "kind": "function",
-   "line": 162,
+   "line": 164,
    "role": "definition",
    "signature": "job_rider_pickup_alerts() -> boolean"
   },
@@ -12906,7 +12919,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 238,
+   "line": 242,
    "role": "definition",
    "signature": "job_terminate_stale_active_threads() -> boolean"
   },
@@ -12921,7 +12934,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 70,
+   "line": 72,
    "role": "definition",
    "signature": "job_terminate_stale_active_threads_new() -> jsonb"
   },
@@ -15395,7 +15408,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 285,
+   "line": 321,
    "role": "definition",
    "signature": "t_rider_invite_alert_finish(p_update_id bigint, p_lease uuid, p_result text, p_accepted text[]) -> jsonb"
   },
@@ -15410,7 +15423,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 242,
+   "line": 278,
    "role": "definition",
    "signature": "t_rider_invite_alert_take(p_lease uuid) -> jsonb"
   },
@@ -15425,7 +15438,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 155,
+   "line": 191,
    "role": "definition",
    "signature": "t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb"
   },
@@ -15440,9 +15453,24 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 73,
+   "line": 80,
    "role": "definition",
    "signature": "t_rider_invite_issue(p_phone text) -> jsonb"
+  },
+  "t_rider_invite_pending_link": {
+   "called_by": [
+    {
+     "text": "channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)",
+     "via": "python"
+    }
+   ],
+   "description": "Return an existing pending rider invite code for the authenticated WhatsApp sender.",
+   "file": "telegram/t_rider_invites.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 113,
+   "role": "definition",
+   "signature": "t_rider_invite_pending_link(p_phone text) -> jsonb"
   },
   "t_rider_invite_revoke": {
    "called_by": [
@@ -15455,7 +15483,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 116,
+   "line": 152,
    "role": "definition",
    "signature": "t_rider_invite_revoke(p_phone text) -> jsonb"
   },

@@ -2,6 +2,8 @@
 
 > **Implementation file and test map: [technical handoff](technical-implementation.md).** **Phase roadmap: [all-phases execution roadmap](all-phases.md).** Phase owners, deliverables, contracts, dependencies, deterministic acceptance and rollback are there; this file is the detailed design/source companion. Evidence: [backend](backend-review.md), [chat](chat-review.md), [frontend](frontend-review.md), [thread context](thread-context.md), [decisions](decisions.md).
 
+**6 December 2026 owner decision (governs over J3 entry-proof text in this plan):** no six-digit code or other proof at entry. The Ordelo chat replies with a plain town link (`/town/<slug>?via=wa`); anyone opening it, including someone it was forwarded to, starts a fresh order. Verification belongs only where it protects something: saved details (S1a, §3a), private existing orders (existing page grants), linking an order to a chat for updates (§6, S3). `via=wa` drives the exclusive Ordelo reporting credit (§4a) and is not authentication. [Decision](decisions.md#owner-decision--6-december-2026-plain-shopping-link-no-entry-code)
+
 ## 0. Decision delta and return flow · 5 December 2026
 
 **Accepted app key and home · 5 December 2026.** Use exact `ORDELO_WA` for the distinct customer-flow peer in restaurant-agents, including its thread namespace and `ORDELO_WA_APP_URL` configuration key. The peer requires no restaurant master row for app identity. SFCS remains the operational restaurant for its orders. File paths and data contracts are specified in the [technical implementation handoff](technical-implementation.md).

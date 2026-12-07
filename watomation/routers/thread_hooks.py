@@ -12,6 +12,8 @@ Thread webhook handler module for the Ordelo rider agent.
     . debug_state_path - Debug endpoint to view complete conversation state
     . debug_admin_state_path - Debug endpoint to view admin conversation state
     . debug_state_by_thread_path - Debug endpoint to view state by thread_id
+    . _refuse_peer_thread - 404 for ORDELO_WA peer threads (S1 fence: the
+      operations app never reads or drives the Ordelo WhatsApp peer's threads)
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . thread (table, restaurant-agents): reads, named in code (passed to a query helper)
@@ -34,6 +36,7 @@ from ordelo.agents.agent_runner import (
     run_rider_agent_w_custom_msg,
 )
 from ordelo.agents.rider_agent import builder
+from utils_common.ordelo_wa.keys import is_peer_namespace
 from utils_common.lg_utils import (
     get_state_values,
     shorten_state_messages,
@@ -52,6 +55,12 @@ class RunSystemMessageRequest(BaseModel):
     state_update_dict: Optional[dict] = None
 
 
+def _refuse_peer_thread(thread_id: str) -> None:
+    """ORDELO_WA peer threads belong to the peer app; refuse before any read or graph call."""
+    if is_peer_namespace(thread_id):
+        raise HTTPException(status_code=404, detail="Thread not found")
+
+
 @router.post(
     "/run-system-message",
     summary="Run rider graph with a system message",
@@ -61,6 +70,7 @@ class RunSystemMessageRequest(BaseModel):
     """,
 )
 async def run_system_message(request: RunSystemMessageRequest):
+    _refuse_peer_thread(request.thread_id)
     recipient = request.recipient
     if not recipient:
         result = (
@@ -109,6 +119,7 @@ async def debug_state_path(recipient: Optional[str] = "447448440754"):
 
 @router.get("/debug-thread")
 async def debug_thread_path(thread_id: str):
+    _refuse_peer_thread(thread_id)
     debug_stack = await debug_thread(thread_id)
     return debug_stack
 
@@ -121,6 +132,7 @@ async def debug_admin_state_path(recipient: Optional[str] = "447448440754"):
 
 @router.get("/debug-state-by-thread")
 async def debug_state_by_thread_path(thread_id: str):
+    _refuse_peer_thread(thread_id)
     pool = await pg_settings.get_pool()
     checkpointer = AsyncPostgresSaver(pool)
     graph = builder.compile(checkpointer=checkpointer)

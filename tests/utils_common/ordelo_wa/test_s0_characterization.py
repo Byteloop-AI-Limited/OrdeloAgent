@@ -6,7 +6,7 @@ later slice must replace; the docstring of each says which.
 Key Functions:
   - test_generic_restaurant_lookup_would_serve_the_peer_url (hazard)
   - test_old_dispatcher_terminally_skips_a_whatsapp_agg_row (mixed worker)
-  - test_old_sweep_fans_out_to_every_active_channel (mixed worker hazard)
+  - test_sweep_fans_out_only_to_supported_channels_without_a_start_boundary
   - test_origin_seeding_never_creates_a_whatsapp_agg_subscription
   - test_ordelo_thread_handler_passes_agent_verbatim
 """
@@ -114,18 +114,29 @@ async def test_old_claim_has_no_channel_predicate(patch_pg_pool) -> None:
     assert "channel" not in claim_sql
 
 
-async def test_old_sweep_fans_out_to_every_active_channel(monkeypatch, patch_pg_pool) -> None:
-    """HAZARD: the sweep joins every historical event to every active subscription.
+async def test_sweep_fans_out_only_to_supported_channels_without_a_start_boundary(monkeypatch, patch_pg_pool) -> None:
+    """S1 fence: only channels this worker can send get outbox rows.
 
-    A late whatsapp_agg bind would receive old events, and an old worker would
-    then skip them terminally.
+    Still a HAZARD for S3: there is no per-subscription start boundary, so a
+    late bind would receive old events once whatsapp_agg is supported.
     """
     monkeypatch.setattr(n, "dispatch", AsyncMock())
     await n.sweep_pending()
     outbox_insert = next(q.sql for q in patch_pg_pool.all_executes if "INSERT INTO notification_outbox" in q.sql)
-    assert "s.active" in outbox_insert
-    assert "channel" not in outbox_insert
-    assert "created_at" not in outbox_insert  # no per-subscription start boundary
+    assert "s.channel IN ('web_page','whatsapp_restaurant')" in outbox_insert
+    assert "whatsapp_agg" not in outbox_insert
+    assert "created_at" not in outbox_insert
+
+
+async def test_live_publish_fans_out_only_to_supported_channels(patch_pg_pool) -> None:
+    patch_pg_pool.register_sql(
+        "SELECT order_number, recipient, origin_channel",
+        [{"order_number": "SFCS-ASDF-20", "recipient": "W7K2M9QX4TPA", "origin_channel": "web"}],
+    )
+    patch_pg_pool.register_sql("SELECT id FROM order_customer_event", [{"id": 7}])
+    await n._record("SFCS-ASDF-20", n.CustomerOrderEvent("payment_authorised", "payment_authorised", "order-payment-complete"))
+    outbox_insert = next(q.sql for q in patch_pg_pool.all_executes if "INSERT INTO notification_outbox" in q.sql)
+    assert "channel IN ('web_page','whatsapp_restaurant')" in outbox_insert
 
 
 class _Cur:

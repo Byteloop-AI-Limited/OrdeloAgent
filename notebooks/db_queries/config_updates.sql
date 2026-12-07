@@ -17,6 +17,7 @@ UPDATE ordelo_config SET config_value = 'true', updated_at = now() WHERE config_
 update ordelo_config set config_value = 'https://rider-agent-test.ordelo.app' where config_key = 'ORDELO_APP_URL'; 
 update ordelo_config set config_value = 'https://restaurant-test.ordelo.app' where config_key = 'RESTAURANT_MENU_APP_URL'; 
 update ordelo_config set config_value = 'https://restaurant-test.ordelo.app' where config_key = 'WEB_STOREFRONT_URL'; 
+update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' where config_key = 'ORDELO_WA_APP_URL'; 
 
 update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' where config_key = 'BNAT_APP_URL';
 update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' where config_key = 'ELAS_APP_URL';
@@ -106,7 +107,10 @@ VALUES ('TERMINATE_STALE_ACTIVE_THREADS', '5')
 ON CONFLICT (config_key) 
 DO UPDATE SET config_value = '5';
 
-
+INSERT INTO ordelo_config (config_key, config_value)
+VALUES ('ORDELO_WA_APP_URL', 'https://rest-agent-test.ordelo.app')
+ON CONFLICT (config_key)
+DO UPDATE SET config_value = 'https://rest-agent-test.ordelo.app';
 select * from ordelo_config where config_key like 'ELAS%' OR config_key like 'CHK%';
 
 -- Debugging option

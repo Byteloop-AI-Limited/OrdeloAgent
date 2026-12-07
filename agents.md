@@ -14,6 +14,15 @@ This document maps the codebase structure and explains how agents, webhooks, mes
 
 For local startup of OrdeloAgent and the sibling restaurant-frontend, Python shell preparation (`venv`, `PYTHONPATH`, `envLoad`), Cloudflare Tunnel routing, and maintenance-window test/production URL switches, follow the [local testing runbook](docs/local-testing-runbook.md).
 
+**Local test hosts (Cloudflare Tunnel).** All services normally run locally in the Rex pane `RunServices`; use these hosts for local testing and verification. Config excerpt and switching steps: [runbook](docs/local-testing-runbook.md).
+
+| Hostname | Local service | What runs there |
+| --- | --- | --- |
+| `https://rest-agent-test.ordelo.app` | `http://localhost:3101` | restaurant-agents app (SFCS / BNAT / ELAS) |
+| `https://elas-agg-test.ordelo.app` | `http://localhost:3101` | same 3101 process |
+| `https://rider-agent-test.ordelo.app` | `http://localhost:3100` | OrdeloAgent (`watomation/fapp_ordelo_agent.py`) |
+| `https://restaurant-test.ordelo.app` | `http://localhost:3000` | restaurant-frontend (Next.js) |
+
 ## Related projects
 
 These repositories are sibling checkouts under `/Users/basavaraj/bloop`.

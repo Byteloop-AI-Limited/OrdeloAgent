@@ -269,3 +269,8 @@ something is due" rule in `agents.md`. Each minute adds one HTTP request and one
   callback for WhatsApp orders), web payment release for restaurant-declined, no-rider and late-paid orders (the
   sweep is the only code that cancels the payment), checkout session expiry, storefront rate limits and
   tracking-page grants.
+
+## Ordelo WhatsApp peer (ORDELO_WA) fences (added 6 Dec 2026)
+
+- **Apply before the first ORDELO_WA thread exists.** `agent_threads/job_close_thread.sql` and the `_new` selector in `agent_threads/job_terminate_stale_active_threads.sql` now exclude agent `ORDELO_WA` and `ORDELO_WA-` thread ids. Neither change is applied to live. Until then the Python guard in `delivery_hooks.close_threads()` skips peer threads, and the stale selector's four-character `restaurant_master` join already drops them. Apply both, then run `python scripts/datamodels/drift_check.py`.
+- **Rider thread SQL has no agent predicate.** `rider_thread_touch` / `rider_thread_describe` (`agent_threads/rider_threads.sql`) look threads up by exact id only. Peer ids never reach them today (only rider dispatch ids are passed), but add an explicit namespace check before any caller can pass an arbitrary id.

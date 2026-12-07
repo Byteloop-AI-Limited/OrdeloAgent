@@ -1,0 +1,14 @@
+"lai_waa_phone_id": "365315793337549",
+  72 │   "lai_waa_callback_url": "https://waba.byteloop.ai",
+  73 │   "lai_waa_verify_token": "123456",
+  74 │   "lai_waa_app_id": "1015019633204520",
+  75 │   "lai_waa_app_secret": "71fb5557ce796df35ed728e22e38a033",
+  76 │   "lai_waa_private_key_password": "1414",
+  77 │   "lai_waa_cat_id": "1760454711369294",
+  78 │   "lai_waa_cat_token": "EAAObJ6ytXSgBOZB5cU7NjOzsZBZBkFpt2FTfg4eJm2R1JoE0YVYGlcIZBtsMKZA725PvQ8l1J47HMo95X
+     │ qG7Rbj0CJE9TGQXSkZB4Mcm9GGpDjmkZApfP0DYZCKgGVVJpNJOHbwpUPBymfvtnpa9N0ssNDmZCE9k37ZC2QThdKQdyozMV9YYWWEXHYu
+     │ I06rWRouRa5dAZDZD",
+  79 │   "lai_waa_cat_link": "https://wa.me/c/447929843965",
+  80 │   "lai_waa_feed_id": "577357191915436",
+  81 │   "lai_waa_feed_url": "https://docs.google.com/spreadsheets/d/1mnl6cNf-vg-_NomHG_SEQtpfhAAC-iUN_A2w9d0Mm1E
+     │ /edit?usp=sharing",

@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**149 SQL files · 281 objects** 201 functions · 61 tables · 13 triggers · 6 views · 24 cron jobs
+**149 SQL files · 282 objects** 202 functions · 61 tables · 13 triggers · 6 views · 24 cron jobs
 
 ## Capability map
 
@@ -19,7 +19,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 2 | 7 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
 | [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 11 | 59 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
-| [`telegram/`](telegram/) | Telegram layer | 9 | 40 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
+| [`telegram/`](telegram/) | Telegram layer | 9 | 41 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 5 | 15 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
@@ -371,6 +371,7 @@ Admin dashboard reads and platform helpers.
 | [`t_order_alerts.sql`](telegram/t_order_alerts.sql) | `t_order_cards_take` | function | Claim one order's stale copies for one refresh pass (state 'taken', SKIP LOCKED). |
 | [`t_order_alerts.sql`](telegram/t_order_alerts.sql) | `job_t_order_alerts` | function | Every 5 seconds: seed, cancel, find due reminders and stale cards, POST them, and mark them on success. |
 | [`t_rider_invites.sql`](telegram/t_rider_invites.sql) | `t_rider_invite_issue` | function | Return the pending personal rider invite, creating a placeholder rider and invite if needed. |
+| [`t_rider_invites.sql`](telegram/t_rider_invites.sql) | `t_rider_invite_pending_link` | function | Return an existing pending rider invite code for the authenticated WhatsApp sender. |
 | [`t_rider_invites.sql`](telegram/t_rider_invites.sql) | `t_rider_invite_revoke` | function | Revoke the pending personal rider invite for a phone. |
 | [`t_rider_invites.sql`](telegram/t_rider_invites.sql) | `t_rider_invite_claim` | function | Claim a personal link and record one durable ops alert. |
 | [`t_rider_invites.sql`](telegram/t_rider_invites.sql) | `t_rider_invite_alert_take` | function | Lease the next due rider invite alert without returning the bearer code. |
@@ -586,7 +587,7 @@ Live schedule and state were read from `cron.job` on 2026-11-27 (GMT). The SQL s
 | `job_process_owntracks` | 30 seconds | active | 30 seconds | `SELECT public.job_process_owntracks()` | Drain the 'owntracks' pgmq queue into rider_location / rider_location_event; returns how many messages it processed. | [`rider_location/job_process_owntracks.sql`](rider_location/job_process_owntracks.sql) |
 | `job_rider_invite_alerts` | * * * * * | active | * * * * * | `SELECT public.job_rider_invite_alerts()` | POST /rider-hooks/invite-alerts when any rider alert is due; true when idle or answered 2xx. | [`telegram/job_rider_invite_alerts.sql`](telegram/job_rider_invite_alerts.sql) |
 | `job_rider_offer_alerts` | 5 seconds | active | 5 seconds | `SELECT public.job_rider_offer_alerts()` | Telegram rider offer reminders and the unanswered-order escalation. | [`dispatch/job_rider_offer_alerts.sql`](dispatch/job_rider_offer_alerts.sql) |
-| `job_rider_pickup_alert` | */5 * * * * | active | */5 * * * * | `select job_rider_pickup_alerts();` | Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something. | [`dispatch/job_rider_pickup_alerts.sql`](dispatch/job_rider_pickup_alerts.sql) |
+| `job_rider_pickup_alert` | */5 * * * * | active | * * * * * | `select job_rider_pickup_alerts();` | Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something. | [`dispatch/job_rider_pickup_alerts.sql`](dispatch/job_rider_pickup_alerts.sql) |
 | `job_t_order_alerts` | 5 seconds | active | — | `SELECT public.job_t_order_alerts()` | Every 5 seconds: seed, cancel, find due reminders and stale cards, POST them, and mark them on success. | [`telegram/t_order_alerts.sql`](telegram/t_order_alerts.sql) |
 | `job_t_receipt_refresh` | 6 seconds | active | 5 seconds | `SELECT public.job_t_receipt_refresh()` | POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due. | [`restaurant_admin/restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) |
 | `job_terminate_stale_active_threads` | */3 * * * * | inactive | */3 * * * * | `SELECT public.job_terminate_stale_active_threads()` | Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads. | [`agent_threads/job_terminate_stale_active_threads.sql`](agent_threads/job_terminate_stale_active_threads.sql) |

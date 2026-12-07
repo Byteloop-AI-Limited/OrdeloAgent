@@ -6,13 +6,15 @@
 
 **Next coding task:** S0.1 — characterize the existing customer-key/legacy read-write seams and notifier worker behavior with offline fixtures; draft the scoped-master, unsigned-entry proof fixtures and internally authenticated peer contract, with failing examples for wrong audience, profile-key leakage and an old worker skipping `whatsapp_agg`. No real PII or live calls. This supplies the first S1/S1a implementation seam; future invitation or membership choices do not block it.
 
+**Owner decision · 6 December 2026 (governs over J3 entry-proof text below and in linked docs):** no six-digit code or any proof at entry. The Ordelo number is a public entry point: message Ordelo → open a plain town link (`/town/<slug>?via=wa`) → browse → check out; anyone opening the link starts a fresh order, and a forwarded link is useful. Verification happens only where it protects something: saved details (S1a), private existing orders (existing page grants), and linking an order to a WhatsApp chat for updates (S2/S3). `via=wa` is the reporting-credit marker, not authentication. [Decision](decisions.md#owner-decision--6-december-2026-plain-shopping-link-no-entry-code)
+
 ## Route through the plan
 
-[Scope and decisions](#scope-and-decisions) · [Dependencies and historical releases](#dependencies-and-historical-releases) · [Shared proposed contracts](#shared-proposed-contracts) · [S0 foundations](#s0-current-slice-preflight-and-contracts) · [S1 chat entry](#s1-unsigned-chat-entry-and-independent-browser-proof) · [S1a returning shopper](#s1a-scoped-customer-master-and-return-choices) · [S2 checkout/order](#s2-scoped-shopping-and-atomic-order-creation) · [S3 updates and answers](#s3-automatic-updates-and-order-scoped-answers) · [S4 release](#s4-integrated-release-and-inflight-recovery) · [S5 shared invitations](#s5-later-web-order-opt-in) · [S6 optional location](#s6-optional-chat-location-and-address-intake) · [F1 finance review](#f1-separately-scheduled-finance-review) · [M1 future membership](#m1-optional-membership-follow-on) · [Execution decisions](#execution-decisions-and-evidence).
+[Scope and decisions](#scope-and-decisions) · [Dependencies and historical releases](#dependencies-and-historical-releases) · [Shared proposed contracts](#shared-proposed-contracts) · [S0 foundations](#s0-current-slice-preflight-and-contracts) · [S1 chat entry](#s1-unsigned-chat-entry-and-plain-shopping-link) · [S1a returning shopper](#s1a-scoped-customer-master-and-return-choices) · [S2 checkout/order](#s2-scoped-shopping-and-atomic-order-creation) · [S3 updates and answers](#s3-automatic-updates-and-order-scoped-answers) · [S4 release](#s4-integrated-release-and-inflight-recovery) · [S5 shared invitations](#s5-later-web-order-opt-in) · [S6 optional location](#s6-optional-chat-location-and-address-intake) · [F1 finance review](#f1-separately-scheduled-finance-review) · [M1 future membership](#m1-optional-membership-follow-on) · [Execution decisions](#execution-decisions-and-evidence).
 
 ## Scope and decisions
 
-**6 December 2026 plan corrections.** The S1–S4 deliverables and acceptance below specify fresh entry proof, protected reply continuation, checkout cancel recovery, the Sales/Orders split and event recovery from authoritative writes.
+**6 December 2026 plan corrections.** The S1–S4 deliverables and acceptance below specify a plain entry link (owner decision above; the earlier fresh-entry-proof correction is superseded), protected reply continuation, checkout cancel recovery, the Sales/Orders split and event recovery from authoritative writes.
 
 The first complete product release is **S0–S4, including S1a**: Ordelo chat → existing storefront → order → automatic updates and authorized answers. S1 alone is not that release. S5 is later ordinary-web opt-in; S6 adds optional location input. F1 is a separately scheduled finance review after S4, with current payments/cut preserved; M1 plans a future optional account/membership seam; it is not a mandate to build sign-in now.
 
@@ -30,7 +32,7 @@ Unsigned ingress cannot prove the named sender personally sent the message. A ho
 
 For `SFCS-ASDF-20`, keep operational `fulfilment_rest_ref=SFCS` (the existing `rest_ref`) for prefix, menu/pricing, kitchen and fulfilment. J3 has conceptual `credited_to=Ordelo` and `customer_wa_sender=Ordelo app only`; customer address and destination/subscription remain order-specific. These are separate axes, not approved column names. The selected `ORDELO_WA` source app distinguishes entry and feeds exclusive report credit. Ordinary web plus later J4 opt-in stays web-origin with its existing attribution; subscribing cannot re-credit it. A RestaurantMaster row is unnecessary for app identity. Provider inbox setup remains a release prerequisite. Current payment path/same receiving entity and existing owner-described order-time cut behavior are preserved; F1 reviews them without approving a new split/formula.
 
-**J3 proposal remains distinct:** unsigned shopping intent → code sent only to claimed WA destination → typed into requesting browser → protected profile before restaurant → immutable order. A message tap never authorizes a forwarded shopping-link holder's browser. Prior proof is a binding, not authentication of later unsigned requests; rich Q&A/profile changes need independently authorized current execution. Never spread J4 single-Send trust to rich data.
+**J3 entry (6 Dec owner decision):** unsigned shopping message → plain town link → browse → fresh guest checkout carrying `via=wa`. No code, challenge, shopping reference or browser proof. Ownership checks, if any, sit at the saved-details step (S1a) and the chat-linking step (S3). Never spread J4 single-Send trust to rich data.
 
 Accepted boundaries throughout:
 
@@ -49,10 +51,10 @@ Only someone with full access to the order page may mint J4 invitations; the ser
 | Work | Prerequisite to implementation / activation | Can proceed independently |
 |---|---|---|
 | S0 | Local source baseline; owner intent already recorded | Fake-data characterization and contract drafts need no S5/M1 policy |
-| S1 | S0 unsigned proof and internal peer identity/audience design; constitutional accommodation before runtime changes | Proof/fresh-start fixtures can precede profile storage |
-| S1a | S0 key/access design plus independent S1 possession evidence; actual isolation before PII | Profile fake persistence/UI work can run alongside S1 |
-| S2 | S1 proof, S1a selected profile/draft versions, scope/origin decision before durable writes | Pure-web/direct characterization can proceed from S0 |
-| S3 | S2 immutable association and S0 channel/worker contract | Typed event/redaction/thread projection tests can precede checkout integration |
+| S1 | S0 internal peer identity design; constitutional accommodation before runtime changes | Plain-link reply and storefront marker need no backend storage |
+| S1a | S0 key/access design; an ownership check chosen for the saved-details step; actual isolation before PII | Profile fake persistence/UI work can run alongside S1 |
+| S2 | S1 `via=wa` entry marker, S1a selected profile/draft versions, scope/origin decision before durable writes | Pure-web/direct characterization can proceed from S0 |
+| S3 | S2 immutable order and credit, a chosen order→chat linking step, S0 channel/worker contract | Typed event/redaction/thread projection tests can precede checkout integration |
 | S4 | Integrated S1/S1a/S2/S3 and all current release gates | Runbook/config/capability tests begin during S0; this is not a late safety patch |
 | S5 | S3/S4 permission, cursor, worker and stop foundations; invitation lifecycle configuration before activation | Invitation/grant/minimal-Q&A fixtures can be built after contracts stabilize; no J3 dependency on finishing S5 |
 | S6 | Scoped profile/draft and S2 eligibility/address rules; mapping contract before activation | Resolver fakes and correction UX may run alongside S3/S5; S5 is not required |
@@ -105,28 +107,29 @@ These are reviewable contract proposals, not implemented endpoints or accepted p
 
 **First item:** S0.1 offline characterization plus the failing peer/key/mixed-worker cases named at the top.
 
-## S1. Unsigned chat entry and independent browser proof
+## S1. Unsigned chat entry and plain shopping link
 
-**Owner/repo:** restaurant-agents peer leads; OrdeloAgent owns claims/recognition; restaurant-frontend owns landing, challenge and resume UX. Depends on S0 ingress/peer contract; S1a can develop alongside with fake proof.
+*Rewritten for the 6 December owner decision; the earlier browser-proof S1 is superseded.*
+
+**Owner/repo:** restaurant-agents peer leads; restaurant-frontend needs no S1 change (the town pages serve the link as is); OrdeloAgent has no S1 runtime change beyond the S0.1 fences.
 
 **Ordered deliverables:**
 
-1. Compose a separate Ordelo customer entrypoint in restaurant-agents under D4, with its own receiving number/client/handlers; accept the owner-selected unsigned public webhook; route claimed inbox/app separately and enforce independent proof before J3 rich/profile effects; J4 single-Send stays separate. Do not borrow restaurant factory identity or rider/admin handlers.
-2. Classify shopping versus invitation/STOP intent before shopper provisioning. Use durable inbound dedupe and server-issued opaque shopping context with optional unconfirmed hints.
-3. Add Continue with WhatsApp / Start a new order, browser-bound challenge and outbound-code receipt and requesting-browser entry per unsigned-entry; support delayed confirmation, explicit failure/expiry and different-browser recovery.
-4. Keep public-link entry inert and unauthorized even with prior browser recognition. Before saved-detail access or attaching/subscribing Alice, require fresh independent destination proof for the new shopping context and browser. Only a valid scoped continuation can resume an already-proved basket. Fresh guest start is independent, and J4 retains one Send.
+1. Compose the separate `ORDELO_WA` customer entrypoint in restaurant-agents under D4 (ADR-0026), with its own receiving number, client and handlers, on the owner-selected unsigned public webhook. Do not borrow restaurant factory identity or rider/admin handlers.
+2. Classify shopping versus other text deterministically (no LLM). A shopping message gets one reply per provider message id: the storefront town link `<storefront>/town/<slug>?via=wa` for a recognised town hint, otherwise `/town?via=wa`. The storefront base comes from `ordelo_config`, not a peer setting. Other text gets a fixed help reply.
+3. The existing town pages already serve the link unchanged (extra query parameters are ignored). S2 carries `via=wa` with the basket to order creation for credit; it never selects saved data, a chat or an order.
 
-**Contract/migration:** private claim/challenge records with keyed verifier for short codes and hashed high-entropy secrets and recognition version/epoch; peer assertions use S0 contract and backend checks but do not turn unsigned input into trusted identity; reference the backend-owned independent proof result. Recommended mechanisms: bounded single-use challenge, context expiry, configured recognition lifetime. Numeric lifetimes are not accepted policy. Keep claims separate from order page grants/profile identity.
+**Contract/migration:** none. No claim, challenge, scope or peer-command tables; no peer→backend or backend→peer calls; no shared secret. The S0.1 peer envelope stays available for later phases that need a service call.
 
-**Deterministic acceptance:** fake outbound proof transport and internal peer verifier test wrong app/number/audience, forged payload even for a previously bound sender, forwarded tap, wrong browser/code, duplicate inbound, preview first, Ben first, expired proof, stale recognition and cross-browser return. Assert old recognition plus Continue gives no saved data or attachment. A guest checkout from the copied link cannot subscribe Alice. Preserve valid scoped continuation and existing J4 one-Send behavior. Assert no rider/restaurant side effects.
+**Deterministic acceptance:** a shopping message with and without a town hint returns the matching link once, including provider redelivery of the same message id; unknown towns fall back to `/town`; the reply contains no sender number or token; two peer apps with fake inbox clients stay isolated; no rider/restaurant side effects; restaurant runtimes still reject the peer key and thread namespace.
 
-**Release/rollback:** ship disabled or in fake-only cohort; S1 alone must not be advertised as completed chat ordering. Disable new link/recognition issue, preserve independently authorized minimal STOP and existing order support; revoke bad proof epochs without reassigning orders. No existing direct/web route repurposed.
+**Release/rollback:** ship with the Ordelo number’s webhook pointed at the peer by hand. S1 alone must not be advertised as completed chat ordering (updates arrive in S3). Disable by pointing the webhook away; nothing else depends on it.
 
-**First item:** construct the peer with two fake inbox clients and prove identity/intent isolation through the public command seam.
+**First item:** construct the peer with two fake inbox clients and prove the plain-link reply and inbox isolation through the public handler seam.
 
 ## S1a. Scoped customer master and return choices
 
-**Owner/repo:** OrdeloAgent owns storage/authorization/mutations; peer retrieves before restaurant; frontend owns confirm/change/Remember/Replace/Forget. Depends on S0 protections and S1 independent possession evidence; no checkout or S5 required for profile provisioning.
+**Owner/repo:** OrdeloAgent owns storage/authorization/mutations; peer retrieves before restaurant; frontend owns confirm/change/Remember/Replace/Forget. Depends on S0 protections and an ownership check at the saved-details step (6 Dec: there is no entry proof to reuse); no checkout or S5 required for profile provisioning.
 
 **Ordered deliverables:**
 
@@ -145,13 +148,13 @@ These are reviewable contract proposals, not implemented endpoints or accepted p
 
 ## S2. Scoped shopping and atomic order creation
 
-**Owner/repo:** frontend leads attributed draft/scope propagation; OrdeloAgent owns transaction and idempotency; peer supplies only verified context. Requires S1/S1a, P1 scope choice and explicit origin/provenance resolution before durable creation.
+**Owner/repo:** frontend leads attributed draft/scope propagation; OrdeloAgent owns transaction and idempotency; the `via=wa` marker supplies J3 credit only. Requires S1/S1a, P1 scope choice and explicit origin/provenance resolution before durable creation.
 
 **Ordered deliverables:**
 
 1. Add explicit basket scope to attributed navigation, checkout/resume/address and create; scope-aware server map prevents last-cookie-wins attribution across tabs. Preserve ordinary web’s branch. Today Stripe cancel returns to `/checkout?resume=1` without a basket selector. Correlate J3 cancel to the original authorized basket and quote, or offer a visible safe restart without choosing the latest cookie/cart. [Return URL](../../utils_common/payment_ms/return_urls.py#L49)
 2. Confirm final location, run existing eligibility/holds/availability/minimum rules, and freeze selected draft version before order creation. Saved profile changes never edit a committed order.
-3. In the existing web transaction create fresh per-order W row, order/items and request snapshot plus immutable J3 profile/chat/thread/permission association and independent page subscription plus exclusive Ordelo J3 credit/customer-sender association; persist recoverable intents for any cross-store work.
+3. In the existing web transaction create fresh per-order W row, order/items and request snapshot plus the immutable exclusive Ordelo J3 credit (from `via=wa`) and Ordelo customer-sender association, any S1a profile association, and the independent page subscription; persist recoverable intents for any cross-store work. *6 Dec:* no chat/thread is known at checkout; S3 links the order to a chat afterwards.
 4. Implement the [credit/report contract and actual source edges](implementation-plan.md#4a-exclusive-j3-accounting-credit-and-customer-sender): backend separate one-row credit projection (preserve shared operational views, Orders SSR and refresh summaries and their existing derived average), exclusive daily/monthly credited order count and existing reported Gross, preserving the existing cohort/definition, frontend Sales API/CSV/UI and proposed strictly platform-authorized Ordelo report; tenant allowlist injection is insufficient authorization. Label Orders count, Gross and existing average as fulfilment on initial render and after filters. Preserve tenant filters. Do not relabel monetary fields as Ordelo revenue/payout.
 5. Preserve current payment destination/path and existing order-time cut behavior without new payout/split/formula; characterize order-creation compatibility with fixtures. Keep network payment generation outside order commit. Recover eligible same-key requests from original stored input/association; changed input conflicts. Adapt J3 premises checks to server draft rather than `co.address`.
 
@@ -169,11 +172,12 @@ These are reviewable contract proposals, not implemented endpoints or accepted p
 
 **Ordered deliverables:**
 
-1. Extend customer notifier with versioned aggregator projection, per-order sequence/subscription cursor and shared publish/sweep rules. Preserve independent page event history and restaurant callback behavior.
-2. Build per-event direct-parity matrix for J3 proactive fields; implement approved stage visibility and transport/template selection. Do not forward raw webhook bodies.
-3. Persist idempotent event→order-thread projection intent independent of outbound send. For the supported pickup revision, record an ordered durable revision or intent at the admin `restaurant_order_adjust_pickup` write. For payment, persist intent at the applied inbox commit or recover from that authoritative fact even if the first publisher never writes an event row. Use the same logical event key in live and repair paths. Maintain several active/past orders with per-order authority. [Pickup write](../../ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql#L308) · [Payment inbox commit](../../ordelo_datamodels/payment/record_payment_authorised.sql#L62)
-4. Keep a protected pending question outside graph/model history. Fresh purpose-bound authorization, optionally browser-mediated, resumes the same question and order using current read-only data. Verify the bound chat and live entitlement before private hydration and before ORDELO_WA sends the answer. Insufficient proof yields no private hydration or send. This path works with delayed projection and before the first notification. If refresh fails omit cached codes/location. Private maps need bounded authorized current-assignment capability or are withheld.
-5. Implement STOP/revoke checks, provider-acceptance versus delivery evidence, safe catch-up and operations outcomes. Scheduled repair follows ADR 0019.
+1. *6 Dec:* add the order→chat linking step (for example a “Get updates on WhatsApp” prefilled message from the order page, redeemed once by `ORDELO_WA`, as in J4). Decide with the owner whether rich J3 updates/answers need an ownership check at that step; until then the link grants J4-level progress/timing only.
+2. Extend customer notifier with versioned aggregator projection, per-order sequence/subscription cursor and shared publish/sweep rules. Preserve independent page event history and restaurant callback behavior.
+3. Build per-event direct-parity matrix for J3 proactive fields; implement approved stage visibility and transport/template selection. Do not forward raw webhook bodies.
+4. Persist idempotent event→order-thread projection intent independent of outbound send. For the supported pickup revision, record an ordered durable revision or intent at the admin `restaurant_order_adjust_pickup` write. For payment, persist intent at the applied inbox commit or recover from that authoritative fact even if the first publisher never writes an event row. Use the same logical event key in live and repair paths. Maintain several active/past orders with per-order authority. [Pickup write](../../ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql#L308) · [Payment inbox commit](../../ordelo_datamodels/payment/record_payment_authorised.sql#L62)
+5. Keep a protected pending question outside graph/model history. Fresh purpose-bound authorization, optionally browser-mediated, resumes the same question and order using current read-only data. Verify the bound chat and live entitlement before private hydration and before ORDELO_WA sends the answer. Insufficient proof yields no private hydration or send. This path works with delayed projection and before the first notification. If refresh fails omit cached codes/location. Private maps need bounded authorized current-assignment capability or are withheld.
+6. Implement STOP/revoke checks, provider-acceptance versus delivery evidence, safe catch-up and operations outcomes. Scheduled repair follows ADR 0019.
 
 **Contract/migration:** typed event/envelope and projection version, per-order ordering, unique event/subscription ledger, permission version and repair cursor. Initial recommended ambiguous-send policy preserves one attempted send unless idempotency makes retry safe; do not change restaurant at-most-once policy or promise exactly once. Additive event/cursor fields must have backward-readable semantics.
 

@@ -21,6 +21,7 @@ Functions:
   . format_peer_thread_id - build ORDELO_WA-<uuid>
   . parse_peer_thread_id - strict parse, raises ValueError
   . is_peer_thread_id - non-raising check
+  . is_peer_namespace - broad namespace check used by legacy-path fences
   . new_profile_key / is_profile_key - scoped profile key mint/recognise
   . require_message_recipient - admit only a WhatsApp number
 
@@ -71,6 +72,17 @@ def is_peer_thread_id(thread_id: str | None) -> bool:
     except ValueError:
         return False
     return True
+
+
+def is_peer_namespace(thread_id: str | None) -> bool:
+    """True for any ID in the ORDELO_WA namespace, canonical or not.
+
+    Fences use this broader check: a malformed ``ordelo_wa-...`` ID is still
+    refused by legacy operations and restaurant paths, never treated as theirs.
+    """
+    if not isinstance(thread_id, str):
+        return False
+    return thread_id.strip().partition("-")[0].upper() == ORDELO_WA_APP_KEY
 
 
 def new_profile_key() -> str:
