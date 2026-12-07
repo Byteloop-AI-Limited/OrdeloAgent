@@ -45,3 +45,26 @@ Live ACLs were checked after each apply. The consent table and the hint table ar
 | 18:02 | First cron run with the branch | Peer log: `POST /conversation-idle-wake` 202, then `idle wake {'closed': 1}`. The chat was STOP-suppressed, so the thread was closed with no card (0 active peer threads) and no message reached the chat |
 
 The **ask** path (an idle chat with consent due receives the Yes/No card) is not yet proven live on the owner's number, because that number is now STOP-suppressed. Peer tests and SQL tests cover it, and the card itself was proven live at 17:27.
+
+**Ask path, proven live (owner approved deleting the consent row, 7 December 2026).** 18:28 the owner's single `ordelo_wa_marketing_consent` row was deleted (guarded to exactly that one row). 18:30 `hi` → menu card, thread created. 18:41:00 the cron's peer branch posted the idle thread; peer log `idle wake {'card_issued': 1}`; the row now has a live prompt (generation 1, message id stored, expires 19:41). The tap is the owner's.
+
+## Private order-page link and delivery handover code (ADR-0027)
+
+Applied `notifications/ordelo_wa_progress.sql` to live at 18:42 after a rolled-back drift check (no drift against the previous file) and dry run; fix re-applied at 19:00 (below). Orders: STRK TEST3100 ×2, simulated payment, kitchen accepted in Telegram, rider `lohithNwg` (second account).
+
+| UTC | Action | Seen | Evidence |
+| --- | --- | --- | --- |
+| 18:45 | First order STRK-YYRN-30 | Auto-declined after STRK's 2-minute silence policy before the kitchen tap; the invitation was then refused | `auto_decline`; no subscription. Not a defect |
+| 18:51 | STRK-VWZW-31 (delivery), kitchen Accept, invitation sent | "Updates are on… preparing… 19:21" | subscription active |
+| 18:53 | Order page (checkout grant): new copy, **Send my order link to WhatsApp** | Chat: "Your Ordelo code for STRK-VWZW-31 is ••••••…" | check bound to grant 177 |
+| 18:54 | Code typed on the page | Page: "Done. Your private order link is on its way…". Chat: summary, then "Your private order page for STRK-VWZW-31: https://…/o/•••" as separate messages | peer `kind=summary`, `kind=link` `provider_accepted=True`; `ordelo_wa_private` proof (grant 177); grant 178 full, `source_grant_id` set, expiry = binding expiry |
+| 18:54 | Chat link opened | Full order page, no new chat-check offer | |
+| 18:55 | Rider accepted (dispatch 1514); a second rider's offer is dispatch 1515 `unassigned` | "A rider has been assigned." but **no handover code** | **Defect:** the claim took the highest dispatch id (the other rider's open offer). Fixed: the current assignment is the latest assigned/picked-up dispatch (the summary check still rejects a redispatch); regression test added; applied 19:00 |
+| 19:00 | Rider: picked up | "Your order is on its way.", then "Your delivery code for STRK-VWZW-31 is ••." | peer `deliver` then `kind=handover provider_accepted=True`; `code_dispatch_id` 1514. A manual replay of `/details-wake` sent nothing |
+| 19:01 | Rider: delivered with that code | "Your order was delivered." No further code | summary `completed` |
+| 19:02 | `stop updates` | "Done. You won't get order updates from this chat." | grant 178 expired by the trigger; grant 177 still valid; chat link → "That order link is invalid or has expired" |
+| 19:02 | **Defect:** the checkout tab in the same browser lost access | Opening the chat link had replaced the order's one access cookie | Fixed: `/web/access/exchange` reports `chat_issued`; `/o/[token]` keeps a working full cookie when the incoming link is chat-issued |
+| 19:08 | STRK-SAMY-32 (collection), same journey | Code, summary, link; no handover code (collection) | grant 180 chat-issued |
+| 19:10 | Chat link opened in the browser holding the checkout cookie, then `stop updates`, then the checkout tab reloaded | Checkout tab still shows the order ("Ready around 19:37"); the chat link → invalid | grants: 179 valid, 180 expired |
+
+Not proven live: the terminal-order offer (a finished order with a still-live binding and no proof; covered by backend and frontend tests), and a redispatch on a chat-granted page (SQL and view tests). Leftover: STRK-SAMY-32 is at `preparing` (collection, Ready not pressed).
