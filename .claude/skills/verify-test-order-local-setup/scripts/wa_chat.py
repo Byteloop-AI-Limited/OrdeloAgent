@@ -4,7 +4,7 @@
 Standard library only. Finds the Chrome window whose tab strip has a `WhatsApp` tab, brings that tab to the front,
 checks the OPEN chat is the named one (its message box is "Type a message to NAME"), acts, then reselects the tab
 that was active before. It never opens, searches or scrolls the chat list: open the chat by hand once, or ask the owner.
-Phone numbers and ORDELO-INV invitation tokens are masked in everything printed. Usage (see ../SKILL.md):
+Phone numbers, ORDELO-INV invitation tokens, codes and /o/ order links are masked in everything printed. Usage (see ../SKILL.md):
 
   wa_chat.py read "CHAT NAME" [--tail 14]
   wa_chat.py say  "CHAT NAME" TEXT [--wait 10]          type TEXT, confirm it is in the box, press Send, then read
@@ -83,7 +83,8 @@ def select(win, match):
 
 def mask(s):
     s = re.sub(r"ORDELO-(INV|ME)-[A-Za-z0-9_-]+", r"ORDELO-\1-<redacted>", s)
-    s = re.sub(r"(code (?:for \S+ )?is )\d{6}", r"\1<code>", s)  # S1a and S3 codes
+    s = re.sub(r"(code (?:for \S+ )?is )\d{3,8}", r"\1<code>", s)  # S1a, S3 and delivery handover codes
+    s = re.sub(r"/o/[A-Za-z0-9_-]+", "/o/<redacted>", s)  # chat-issued private order-page links
     return re.sub(r"\+?\d[\d \-]{7,}\d", "<num>", s)
 
 
