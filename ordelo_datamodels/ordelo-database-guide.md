@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**156 SQL files · 329 objects** 236 functions · 71 tables · 13 triggers · 9 views · 27 cron jobs
+**157 SQL files · 335 objects** 241 functions · 72 tables · 13 triggers · 9 views · 27 cron jobs
 
 ## Capability map
 
@@ -14,7 +14,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
 | [`ordering/`](ordering/) | Ordering and web checkout | 18 | 44 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
-| [`notifications/`](notifications/) | Customer notifications | 5 | 26 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only delivery queue and order details unlocked by a code. |
+| [`notifications/`](notifications/) | Customer notifications | 6 | 32 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only delivery queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 2 | 7 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
@@ -248,6 +248,12 @@ Admin dashboard reads and platform helpers.
 |---|---|---|---|
 | [`job_customer_outbox_sweep.sql`](notifications/job_customer_outbox_sweep.sql) | `job_customer_outbox_sweep` | function | POST /customer-hooks/outbox-sweep every run; true when the app answered 2xx. |
 | [`notification_outbox.sql`](notifications/notification_outbox.sql) | `notification_outbox` | table | One row per (event, subscription): status pending \| sent \| failed \| skipped, with attempts and last error. |
+| [`ordelo_wa_consent.sql`](notifications/ordelo_wa_consent.sql) | `ordelo_wa_marketing_consent` | table |  |
+| [`ordelo_wa_consent.sql`](notifications/ordelo_wa_consent.sql) | `ordelo_wa_dual_stop` | function | Bare STOP: suppress Ordelo marketing and stop every live order-progress subscription, atomically. |
+| [`ordelo_wa_consent.sql`](notifications/ordelo_wa_consent.sql) | `ordelo_wa_consent_due` | function | Whether an idle close may ask (due) or must close without a card (suppressed/settled/cooldown). |
+| [`ordelo_wa_consent.sql`](notifications/ordelo_wa_consent.sql) | `ordelo_wa_consent_issue` | function | Record a new prompt for the chat's exact active thread (supersedes any earlier prompt). |
+| [`ordelo_wa_consent.sql`](notifications/ordelo_wa_consent.sql) | `ordelo_wa_consent_sent` | function | Bind the provider message id of the prompt actually sent (the callback context must match it). |
+| [`ordelo_wa_consent.sql`](notifications/ordelo_wa_consent.sql) | `ordelo_wa_consent_choose` | function | A tapped button: store Yes/No and close exactly the prompt's original thread, or 'stale'. |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_invitation` | table |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_subscription` | table |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_delivery` | table |  |

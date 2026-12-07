@@ -124,6 +124,7 @@ MIGRATION_FILES = [
     "ordelo_wa_profile.sql",
     "ordelo_wa_hint.sql",
     "ordelo_wa_entry.sql",
+    "ordelo_wa_consent.sql",
     "ordelo_wa_threads.sql",
 ]
 

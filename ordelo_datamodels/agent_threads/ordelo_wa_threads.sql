@@ -10,7 +10,8 @@
 --                   The chat's active peer thread under the same lock, without creating or touching anything.
 --               fn     ordelo_wa_thread_close(p_thread_id text) -> jsonb
 --                   Close exactly this peer thread (never another agent's row, never every thread of the phone).
--- REQUIRES      restaurant-agents: public.thread, with recipient varchar(15)
+-- REQUIRES      notifications/ordelo_wa_consent.sql (a touching turn supersedes a pending marketing prompt).
+--               restaurant-agents: public.thread, with recipient varchar(15)
 --                 (restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (CREATE ... IF NOT EXISTS / OR REPLACE).
 --               The index build takes a brief SHARE lock on thread: apply with SET LOCAL lock_timeout = '3s'.
@@ -56,9 +57,9 @@ WHERE
 -- ---------------------------------------------------------------------------------------------
 -- function ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb
 --   Under the chat's advisory lock: the active ORDELO_WA row for exactly this recipient ('resumed'), else a new
---   'ORDELO_WA-<uuid>' row ('created'). p_touch advances last_access_dtts on a resumed row (a read-only snapshot
---   passes false).
---   Data: reads/writes thread.
+--   'ORDELO_WA-<uuid>' row ('created'). p_touch advances last_access_dtts on a resumed row and supersedes any pending
+--   marketing prompt for the chat (a read-only snapshot passes false).
+--   Data: reads/writes thread; writes ordelo_wa_marketing_consent (prompt columns only).
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.ordelo_wa_thread_for_turn (p_recipient text, p_touch boolean DEFAULT TRUE)
     RETURNS jsonb
@@ -73,6 +74,22 @@ BEGIN
     END IF;
     PERFORM
         pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || p_recipient, 0));
+    IF p_touch THEN
+        -- New customer activity supersedes any pending marketing prompt (its buttons become stale).
+        UPDATE
+            public.ordelo_wa_marketing_consent
+        SET
+            generation = generation + 1,
+            prompt_yes_hash = NULL,
+            prompt_no_hash = NULL,
+            prompt_thread_id = NULL,
+            prompt_expires_at = NULL,
+            prompt_message_id = NULL,
+            updated_at = now()
+        WHERE
+            sender = p_recipient
+            AND prompt_yes_hash IS NOT NULL;
+    END IF;
     SELECT
         t.thread_id INTO v_thread
     FROM
