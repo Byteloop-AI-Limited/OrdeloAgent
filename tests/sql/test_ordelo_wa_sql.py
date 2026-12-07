@@ -1,6 +1,7 @@
 """Progress authority, worker isolation and sales credit against the installed SQL."""
 
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
@@ -88,3 +89,60 @@ def test_sales_credit_preserves_fulfilment_and_cut(order):
     assert order.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone() == (0, 0, 12)
     assert order.execute("SELECT count,gross FROM v_ordelo_wa_sales_daily").fetchone() == (1, 20)
     assert not order.execute("SELECT has_function_privilege('anon','ordelo_wa_redeem_invitation(text,text)','EXECUTE')").fetchone()[0]
+
+
+PROGRESS_SQL = Path(__file__).resolve().parents[2] / "ordelo_datamodels" / "notifications" / "ordelo_wa_progress.sql"
+PEER_RPCS = ["issue_invitation(text,bytea,bytea)", "redeem_invitation(text,text)", "stop(text)", "status(text,text)",
+             "stage_progress(text)", "claim(uuid)", "finish(uuid,boolean)", "progress_enabled(text)"]
+
+
+def test_worker_fence_grants(order):
+    # conftest grants service_role every table after loading; re-apply the idempotent file so its own grants decide.
+    order.execute(PROGRESS_SQL.read_text())
+    priv = lambda kind, role, obj, p: order.execute(f"SELECT has_{kind}_privilege(%s,%s,%s)", (role, obj, p)).fetchone()[0]  # noqa: E731
+    for table in ("ordelo_wa_invitation", "ordelo_wa_subscription", "ordelo_wa_delivery"):
+        for role in ("anon", "authenticated", "service_role"):
+            assert not priv("table", role, table, "SELECT"), (role, table)  # queue and destination are RPC-only
+    for fn in PEER_RPCS + ["progress_state(text)"]:
+        for role in ("anon", "authenticated"):
+            assert not priv("function", role, f"ordelo_wa_{fn}", "EXECUTE"), (role, fn)
+    for fn in PEER_RPCS:
+        assert priv("function", "service_role", f"ordelo_wa_{fn}", "EXECUTE"), fn
+
+
+def test_retention_purges_only_due_rows(order):
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    call(order, "stage_progress", ORDER)
+    active = order.execute("SELECT id FROM ordelo_wa_subscription WHERE stopped_at IS NULL").fetchone()[0]
+    # A second, long-stopped subscription on the same order with an old delivery row; the live one stays untouched.
+    old = order.execute("""
+        INSERT INTO ordelo_wa_subscription(order_number,destination,expires_at,stopped_at)
+        VALUES (%s,'447700900003',now()-interval '40 days',now()-interval '31 days') RETURNING id""", (ORDER,)).fetchone()[0]
+    order.execute("INSERT INTO ordelo_wa_delivery(subscription_id,progress,created_at,outcome) "
+                  "VALUES (%s,'{}',now()-interval '91 days','accepted'), (%s,'{}',now()-interval '89 days','accepted')", (old, old))
+    assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
+        "destinations_cleared": 1, "invitations_deleted": 0, "deliveries_deleted": 1}
+    order.execute("UPDATE ordelo_wa_invitation SET expires_at=now()-interval '8 days'")
+    assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
+        "destinations_cleared": 0, "invitations_deleted": 1, "deliveries_deleted": 0}
+    assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
+        "destinations_cleared": 0, "invitations_deleted": 0, "deliveries_deleted": 0}
+    assert order.execute("SELECT destination FROM ordelo_wa_subscription WHERE id=%s", (active,)).fetchone()[0] == CHAT
+    assert order.execute("SELECT destination FROM ordelo_wa_subscription WHERE id=%s", (old,)).fetchone()[0] is None
+    assert order.execute("SELECT count(*) FROM ordelo_wa_delivery WHERE subscription_id=%s", (active,)).fetchone()[0] == 1
+    assert call(order, "status", CHAT, ORDER)[0]["order_number"] == ORDER  # the live chat still works
+    assert order.execute("SELECT count(*) FROM ordelo_wa_order").fetchone()[0] == 1
+    assert order.execute("SELECT schedule FROM cron.job WHERE jobname='job_ordelo_wa_purge'").fetchone()[0] == "40 3 * * *"
+    assert not order.execute("SELECT has_function_privilege('service_role','ordelo_wa_purge()','EXECUTE')").fetchone()[0]
+
+
+def test_expired_invitation_is_refused_then_reissued(order):
+    assert call(order, "issue_invitation", ORDER, PAGE, INVITE)
+    order.execute("UPDATE ordelo_wa_invitation SET expires_at=now()-interval '1 minute' WHERE order_number=%s", (ORDER,))
+    assert call(order, "redeem_invitation", INVITE.hex(), CHAT) is None
+    assert order.execute("SELECT count(*) FROM ordelo_wa_subscription").fetchone()[0] == 0
+    fresh = sha256(b"fresh").digest()
+    assert call(order, "issue_invitation", ORDER, PAGE, fresh)  # the page can issue a new one
+    assert call(order, "redeem_invitation", INVITE.hex(), CHAT) is None  # the old secret is gone
+    assert call(order, "redeem_invitation", fresh.hex(), CHAT)["order_number"] == ORDER

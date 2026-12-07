@@ -6,6 +6,8 @@
 
 > **Next · 7 December 2026.** All three branches are committed and reviewed by the owner, and the peer is deployed on Fly (`ordelo-wa-agent`). The remaining S4 release work (worker inventory, retention, disable runbook, rehearsals, go-live) is in [s4-release-handoff.md](s4-release-handoff.md).
 
+> **S4 checkpoint · 7 December 2026, 10:35 UTC.** W1–W3 written in [docs/ordelo-wa-operations.md](../../docs/ordelo-wa-operations.md): the worker matrix (the claim fence is in code, not grants), retention, stop, rollback and known limits. Owner decisions are in [decisions.md](decisions.md#owner-decisions--7-december-2026--s4-release). W2 retention (`ordelo_wa_purge` + cron `job_ordelo_wa_purge`) is on disk and tested in isolation, and approved for live, but **not yet applied** because Supabase `pg_dump` backups hold share locks. W5 passed on the committed HEADs (STRK-HWJX-23 Collection, STRK-ZHBB-24 Delivery, the `off` rehearsal, outage catch-up, re-bind after STOP, replay refused, explicit and revised pickup): [S4 report](../../docs/releases/verify-test-order-local-setup-2026-12-07-ordelo-wa-s4.md). Mode `off`, verified. Still open: apply W2; owner W5.5 (rendered Sales pages); W4 merges and deploys (owner); W6 deployed rehearsal and the real-phone check; W7 go-live.
+
 ## Decisions to carry forward
 
 - The Ordelo number sends a plain `?via=wa` storefront link. An owner and a recipient of a forwarded link both start a fresh basket. This public marker only determines reporting credit.

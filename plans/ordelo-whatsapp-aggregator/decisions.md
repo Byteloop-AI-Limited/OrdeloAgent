@@ -140,3 +140,15 @@ Offline verification: existing relative file targets and Markdown section anchor
 ## Owner decision · 7 December 2026 · progress only for the current release
 
 The owner chose to keep private details on the order page. A single WhatsApp Send from a full-order-page invitation enables progress and timing in that chat. The shop link remains public. Do not add rich order answers, saved-address access or an ownership challenge to this release. See the [implementation handoff](implementation-handoff.md) for source, database and rehearsal state.
+
+## Owner decisions · 7 December 2026 · S4 release
+
+Collected in one question in the S4 release session ([s4-release-handoff.md](s4-release-handoff.md) section 5).
+
+| Decision | Answer |
+| --- | --- |
+| Retention (W2) | The recommended defaults: clear `ordelo_wa_subscription.destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire (used ones expire 10 minutes after issue too); keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order` with the order. Implemented as `ordelo_wa_purge()` plus pg_cron `job_ordelo_wa_purge` in `notifications/ordelo_wa_progress.sql`. |
+| Merge path and deploy order (W4) | The owner merges and deploys. The agent records the commit each component runs and verifies each deploy afterwards. |
+| Outside-window template | Not in this release. The limit is documented in [docs/ordelo-wa-operations.md](../../docs/ordelo-wa-operations.md). |
+| Real-device iOS and Android check | The owner does one on their own phone during W6. |
+| Orphan S1 objects (`docs/to-do.md`) | Separate approval, not part of this release. |

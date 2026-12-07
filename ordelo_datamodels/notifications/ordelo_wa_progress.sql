@@ -1,18 +1,53 @@
 -- =============================================================================================
--- DESCRIPTION   One-time progress invitations, order-scoped chat subscriptions and a peer-only delivery queue.
--- LIVE CHECK    Additive expansion. Off unless ORDELO_WA_PROGRESS_MODE is test or on.
--- OBJECTS       tables ordelo_wa_invitation, ordelo_wa_subscription, ordelo_wa_delivery and ordelo_wa_* functions below
--- DOMAIN        Ordelo WhatsApp progress and pickup estimates from current order facts.
--- PARAMETERS    Full order grant at issuance; hashed invitation and claimed sender at redemption.
--- RETURNS       Progress and timing only. The peer never reads private order payloads.
--- VALIDATION    One active subscription per order; one-use invitations; 24 h messaging window.
--- TRIGGERS      none. Existing customer sweep reconciles committed state.
--- CALLED BY     utils_common/ordelo_wa/progress.py; restaurant-agents apps/ordelo_agg/ordelo_wa_agent/progress.py
+-- ordelo_datamodels/notifications/ordelo_wa_progress.sql
+-- Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention.
+-- =============================================================================================
+-- LIVE CHECK    Applied to live 7 Dec 2026 (tables, RPCs, grants). Retention (ALTER destination, ordelo_wa_purge, cron
+--                 job_ordelo_wa_purge) added for the S4 release; apply after owner approval, then compare with a rolled-back read.
+-- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
+--               table  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.
+--               table  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.
+--               alter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).
+--               fn     ordelo_wa_progress_enabled(text) -> boolean   ORDELO_WA_PROGRESS_MODE gate (off | test | on).
+--               fn     ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts.
+--               fn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean
+--               fn     ordelo_wa_redeem_invitation(text, text) -> jsonb
+--               fn     ordelo_wa_stop(text) -> void
+--               fn     ordelo_wa_status(text, text) -> jsonb
+--               fn     ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries.
+--               fn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.
+--               fn     ordelo_wa_finish(uuid, boolean) -> void
+--               fn     ordelo_wa_purge() -> jsonb                       retention, daily.
+-- REQUIRES      ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,
+--                 takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron.
+-- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
+--                 DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).
+-- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after
+--                 stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),
+--                 and deletes delivery rows older than 90 days. It never touches ordelo_wa_order (Sales credit).
+-- HOW IT FITS   Order page -> invite() issues an invitation; the chat's one Send -> peer redeem_invitation binds the chat.
+--                 job_customer_outbox_sweep -> /customer-hooks/outbox-sweep -> wake_pending() -> stage_progress -> POST
+--                 peer /progress-wake with a ticket -> peer claim -> WhatsApp send -> finish. STOP -> ordelo_wa_stop.
+-- LIFECYCLE     invitation: issued -> redeemed | expired -> purged after 7 days.
+--               subscription: active -> stopped | expired -> destination cleared after 30 days (row kept).
+--               delivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.
+-- CALLED BY     OrdeloAgent utils_common/ordelo_wa/progress.py: available() -> ordelo_wa_progress_enabled;
+--                 invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_progress
+--                 (from watomation/routers/sweep_hooks.py customer_outbox_sweep).
+--               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.reply() -> ordelo_wa_stop,
+--                 ordelo_wa_redeem_invitation, ordelo_wa_status; Progress.deliver() -> ordelo_wa_claim, ordelo_wa_finish.
+--               ordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.
 -- PYTHON MODEL  none
--- SECURITY      RLS, service-role RPCs only. Random delivery ticket is an operation-specific claim.
--- TESTS         tests/sql/test_ordelo_wa_sql.py
+-- SECURITY      RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and
+--                 destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.
+--                 ordelo_wa_purge: no role but the owner (pg_cron). The random delivery ticket is an operation-specific claim.
+-- TESTS         tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP)
+--               tests/watomation/routers/test_sweep_hooks.py (both queues isolated)
 -- GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.
--- SEE ALSO      ordering/ordelo_wa_order.sql; plans/ordelo-whatsapp-aggregator/all-phases.md
+--                 A purged destination is NULL; stop, status and claim never match it.
+--                 The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.
+-- SEE ALSO      ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;
+--                 plans/ordelo-whatsapp-aggregator/all-phases.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_invitation (
     order_number text PRIMARY KEY REFERENCES public.ordelo_wa_order ON DELETE CASCADE,
@@ -24,11 +59,13 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_invitation (
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_subscription (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     order_number text NOT NULL REFERENCES public.ordelo_wa_order ON DELETE CASCADE,
-    destination text NOT NULL CHECK (destination ~ '^[1-9][0-9]{6,14}$'),
+    destination text CHECK (destination ~ '^[1-9][0-9]{6,14}$'),  -- NULL once purged (ordelo_wa_purge)
     expires_at timestamptz NOT NULL,
     stopped_at timestamptz,
     staged_state jsonb
 );
+-- Live tables predate retention; relaxing NOT NULL lets the purge clear the phone number.
+ALTER TABLE public.ordelo_wa_subscription ALTER COLUMN destination DROP NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ordelo_wa_subscription_active
     ON public.ordelo_wa_subscription (order_number) WHERE stopped_at IS NULL;
 CREATE INDEX IF NOT EXISTS ordelo_wa_subscription_chat
@@ -239,6 +276,30 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
     UPDATE ordelo_wa_delivery SET outcome = CASE WHEN p_accepted THEN 'accepted' ELSE 'unconfirmed' END
         WHERE id = p_ticket AND outcome = 'attempted';
 $$;
+
+-- Retention (owner decision 7 December 2026). Daily; safe to re-run; touches only rows past their cutoff.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_purge()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    n_destination int;
+    n_invitation int;
+    n_delivery int;
+BEGIN
+    UPDATE ordelo_wa_subscription SET destination = NULL
+        WHERE destination IS NOT NULL
+          AND least(coalesce(stopped_at, expires_at), expires_at) < now() - interval '30 days';
+    GET DIAGNOSTICS n_destination = ROW_COUNT;
+    DELETE FROM ordelo_wa_invitation WHERE expires_at < now() - interval '7 days';
+    GET DIAGNOSTICS n_invitation = ROW_COUNT;
+    DELETE FROM ordelo_wa_delivery WHERE created_at < now() - interval '90 days';
+    GET DIAGNOSTICS n_delivery = ROW_COUNT;
+    RETURN jsonb_build_object('destinations_cleared', n_destination,
+        'invitations_deleted', n_invitation, 'deliveries_deleted', n_delivery);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_purge() FROM PUBLIC, anon, authenticated, service_role;
+SELECT cron.schedule('job_ordelo_wa_purge', '40 3 * * *', 'SELECT public.ordelo_wa_purge()');
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_progress_enabled(text), public.ordelo_wa_progress_state(text),
     public.ordelo_wa_issue_invitation(text, bytea, bytea), public.ordelo_wa_redeem_invitation(text, text),

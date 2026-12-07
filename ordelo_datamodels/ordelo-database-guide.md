@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**152 SQL files · 282 objects** 202 functions · 61 tables · 13 triggers · 6 views · 24 cron jobs
+**152 SQL files · 295 objects** 212 functions · 64 tables · 13 triggers · 6 views · 25 cron jobs
 
 ## Capability map
 
@@ -14,7 +14,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
 | [`ordering/`](ordering/) | Ordering and web checkout | 15 | 23 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
-| [`notifications/`](notifications/) | Customer notifications | 5 | 4 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). |
+| [`notifications/`](notifications/) | Customer notifications | 5 | 18 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 2 | 7 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
@@ -216,7 +216,20 @@ Admin dashboard reads and platform helpers.
 |---|---|---|---|
 | [`job_customer_outbox_sweep.sql`](notifications/job_customer_outbox_sweep.sql) | `job_customer_outbox_sweep` | function | POST /customer-hooks/outbox-sweep every run; true when the app answered 2xx. |
 | [`notification_outbox.sql`](notifications/notification_outbox.sql) | `notification_outbox` | table | One row per (event, subscription): status pending \| sent \| failed \| skipped, with attempts and last error. |
-| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | | script | LIVE CHECK    Additive expansion. Off unless ORDELO_WA_PROGRESS_MODE is test or on. OBJECTS       tables ordelo_wa_invitation, ordelo_wa_subscription, ordelo_wa_delivery and ordelo_wa_* functions below DOMAIN        Ordelo WhatsApp progress and pickup estimates from current order facts. PARAMETERS    Full order grant at issuance; hashed invitation and claimed sender at redemption. RETURNS       Progress and timing only. The peer never reads private order payloads. VALIDATION    One active subscription per order; one-use invitations; 24 h messaging window. TRIGGERS      none. Existing customer sweep reconciles committed state. CALLED BY     utils_common/ordelo_wa/progress.py; restaurant-agents apps/ordelo_agg/ordelo_wa_agent/progress.py PYTHON MODEL  none SECURITY      RLS, service-role RPCs only. Random delivery ticket is an operation-specific claim. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated. SEE ALSO      ordering/ordelo_wa_order.sql; plans/ordelo-whatsapp-aggregator/all-phases.md |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_invitation` | table |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_subscription` | table |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_delivery` | table |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_subscription` | additions |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_progress_enabled` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_progress_state` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_issue_invitation` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_redeem_invitation` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_stop` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_status` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_stage_progress` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_claim` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_finish` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_purge` | function |  |
 | [`order_customer_event.sql`](notifications/order_customer_event.sql) | `order_customer_event` | table | One progress fact per order and event_key (e.g. 'payment_authorised', 'rider_assigned:<dispatch_id>'), with a safe data payload. |
 | [`order_notification_subscription.sql`](notifications/order_notification_subscription.sql) | `order_notification_subscription` | table | Subscription of a destination to an order's events. channel: whatsapp_restaurant \| whatsapp_agg \| web_page; detail_level: full \| status_only. |
 
@@ -586,6 +599,7 @@ Live schedule and state were read from `cron.job` on 2026-11-27 (GMT). The SQL s
 | `job_customer_outbox_sweep` | * * * * * | active | * * * * * | `SELECT public.job_customer_outbox_sweep()` | POST /customer-hooks/outbox-sweep every run; true when the app answered 2xx. | [`notifications/job_customer_outbox_sweep.sql`](notifications/job_customer_outbox_sweep.sql) |
 | `job_fly_idle_suspend` | */15 * * * * | active | — | `SELECT public.fly_idle_suspend()` | Suspend each started Fly machine whose agent reports no work and idle_seconds >= p_min_idle_seconds. | [`platform/fly_config.sql`](platform/fly_config.sql) |
 | `job_null_or_outdated_location` | * * * * * | inactive | * * * * * | `SELECT public.job_null_or_outdated_location()` | POST live jobs whose rider location is missing or stale to the null-or-outdated-location hook; returns whether it posted. | [`rider_location/job_null_or_outdated_location.sql`](rider_location/job_null_or_outdated_location.sql) |
+| `job_ordelo_wa_purge` | — | — | 40 3 * * * | `SELECT public.ordelo_wa_purge()` | Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention. | [`notifications/ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) |
 | `job_pause_sweep` | */5 * * * * | active | * * * * * | `SELECT public.job_pause_sweep()` | Close expired pauses, then POST the due "ends soon" and "back on" messages; mark them only on a 2xx reply. | [`availability/job_pause_sweep.sql`](availability/job_pause_sweep.sql) |
 | `job_process_owntracks` | 30 seconds | active | 30 seconds | `SELECT public.job_process_owntracks()` | Drain the 'owntracks' pgmq queue into rider_location / rider_location_event; returns how many messages it processed. | [`rider_location/job_process_owntracks.sql`](rider_location/job_process_owntracks.sql) |
 | `job_rider_invite_alerts` | * * * * * | active | * * * * * | `SELECT public.job_rider_invite_alerts()` | POST /rider-hooks/invite-alerts when any rider alert is due; true when idle or answered 2xx. | [`telegram/job_rider_invite_alerts.sql`](telegram/job_rider_invite_alerts.sql) |

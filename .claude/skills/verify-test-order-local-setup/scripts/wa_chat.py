@@ -9,6 +9,7 @@ Phone numbers and ORDELO-INV invitation tokens are masked in everything printed.
   wa_chat.py read "CHAT NAME" [--tail 14]
   wa_chat.py say  "CHAT NAME" TEXT [--wait 10]          type TEXT, confirm it is in the box, press Send, then read
   wa_chat.py send-invite "CHAT NAME" [--wait 10]        press Send once on a prefilled ORDELO-INV message, then read
+  (any command) --win WIN                               use this window when more than one has a WhatsApp tab
 
 `say` refuses the Ordelo alert chat (ByteLoop Ai): that chat is read-only.
 """
@@ -54,11 +55,20 @@ def tabs(win):
     return [n for n in nodes(win, 12) if n.get("role") == "radiobutton"]
 
 
-def find_window():
+def is_web_tab(t):
+    # "WhatsApp", "(6) WhatsApp - High memory usage", "2. WhatsApp"; not the "Share on WhatsApp" landing page.
+    return bool(re.match(r"^(\d+\.\s*)?(\(\d+\)\s*)?WhatsApp\b", t.get("name") or ""))
+
+
+def find_window(win=None):
     found = [w["id"] for w in ad("list-windows", "--app", "Google Chrome")
-             if any("WhatsApp" in (t.get("name") or "") for t in tabs(w["id"]))]
+             if any(is_web_tab(t) for t in tabs(w["id"]))]
+    if win:  # the order page's link opens WhatsApp Web in a new tab of the run's own window
+        if win not in found:
+            die(f"{win} has no WhatsApp tab")
+        return win
     if len(found) != 1:
-        die(f"expected one Chrome window with a WhatsApp tab, found {len(found)}")
+        die(f"expected one Chrome window with a WhatsApp tab, found {len(found)}; pass --win")
     return found[0]
 
 
@@ -105,7 +115,8 @@ def say(win, chat, text):
 
 def send_invite(win, chat):
     ns = nodes(win)
-    if not (box(ns, chat).get("value") or "").lstrip().startswith("ORDELO-INV-"):
+    # The order page prefills "Get Ordelo updates ORDELO-INV-<token>", so look for the token anywhere in the box.
+    if not re.search(r"(?:^|\s)ORDELO-INV-[A-Za-z0-9_-]{43}\b", box(ns, chat).get("value") or ""):
         die("the box does not hold a prefilled ORDELO-INV message; open the tracking page's WhatsApp link first")
     send = [n["ref_id"] for n in ns if n.get("role") == "button" and n.get("name") == "Send"]
     if len(send) != 1:
@@ -120,14 +131,15 @@ def main():
     p.add_argument("text", nargs="?")
     p.add_argument("--tail", type=int, default=14)
     p.add_argument("--wait", type=float, default=10)
+    p.add_argument("--win", help="the Chrome window to use when more than one has a WhatsApp tab")
     a = p.parse_args()
     if (a.cmd == "say") != bool(a.text):
         die("say needs TEXT; read takes none")
     if a.cmd != "read" and a.chat in READ_ONLY:
         die(f"'{a.chat}' is read-only")
-    win = find_window()
+    win = find_window(a.win)
     before = [t.get("name") for t in tabs(win) if "selected" in (t.get("states") or [])]
-    select(win, lambda t: "WhatsApp" in (t.get("name") or ""))
+    select(win, is_web_tab)
     try:
         if a.cmd != "read":
             say(win, a.chat, a.text) if a.cmd == "say" else send_invite(win, a.chat)

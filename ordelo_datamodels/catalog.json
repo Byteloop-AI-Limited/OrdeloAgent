@@ -92,6 +92,15 @@
   },
   {
    "active": true,
+   "command": "SELECT public.ordelo_wa_purge()",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "function": "ordelo_wa_purge",
+   "job": "job_ordelo_wa_purge",
+   "line": 302,
+   "schedule": "40 3 * * *"
+  },
+  {
+   "active": true,
    "command": "SELECT public.job_pause_sweep()",
    "file": "availability/job_pause_sweep.sql",
    "function": "job_pause_sweep",
@@ -312,6 +321,18 @@
     "live_active": false,
     "live_schedule": "* * * * *",
     "purpose": "POST live jobs whose rider location is missing or stale to the null-or-outdated-location hook; returns whether it posted."
+   },
+   {
+    "command": "SELECT public.ordelo_wa_purge()",
+    "file": "notifications/ordelo_wa_progress.sql",
+    "file_active": true,
+    "file_schedule": "40 3 * * *",
+    "function": "ordelo_wa_purge",
+    "job": "job_ordelo_wa_purge",
+    "line": 302,
+    "live_active": null,
+    "live_schedule": null,
+    "purpose": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention."
    },
    {
     "command": "SELECT public.job_pause_sweep()",
@@ -5988,20 +6009,152 @@
   },
   {
    "called_by": {},
-   "cron": [],
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.ordelo_wa_purge()",
+     "file": "notifications/ordelo_wa_progress.sql",
+     "function": "ordelo_wa_purge",
+     "job": "job_ordelo_wa_purge",
+     "line": 302,
+     "schedule": "40 3 * * *"
+    }
+   ],
    "folder": "notifications",
-   "header_lines": 16,
-   "lines": 252,
-   "objects": [],
+   "header_lines": 51,
+   "lines": 313,
+   "objects": [
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_invitation",
+     "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
+    },
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_subscription",
+     "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
+    },
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_delivery",
+     "signature": "ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded."
+    },
+    {
+     "description": "",
+     "kind": "alter",
+     "name": "ordelo_wa_subscription",
+     "signature": "ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged)."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_progress_enabled",
+     "signature": "ordelo_wa_progress_enabled(text) -> boolean   ORDELO_WA_PROGRESS_MODE gate (off | test | on)."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_progress_state",
+     "signature": "ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_issue_invitation",
+     "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_redeem_invitation",
+     "signature": "ordelo_wa_redeem_invitation(text, text) -> jsonb"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_stop",
+     "signature": "ordelo_wa_stop(text) -> void"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_status",
+     "signature": "ordelo_wa_status(text, text) -> jsonb"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_stage_progress",
+     "signature": "ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_claim",
+     "signature": "ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_finish",
+     "signature": "ordelo_wa_finish(uuid, boolean) -> void"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_purge",
+     "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
+    }
+   ],
    "path": "notifications/ordelo_wa_progress.sql",
-   "path_line": "DESCRIPTION   One-time progress invitations, order-scoped chat subscriptions and a peer-only delivery queue.",
-   "requires": [],
+   "path_line": "ordelo_datamodels/notifications/ordelo_wa_progress.sql",
+   "requires": [
+    "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,",
+    "takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron."
+   ],
    "role": "definition",
-   "section_order": [],
-   "sections": {},
-   "see_also": [],
-   "tests": [],
-   "title": "LIVE CHECK    Additive expansion. Off unless ORDELO_WA_PROGRESS_MODE is test or on. OBJECTS       tables ordelo_wa_invitation, ordelo_wa_subscription, ordelo_wa_delivery and ordelo_wa_* functions below DOMAIN        Ordelo WhatsApp progress and pickup estimates from current order facts. PARAMETERS    Full order grant at issuance; hashed invitation and claimed sender at redemption. RETURNS       Progress and timing only. The peer never reads private order payloads. VALIDATION    One active subscription per order; one-use invitations; 24 h messaging window. TRIGGERS      none. Existing customer sweep reconciles committed state. CALLED BY     utils_common/ordelo_wa/progress.py; restaurant-agents apps/ordelo_agg/ordelo_wa_agent/progress.py PYTHON MODEL  none SECURITY      RLS, service-role RPCs only. Random delivery ticket is an operation-specific claim. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated. SEE ALSO      ordering/ordelo_wa_order.sql; plans/ordelo-whatsapp-aggregator/all-phases.md"
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "OrdeloAgent utils_common/ordelo_wa/progress.py: available() -> ordelo_wa_progress_enabled;\n  invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_progress\n  (from watomation/routers/sweep_hooks.py customer_outbox_sweep).\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.reply() -> ordelo_wa_stop,\n  ordelo_wa_redeem_invitation, ordelo_wa_status; Progress.deliver() -> ordelo_wa_claim, ordelo_wa_finish.\nordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.",
+    "GOTCHAS": "Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.\n  A purged destination is NULL; stop, status and claim never match it.\n  The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.",
+    "HOW IT FITS": "Order page -> invite() issues an invitation; the chat's one Send -> peer redeem_invitation binds the chat.\n  job_customer_outbox_sweep -> /customer-hooks/outbox-sweep -> wake_pending() -> stage_progress -> POST\n  peer /progress-wake with a ticket -> peer claim -> WhatsApp send -> finish. STOP -> ordelo_wa_stop.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,\n  DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).",
+    "LIFECYCLE": "invitation: issued -> redeemed | expired -> purged after 7 days.\nsubscription: active -> stopped | expired -> destination cleared after 30 days (row kept).\ndelivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.",
+    "LIVE CHECK": "Applied to live 7 Dec 2026 (tables, RPCs, grants). Retention (ALTER destination, ordelo_wa_purge, cron\n  job_ordelo_wa_purge) added for the S4 release; apply after owner approval, then compare with a rolled-back read.",
+    "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nfn     ordelo_wa_progress_enabled(text) -> boolean   ORDELO_WA_PROGRESS_MODE gate (off | test | on).\nfn     ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text) -> jsonb\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb\nfn     ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries.\nfn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.\nfn     ordelo_wa_finish(uuid, boolean) -> void\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron.",
+    "SECURITY": "RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and\n  destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.\n  ordelo_wa_purge: no role but the owner (pg_cron). The random delivery ticket is an operation-specific claim.",
+    "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  plans/ordelo-whatsapp-aggregator/all-phases.md",
+    "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after\n  stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),\n  and deletes delivery rows older than 90 days. It never touches ordelo_wa_order (Sales credit).",
+    "TESTS": "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP)\ntests/watomation/routers/test_sweep_hooks.py (both queues isolated)"
+   },
+   "see_also": [
+    "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;",
+    "plans/ordelo-whatsapp-aggregator/all-phases.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP)",
+    "tests/watomation/routers/test_sweep_hooks.py (both queues isolated)"
+   ],
+   "title": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention."
   },
   {
    "called_by": {
@@ -13248,6 +13401,136 @@
    "line": 31,
    "role": "definition",
    "signature": "ordelo_post(p_config_key text, p_path text, p_query text) -> TABLE(status integer, content text)"
+  },
+  "ordelo_wa_claim": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 245,
+   "role": "definition",
+   "signature": "ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket."
+  },
+  "ordelo_wa_delivery": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 74,
+   "role": "definition",
+   "signature": "ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded."
+  },
+  "ordelo_wa_finish": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 274,
+   "role": "definition",
+   "signature": "ordelo_wa_finish(uuid, boolean) -> void"
+  },
+  "ordelo_wa_invitation": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 52,
+   "role": "definition",
+   "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
+  },
+  "ordelo_wa_issue_invitation": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 137,
+   "role": "definition",
+   "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
+  },
+  "ordelo_wa_progress_enabled": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 91,
+   "role": "definition",
+   "signature": "ordelo_wa_progress_enabled(text) -> boolean   ORDELO_WA_PROGRESS_MODE gate (off | test | on)."
+  },
+  "ordelo_wa_progress_state": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 105,
+   "role": "definition",
+   "signature": "ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts."
+  },
+  "ordelo_wa_purge": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 281,
+   "role": "definition",
+   "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
+  },
+  "ordelo_wa_redeem_invitation": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 162,
+   "role": "definition",
+   "signature": "ordelo_wa_redeem_invitation(text, text) -> jsonb"
+  },
+  "ordelo_wa_stage_progress": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 212,
+   "role": "definition",
+   "signature": "ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries."
+  },
+  "ordelo_wa_status": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 199,
+   "role": "definition",
+   "signature": "ordelo_wa_status(text, text) -> jsonb"
+  },
+  "ordelo_wa_stop": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 193,
+   "role": "definition",
+   "signature": "ordelo_wa_stop(text) -> void"
+  },
+  "ordelo_wa_subscription": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 59,
+   "role": "definition",
+   "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
   },
   "order_access_grant": {
    "called_by": [
