@@ -80,6 +80,7 @@ What changed for the customer:
 - New milestones: accepted (no pickup time yet), and for delivery "preparing… finding a rider" once a pickup time makes it dispatchable.
 - The current dispatch is part of the snapshot, so a second rider after a cancel-before-pickup is a new message ("A new rider has been assigned"), and the handover claim runs again for that dispatch.
 - Cancellation carries a reason (no rider, restaurant didn't confirm in time, restaurant declined) and, for paid orders, the payment outcome. "Released" needs a completed release job or a `payment_released` event; a release attempt alone says "We're releasing your payment hold".
+- 19:58 UTC follow-up: a cancelled order whose captured payment was then released reads "Your payment has been refunded." (`refunded`), not "hold released" (peer `7b3c622` reloaded first).
 - A claim whose ticket is stale sends the newest milestone on that ticket instead of dropping it and waiting for the next sweep.
 - Milestones with no publisher (finding a rider, accepted) arrive through the minute sweep, so up to about a minute late.
 - The private order link is now one card with an **Open order page** URL button; the link is not in the text.
