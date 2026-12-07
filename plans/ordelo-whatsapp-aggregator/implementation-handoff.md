@@ -4,6 +4,8 @@
 
 > **Update · 7 December 2026, 01:05 UTC.** The live Collection loop passed with order **STRK-UQNA-21**. Evidence: [release report](../../docs/releases/verify-test-order-local-setup-2026-12-07-ordelo-wa.md). Live SQL matched these files (no drift, nothing reapplied). `ORDELO_WA_PROGRESS_MODE` is now `off`. Delivery **STRK-ZAFK-22** also passed, including a +10 min revised pickup estimate, on its way, delivered and STOP. The Sales data layer was checked with the frontend credentials. Still open: rendered Sales pages in a signed-in browser, plus the owner-decision items below. The `test_rider_dashboard_sql` regression is fixed.
 
+> **Next · 7 December 2026.** All three branches are committed and reviewed by the owner, and the peer is deployed on Fly (`ordelo-wa-agent`). The remaining S4 release work (worker inventory, retention, disable runbook, rehearsals, go-live) is in [s4-release-handoff.md](s4-release-handoff.md).
+
 ## Decisions to carry forward
 
 - The Ordelo number sends a plain `?via=wa` storefront link. An owner and a recipient of a forwarded link both start a fresh basket. This public marker only determines reporting credit.
