@@ -241,8 +241,8 @@ def rich(db, fn, *args):
     return db.execute(f"SELECT ordelo_wa_rich_{fn}({', '.join(['%s'] * len(args))})", args).fetchone()[0]
 
 
-def code_sent(db, code="123456"):
-    ticket = rich(db, "start", ORDER, PAGE)
+def code_sent(db, code="123456", private=True):
+    ticket = rich(db, "start", ORDER, PAGE, private)
     claimed = rich(db, "claim", ticket, sha256(code.encode()).hexdigest())
     assert claimed == {"kind": "code", "destination": CHAT, "order_number": ORDER}
     return ticket
@@ -395,7 +395,10 @@ def test_handover_code_proof_before_assignment_then_once_per_dispatch(order):
     assert handover(order, ticket)["code"] == "57"
     order.execute("UPDATE delivery_summary SET status='completed' WHERE order_number=%s", (ORDER,))
     assert handover(order, ticket) is None
-    assert "57" not in str(order.execute("SELECT row_to_json(p) FROM ordelo_wa_private p").fetchone()[0])
+    columns = {r[0] for r in order.execute("SELECT column_name FROM information_schema.columns "
+                                           "WHERE table_name = 'ordelo_wa_private'")}
+    assert columns == {"subscription_id", "ticket", "page_grant_id", "proved_at", "link_sent_at", "code_dispatch_id",
+                       "code_sent_at"}                          # the code itself is never stored
 
 
 def test_handover_code_after_assignment_via_the_progress_ticket(order):
@@ -435,3 +438,26 @@ def test_private_claims_are_service_role_only(order, role, allowed):
                     order.execute(sql)
     finally:
         order.execute("RESET ROLE")
+
+
+def test_a_summary_only_check_from_an_older_page_grants_no_new_privilege(order):
+    from psycopg.types.json import Jsonb
+    bind(order)
+    ticket = rich(order, "start", ORDER, PAGE)                   # the older backend's two-argument call
+    rich(order, "claim", ticket, sha256(b"123456").hexdigest())
+    assert rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))["result"] == "verified"
+    assert rich(order, "claim", ticket, None)["kind"] == "summary"
+    assert link_claim(order, ticket) is None and handover(order, ticket) is None
+    assert rich(order, "offer", ORDER)                           # the expanded check stays available
+
+
+def test_reapplying_leaves_one_rich_start_signature(order):
+    sql = (Path(__file__).resolve().parents[2] / "ordelo_datamodels/notifications/ordelo_wa_progress.sql").read_text()
+    order.execute("CREATE OR REPLACE FUNCTION public.ordelo_wa_rich_start(text, bytea) RETURNS uuid "
+                  "LANGUAGE sql AS 'SELECT NULL::uuid'")             # the shape before the private flag
+    order.execute(sql)
+    order.execute(sql)
+    assert [r[0] for r in order.execute("SELECT oid::regprocedure::text FROM pg_proc "
+                                         "WHERE proname = 'ordelo_wa_rich_start'")] == [
+        "ordelo_wa_rich_start(text,bytea,boolean)"]
+    assert order.execute("SELECT ordelo_wa_rich_start('STRK-NONE-0', '\\x00'::bytea)").fetchone()[0] is None

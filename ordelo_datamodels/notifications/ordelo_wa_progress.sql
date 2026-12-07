@@ -28,7 +28,8 @@
 --               fn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.
 --               fn     ordelo_wa_finish(uuid, boolean) -> void
 --               fn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.
---               fn     ordelo_wa_rich_start(text, bytea) -> uuid       backend: a code check bound to the starting full grant.
+--               fn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;
+--                                              true = private link and handover code (false: summary only).
 --               fn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.
 --               fn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.
 --               fn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.
@@ -168,6 +169,9 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_rich (
 -- page grants carry their lineage (source grant, subscription) and expire with the binding (trigger below).
 ALTER TABLE public.ordelo_wa_rich_check ADD COLUMN IF NOT EXISTS page_grant_id bigint
     REFERENCES public.order_access_grant (id) ON DELETE CASCADE;
+-- Only a check started for the expanded purpose grants the new privileges; a summary-only check (an older order
+-- page) keeps its original meaning.
+ALTER TABLE public.ordelo_wa_rich_check ADD COLUMN IF NOT EXISTS private boolean NOT NULL DEFAULT false;
 ALTER TABLE public.order_access_grant ADD COLUMN IF NOT EXISTS source_grant_id bigint
     REFERENCES public.order_access_grant (id) ON DELETE CASCADE;
 ALTER TABLE public.order_access_grant ADD COLUMN IF NOT EXISTS subscription_id uuid
@@ -401,8 +405,12 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
           AND NOT EXISTS (SELECT 1 FROM ordelo_wa_private p WHERE p.subscription_id = s.id));
 $$;
 
--- Backend: a new code check for the linked chat, bound to the starting full grant. Returns the wake ticket, or NULL.
-CREATE OR REPLACE FUNCTION public.ordelo_wa_rich_start(p_order_number text, p_page_hash bytea)
+-- Backend: a new code check for the linked chat, bound to the starting full grant. p_private: the expanded purpose
+-- (private link and handover code); an older backend's two-argument call stays summary-only. Returns the wake
+-- ticket, or NULL. One signature only (the backend calls it by direct SQL, so overloads would be ambiguous).
+DROP FUNCTION IF EXISTS public.ordelo_wa_rich_start(text, bytea);
+CREATE OR REPLACE FUNCTION public.ordelo_wa_rich_start(p_order_number text, p_page_hash bytea,
+    p_private boolean DEFAULT false)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     sub uuid;
@@ -415,8 +423,8 @@ BEGIN
         WHERE order_number = p_order_number AND stopped_at IS NULL FOR UPDATE;
     IF (SELECT count(*) FROM ordelo_wa_rich_check WHERE subscription_id = sub
         AND created_at > now() - interval '24 hours') >= 5 THEN RETURN NULL; END IF;
-    INSERT INTO ordelo_wa_rich_check(subscription_id, expires_at, page_grant_id)
-        VALUES (sub, now() + interval '10 minutes', grant_id)
+    INSERT INTO ordelo_wa_rich_check(subscription_id, expires_at, page_grant_id, private)
+        VALUES (sub, now() + interval '10 minutes', grant_id, coalesce(p_private, false))
         RETURNING ordelo_wa_rich_check.ticket INTO ticket;
     RETURN ticket;
 END;
@@ -481,8 +489,11 @@ BEGIN
     UPDATE ordelo_wa_rich_check SET verified_at = now() WHERE ticket = k.ticket;
     INSERT INTO ordelo_wa_rich(subscription_id, details) VALUES (k.subscription_id, p_details)
         ON CONFLICT (subscription_id) DO UPDATE SET details = EXCLUDED.details, unlocked_at = now();
-    INSERT INTO ordelo_wa_private(subscription_id, ticket, page_grant_id) VALUES (k.subscription_id, k.ticket, grant_id)
-        ON CONFLICT (subscription_id) DO NOTHING;
+    IF k.private THEN
+        INSERT INTO ordelo_wa_private(subscription_id, ticket, page_grant_id)
+            VALUES (k.subscription_id, k.ticket, grant_id)
+            ON CONFLICT (subscription_id) DO NOTHING;
+    END IF;
     RETURN jsonb_build_object('result', 'verified', 'ticket', k.ticket);
 END;
 $$;
@@ -611,10 +622,10 @@ REVOKE ALL ON FUNCTION public.ordelo_wa_private_link_claim(uuid, text), public.o
     FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_private_link_claim(uuid, text), public.ordelo_wa_handover_claim(uuid)
     TO service_role;
-REVOKE ALL ON FUNCTION public.ordelo_wa_rich_offer(text), public.ordelo_wa_rich_start(text, bytea),
+REVOKE ALL ON FUNCTION public.ordelo_wa_rich_offer(text), public.ordelo_wa_rich_start(text, bytea, boolean),
     public.ordelo_wa_rich_claim(uuid, text), public.ordelo_wa_rich_verify(text, bytea, bytea, jsonb)
     FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.ordelo_wa_rich_offer(text), public.ordelo_wa_rich_start(text, bytea),
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_rich_offer(text), public.ordelo_wa_rich_start(text, bytea, boolean),
     public.ordelo_wa_rich_claim(uuid, text), public.ordelo_wa_rich_verify(text, bytea, bytea, jsonb) TO service_role;
 REVOKE ALL ON FUNCTION public.ordelo_wa_progress_enabled(text), public.ordelo_wa_progress_state(text),
     public.ordelo_wa_issue_invitation(text, bytea, bytea), public.ordelo_wa_redeem_invitation(text, text),

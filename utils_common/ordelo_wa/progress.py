@@ -127,7 +127,7 @@ async def details_start(order_number: str, page_token: str) -> None:
     """Ask Ordelo to send a 6-digit code to the order's linked chat."""
     page_hash = await _full(order_number, page_token)
     try:
-        row = await one("SELECT public.ordelo_wa_rich_start(%s, %s) AS ticket", (order_number, page_hash))
+        row = await one("SELECT public.ordelo_wa_rich_start(%s, %s, true) AS ticket", (order_number, page_hash))
     except psycopg.errors.UndefinedFunction:
         raise WebError("whatsapp_details_unavailable", 404) from None
     if not row or not row["ticket"]:
