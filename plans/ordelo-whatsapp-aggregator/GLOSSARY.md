@@ -11,7 +11,7 @@ A link from the Ordelo chat to the storefront town page, marked as a WhatsApp en
 _Avoid_: order-update invitation, private order-page link
 
 **Chat-started order**:
-An order placed from a shopping link. It is credited to Ordelo, and by default its updates go to the chat that sent the link; the customer can untick that at checkout. Only the first order placed from a given link is linked to the chat.
+An order placed from a shopping link. It is credited to Ordelo, and by default its updates go to the Ordelo chat that originally received the link. The buyer can untick that at checkout. The first eligible checkout claims the link. Each distinct order created on that checkout can receive its own subscription subject to the checkout choice and binding checks.
 _Avoid_: WhatsApp order (that means a restaurant-chat order)
 
 **Linked chat**:

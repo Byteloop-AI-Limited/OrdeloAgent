@@ -1,6 +1,6 @@
 # Ordelo WhatsApp aggregator
 
-**Status · 7 December 2026: built, rehearsed on the test servers, being deployed by the owner.** All SQL is live in Supabase. Code is committed on `feature/ordelo-wa-agg` in all three repos: OrdeloAgent `d530f31`, restaurant-agents `1994f37`, restaurant-frontend `5c2c0ba`. The conversational (LangGraph) agent is the next phase and is parked: [conversational-agent-plan.md](conversational-agent-plan.md).
+**Status · 7 December 2026: built, rehearsed on the test servers, being deployed by the owner.** All SQL is live in Supabase. Code is committed on `feature/ordelo-wa-agg` in all three repos: OrdeloAgent `d530f31`, restaurant-agents `1994f37`, restaurant-frontend `5c2c0ba`. The [end-to-end Ordelo WhatsApp plan](../ordelo-wa-conversation/README.md) covers the subsequent coordinated implementation. This page describes the earlier aggregator baseline.
 
 Read with: [decisions](decisions.md) (owner decisions; the 7 December sections are current) · [glossary](GLOSSARY.md) · [operations runbook](../../docs/ordelo-wa-operations.md) (stop, rollback, retention, worker fencing, every database object with its caller and tests) · peer [DEPLOYMENT.md](../../../restaurant-agents/apps/ordelo_agg/DEPLOYMENT.md) · restaurant-agents ADR-0026 (Peer Application).
 

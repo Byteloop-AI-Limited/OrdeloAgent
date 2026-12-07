@@ -1,6 +1,6 @@
 # Ordelo WhatsApp: execution roadmap for all phases
 
-5 December 2026 · complete planning roadmap, **not implementation or release authorization**. Start here. [Decision register](../../ordelo-whatsapp-aggregator/decisions.md) distinguishes accepted behavior from recommendations; [implementation design](implementation-plan.md) holds the detailed contracts and source evidence. This roadmap gives sequence, ownership, acceptance and recovery without replacing that evidence.
+5 December 2026 · complete planning roadmap, **not implementation or release authorization**. For the subsequent combined implementation of conversation, membership foundations and settlement, use the [current roadmap](../../ordelo-wa-conversation/README.md) and [technical plan](../../ordelo-wa-conversation/technical-implementation.md). [Decision register](../../ordelo-whatsapp-aggregator/decisions.md) distinguishes accepted behavior from recommendations; [implementation design](implementation-plan.md) holds the detailed contracts and source evidence. This roadmap gives sequence, ownership, acceptance and recovery without replacing that evidence.
 
 **Accepted app key and home · 5 December 2026.** Use exact `ORDELO_WA` for the distinct customer-flow peer in restaurant-agents, including its thread namespace and `ORDELO_WA_APP_URL` configuration key. The peer requires no restaurant master row for app identity. SFCS remains the operational restaurant for its orders. File paths and data contracts are specified in the [technical implementation handoff](technical-implementation.md).
 
