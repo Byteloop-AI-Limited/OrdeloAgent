@@ -90,3 +90,18 @@ Findings:
 - `wa_chat.py say` is unreliable while other windows take keystrokes: twice the box held interleaved text and nothing was sent. The run used clear → type → **send only if the box matches exactly**. Codes and tokens were never printed.
 
 Leftovers: STRK-DXDW-26 ends at `pickup_confirmed` (collection, Ready not pressed). Unpaid draft STRK-MEEQ-25 from the S1a run. The Chrome run windows are closed. The owner's WhatsApp tab may need **Use here**.
+
+## Update 12:40 UTC: chat-started orders get updates by default
+
+Owner requirement: customers who start in the Ordelo chat are subscribed by default, without pressing **Get updates on WhatsApp**, and a forwarded link must not send updates to the original shopper. The design and its residual risk are in [decisions](../../plans/ordelo-whatsapp-aggregator/decisions.md#owner-decision--7-december-2026--chat-started-orders-get-updates-by-default). SQL `ordering/ordelo_wa_entry.sql` was applied ~12:25 UTC (new objects only). Commits: OrdeloAgent `34d791d`, restaurant-agents `1994f37`, restaurant-frontend `5c2c0ba`.
+
+| Evidence | Result |
+| --- | --- |
+| Isolated SQL `test_ordelo_wa_entry_sql.py` | 7 passed: only `?via=wa` checkouts claim; the first claim wins (a forwarded link can't take it again); subscribe staged at `awaiting_payment`, so no message until payment, then `waiting_for_restaurant`; refused after the chat's 24 h, and one active chat per order; purge; grants |
+| Backend | `test_entry.py` 3 passed: the WhatsApp choice is outside the idempotency fingerprint, the claim hashes the token, and a failed subscribe never loses the order (savepoint). Web, ordelo_wa and router suites 473 passed (the historical-hash test now drops the new field, as it already did `lookup_postcode`) |
+| Peer / frontend | Peer 55 passed (entry token per link, hint + entry together, plain link on failure); frontend 441 passed (entry cookie route, checkout start passes the entry only for `?via=wa` and clears the cookie, the orders route forwards the choice only for chat-started checkouts) |
+| Live local, STRK-RCCD-28 (12:31–12:37 UTC) | "order" in the chat → reply with `/town?via=wa&entry=‹redacted›` and "Order with this link and we'll send your order updates to this chat…". Opening it set the cookie and removed `entry` from the address bar. The `?via=wa` checkout claimed the entry (12:33:50) and showed **Send order updates to the WhatsApp chat this link came from** (ticked). Simulate payment: **no invitation and no Send**; the subscription was created at order creation. Chat: "Payment is confirmed. We're waiting for the restaurant." (12:34), then "preparing… Collection estimate: 12:39" (12:35). The order page shows "Updates for this order are going to your WhatsApp chat." STOP → 0 active subscriptions |
+
+Notes:
+- The kitchen Accept for STRK-RCCD-28 did not come from automation: Telegram Web in this Chrome profile is now logged out (QR screen). It was most likely accepted on the owner's phone.
+- **S5 (ordinary order) is still not run live.** It needs a kitchen Accept within 2 minutes; without Telegram Web the order would auto-decline and send seven overwatch alerts.
