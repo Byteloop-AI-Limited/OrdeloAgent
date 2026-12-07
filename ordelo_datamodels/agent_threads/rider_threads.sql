@@ -64,7 +64,9 @@
 --               tests/sql/test_rider_telegram_r2_r4_migration_sql.py
 --               tests/sql/test_rider_telegram_jobs_script_sql.py
 --               tests/ordelo/agents/test_rider_threads.py
--- GOTCHAS       thread.recipient is varchar(12): the rider_id (phone) fits; the thread is still addressed by its dispatch's channel.
+-- GOTCHAS       thread.recipient is varchar(15) (widened for the Ordelo WhatsApp peer): the rider_id (phone) fits.
+--               Peer fence: describe, touch and close never see an ORDELO_WA row (agent or id prefix), so an arbitrary id
+--                 cannot read, touch or close a peer conversation (they answer not_found / not_active).
 --               rider_thread_open() serialises per rider with pg_advisory_xact_lock(hashtext('rider_thread:' || rider_id)), so two
 --                 assignments for one rider at the same moment cannot both stay open.
 --               A dispatch id is never reused (serial), so a closed dispatch thread is never reopened.
@@ -113,6 +115,8 @@ CREATE OR REPLACE FUNCTION public.rider_thread_describe (p_thread_id text DEFAUL
                 FROM delivery_dispatch dd
                 WHERE
                     dd.dispatch_id = p_dispatch_id))
+            AND t.agent IS DISTINCT FROM 'ORDELO_WA'
+            AND upper(split_part(t.thread_id, '-', 1)) <> 'ORDELO_WA'
         LIMIT 1), jsonb_build_object('result', 'not_found'));
 $$;
 
@@ -232,7 +236,9 @@ BEGIN
         last_access_dtts = CURRENT_TIMESTAMP
     WHERE
         thread_id = p_thread_id
-        AND is_active IS TRUE;
+        AND is_active IS TRUE
+        AND agent IS DISTINCT FROM 'ORDELO_WA'
+        AND upper(split_part(thread_id, '-', 1)) <> 'ORDELO_WA';
     v_snap := rider_thread_describe (p_thread_id, NULL);
     IF v_snap ->> 'result' = 'not_found' THEN
         RETURN v_snap;
@@ -302,7 +308,9 @@ BEGIN
         is_active = FALSE
     WHERE
         thread_id = p_thread_id
-        AND is_active IS TRUE;
+        AND is_active IS TRUE
+        AND agent IS DISTINCT FROM 'ORDELO_WA'
+        AND upper(split_part(thread_id, '-', 1)) <> 'ORDELO_WA';
     IF FOUND THEN
         RETURN jsonb_build_object('result', 'closed', 'thread_id', p_thread_id);
     END IF;

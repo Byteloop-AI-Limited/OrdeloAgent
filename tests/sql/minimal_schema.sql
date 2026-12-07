@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS public.delivery_dispatch (
 CREATE TABLE IF NOT EXISTS public.thread (
     thread_id text PRIMARY KEY,
     agent text,
-    recipient varchar(12),
+    recipient varchar(15),
     is_active boolean,
     retain_thread boolean DEFAULT false,
     dt date DEFAULT current_date,

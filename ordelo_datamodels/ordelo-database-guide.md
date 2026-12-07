@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**155 SQL files · 326 objects** 233 functions · 71 tables · 13 triggers · 9 views · 27 cron jobs
+**156 SQL files · 328 objects** 235 functions · 71 tables · 13 triggers · 9 views · 27 cron jobs
 
 ## Capability map
 
@@ -22,7 +22,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`telegram/`](telegram/) | Telegram layer | 9 | 41 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
-| [`agent_threads/`](agent_threads/) | Agent threads | 5 | 15 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
+| [`agent_threads/`](agent_threads/) | Agent threads | 6 | 17 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
 | [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
 | [`platform/`](platform/) | Platform and operations | 7 | 8 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
@@ -478,6 +478,8 @@ Admin dashboard reads and platform helpers.
 | [`job_close_thread.sql`](agent_threads/job_close_thread.sql) | `job_close_thread` | function | POST idle active threads to /delivery-hooks/close-threads; returns whether it posted. |
 | [`job_terminate_stale_active_threads.sql`](agent_threads/job_terminate_stale_active_threads.sql) | `job_terminate_stale_active_threads_new` | function | Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report. |
 | [`job_terminate_stale_active_threads.sql`](agent_threads/job_terminate_stale_active_threads.sql) | `job_terminate_stale_active_threads` | function | Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads. |
+| [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_thread_for_turn` | function | Resume the chat's active peer thread or create one; optionally mark the turn as activity. |
+| [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_thread_close` | function | Close exactly this peer thread (never another agent's row, never every thread of the phone). |
 | [`rider_job_history_access.sql`](agent_threads/rider_job_history_access.sql) | `thread` | additions | Server-only access to the restaurant-agent-owned conversation index. |
 | [`rider_job_history_access.sql`](agent_threads/rider_job_history_access.sql) | `checkpoints` | additions | Server-only access to LangGraph checkpoint metadata. |
 | [`rider_job_history_access.sql`](agent_threads/rider_job_history_access.sql) | `checkpoint_blobs` | additions | Server-only access to serialized LangGraph state. |

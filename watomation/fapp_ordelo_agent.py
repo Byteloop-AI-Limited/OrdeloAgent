@@ -25,6 +25,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 (end of database objects)
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -43,6 +44,7 @@ from config import waba_business_settings, pg_settings, client_ordelo
 from channels.telegram.bots import close_registry, default_registry
 from watomation.routers import pause_hooks, rider_offer_alerts, sweep_hooks, telegram_order_alerts, telegram_webhook, web_hooks
 from utils_common.web_ordering.common import WebError
+from utils_common.ordelo_wa.keys import ORDELO_WA_APP_KEY, is_peer_namespace
 from ordelo.agents.rider_agent import builder
 from ordelo.agent_app_handlers import (
     debug_state,
@@ -398,14 +400,19 @@ async def reset_restaurant_base_url_cache_endpoint(
 # %% get threads for id
 @app.get("/threads", dependencies=[Depends(sys_admin_auth_session.require_sys_admin)])
 async def get_threads(recipient: Optional[str] = "447448440754"):
-    threads = (
-        client_ordelo.table("thread")
-        .select("thread_id, dtts, is_active")
+    threads = await asyncio.to_thread(
+        lambda: client_ordelo.table("thread")
+        .select("thread_id, agent, dtts, is_active")
         .eq("recipient", recipient)
         .order("dtts", desc=True)
         .execute()
     )
-    return threads.data
+    # ORDELO_WA peer conversations belong to the peer app: never listed here (S0 fence).
+    return [
+        {k: v for k, v in row.items() if k != "agent"}
+        for row in threads.data
+        if row.get("agent") != ORDELO_WA_APP_KEY and not is_peer_namespace(row.get("thread_id"))
+    ]
 
 
 # %%
@@ -436,6 +443,9 @@ async def debug_state_path(recipient: Optional[str] = "447448440754"):
 
 @app.get("/debug-state-by-thread", dependencies=[Depends(sys_admin_auth_session.require_sys_admin)])
 async def debug_state_by_thread_path(thread_id: str):
+    # ORDELO_WA peer threads belong to the peer app; refuse before any read or graph call (S0 fence).
+    if is_peer_namespace(thread_id):
+        raise HTTPException(status_code=404, detail="Thread not found")
     pool = await pg_settings.get_pool()
     checkpointer = AsyncPostgresSaver(pool)
     graph = builder.compile(checkpointer=checkpointer)

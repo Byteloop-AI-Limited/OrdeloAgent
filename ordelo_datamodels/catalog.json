@@ -2180,6 +2180,73 @@
    "called_by": {},
    "cron": [],
    "folder": "agent_threads",
+   "header_lines": 46,
+   "lines": 134,
+   "objects": [
+    {
+     "description": "Resume the chat's active peer thread or create one; optionally mark the turn as activity.",
+     "kind": "function",
+     "name": "ordelo_wa_thread_for_turn",
+     "signature": "ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb"
+    },
+    {
+     "description": "Close exactly this peer thread (never another agent's row, never every thread of the phone).",
+     "kind": "function",
+     "name": "ordelo_wa_thread_close",
+     "signature": "ordelo_wa_thread_close(p_thread_id text) -> jsonb"
+    }
+   ],
+   "path": "agent_threads/ordelo_wa_threads.sql",
+   "path_line": "ordelo_datamodels/agent_threads/ordelo_wa_threads.sql",
+   "requires": [
+    "restaurant-agents: public.thread, with recipient varchar(15)",
+    "(restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "ordelo_wa_thread_for_turn, ordelo_wa_thread_close:\n  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py: ConversationStore\n  (_allocate(), close()), over the peer's psycopg pool (PgSetting.get_pool).",
+    "GOTCHAS": "The recipient is the exact 7-15 digit WhatsApp id, stored as text; no country or length rule beyond that.\nThe allocator never adopts or mutates a row of another agent or a NULL agent.\nSerialised per chat with pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || recipient, 0)).\nIt does not close an idle thread: the idle/consent flow owns closing (a plain elapsed-time rollover here\n  would skip the consent opportunity).",
+    "HOW IT FITS": "WhatsApp \"hi\" -> peer InboundHandler sends the Ordelo menu card at once and, independently,\n  ordelo_wa_agent.conversation.ConversationStore.record_menu() -> ordelo_wa_thread_for_turn in a short\n  transaction on the peer's own pool connection, then writes the deterministic menu event to the\n  LangGraph checkpoint on that same connection and commits.\nFree text -> ConversationStore.read() (resume + snapshot) -> model outside any transaction ->\n  ConversationStore.commit_exchange() re-locks, rechecks the exact thread and checkpoint, writes.\nThread ids are 'ORDELO_WA-<lowercase uuid>' (utils_common/ordelo_wa/keys.py format_peer_thread_id).\nLegacy jobs and rider SQL fence this namespace out (job_close_thread, job_terminate_stale_active_\nthreads_new, rider_thread_describe/touch/close).",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (CREATE ... IF NOT EXISTS / OR REPLACE).\nThe index build takes a brief SHARE lock on thread: apply with SET LOCAL lock_timeout = '3s'.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_thread_for_turn: created | resumed (+ thread_id) | invalid (recipient not 7-15 digits)\n                             | malformed (an active ORDELO_WA row with a non-canonical id: fail closed)\n  ordelo_wa_thread_close:    closed | not_active (+ thread_id)\ncreated -> active (each qualifying inbound turn touches last_access_dtts) -> closed. A closed thread is\n  never reopened: the next turn creates a new one.",
+    "LIVE CHECK": "New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Applied to live 7 Dec 2026.",
+    "OBJECTS": "index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.\nfn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb\n    Resume the chat's active peer thread or create one; optionally mark the turn as activity.\nfn     ordelo_wa_thread_close(p_thread_id text) -> jsonb\n    Close exactly this peer thread (never another agent's row, never every thread of the phone).",
+    "PYTHON MODEL": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py (Turn)",
+    "REQUIRES": "restaurant-agents: public.thread, with recipient varchar(15)\n  (restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql).",
+    "SECURITY": "Both functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the\n  peer's direct DSN executes them. No REST exposure.",
+    "SEE ALSO": "agent_threads/rider_threads.sql; agent_threads/job_close_thread.sql;\nplans/ordelo-wa-conversation/agent-and-threads.md (Thread ownership, reuse and SQL)",
+    "SIDE EFFECTS": "none when applied (index and functions only; no row is written).",
+    "TESTS": "tests/sql/test_ordelo_wa_threads_sql.py\nrestaurant-agents apps/ordelo_agg/tests/test_conversation.py"
+   },
+   "see_also": [
+    "agent_threads/rider_threads.sql; agent_threads/job_close_thread.sql;",
+    "plans/ordelo-wa-conversation/agent-and-threads.md (Thread ownership, reuse and SQL)"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_threads_sql.py",
+    "restaurant-agents apps/ordelo_agg/tests/test_conversation.py"
+   ],
+   "title": "Ordelo WhatsApp peer (ORDELO_WA) conversation threads: one active thread per chat, allocated atomically."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "agent_threads",
    "header_lines": 25,
    "lines": 40,
    "objects": [
@@ -2293,8 +2360,8 @@
    },
    "cron": [],
    "folder": "agent_threads",
-   "header_lines": 74,
-   "lines": 341,
+   "header_lines": 76,
+   "lines": 349,
    "objects": [
     {
      "description": "The thread id of a dispatch: '<agent>-dispatch-<dispatch_id>' (e.g. ORDELO-dispatch-84217).",
@@ -2358,7 +2425,7 @@
    ],
    "sections": {
     "CALLED BY": "rider_thread_id:\n  sql       rider_thread_open() (agent_threads/rider_threads.sql)\nrider_thread_open:\n  python    ordelo/agents/rider_threads.py: open_for_dispatch()\nrider_thread_touch:\n  python    ordelo/agents/rider_threads.py: touch()\nrider_thread_active:\n  python    ordelo/agents/rider_threads.py: active_for_rider()\nrider_thread_describe:\n  python    ordelo/agents/rider_threads.py: describe(), for_dispatch()\nrider_thread_close:\n  python    ordelo/agents/rider_threads.py: close()",
-    "GOTCHAS": "thread.recipient is varchar(12): the rider_id (phone) fits; the thread is still addressed by its dispatch's channel.\nrider_thread_open() serialises per rider with pg_advisory_xact_lock(hashtext('rider_thread:' || rider_id)), so two\n  assignments for one rider at the same moment cannot both stay open.\nA dispatch id is never reused (serial), so a closed dispatch thread is never reopened.",
+    "GOTCHAS": "thread.recipient is varchar(15) (widened for the Ordelo WhatsApp peer): the rider_id (phone) fits.\nPeer fence: describe, touch and close never see an ORDELO_WA row (agent or id prefix), so an arbitrary id\n  cannot read, touch or close a peer conversation (they answer not_found / not_active).\nrider_thread_open() serialises per rider with pg_advisory_xact_lock(hashtext('rider_thread:' || rider_id)), so two\n  assignments for one rider at the same moment cannot both stay open.\nA dispatch id is never reused (serial), so a closed dispatch thread is never reopened.",
     "HOW IT FITS": "D46 / D47 (ADR 0012 Amendment 1). The thread table belongs to restaurant-agents and is shared with customer and WEB\n  threads; its functions (create_thread, get_or_create_thread, make_threads_inactive, ...) are NOT changed. New\n  rider threads are ordinary rows whose id is computed from the dispatch, so the id keeps the '<agent>-<suffix>'\n  shape that job_terminate_stale_active_threads_new() reads with split_part(thread_id, '-', 1).\nNothing parses the id: rider_thread_open() writes it to delivery_dispatch.thread_id, and every lookup joins\n  thread.thread_id = delivery_dispatch.thread_id to get the dispatch, its order, its channel (D44) and the rider's\n  Telegram chat (rider_master.tcid).\nFlow: delivery_inflight INSERT -> /delivery-hooks/delivery-inflight-graph-init -> rider_threads.open_for_dispatch()\n  -> rider_thread_open() 'opened' -> the graph is initialised once ('existing' -> nothing, the hook re-fired).\n  Every run of the rider graph first calls rider_thread_touch() (or rider_thread_active() for a message that\n  names no dispatch): a closed thread is never run and never re-created, and last_access_dtts stays fresh for the\n  stale-thread close job (job_close_thread).\n  Completion / termination tools close exactly their own thread (rider_thread_close()).\nThreads that were open before R2 (ids 'ORDELO-<uuid>', no delivery_dispatch.thread_id) are still found by\n  rider_thread_active() (dispatch fields NULL, channel 'whatsapp') and close the old way.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rider_thread_open:     opened | existing (already open) | closed (this dispatch's thread already finished:\n                         never reopened) | not_found (no such dispatch, or it is another rider's)\n                         + thread_id, closed (array of the rider's other threads closed now)\n  rider_thread_touch:    active | inactive | not_found (+ snapshot)\n  rider_thread_active:   active | none (+ snapshot)\n  rider_thread_describe: found | not_found (+ snapshot)\n  rider_thread_close:    closed | not_active\nSnapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid.\nClosing another thread on open (D47) records its missing cancel reason as 'not given (next job started)'.",
@@ -14314,6 +14381,26 @@
    "role": "definition",
    "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
   },
+  "ordelo_wa_thread_close": {
+   "called_by": [],
+   "description": "Close exactly this peer thread (never another agent's row, never every thread of the phone).",
+   "file": "agent_threads/ordelo_wa_threads.sql",
+   "folder": "agent_threads",
+   "kind": "function",
+   "line": 106,
+   "role": "definition",
+   "signature": "ordelo_wa_thread_close(p_thread_id text) -> jsonb"
+  },
+  "ordelo_wa_thread_for_turn": {
+   "called_by": [],
+   "description": "Resume the chat's active peer thread or create one; optionally mark the turn as activity.",
+   "file": "agent_threads/ordelo_wa_threads.sql",
+   "folder": "agent_threads",
+   "kind": "function",
+   "line": 59,
+   "role": "definition",
+   "signature": "ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb"
+  },
   "order_access_grant": {
    "called_by": [
     {
@@ -15593,7 +15680,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 256,
+   "line": 262,
    "role": "definition",
    "signature": "rider_thread_active(p_agent text, p_rider_id text, p_touch boolean) -> jsonb"
   },
@@ -15608,7 +15695,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 293,
+   "line": 299,
    "role": "definition",
    "signature": "rider_thread_close(p_thread_id text) -> jsonb"
   },
@@ -15623,7 +15710,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 96,
+   "line": 98,
    "role": "definition",
    "signature": "rider_thread_describe(p_thread_id text, p_dispatch_id bigint) -> jsonb"
   },
@@ -15638,7 +15725,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 80,
+   "line": 82,
    "role": "definition",
    "signature": "rider_thread_id(p_agent text, p_dispatch_id bigint) -> text"
   },
@@ -15653,7 +15740,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 131,
+   "line": 135,
    "role": "definition",
    "signature": "rider_thread_open(p_agent text, p_rider_id text, p_dispatch_id bigint) -> jsonb"
   },
@@ -15668,7 +15755,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 221,
+   "line": 225,
    "role": "definition",
    "signature": "rider_thread_touch(p_thread_id text) -> jsonb"
   },
