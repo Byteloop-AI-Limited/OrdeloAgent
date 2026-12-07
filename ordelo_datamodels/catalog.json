@@ -2180,14 +2180,20 @@
    "called_by": {},
    "cron": [],
    "folder": "agent_threads",
-   "header_lines": 46,
-   "lines": 134,
+   "header_lines": 50,
+   "lines": 175,
    "objects": [
     {
      "description": "Resume the chat's active peer thread or create one; optionally mark the turn as activity.",
      "kind": "function",
      "name": "ordelo_wa_thread_for_turn",
      "signature": "ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb"
+    },
+    {
+     "description": "The chat's active peer thread under the same lock, without creating or touching anything.",
+     "kind": "function",
+     "name": "ordelo_wa_thread_current",
+     "signature": "ordelo_wa_thread_current(p_recipient text) -> jsonb"
     },
     {
      "description": "Close exactly this peer thread (never another agent's row, never every thread of the phone).",
@@ -2219,13 +2225,13 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "ordelo_wa_thread_for_turn, ordelo_wa_thread_close:\n  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py: ConversationStore\n  (_allocate(), close()), over the peer's psycopg pool (PgSetting.get_pool).",
+    "CALLED BY": "ordelo_wa_thread_for_turn, ordelo_wa_thread_current, ordelo_wa_thread_close:\n  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py: ConversationStore\n  (_allocate(), _current(), close()), over the peer's psycopg pool (PgSetting.get_pool).",
     "GOTCHAS": "The recipient is the exact 7-15 digit WhatsApp id, stored as text; no country or length rule beyond that.\nThe allocator never adopts or mutates a row of another agent or a NULL agent.\nSerialised per chat with pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || recipient, 0)).\nIt does not close an idle thread: the idle/consent flow owns closing (a plain elapsed-time rollover here\n  would skip the consent opportunity).",
-    "HOW IT FITS": "WhatsApp \"hi\" -> peer InboundHandler sends the Ordelo menu card at once and, independently,\n  ordelo_wa_agent.conversation.ConversationStore.record_menu() -> ordelo_wa_thread_for_turn in a short\n  transaction on the peer's own pool connection, then writes the deterministic menu event to the\n  LangGraph checkpoint on that same connection and commits.\nFree text -> ConversationStore.read() (resume + snapshot) -> model outside any transaction ->\n  ConversationStore.commit_exchange() re-locks, rechecks the exact thread and checkpoint, writes.\nThread ids are 'ORDELO_WA-<lowercase uuid>' (utils_common/ordelo_wa/keys.py format_peer_thread_id).\nLegacy jobs and rider SQL fence this namespace out (job_close_thread, job_terminate_stale_active_\nthreads_new, rider_thread_describe/touch/close).",
+    "HOW IT FITS": "WhatsApp \"hi\" -> peer InboundHandler sends the Ordelo menu card at once and, independently,\n  ordelo_wa_agent.conversation.ConversationStore.record_menu() -> ordelo_wa_thread_for_turn in a short\n  transaction on the peer's own pool connection, then writes the deterministic menu event to the\n  LangGraph checkpoint on that same connection and commits.\nFree text -> ConversationStore.read() (resume + snapshot) -> model outside any transaction ->\n  ConversationStore.followup() re-locks (ordelo_wa_thread_current), rechecks the exact thread and the\n  latest root checkpoint, and only then writes the screened exchange; otherwise the answer is dropped.\nThread ids are 'ORDELO_WA-<lowercase uuid>' (utils_common/ordelo_wa/keys.py format_peer_thread_id).\nLegacy jobs and rider SQL fence this namespace out (job_close_thread, job_terminate_stale_active_\nthreads_new, rider_thread_describe/touch/close).",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (CREATE ... IF NOT EXISTS / OR REPLACE).\nThe index build takes a brief SHARE lock on thread: apply with SET LOCAL lock_timeout = '3s'.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_thread_for_turn: created | resumed (+ thread_id) | invalid (recipient not 7-15 digits)\n                             | malformed (an active ORDELO_WA row with a non-canonical id: fail closed)\n  ordelo_wa_thread_close:    closed | not_active (+ thread_id)\ncreated -> active (each qualifying inbound turn touches last_access_dtts) -> closed. A closed thread is\n  never reopened: the next turn creates a new one.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_thread_for_turn: created | resumed (+ thread_id) | invalid (recipient not 7-15 digits)\n                             | malformed (an active ORDELO_WA row with a non-canonical id: fail closed)\n  ordelo_wa_thread_current:  active (+ thread_id) | none | invalid\n  ordelo_wa_thread_close:    closed | not_active (+ thread_id)\ncreated -> active (each qualifying inbound turn touches last_access_dtts) -> closed. A closed thread is\n  never reopened: the next turn creates a new one.",
     "LIVE CHECK": "New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Applied to live 7 Dec 2026.",
-    "OBJECTS": "index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.\nfn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb\n    Resume the chat's active peer thread or create one; optionally mark the turn as activity.\nfn     ordelo_wa_thread_close(p_thread_id text) -> jsonb\n    Close exactly this peer thread (never another agent's row, never every thread of the phone).",
+    "OBJECTS": "index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.\nfn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb\n    Resume the chat's active peer thread or create one; optionally mark the turn as activity.\nfn     ordelo_wa_thread_current(p_recipient text) -> jsonb\n    The chat's active peer thread under the same lock, without creating or touching anything.\nfn     ordelo_wa_thread_close(p_thread_id text) -> jsonb\n    Close exactly this peer thread (never another agent's row, never every thread of the phone).",
     "PYTHON MODEL": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py (Turn)",
     "REQUIRES": "restaurant-agents: public.thread, with recipient varchar(15)\n  (restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql).",
     "SECURITY": "Both functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the\n  peer's direct DSN executes them. No REST exposure.",
@@ -14387,9 +14393,19 @@
    "file": "agent_threads/ordelo_wa_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 106,
+   "line": 143,
    "role": "definition",
    "signature": "ordelo_wa_thread_close(p_thread_id text) -> jsonb"
+  },
+  "ordelo_wa_thread_current": {
+   "called_by": [],
+   "description": "The chat's active peer thread under the same lock, without creating or touching anything.",
+   "file": "agent_threads/ordelo_wa_threads.sql",
+   "folder": "agent_threads",
+   "kind": "function",
+   "line": 110,
+   "role": "definition",
+   "signature": "ordelo_wa_thread_current(p_recipient text) -> jsonb"
   },
   "ordelo_wa_thread_for_turn": {
    "called_by": [],
@@ -14397,7 +14413,7 @@
    "file": "agent_threads/ordelo_wa_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 59,
+   "line": 63,
    "role": "definition",
    "signature": "ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb"
   },

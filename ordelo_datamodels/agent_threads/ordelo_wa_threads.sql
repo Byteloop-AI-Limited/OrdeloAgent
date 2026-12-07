@@ -6,6 +6,8 @@
 -- OBJECTS       index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.
 --               fn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb
 --                   Resume the chat's active peer thread or create one; optionally mark the turn as activity.
+--               fn     ordelo_wa_thread_current(p_recipient text) -> jsonb
+--                   The chat's active peer thread under the same lock, without creating or touching anything.
 --               fn     ordelo_wa_thread_close(p_thread_id text) -> jsonb
 --                   Close exactly this peer thread (never another agent's row, never every thread of the phone).
 -- REQUIRES      restaurant-agents: public.thread, with recipient varchar(15)
@@ -18,19 +20,21 @@
 --                 transaction on the peer's own pool connection, then writes the deterministic menu event to the
 --                 LangGraph checkpoint on that same connection and commits.
 --               Free text -> ConversationStore.read() (resume + snapshot) -> model outside any transaction ->
---                 ConversationStore.commit_exchange() re-locks, rechecks the exact thread and checkpoint, writes.
+--                 ConversationStore.followup() re-locks (ordelo_wa_thread_current), rechecks the exact thread and the
+--                 latest root checkpoint, and only then writes the screened exchange; otherwise the answer is dropped.
 --               Thread ids are 'ORDELO_WA-<lowercase uuid>' (utils_common/ordelo_wa/keys.py format_peer_thread_id).
 --               Legacy jobs and rider SQL fence this namespace out (job_close_thread, job_terminate_stale_active_
 --               threads_new, rider_thread_describe/touch/close).
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 ordelo_wa_thread_for_turn: created | resumed (+ thread_id) | invalid (recipient not 7-15 digits)
 --                                            | malformed (an active ORDELO_WA row with a non-canonical id: fail closed)
+--                 ordelo_wa_thread_current:  active (+ thread_id) | none | invalid
 --                 ordelo_wa_thread_close:    closed | not_active (+ thread_id)
 --               created -> active (each qualifying inbound turn touches last_access_dtts) -> closed. A closed thread is
 --                 never reopened: the next turn creates a new one.
--- CALLED BY     ordelo_wa_thread_for_turn, ordelo_wa_thread_close:
+-- CALLED BY     ordelo_wa_thread_for_turn, ordelo_wa_thread_current, ordelo_wa_thread_close:
 --                 restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py: ConversationStore
---                 (_allocate(), close()), over the peer's psycopg pool (PgSetting.get_pool).
+--                 (_allocate(), _current(), close()), over the peer's psycopg pool (PgSetting.get_pool).
 -- PYTHON MODEL  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py (Turn)
 -- SECURITY      Both functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the
 --                 peer's direct DSN executes them. No REST exposure.
@@ -99,6 +103,39 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------------------------
+-- function ordelo_wa_thread_current(p_recipient text) -> jsonb
+--   Under the chat's advisory lock: 'active' + thread_id, or 'none'. Never creates, reopens or touches a row.
+--   Data: reads thread.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.ordelo_wa_thread_current (p_recipient text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public
+    AS $$
+DECLARE
+    v_thread text;
+BEGIN
+    IF p_recipient IS NULL OR p_recipient !~ '^[1-9][0-9]{6,14}$' THEN
+        RETURN jsonb_build_object('result', 'invalid');
+    END IF;
+    PERFORM
+        pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || p_recipient, 0));
+    SELECT
+        t.thread_id INTO v_thread
+    FROM
+        public.thread AS t
+    WHERE
+        t.agent = 'ORDELO_WA'
+        AND t.recipient = p_recipient
+        AND t.is_active IS TRUE;
+    IF FOUND THEN
+        RETURN jsonb_build_object('result', 'active', 'thread_id', v_thread);
+    END IF;
+    RETURN jsonb_build_object('result', 'none');
+END;
+$$;
+
+-- ---------------------------------------------------------------------------------------------
 -- function ordelo_wa_thread_close(p_thread_id text) -> jsonb
 --   Close exactly this ORDELO_WA thread: 'closed', or 'not_active' (already closed, unknown, or another agent's row).
 --   Data: writes thread.
@@ -126,8 +163,12 @@ $$;
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_thread_for_turn (text, boolean) FROM PUBLIC, anon, authenticated, service_role;
 
+REVOKE ALL ON FUNCTION public.ordelo_wa_thread_current (text) FROM PUBLIC, anon, authenticated, service_role;
+
 REVOKE ALL ON FUNCTION public.ordelo_wa_thread_close (text) FROM PUBLIC, anon, authenticated, service_role;
 
 COMMENT ON FUNCTION public.ordelo_wa_thread_for_turn (p_recipient text, p_touch boolean) IS 'Resume or create the chat''s one active ORDELO_WA thread, serialised per recipient.';
+
+COMMENT ON FUNCTION public.ordelo_wa_thread_current (p_recipient text) IS 'The chat''s active ORDELO_WA thread, read under the allocator lock; never writes.';
 
 COMMENT ON FUNCTION public.ordelo_wa_thread_close (p_thread_id text) IS 'Close exactly this ORDELO_WA thread.';

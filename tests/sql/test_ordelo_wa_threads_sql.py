@@ -100,6 +100,18 @@ def test_close_is_exact_and_next_turn_creates_a_new_thread(db):
     assert fetch_one(db, "SELECT is_active FROM public.thread WHERE thread_id = 'SFCS-keep'") is True
 
 
+def test_current_reads_without_writing(db):
+    assert call(db, "ordelo_wa_thread_current", "447700900131") == {"result": "none"}
+    assert fetch_one(db, "SELECT count(*) FROM public.thread WHERE recipient = '447700900131'") == 0
+    tid = call(db, "ordelo_wa_thread_for_turn", "447700900131", True)["thread_id"]
+    db.execute("UPDATE public.thread SET last_access_dtts = now() - interval '2 hours' WHERE thread_id = %s", (tid,))
+    assert call(db, "ordelo_wa_thread_current", "447700900131") == {"result": "active", "thread_id": tid}
+    assert fetch_one(db, "SELECT last_access_dtts < now() - interval '1 hour' FROM public.thread WHERE thread_id = %s", (tid,))
+    call(db, "ordelo_wa_thread_close", tid)
+    assert call(db, "ordelo_wa_thread_current", "447700900131") == {"result": "none"}
+    assert call(db, "ordelo_wa_thread_current", "12345") == {"result": "invalid"}
+
+
 def test_unique_index_rejects_a_second_active_peer_row(db):
     call(db, "ordelo_wa_thread_for_turn", "447700900128", True)
     with pytest.raises(psycopg.errors.UniqueViolation):
@@ -131,6 +143,7 @@ def test_public_roles_cannot_call(db, role):
     db.execute(f"SET ROLE {role}")
     try:
         for sql in ("SELECT public.ordelo_wa_thread_for_turn('447700900130', true)",
+                    "SELECT public.ordelo_wa_thread_current('447700900130')",
                     "SELECT public.ordelo_wa_thread_close('x')"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 db.execute(sql)
