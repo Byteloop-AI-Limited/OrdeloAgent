@@ -28,3 +28,10 @@ Live ACLs were checked after each apply. The consent table and the hint table ar
 | 17:28 | `STOP` | "Done. You won't get Ordelo marketing messages or order updates from this chat." | `suppressed_at` set; 0 live subscriptions for the chat; the conversation was not closed |
 
 **Note.** The owner's chat is now marketing-suppressed (STOP has no automatic expiry). A later live consent-card test on this number needs that row reset, and deleting it needs the owner's approval.
+
+## Model follow-ups (shared LLMSettings, owner decision 7 December 2026)
+
+| UTC | Action | Seen | Evidence |
+| --- | --- | --- | --- |
+| 17:31 | `Can I collect instead?` | "Yes, you can choose collection when placing your order—just pick your town and restaurant to see the options." on the **Open menu** card | Log `conversation resumed event=exchange` |
+| 17:31 | `Do I need a postcode for that?` | "No postcode is needed for collection—just select your town and restaurant to order." ("that" resolved from stored context) | Checkpoint turns `event, user, assistant, user, assistant`; the chat number is not in the checkpoint |
