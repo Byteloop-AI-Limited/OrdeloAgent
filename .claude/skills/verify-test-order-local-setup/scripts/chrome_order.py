@@ -204,7 +204,10 @@ def cmd_order(a):
         if not house[0].get("value"):
             ad("set-value", house[0]["ref_id"], a.house)
     nodes, _ = page(win)
-    order_lines = [text(n) for n in nodes if n.get("role") == "statictext" and re.match(r"^\d+\s*×\s+", text(n))]
+    # React renders `{qty} × {name}` as one node or as three ("2", "×", "TEST3100"); accept either.
+    st = [text(n) for n in nodes if n.get("role") == "statictext"]
+    order_lines = [t for t in st if re.match(r"^\d+\s*×\s+", t)]
+    order_lines += [f"{st[i-1]} × {st[i+1]}" for i in range(1, len(st) - 1) if st[i] == "×" and re.fullmatch(r"\d+", st[i-1])]
     if order_lines != [f"{a.qty} × {TEST_ITEM}"]:
         die(f"{win}: checkout must show only {TEST_ITEM} × {a.qty} before review")
     press(win, "button", "Continue to review")

@@ -1,5 +1,7 @@
 # Ordelo WhatsApp aggregator
 
+**Current checkpoint · 7 December 2026.** Start with the [implementation handoff](implementation-handoff.md) for the working changes, applied SQL, verification and next live test.
+
 > **Implementers start with the [technical implementation handoff](technical-implementation.md).** **Phase roadmap: [all-phases execution roadmap](all-phases.md).** Offline source plan · 5 December 2026. [Design review](architecture.html). Read [decisions](decisions.md), the roadmap, then the [detailed design](implementation-plan.md). Evidence: [customer master](customer-master.md), [returning customer](returning-customer.md), [backend](backend-review.md), [chat](chat-review.md), [frontend](frontend-review.md), [thread context](thread-context.md). Older findings below and in source reviews are dated evidence. Follow the selected identity and build contract in the technical handoff where they differ; the plan reconciles provenance and open choices.
 
 **6 December 2026 owner decision:** J3 entry needs no proof. The shopping link is a plain town link (`/town/<slug>?via=wa`); anyone opening it starts a fresh order. The J3 code/browser-proof protocol that was here is superseded. Verification belongs only at the step it protects: saved details (S1a), private orders (existing page grants), linking an order to a chat for updates (S3). [Decision](decisions.md#owner-decision--6-december-2026-plain-shopping-link-no-entry-code)

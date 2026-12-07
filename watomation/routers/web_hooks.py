@@ -26,6 +26,7 @@ from utils_common.web_ordering import (
     web_checkout,
     customer_order_view,
 )
+from utils_common.ordelo_wa import progress
 from utils_common.payment_ms.return_urls import order_link, storefront_base
 from utils_common.web_ordering.common import WebError, query, RESTAURANTS, iso
 
@@ -69,6 +70,7 @@ class Session(BaseModel):
     rest_ref: str = Field(min_length=4, max_length=4)
     mode: Literal["delivery", "collection"]
     town_slug: str = Field(max_length=80)
+    basket: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     visitor_id: str = Field(min_length=1, max_length=80)
     postcode_district: str | None = Field(default=None, max_length=5)
     postcode: str | None = Field(default=None, max_length=10)
@@ -92,6 +94,7 @@ async def start(body: Session, request: Request):
             body.visitor_id,
             body.postcode_district,
             postcode=body.postcode,
+            basket=body.basket,
         ),
         201,
         headers=PRIVATE,
@@ -188,10 +191,19 @@ async def view(order_number: str, request: Request):
         request.headers.get("X-Order-Access", ""), order_number
     )
     result = await customer_order_view.get_view(order_number, grant["detail_level"])
+    if grant["detail_level"] == "full" and result["display_status"] not in {"cancelled", "delivered", "collected", "payment_not_completed"}:
+        if await progress.available(order_number):
+            result["whatsapp_progress"] = True
     etag = '"' + hashlib.sha256(str(result).encode()).hexdigest() + '"'
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=PRIVATE | {"ETag": etag})
     return JSONResponse(result, headers=PRIVATE | {"ETag": etag})
+
+
+@router.post("/orders/{order_number}/whatsapp-progress", status_code=201)
+async def whatsapp_progress(order_number: str, request: Request):
+    url = await progress.invite(order_number, request.headers.get("X-Order-Access", ""))
+    return JSONResponse({"url": url}, status_code=201, headers=PRIVATE)
 
 
 @router.post("/access/exchange")

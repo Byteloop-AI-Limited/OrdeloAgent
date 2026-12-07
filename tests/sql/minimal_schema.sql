@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS public.takeaway_summary (
     order_number   varchar(100) PRIMARY KEY,
     rest_id        varchar(12)  NOT NULL DEFAULT 'R1',
     rest_name      text         NOT NULL DEFAULT 'Test Kitchen',
+    customer_name text NOT NULL DEFAULT 'Test Customer',
     customer_id    varchar(50)  NOT NULL DEFAULT '447700900001',
     restaurant_confirmation_status varchar(50) NOT NULL DEFAULT 'restaurant_unconfirmed'
         CHECK (restaurant_confirmation_status IN ('restaurant_unconfirmed', 'restaurant_accept', 'restaurant_decline',
@@ -100,6 +101,9 @@ CREATE TABLE IF NOT EXISTS public.food_order (
     order_number text UNIQUE,
     total_price numeric,
     notes       text,
+    rest_cost numeric,
+    commission_rate numeric,
+    payment_mode text,
     small_order_fee float,
     payment_status text NOT NULL DEFAULT 'paid',
     recipient   text NOT NULL DEFAULT '447700900001',

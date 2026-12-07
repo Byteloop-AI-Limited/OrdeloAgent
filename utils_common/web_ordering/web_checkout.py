@@ -103,7 +103,7 @@ class OrderInput(BaseModel):
         return values
 
 
-async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=None):
+async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=None, *, basket=None):
     """Create a two-hour WEB checkout session for a restaurant, mode and town.
 
     Recheck availability and town mapping, create a thread through create_thread,
@@ -126,8 +126,8 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
     cust_id = new_web_customer_key()
     expiry = utcnow() + timedelta(hours=2)
     await query(
-        """INSERT INTO web_session_meta(thread_id,visitor_id,cust_id,rest_ref,mode,town_slug,postcode_district,postcode,expires_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO web_session_meta(thread_id,visitor_id,cust_id,rest_ref,mode,town_slug,postcode_district,postcode,expires_at,utm)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             thread["thread_id"],
             visitor_id,
@@ -138,6 +138,7 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
             district,
             postcode,
             expiry,
+            Jsonb({"ordelo_wa_basket": basket} if basket else {}),
         ),
     )
     return {
@@ -361,6 +362,7 @@ async def create(req, key):
     addr = co.get("address") if co["mode"] == "delivery" else None
     if co["mode"] == "delivery" and not addr:
         raise WebError("invalid_address")
+    basket = (co.get("utm") or {}).get("ordelo_wa_basket")
     body_hash = fingerprint(req, addr)
     total = sum((item.price * item.quantity for item in req.order_items), Decimal(0))
     if total <= 0 or total > 10000:
@@ -493,6 +495,11 @@ async def create(req, key):
                     "INSERT INTO web_order_request(idempotency_key,thread_id,body_hash,order_number,address,lookup_postcode) VALUES (%s,%s,%s,%s,%s,%s)",
                     (key, req.thread_id, body_hash, order_number, Jsonb(addr), lookup),
                 )
+                if basket:
+                    await cur.execute(
+                        "INSERT INTO ordelo_wa_order (order_number) VALUES (%s)",
+                        (order_number,),
+                    )
                 attempt = {"order_number": order_number, "quote": None}
         # The order is now durable. Failed/ambiguous external calls never cause
         # another order; only a missing payment URL may be regenerated (D22).
@@ -500,7 +507,7 @@ async def create(req, key):
         # The secret order link is the Stripe success URL, so the grant must exist before the
         # payment URL is generated. Replays reuse the stored payment_url (and its first grant).
         token = await order_access.issue(attempt["order_number"])
-        return_urls = await web_return_urls(attempt["order_number"], token)
+        return_urls = await web_return_urls(attempt["order_number"], token, basket=basket) if basket else await web_return_urls(attempt["order_number"], token)
         async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
             await cur.execute("SET LOCAL search_path = public")
             await cur.execute(

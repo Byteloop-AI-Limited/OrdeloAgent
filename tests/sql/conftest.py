@@ -115,6 +115,10 @@ MIGRATION_FILES = [
     "order_customer_event.sql",
     "order_has_test_item.sql",
     "rest_admin_reports.sql",
+    "v_admin_orders.sql",
+    "ordelo_wa_order.sql",
+    "ordelo_wa_sales.sql",
+    "ordelo_wa_progress.sql",
 ]
 
 

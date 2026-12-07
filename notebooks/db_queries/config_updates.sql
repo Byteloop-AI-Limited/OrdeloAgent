@@ -16,8 +16,8 @@ SELECT * FROM ordelo_post('ORDELO_APP_URL', '/internal/cache/reset');
 UPDATE ordelo_config SET config_value = 'true', updated_at = now() WHERE config_key = 'ENABLE_SIMULATE_PAYMENT';
 update ordelo_config set config_value = 'https://rider-agent-test.ordelo.app' where config_key = 'ORDELO_APP_URL'; 
 update ordelo_config set config_value = 'https://restaurant-test.ordelo.app' where config_key = 'RESTAURANT_MENU_APP_URL'; 
-update ordelo_config set config_value = 'https://restaurant-test.ordelo.app' where config_key = 'WEB_STOREFRONT_URL'; 
 update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' where config_key = 'ORDELO_WA_APP_URL'; 
+update ordelo_config set config_value = 'https://restaurant-test.ordelo.app' where config_key = 'WEB_STOREFRONT_URL'; 
 
 update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' where config_key = 'BNAT_APP_URL';
 update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' where config_key = 'ELAS_APP_URL';

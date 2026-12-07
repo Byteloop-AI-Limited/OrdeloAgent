@@ -36,7 +36,7 @@ from utils_common.order_management.customer_keys import is_web_customer_key
 
 # Channels this worker can deliver. Outbox rows are only created for these, so
 # a whatsapp_agg subscription is never claimed and terminally 'skipped' by a
-# worker that cannot send it (ORDELO_WA S1 fence; S3 adds whatsapp_agg here).
+# worker that cannot send it. The peer owns a separate progress queue.
 SUPPORTED_CHANNELS = ("web_page", "whatsapp_restaurant")
 _SUPPORTED_SQL = ",".join(f"'{c}'" for c in SUPPORTED_CHANNELS)
 
@@ -305,6 +305,16 @@ async def publish(order_number: str, event: CustomerOrderEvent) -> None:
             event.event_key,
             type(exc).__name__,
         )
+
+
+    # The peer reads the current authoritative state. The scheduled sweep
+    # also catches state changes whose first publisher never runs.
+    try:
+        from utils_common.ordelo_wa.progress import wake_pending
+
+        await wake_pending(order_number)
+    except Exception as exc:
+        logger.warning("ordelo wa: progress wake failed order={} error_type={}", order_number, type(exc).__name__)
 
 
 async def sweep_pending() -> int:

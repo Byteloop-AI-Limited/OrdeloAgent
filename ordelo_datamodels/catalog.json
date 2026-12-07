@@ -1597,6 +1597,23 @@
    "title": "Rider payout report: one row per completed dispatch in a date window, with rider identity and bank details."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "admin_dashboard",
+   "header_lines": 16,
+   "lines": 42,
+   "objects": [],
+   "path": "admin_dashboard/ordelo_wa_sales.sql",
+   "path_line": "DESCRIPTION   Commercial credit from the existing dashboard cohort and item-gross definition.",
+   "requires": [],
+   "role": "definition",
+   "section_order": [],
+   "sections": {},
+   "see_also": [],
+   "tests": [],
+   "title": "LIVE CHECK    Apply after the Ordelo WhatsApp attribution table. OBJECTS       views v_admin_sales_daily, v_admin_sales_monthly, v_ordelo_wa_sales_daily DOMAIN        Restaurant Sales and platform-only Ordelo WhatsApp Sales. PARAMETERS    None. API applies tenant scope and date/type filters. RETURNS       Credited order count and gross; restaurant cut remains the operational amount. VALIDATION    Credit goes to exactly one party. The attribution primary key prevents multiplication. TRIGGERS      none CALLED BY     restaurant-frontend app/api/{rest-admin/reports/sales,sys-admin/ordelo-wa-sales}/route.ts PYTHON MODEL  none SECURITY      Service role only. Platform API verifies the sys-admin session separately. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Existing v_admin_orders* views still serve operational Orders. SEE ALSO      ordering/ordelo_wa_order.sql, admin_dashboard/v_admin_orders.sql"
+  },
+  {
    "called_by": {
     "order_milestone_capture": [
      {
@@ -5970,6 +5987,23 @@
    "title": "Delivery bookkeeping for customer notifications: one row per event and subscription."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "notifications",
+   "header_lines": 16,
+   "lines": 252,
+   "objects": [],
+   "path": "notifications/ordelo_wa_progress.sql",
+   "path_line": "DESCRIPTION   One-time progress invitations, order-scoped chat subscriptions and a peer-only delivery queue.",
+   "requires": [],
+   "role": "definition",
+   "section_order": [],
+   "sections": {},
+   "see_also": [],
+   "tests": [],
+   "title": "LIVE CHECK    Additive expansion. Off unless ORDELO_WA_PROGRESS_MODE is test or on. OBJECTS       tables ordelo_wa_invitation, ordelo_wa_subscription, ordelo_wa_delivery and ordelo_wa_* functions below DOMAIN        Ordelo WhatsApp progress and pickup estimates from current order facts. PARAMETERS    Full order grant at issuance; hashed invitation and claimed sender at redemption. RETURNS       Progress and timing only. The peer never reads private order payloads. VALIDATION    One active subscription per order; one-use invitations; 24 h messaging window. TRIGGERS      none. Existing customer sweep reconciles committed state. CALLED BY     utils_common/ordelo_wa/progress.py; restaurant-agents apps/ordelo_agg/ordelo_wa_agent/progress.py PYTHON MODEL  none SECURITY      RLS, service-role RPCs only. Random delivery ticket is an operation-specific claim. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated. SEE ALSO      ordering/ordelo_wa_order.sql; plans/ordelo-whatsapp-aggregator/all-phases.md"
+  },
+  {
    "called_by": {
     "order_customer_event": [
      {
@@ -6525,6 +6559,23 @@
     "tests/sql/test_order_intake_guard_sql.py (hide / show / list / audit and the order refusal)"
    ],
    "title": "Hidden menu items: a restaurant admin hides an item until an admin explicitly shows it again."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "ordering",
+   "header_lines": 16,
+   "lines": 25,
+   "objects": [],
+   "path": "ordering/ordelo_wa_order.sql",
+   "path_line": "DESCRIPTION   Immutable order credit for checkouts started through the Ordelo WhatsApp storefront link.",
+   "requires": [],
+   "role": "definition",
+   "section_order": [],
+   "sections": {},
+   "see_also": [],
+   "tests": [],
+   "title": "LIVE CHECK    Additive expansion. Apply before enabling attributed checkout. OBJECTS       table ordelo_wa_order DOMAIN        Sales attribution; never used as payment, fulfilment or customer authority. PARAMETERS    order_number references the web order created in the same transaction. RETURNS       One credit row per attributed order. VALIDATION    The backend creates this row only for an attributed WEB checkout session. TRIGGERS      none CALLED BY     utils_common/web_ordering/web_checkout.py::create PYTHON MODEL  none SECURITY      RLS without public policies. Service role can read, with no UPDATE grant. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Historical orders are not inferred from URLs or subscriptions. SEE ALSO      admin_dashboard/ordelo_wa_sales.sql"
   },
   {
    "called_by": {
