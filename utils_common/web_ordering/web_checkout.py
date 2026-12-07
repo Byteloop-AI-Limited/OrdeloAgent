@@ -77,6 +77,9 @@ class OrderInput(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
     lookup_postcode: str | None = Field(default=None, max_length=10)
     client_estimate: dict[str, float | None] = Field(default_factory=dict)
+    # Chat-started orders: send updates to the WhatsApp chat the link came from (ordering/ordelo_wa_entry.sql).
+    # Not part of the order, so it is left out of the idempotency fingerprint.
+    whatsapp_updates: bool = True
 
     @model_validator(mode="before")
     @classmethod
@@ -103,7 +106,7 @@ class OrderInput(BaseModel):
         return values
 
 
-async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=None):
+async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=None, *, basket=None, entry=None):
     """Create a two-hour WEB checkout session for a restaurant, mode and town.
 
     Recheck availability and town mapping, create a thread through create_thread,
@@ -126,8 +129,8 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
     cust_id = new_web_customer_key()
     expiry = utcnow() + timedelta(hours=2)
     await query(
-        """INSERT INTO web_session_meta(thread_id,visitor_id,cust_id,rest_ref,mode,town_slug,postcode_district,postcode,expires_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO web_session_meta(thread_id,visitor_id,cust_id,rest_ref,mode,town_slug,postcode_district,postcode,expires_at,utm)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             thread["thread_id"],
             visitor_id,
@@ -138,13 +141,34 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
             district,
             postcode,
             expiry,
+            Jsonb({"ordelo_wa_basket": basket} if basket else {}),
         ),
     )
     return {
         "thread_id": thread["thread_id"],
         "cust_id": cust_id,
         "expires_at": expiry.isoformat(),
+        "wa_chat": bool(basket and entry) and await _claim_entry(entry, thread["thread_id"]),
     }
+
+
+async def _claim_entry(entry, thread_id):
+    """A ?via=wa checkout claims the chat link's entry: the first checkout wins (ordering/ordelo_wa_entry.sql)."""
+    try:
+        row = await one("SELECT public.ordelo_wa_entry_claim(%s,%s) AS claimed",
+                        (hashlib.sha256(entry.encode()).digest(), thread_id))
+    except psycopg.errors.UndefinedFunction:
+        return False
+    return bool(row and row["claimed"])
+
+
+async def _subscribe_chat(cur, order_number, thread_id):
+    """Subscribe the claiming chat in the order transaction; a savepoint keeps a failure from losing the order."""
+    try:
+        async with cur.connection.transaction():
+            await cur.execute("SELECT public.ordelo_wa_entry_subscribe(%s,%s)", (order_number, thread_id))
+    except psycopg.Error as exc:
+        logger.warning("ordelo wa: chat subscribe skipped error_type={}", type(exc).__name__)
 
 
 async def session(thread_id, cust_id):
@@ -303,7 +327,7 @@ def fingerprint(req, address_snapshot):
     Include all serialized request fields so reuse of a key with changed input
     is detected. Reject non-finite JSON values rather than hashing them.
     """
-    data = req.model_dump(mode="json") | {"address": address_snapshot}
+    data = req.model_dump(mode="json", exclude={"whatsapp_updates"}) | {"address": address_snapshot}
     if data.get("lookup_postcode") is None:
         data.pop("lookup_postcode", None)
     return hashlib.sha256(
@@ -321,7 +345,7 @@ def fingerprint_matches(stored_hash, req, address_snapshot):
     """
     if stored_hash == fingerprint(req, address_snapshot):
         return True
-    data = req.model_dump(mode="json") | {"address": address_snapshot}
+    data = req.model_dump(mode="json", exclude={"whatsapp_updates"}) | {"address": address_snapshot}
     if data.get("lookup_postcode") is None:
         data.pop("lookup_postcode", None)
     for old_value in (False, True):
@@ -361,6 +385,7 @@ async def create(req, key):
     addr = co.get("address") if co["mode"] == "delivery" else None
     if co["mode"] == "delivery" and not addr:
         raise WebError("invalid_address")
+    basket = (co.get("utm") or {}).get("ordelo_wa_basket")
     body_hash = fingerprint(req, addr)
     total = sum((item.price * item.quantity for item in req.order_items), Decimal(0))
     if total <= 0 or total > 10000:
@@ -493,6 +518,13 @@ async def create(req, key):
                     "INSERT INTO web_order_request(idempotency_key,thread_id,body_hash,order_number,address,lookup_postcode) VALUES (%s,%s,%s,%s,%s,%s)",
                     (key, req.thread_id, body_hash, order_number, Jsonb(addr), lookup),
                 )
+                if basket:
+                    await cur.execute(
+                        "INSERT INTO ordelo_wa_order (order_number) VALUES (%s)",
+                        (order_number,),
+                    )
+                    if req.whatsapp_updates:
+                        await _subscribe_chat(cur, order_number, req.thread_id)
                 attempt = {"order_number": order_number, "quote": None}
         # The order is now durable. Failed/ambiguous external calls never cause
         # another order; only a missing payment URL may be regenerated (D22).
@@ -500,7 +532,7 @@ async def create(req, key):
         # The secret order link is the Stripe success URL, so the grant must exist before the
         # payment URL is generated. Replays reuse the stored payment_url (and its first grant).
         token = await order_access.issue(attempt["order_number"])
-        return_urls = await web_return_urls(attempt["order_number"], token)
+        return_urls = await web_return_urls(attempt["order_number"], token, basket=basket) if basket else await web_return_urls(attempt["order_number"], token)
         async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
             await cur.execute("SET LOCAL search_path = public")
             await cur.execute(

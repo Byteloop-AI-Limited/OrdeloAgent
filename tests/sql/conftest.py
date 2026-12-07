@@ -115,6 +115,15 @@ MIGRATION_FILES = [
     "order_customer_event.sql",
     "order_has_test_item.sql",
     "rest_admin_reports.sql",
+    "v_admin_orders.sql",
+    "ordelo_wa_order.sql",
+    "ordelo_wa_sales.sql",
+    "ordelo_wa_progress.sql",
+    # S1a saved details: the checkout session table it reads, then the profile file.
+    "web_session_meta.sql",
+    "ordelo_wa_profile.sql",
+    "ordelo_wa_hint.sql",
+    "ordelo_wa_entry.sql",
 ]
 
 

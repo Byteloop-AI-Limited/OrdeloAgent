@@ -14,6 +14,15 @@ This document maps the codebase structure and explains how agents, webhooks, mes
 
 For local startup of OrdeloAgent and the sibling restaurant-frontend, Python shell preparation (`venv`, `PYTHONPATH`, `envLoad`), Cloudflare Tunnel routing, and maintenance-window test/production URL switches, follow the [local testing runbook](docs/local-testing-runbook.md).
 
+**Local test hosts (Cloudflare Tunnel).** All services normally run locally in the Rex pane `RunServices`; use these hosts for local testing and verification. Config excerpt and switching steps: [runbook](docs/local-testing-runbook.md).
+
+| Hostname | Local service | What runs there |
+| --- | --- | --- |
+| `https://rest-agent-test.ordelo.app` | `http://localhost:3101` | restaurant-agents app (SFCS / BNAT / ELAS) |
+| `https://elas-agg-test.ordelo.app` | `http://localhost:3101` | same 3101 process |
+| `https://rider-agent-test.ordelo.app` | `http://localhost:3100` | OrdeloAgent (`watomation/fapp_ordelo_agent.py`) |
+| `https://restaurant-test.ordelo.app` | `http://localhost:3000` | restaurant-frontend (Next.js) |
+
 ## Related projects
 
 These repositories are sibling checkouts under `/Users/basavaraj/bloop`.
@@ -24,6 +33,10 @@ These repositories are sibling checkouts under `/Users/basavaraj/bloop`.
 - [wren-payment-service](../wren-payment-service/) — the test payment service (`wrenPayment`). See the [test-order guide](docs/test-orders.md) for how OrdeloAgent selects the payment service.
 
 Trace cross-project issues through these folders as needed, reading each project's `AGENTS.md` before working there. WhatsApp ordering session validation runs from the frontend's `/api/verify-session` through OrdeloAgent's `/order-hooks/get-active-thread/{rest_ref}/{recipient}` to the restaurant agent's `/thread-hooks/get-active-thread/{rest_ref}/{recipient}`; OrdeloAgent resolves the restaurant service using `ordelo_config.<REST_REF>_APP_URL`.
+
+### Bloop project zips
+
+Use the project-local [zip-transfer skill](.agents/skills/zip-transfer/SKILL.md) to export tracked files, a commit snapshot, or uncommitted changes from OrdeloAgent, restaurant-agents and restaurant-frontend. It defaults to the workspace's `zips/` directory and validates the Git-selected file inventory. Inspect the archive before importing. A delta checkpoints local project work in Git and leaves the imported changes uncommitted. An explicit full refresh replaces the selected project folders and commits them from the Bloop root.
 
 ## Project Skills
 

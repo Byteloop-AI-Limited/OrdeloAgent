@@ -3,6 +3,7 @@
 -- Sweep that nudges riders around their pickup time and escalates to ops and restaurant admins (six configurable buckets).
 -- =============================================================================================
 -- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+--               2026-12-06: pickup config values and active one-minute cron verified live; function body unchanged.
 -- OBJECTS       fn     job_rider_pickup_alerts() -> boolean
 --                   Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something.
 -- REQUIRES      none
@@ -20,16 +21,15 @@
 --                 Detailed design, buckets, worked example and runbook: the comment block above the config seeds below.
 -- LIFECYCLE     see dispatch/rider_pickup_alert.sql
 -- CALLED BY     job_rider_pickup_alerts:
---                 cron      'job_rider_pickup_alert' */5 * * * *
+--                 cron      'job_rider_pickup_alert' * * * * *
 --                 python    ordelo/agents/rider_agent.py: notify_pickup_reminder()
 --                 python    utils_common/waba_utils/wa_senders.py: notify_ops_rider_alert(), notify_rest_admins_rider_alert()
 --                 python    watomation/routers/delivery_hooks.py: rider_pickup_alerts_hook()
 -- PYTHON MODEL  none
 -- SECURITY      job_rider_pickup_alerts(): executable by PUBLIC (default)
 -- TESTS         none
--- GOTCHAS       The design notes say the sweep runs every 2 minutes and that the interval must be <= the smallest gap between two
---                 offsets (the defaults contain 5 and 7). The live schedule is every 5 minutes (*/5), so the 5- and 7-minute checkpoints
---                 can collapse into one alert. Tracked in docs/to-do.md.
+-- GOTCHAS       Runs every minute so pre-pickup reminders are normally within one minute of their due time.
+--               Config edits affect newly seeded buckets only; existing deliveries retain their checkpoint rows.
 --               Collapse-to-max: when several checkpoints are due at once only the largest fires; the rest become 'superseded'.
 -- SEE ALSO      dispatch/rider_pickup_alert.sql
 --               core/ordelo_config.sql (parse_alert_offsets)
@@ -48,7 +48,7 @@ WHAT THIS FILE CREATES
 --------------------------------------------------------------------------------
   TABLE     rider_pickup_alert                the ledger: one row per checkpoint
   FUNCTION  parse_alert_offsets(text)         one config key -> sorted int[]
-  FUNCTION  job_rider_pickup_alerts()         the sweep; pg_cron runs it every 2 min
+  FUNCTION  job_rider_pickup_alerts()         the sweep; pg_cron runs it every 1 min
   FUNCTION  rider_pickup_alert_reschedule()   trigger body
   TRIGGER   trigger_pickup_time_reschedule    on delivery_summary.pickup_time
   6 rows in ordelo_config                     one interval list per bucket
@@ -72,11 +72,11 @@ Checkpoints come in six BUCKETS, one per (audience x phase):
   ┌─────────────┬─────────────────┬──────────────────────────────────────────────┬───────────────┐
   │ audience    │ phase           │ ordelo_config key                            │ default       │
   ├─────────────┼─────────────────┼──────────────────────────────────────────────┼───────────────┤
-  │ rider       │ awaiting_pickup │ ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS      │ -15,-5,2,5,7  │
+  │ rider       │ awaiting_pickup │ ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS      │ -7,-2,2,5,7  │
   │ rider       │ picked_up       │ ORDELO_APP_RIDER_DELIVERY_ALERT_INTERVALS    │ 30,45         │
   │ ops         │ awaiting_pickup │ rider_alert_to_overwatch_pickup_intervals    │ 10            │
   │ ops         │ picked_up       │ rider_alert_to_overwatch_delivery_intervals  │ 30            │
-  │ rest_admins │ awaiting_pickup │ rider_alert_to_rest_admins_pickup_intervals  │ -10,2,7       │
+  │ rest_admins │ awaiting_pickup │ rider_alert_to_rest_admins_pickup_intervals  │ -10,-5,-2,2,7       │
   │ rest_admins │ picked_up       │ rider_alert_to_rest_admins_delivery_intervals│ (blank = off) │
   └─────────────┴─────────────────┴──────────────────────────────────────────────┴───────────────┘
 
@@ -91,9 +91,11 @@ reschedule everything when an admin moves the pickup time.
 
 WORKED EXAMPLE  (defaults above, pickup_time = 12:00)
 --------------------------------------------------------------------------------
-  11:45  rider:       "pickup is in about 15 min"     <- rider checkpoint -15
   11:50  rest_admins: "rider due to collect at 12:00" <- rest_admins checkpoint -10
-  11:55  rider:       "pickup is in about 5 min"      <- rider checkpoint -5
+  11:53  rider:       "pickup is in about 7 min"      <- rider checkpoint -7
+  11:55  rest_admins: "rider due to collect at 12:00" <- rest_admins checkpoint -5
+  11:58  rider:       "pickup is in about 2 min"      <- rider checkpoint -2
+         rest_admins: "rider due to collect at 12:00" <- rest_admins checkpoint -2
   12:02  rider:       "you're about 2 min past pickup" <- rider checkpoint 2       }  same
          rest_admins: "not yet collected, 2 min past"  <- rest_admins checkpoint 2 }  tick
   12:07  rider:       "you're about 7 min past pickup" <- rider checkpoint 7       }  same
@@ -107,7 +109,7 @@ and rest_admins share the SAME offset (7). They are separate checkpoints,
 partitioned by audience, and all fire independently.
 
 
-HOW THE SWEEP RUNS  (job_rider_pickup_alerts, every 2 minutes)
+HOW THE SWEEP RUNS  (job_rider_pickup_alerts, every minute)
 --------------------------------------------------------------------------------
   (a) read the six config keys         -> nothing configured? stop
   (b) SEED   create missing checkpoint rows for live dispatches
@@ -126,8 +128,8 @@ the endpoint answers 2xx, so a failed POST leaves the rows 'pending' and the nex
 tick retries.
 
 CADENCE. The cron interval must be <= the smallest gap between two offsets in
-any bucket, or they collapse into one alert. The defaults contain 5 and 7, hence
-every 2 minutes.
+any bucket, or they collapse into one alert. The defaults contain 5 and 7;
+every minute keeps normal scheduling lag below one minute, excluding processing delays.
 
 
 RUNBOOK
@@ -144,11 +146,11 @@ See also: docs/delivery_process.md, CONTEXT.md ("Pickup alert").
 -- The ops and rest_admins keys are lowercase to match the `overwatch_list` key
 -- they sit beside. Deliberately inconsistent with the uppercase rider keys.
 INSERT INTO ordelo_config (config_key, config_value, description)
-    VALUES ('ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS', '-15,-5,2,5,7', 'Signed minutes around delivery_summary.pickup_time at which to alert a rider who has not yet collected; negative = before pickup, positive = after. Blank disables awaiting-pickup rider alerts.'),
+    VALUES ('ORDELO_APP_RIDER_PICKUP_ALERT_INTERVALS', '-7,-2,2,5,7', 'Signed minutes around delivery_summary.pickup_time at which to alert a rider who has not yet collected; negative = before pickup, positive = after. Blank disables awaiting-pickup rider alerts.'),
     ('ORDELO_APP_RIDER_DELIVERY_ALERT_INTERVALS', '30,45', 'Minutes after delivery_summary.pickup_time at which to chase a rider who has collected but not delivered. Blank disables in-transit rider alerts.'),
     ('rider_alert_to_overwatch_pickup_intervals', '10', 'Minutes past delivery_summary.pickup_time at which to alert overwatch that a rider has still not collected. Blank disables.'),
     ('rider_alert_to_overwatch_delivery_intervals', '30', 'Minutes past delivery_summary.pickup_time at which to alert overwatch that a collected order is still undelivered. Blank disables.'),
-    ('rider_alert_to_rest_admins_pickup_intervals', '-10,2,7', 'Signed minutes around delivery_summary.pickup_time at which to message the restaurant''s admins about the rider; negative = heads-up before pickup, positive = chase after. Blank disables.'),
+    ('rider_alert_to_rest_admins_pickup_intervals', '-10,-5,-2,2,7', 'Signed minutes around delivery_summary.pickup_time at which to message the restaurant''s admins about the rider; negative = heads-up before pickup, positive = chase after. Blank disables.'),
     ('rider_alert_to_rest_admins_delivery_intervals', '', 'Minutes after delivery_summary.pickup_time at which to tell the restaurant''s admins a collected order is still undelivered. BLANK ON PURPOSE = inactive; set e.g. 30 to enable. Do not use a placeholder word -- an unparseable non-blank value logs a NOTICE on every sweep.')
 ON CONFLICT (config_key)
     DO NOTHING;
@@ -405,10 +407,10 @@ END;
 $$
 LANGUAGE plpgsql;
 
--- pg_cron job 'job_rider_pickup_alert': runs every */5 * * * *, active on live.
+-- pg_cron job 'job_rider_pickup_alert': runs every * * * * *, active on live (6 December 2026).
 -- cron.schedule() with an existing job name updates that job in place, so re-running is safe.
 SELECT
-    cron.schedule ('job_rider_pickup_alert', '*/5 * * * *', 'select job_rider_pickup_alerts();');
+    cron.schedule ('job_rider_pickup_alert', '* * * * *', 'select job_rider_pickup_alerts();');
 
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
@@ -424,12 +426,12 @@ COMMENT ON FUNCTION public.job_rider_pickup_alerts () IS 'Seed, resolve, POST an
 -- 6. SCHEDULE -- run this once, after the VERIFICATION steps below pass
 -- ===========================================================================
 -- Interval must be <= the smallest gap between two offsets in any bucket. The
--- defaults contain 5 and 7, so */2. At */5 those two collapse into one alert.
+-- defaults contain 5 and 7; every minute also keeps pre-pickup reminder lag below one minute (excluding processing).
 --
--- SELECT cron.schedule('job_rider_pickup_alerts', '*/2 * * * *',
+-- SELECT cron.schedule('job_rider_pickup_alert', '* * * * *',
 --                      $$SELECT job_rider_pickup_alerts()$$);
 --
--- SELECT cron.unschedule('job_rider_pickup_alerts');
+-- SELECT cron.unschedule('job_rider_pickup_alert');
 
 
 ----------------------------- VERIFICATION -----------------------------
@@ -536,7 +538,7 @@ COMMENT ON FUNCTION public.job_rider_pickup_alerts () IS 'Seed, resolve, POST an
 --  WHERE config_key = 'rider_alert_to_overwatch_pickup_intervals';
 -- UPDATE ordelo_config SET config_value = '30'
 --  WHERE config_key = 'rider_alert_to_overwatch_delivery_intervals';
--- UPDATE ordelo_config SET config_value = '-10,2,7'
+-- UPDATE ordelo_config SET config_value = '-10,-5,-2,2,7'
 --  WHERE config_key = 'rider_alert_to_rest_admins_pickup_intervals';
 -- UPDATE ordelo_config SET config_value = ''
 --  WHERE config_key = 'rider_alert_to_rest_admins_delivery_intervals';

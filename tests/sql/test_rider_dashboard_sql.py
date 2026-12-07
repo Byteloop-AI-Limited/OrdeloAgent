@@ -170,8 +170,12 @@ def test_source_grants_close_actual_anonymous_table_and_owner_view_reads(db):
         if table!='thread': db.execute('CREATE TABLE IF NOT EXISTS public.'+table+' (record text)')
         db.execute('GRANT ALL ON public.'+table+' TO anon,authenticated')
     views=('v_admin_orders','v_admin_order_items','v_admin_orders_daily','v_admin_orders_monthly')
+    created=[]
     for view in views:
-        db.execute(f'CREATE VIEW public.{view} AS SELECT * FROM delivery_dispatch')
+        # The fixture schema may already define the real view (v_admin_orders.sql, which Sales views depend on).
+        if fetch_one(db,'SELECT to_regclass(%s) IS NULL',('public.'+view,)):
+            db.execute(f'CREATE VIEW public.{view} AS SELECT * FROM delivery_dispatch')
+            created.append(view)
         db.execute(f'GRANT SELECT ON public.{view} TO anon,authenticated')
     db.execute(sql_path('get_rider_payout_report.sql').read_text())
     db.execute(build())  # the actual generated owner cutover, not a hand-written test approximation
@@ -186,7 +190,7 @@ def test_source_grants_close_actual_anonymous_table_and_owner_view_reads(db):
                 with db.transaction():
                     db.execute('SET LOCAL ROLE '+role)
                     db.execute('SELECT * FROM public.'+table+' LIMIT 1')
-    for view in views: db.execute('DROP VIEW public.'+view)
+    for view in reversed(created): db.execute('DROP VIEW public.'+view)
 
 
 def test_invalid_financial_data_is_not_zero_earnings(db):

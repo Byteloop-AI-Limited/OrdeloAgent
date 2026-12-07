@@ -77,12 +77,13 @@ Called by database (SQL triggers / pg_cron jobs POST to these routes):
   . delivery_timedout(): delivery_summary_timedout_whook() in ordelo_datamodels/delivery/delivery_summary.sql via trigger trigger_delivery_summary_timedout on delivery_summary
   . notify_missed_dispatches_hook(): notify_missed_dispatches() in ordelo_datamodels/dispatch/notify_missed_dispatches.sql via called by delivery_inflight_whook()
   . restaurant_confirmation_flow(): restaurant_confirmation_whook() in ordelo_datamodels/_orphans/delivery.sql via nothing (orphan candidate, unused); restaurant_updates_whook() in ordelo_datamodels/delivery/delivery_summary.sql via trigger trigger_restaurant_updates on delivery_summary
-  . rider_pickup_alerts_hook(): job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (*/5 * * * *)
+  . rider_pickup_alerts_hook(): job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (* * * * *)
   . shift_availability_enquiry_hook(): enquire_shift_availability() in ordelo_datamodels/dispatch/enquire_shift_availability.sql via pg_cron 'enquire_shift_availability' (0 11 * * *)
 (end of database objects)
 """
 
 from utils_common.order_management.customer_keys import is_web_customer_key
+from utils_common.ordelo_wa.keys import ORDELO_WA_APP_KEY, is_peer_namespace
 from utils_common.order_management import restaurant_decision
 from utils_common.notify import customer_notifier, restaurant_notifier
 from utils_common.notify.restaurant_notifier import AutoAccepted, AutoDeclined, KitchenReceipt, NoRiderFound, RiderAlert
@@ -959,6 +960,11 @@ async def close_threads(request: Request):
             for record in payload:
                 if record.get("recipient") is None or record.get("agent") == "WEB":
                     continue
+                # ORDELO_WA peer threads close in the peer app; the payload has no 'agent',
+                # so fence on the thread id before any phone-wide inactivation or goodbye.
+                if is_peer_namespace(record.get("thread_id")) or record.get("agent") == ORDELO_WA_APP_KEY:
+                    logger.info("close-threads: skipped ORDELO_WA peer thread")
+                    continue
                 # A rider DISPATCH thread (R2): close exactly that thread and say goodbye on the job's channel (D44).
                 dispatch_thread = (
                     await rider_threads.describe(record["thread_id"]) if record.get("thread_id") else None
@@ -1206,7 +1212,7 @@ async def rider_pickup_alerts_hook(
         dict: Status of the operation and count of alerts scheduled
 
     Called by database:
-      . job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (*/5 * * * *)
+      . job_rider_pickup_alerts() in ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql via pg_cron 'job_rider_pickup_alert' (* * * * *)
     """
     logger.info(f"rider_pickup_alerts_hook received: {payload}")
 

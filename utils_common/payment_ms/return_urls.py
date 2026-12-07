@@ -46,7 +46,7 @@ def wa_chat_url(rest_ref: str) -> str | None:
     return WA_PAYMENT_RETURN_URLS.get((rest_ref or "").upper())
 
 
-async def web_return_urls(order_number: str, token: str | None = None) -> dict[str, str] | None:
+async def web_return_urls(order_number: str, token: str | None = None, *, basket: str | None = None) -> dict[str, str] | None:
     base = await storefront_base()
     if not base:
         return None
@@ -55,9 +55,12 @@ async def web_return_urls(order_number: str, token: str | None = None) -> dict[s
         if token
         else f"{base}/checkout/return?order={quote(order_number, safe='')}"
     )
+    cancel = f"{base}/checkout?resume=1"
+    if basket:
+        cancel += f"&basket={quote(basket, safe='')}&order={quote(order_number, safe='')}"
     return {
         "success_url": success,
-        "cancel_url": f"{base}/checkout?resume=1",
+        "cancel_url": cancel,
     }
 
 

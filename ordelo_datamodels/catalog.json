@@ -33,7 +33,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "function": "job_terminate_stale_active_threads_new",
    "job": "jobTerminateStaleActiveThreadsNew",
-   "line": 284,
+   "line": 288,
    "schedule": "* * * * *"
   },
   {
@@ -92,6 +92,42 @@
   },
   {
    "active": true,
+   "command": "SELECT public.ordelo_wa_entry_purge()",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "function": "ordelo_wa_entry_purge",
+   "job": "job_ordelo_wa_entry_purge",
+   "line": 117,
+   "schedule": "23 * * * *"
+  },
+  {
+   "active": true,
+   "command": "SELECT public.ordelo_wa_hint_purge()",
+   "file": "ordering/ordelo_wa_hint.sql",
+   "function": "ordelo_wa_hint_purge",
+   "job": "job_ordelo_wa_hint_purge",
+   "line": 73,
+   "schedule": "17 * * * *"
+  },
+  {
+   "active": true,
+   "command": "SELECT public.ordelo_wa_profile_purge()",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "function": "ordelo_wa_profile_purge",
+   "job": "job_ordelo_wa_profile_purge",
+   "line": 275,
+   "schedule": "50 3 * * *"
+  },
+  {
+   "active": true,
+   "command": "SELECT public.ordelo_wa_purge()",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "function": "ordelo_wa_purge",
+   "job": "job_ordelo_wa_purge",
+   "line": 459,
+   "schedule": "40 3 * * *"
+  },
+  {
+   "active": true,
    "command": "SELECT public.job_pause_sweep()",
    "file": "availability/job_pause_sweep.sql",
    "function": "job_pause_sweep",
@@ -132,8 +168,8 @@
    "file": "dispatch/job_rider_pickup_alerts.sql",
    "function": "job_rider_pickup_alerts",
    "job": "job_rider_pickup_alert",
-   "line": 408,
-   "schedule": "*/5 * * * *"
+   "line": 410,
+   "schedule": "* * * * *"
   },
   {
    "active": true,
@@ -150,7 +186,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "function": "job_terminate_stale_active_threads",
    "job": "job_terminate_stale_active_threads",
-   "line": 272,
+   "line": 276,
    "schedule": "*/3 * * * *"
   },
   {
@@ -191,7 +227,7 @@
   }
  ],
  "cron_inventory": {
-  "checked": "2026-11-27",
+  "checked": "2026-12-07",
   "jobs": [
    {
     "command": "DELETE FROM cron.job_run_details WHERE end_time < now() - interval '1 day'",
@@ -314,6 +350,54 @@
     "purpose": "POST live jobs whose rider location is missing or stale to the null-or-outdated-location hook; returns whether it posted."
    },
    {
+    "command": "SELECT public.ordelo_wa_entry_purge()",
+    "file": "ordering/ordelo_wa_entry.sql",
+    "file_active": true,
+    "file_schedule": "23 * * * *",
+    "function": "ordelo_wa_entry_purge",
+    "job": "job_ordelo_wa_entry_purge",
+    "line": 117,
+    "live_active": true,
+    "live_schedule": "23 * * * *",
+    "purpose": "Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the order it leads to back to the chat."
+   },
+   {
+    "command": "SELECT public.ordelo_wa_hint_purge()",
+    "file": "ordering/ordelo_wa_hint.sql",
+    "file_active": true,
+    "file_schedule": "17 * * * *",
+    "function": "ordelo_wa_hint_purge",
+    "job": "job_ordelo_wa_hint_purge",
+    "line": 73,
+    "live_active": true,
+    "live_schedule": "17 * * * *",
+    "purpose": "Ordelo WhatsApp postcode hints (S6): a postcode sent or pinned in the chat, carried to the storefront by an opaque token."
+   },
+   {
+    "command": "SELECT public.ordelo_wa_profile_purge()",
+    "file": "ordering/ordelo_wa_profile.sql",
+    "file_active": true,
+    "file_schedule": "50 3 * * *",
+    "function": "ordelo_wa_profile_purge",
+    "job": "job_ordelo_wa_profile_purge",
+    "line": 275,
+    "live_active": true,
+    "live_schedule": "50 3 * * *",
+    "purpose": "Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout only after a code check."
+   },
+   {
+    "command": "SELECT public.ordelo_wa_purge()",
+    "file": "notifications/ordelo_wa_progress.sql",
+    "file_active": true,
+    "file_schedule": "40 3 * * *",
+    "function": "ordelo_wa_purge",
+    "job": "job_ordelo_wa_purge",
+    "line": 459,
+    "live_active": true,
+    "live_schedule": "40 3 * * *",
+    "purpose": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention."
+   },
+   {
     "command": "SELECT public.job_pause_sweep()",
     "file": "availability/job_pause_sweep.sql",
     "file_active": true,
@@ -365,12 +449,12 @@
     "command": "select job_rider_pickup_alerts();",
     "file": "dispatch/job_rider_pickup_alerts.sql",
     "file_active": true,
-    "file_schedule": "*/5 * * * *",
+    "file_schedule": "* * * * *",
     "function": "job_rider_pickup_alerts",
     "job": "job_rider_pickup_alert",
-    "line": 408,
+    "line": 410,
     "live_active": true,
-    "live_schedule": "*/5 * * * *",
+    "live_schedule": "* * * * *",
     "purpose": "Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something."
    },
    {
@@ -404,7 +488,7 @@
     "file_schedule": "*/3 * * * *",
     "function": "job_terminate_stale_active_threads",
     "job": "job_terminate_stale_active_threads",
-    "line": 272,
+    "line": 276,
     "live_active": false,
     "live_schedule": "*/3 * * * *",
     "purpose": "Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads."
@@ -440,7 +524,7 @@
     "file_schedule": "* * * * *",
     "function": "job_terminate_stale_active_threads_new",
     "job": "jobTerminateStaleActiveThreadsNew",
-    "line": 284,
+    "line": 288,
     "live_active": true,
     "live_schedule": "* * * * *",
     "purpose": "Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report."
@@ -468,18 +552,6 @@
     "live_active": true,
     "live_schedule": "10 seconds",
     "purpose": "Mark overdue unanswered restaurant confirmations for delivery and takeaway: 'restaurant_timedout', or 'auto_decline' + status 'declined' where the restaurant declines on silence; returns the orders it changed."
-   },
-   {
-    "command": "SELECT 1;",
-    "file": null,
-    "file_active": null,
-    "file_schedule": null,
-    "function": null,
-    "job": "test_123",
-    "line": null,
-    "live_active": true,
-    "live_schedule": "0 0 * * *",
-    "purpose": "Temporary diagnostic created to confirm SQL-registered jobs are visible in the Supabase Cron dashboard."
    }
   ],
   "timezone": "GMT"
@@ -1597,6 +1669,76 @@
    "title": "Rider payout report: one row per completed dispatch in a date window, with rider identity and bank details."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "admin_dashboard",
+   "header_lines": 26,
+   "lines": 52,
+   "objects": [
+    {
+     "description": "your_cut still includes them (the restaurant keeps its cut).",
+     "kind": "view",
+     "name": "v_admin_sales_daily",
+     "signature": "v_admin_sales_daily     restaurant Sales per day/type: count and gross exclude credited orders;"
+    },
+    {
+     "description": "",
+     "kind": "view",
+     "name": "v_admin_sales_monthly",
+     "signature": "v_admin_sales_monthly   the same, rolled up by month."
+    },
+    {
+     "description": "",
+     "kind": "view",
+     "name": "v_ordelo_wa_sales_daily",
+     "signature": "v_ordelo_wa_sales_daily platform-only Ordelo WhatsApp Sales per day/type (count, gross)."
+    }
+   ],
+   "path": "admin_dashboard/ordelo_wa_sales.sql",
+   "path_line": "ordelo_datamodels/admin_dashboard/ordelo_wa_sales.sql",
+   "requires": [
+    "admin_dashboard/v_admin_orders.sql, ordering/ordelo_wa_order.sql."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "restaurant-frontend app/api/rest-admin/reports/sales/route.ts -> v_admin_sales_daily, v_admin_sales_monthly\nrestaurant-frontend app/api/sys-admin/ordelo-wa-sales/route.ts -> v_ordelo_wa_sales_daily",
+    "GOTCHAS": "Operational Orders (v_admin_orders*) are unchanged. Credit goes to exactly one party; the\n  ordelo_wa_order primary key prevents double counting.",
+    "HOW IT FITS": "Same cohort, filters and item-gross definition as v_admin_orders. Example: a £20 STRK order placed\n  from the Ordelo chat gives STRK Sales 0 / £0 (cut unchanged) and Ordelo Sales 1 / £20, while\n  STRK Orders (v_admin_orders*) still shows 1 fulfilled order / £20.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, after ordering/ordelo_wa_order.sql. Idempotent (CREATE OR REPLACE VIEW).",
+    "LIFECYCLE": "views only; no stored rows.",
+    "LIVE CHECK": "Applied to live 7 Dec 2026 (first-release pass, owner approved); unchanged since.",
+    "OBJECTS": "view   v_admin_sales_daily     restaurant Sales per day/type: count and gross exclude credited orders;\n                               your_cut still includes them (the restaurant keeps its cut).\nview   v_admin_sales_monthly   the same, rolled up by month.\nview   v_ordelo_wa_sales_daily platform-only Ordelo WhatsApp Sales per day/type (count, gross).",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "admin_dashboard/v_admin_orders.sql, ordering/ordelo_wa_order.sql.",
+    "SECURITY": "Revoked from PUBLIC, anon, authenticated; service_role SELECT. The rest-admin API applies tenant scope;\n  the sys-admin API checks the platform session before reading Ordelo Sales.",
+    "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/v_admin_orders.sql",
+    "SIDE EFFECTS": "Replaces the restaurant Sales views (same columns; this file is now their owner).",
+    "TESTS": "tests/sql/test_ordelo_wa_sql.py (exclusive credit)"
+   },
+   "see_also": [
+    "ordering/ordelo_wa_order.sql; admin_dashboard/v_admin_orders.sql"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_sql.py (exclusive credit)"
+   ],
+   "title": "Sales views with exclusive credit: an Ordelo WhatsApp order counts for Ordelo, not for the restaurant that fulfilled it."
+  },
+  {
    "called_by": {
     "order_milestone_capture": [
      {
@@ -1888,8 +2030,8 @@
    },
    "cron": [],
    "folder": "agent_threads",
-   "header_lines": 33,
-   "lines": 125,
+   "header_lines": 36,
+   "lines": 130,
    "objects": [
     {
      "description": "POST idle active threads to /delivery-hooks/close-threads; returns whether it posted.",
@@ -1919,11 +2061,11 @@
    ],
    "sections": {
     "CALLED BY": "job_close_thread:\n  python    watomation/routers/delivery_hooks.py: close_threads()",
-    "GOTCHAS": "The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).",
+    "GOTCHAS": "The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).\nORDELO_WA peer threads (agent 'ORDELO_WA', id 'ORDELO_WA-<uuid>') are excluded: the payload has no agent, and\n  close_threads() would otherwise inactivate every thread for that phone and send the operations goodbye.\n  close_threads() also refuses them (plans/ordelo-whatsapp-aggregator). The peer app owns their expiry.",
     "HOW IT FITS": "Agent threads (the LangGraph conversation per WhatsApp user and agent):\n  thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are\n  written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:\n    job_close_thread()                       idle OrdeloAgent threads -> POST /delivery-hooks/close-threads\n    job_terminate_stale_active_threads_new() idle restaurant threads  -> POST <REST>_APP_URL/thread-hooks/<rest>/terminate-stale-active-threads\n                                             (restaurant-agents), per restaurant, every minute\n    get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)\n  job_close_thread(): active threads whose last_access_dtts is older than ordelo_config THREAD_INACTIVE_TIME_INTERVAL\n  minutes (default 5) -> POST /delivery-hooks/close-threads. Called from Python (delivery_hooks.py), not by pg_cron.\nRider dispatch threads (ORDELO-dispatch-<id>, since R2 of docs/adr/0012-rider-threads-follow-dispatch-assignments.md) are in the same payload;\n  close_threads() closes exactly that thread (rider_thread_close, agent_threads/rider_threads.sql) whether or not a\n  cancel reason was given, and says goodbye on the job's channel (WhatsApp or Telegram). Other threads close as before.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion added 2026-12-06 for S1, not yet applied to live.",
     "OBJECTS": "fn     job_close_thread() -> boolean\n    POST idle active threads to /delivery-hooks/close-threads; returns whether it posted.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -1961,7 +2103,7 @@
      "file": "agent_threads/job_terminate_stale_active_threads.sql",
      "function": "job_terminate_stale_active_threads",
      "job": "job_terminate_stale_active_threads",
-     "line": 272,
+     "line": 276,
      "schedule": "*/3 * * * *"
     },
     {
@@ -1970,13 +2112,13 @@
      "file": "agent_threads/job_terminate_stale_active_threads.sql",
      "function": "job_terminate_stale_active_threads_new",
      "job": "jobTerminateStaleActiveThreadsNew",
-     "line": 284,
+     "line": 288,
      "schedule": "* * * * *"
     }
    ],
    "folder": "agent_threads",
-   "header_lines": 39,
-   "lines": 490,
+   "header_lines": 41,
+   "lines": 494,
    "objects": [
     {
      "description": "Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.",
@@ -2012,11 +2154,11 @@
    ],
    "sections": {
     "CALLED BY": "job_terminate_stale_active_threads_new:\n  cron      'jobTerminateStaleActiveThreadsNew' * * * * *\njob_terminate_stale_active_threads:\n  cron      'job_terminate_stale_active_threads' */3 * * * * (INACTIVE)",
-    "GOTCHAS": "Two versions are live: job_terminate_stale_active_threads() (old, OrdeloAgent /thread-hooks, cron INACTIVE) and\n  job_terminate_stale_active_threads_new() (active). Only the new one is used.\nThe index from migrations/add_stale_thread_dispatch_index.sql was never created (docs/to-do.md).",
+    "GOTCHAS": "Two versions are live: job_terminate_stale_active_threads() (old, OrdeloAgent /thread-hooks, cron INACTIVE) and\n  job_terminate_stale_active_threads_new() (active). Only the new one is used.\nThe index from migrations/add_stale_thread_dispatch_index.sql was never created (docs/to-do.md).\nORDELO_WA peer threads are excluded explicitly (2026-12-06, S1, not yet applied to live), although the four-character\n  restaurant_master join already drops them: the peer app is not a restaurant and owns its own expiry.",
     "HOW IT FITS": "Agent threads (the LangGraph conversation per WhatsApp user and agent):\n  thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are\n  written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:\n    job_close_thread()                       idle OrdeloAgent threads -> POST /delivery-hooks/close-threads\n    job_terminate_stale_active_threads_new() idle restaurant threads  -> POST <REST>_APP_URL/thread-hooks/<rest>/terminate-stale-active-threads\n                                             (restaurant-agents), per restaurant, every minute\n    get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)\n  job_terminate_stale_active_threads_new(): for each restaurant, active threads idle longer than\n  restaurant_master.rest_stale_active_threads_minutes (no retained checkpoint) are batched and POSTed to the\n  restaurant's <REST>_APP_URL + /thread-hooks/<rest>/terminate-stale-active-threads; returns a jsonb report\n  (counts, HTTP successes/failures, restaurants with no URL).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion in the _new selector added 2026-12-06 (S1), not yet applied.",
     "OBJECTS": "fn     job_terminate_stale_active_threads_new() -> jsonb\n    Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.\nfn     job_terminate_stale_active_threads() -> boolean\n    Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -4997,7 +5139,7 @@
    "called_by": {
     "job_rider_pickup_alerts": [
      {
-      "text": "'job_rider_pickup_alert' */5 * * * *",
+      "text": "'job_rider_pickup_alert' * * * * *",
       "via": "cron"
      },
      {
@@ -5021,13 +5163,13 @@
      "file": "dispatch/job_rider_pickup_alerts.sql",
      "function": "job_rider_pickup_alerts",
      "job": "job_rider_pickup_alert",
-     "line": 408,
-     "schedule": "*/5 * * * *"
+     "line": 410,
+     "schedule": "* * * * *"
     }
    ],
    "folder": "dispatch",
    "header_lines": 38,
-   "lines": 579,
+   "lines": 581,
    "objects": [
     {
      "description": "Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something.",
@@ -5056,12 +5198,12 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "job_rider_pickup_alerts:\n  cron      'job_rider_pickup_alert' */5 * * * *\n  python    ordelo/agents/rider_agent.py: notify_pickup_reminder()\n  python    utils_common/waba_utils/wa_senders.py: notify_ops_rider_alert(), notify_rest_admins_rider_alert()\n  python    watomation/routers/delivery_hooks.py: rider_pickup_alerts_hook()",
-    "GOTCHAS": "The design notes say the sweep runs every 2 minutes and that the interval must be <= the smallest gap between two\n  offsets (the defaults contain 5 and 7). The live schedule is every 5 minutes (*/5), so the 5- and 7-minute checkpoints\n  can collapse into one alert. Tracked in docs/to-do.md.\nCollapse-to-max: when several checkpoints are due at once only the largest fires; the rest become 'superseded'.",
+    "CALLED BY": "job_rider_pickup_alerts:\n  cron      'job_rider_pickup_alert' * * * * *\n  python    ordelo/agents/rider_agent.py: notify_pickup_reminder()\n  python    utils_common/waba_utils/wa_senders.py: notify_ops_rider_alert(), notify_rest_admins_rider_alert()\n  python    watomation/routers/delivery_hooks.py: rider_pickup_alerts_hook()",
+    "GOTCHAS": "Runs every minute so pre-pickup reminders are normally within one minute of their due time.\nConfig edits affect newly seeded buckets only; existing deliveries retain their checkpoint rows.\nCollapse-to-max: when several checkpoints are due at once only the largest fires; the rest become 'superseded'.",
     "HOW IT FITS": "cron 'job_rider_pickup_alert' -> job_rider_pickup_alerts():\n    (a) read the six interval keys (parse_alert_offsets) -> nothing configured: stop\n    (b) SEED     missing rider_pickup_alert rows for live dispatches\n    (c) RESOLVE  what is due now, one winner per (dispatch, audience): the largest due offset\n    (d) POST     {ORDELO_APP_URL}/delivery-hooks/rider-pickup-alerts -> rider agent, overwatch and restaurant admins\n                 (WhatsApp, and Telegram notices through utils_common/notify)\n    (e) MARK     only on 2xx: winner 'sent', overtaken checkpoints 'superseded' (at-least-once; failures retry next tick)\n  Detailed design, buckets, worked example and runbook: the comment block above the config seeds below.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "see dispatch/rider_pickup_alert.sql",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.\n2026-12-06: pickup config values and active one-minute cron verified live; function body unchanged.",
     "OBJECTS": "fn     job_rider_pickup_alerts() -> boolean\n    Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -5970,6 +6112,204 @@
    "title": "Delivery bookkeeping for customer notifications: one row per event and subscription."
   },
   {
+   "called_by": {},
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.ordelo_wa_purge()",
+     "file": "notifications/ordelo_wa_progress.sql",
+     "function": "ordelo_wa_purge",
+     "job": "job_ordelo_wa_purge",
+     "line": 459,
+     "schedule": "40 3 * * *"
+    }
+   ],
+   "folder": "notifications",
+   "header_lines": 70,
+   "lines": 476,
+   "objects": [
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_invitation",
+     "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
+    },
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_subscription",
+     "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
+    },
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_delivery",
+     "signature": "ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded."
+    },
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_rich_check",
+     "signature": "ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash)."
+    },
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_rich",
+     "signature": "ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot."
+    },
+    {
+     "description": "",
+     "kind": "alter",
+     "name": "ordelo_wa_subscription",
+     "signature": "ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged)."
+    },
+    {
+     "description": "",
+     "kind": "alter",
+     "name": "ordelo_wa_invitation",
+     "signature": "ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5)."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_progress_enabled",
+     "signature": "ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec)."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_progress_state",
+     "signature": "ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_issue_invitation",
+     "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_redeem_invitation",
+     "signature": "ordelo_wa_redeem_invitation(text, text) -> jsonb"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_stop",
+     "signature": "ordelo_wa_stop(text) -> void"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_status",
+     "signature": "ordelo_wa_status(text, text) -> jsonb"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_stage_progress",
+     "signature": "ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_claim",
+     "signature": "ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_finish",
+     "signature": "ordelo_wa_finish(uuid, boolean) -> void"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_rich_offer",
+     "signature": "ordelo_wa_rich_offer(text) -> boolean           S3: a linked chat without details yet."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_rich_start",
+     "signature": "ordelo_wa_rich_start(text, bytea) -> uuid       S3 backend: a code check (full page grant), the wake ticket."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_rich_claim",
+     "signature": "ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_rich_verify",
+     "signature": "ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  S3 backend: the typed code + details snapshot."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_full_grant",
+     "signature": "ordelo_wa_full_grant(text, bytea) -> boolean    internal."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_purge",
+     "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
+    }
+   ],
+   "path": "notifications/ordelo_wa_progress.sql",
+   "path_line": "ordelo_datamodels/notifications/ordelo_wa_progress.sql",
+   "requires": [
+    "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,",
+    "takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "OrdeloAgent utils_common/ordelo_wa/progress.py: available() -> ordelo_wa_progress_enabled;\n  invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_progress\n  (from watomation/routers/sweep_hooks.py customer_outbox_sweep).\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.reply() -> ordelo_wa_stop,\n  ordelo_wa_redeem_invitation, ordelo_wa_status; Progress.deliver() -> ordelo_wa_claim, ordelo_wa_finish.\nS3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->\n  ordelo_wa_rich_start, details_verify() -> ordelo_wa_rich_verify; restaurant-agents progress.py\n  Progress.details(ticket) -> ordelo_wa_rich_claim (POST /details-wake).\nordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.",
+    "GOTCHAS": "Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.\n  A purged destination is NULL; stop, status and claim never match it.\n  One active chat per order and 10-minute invitations (owner, 7 Dec); restaurant WhatsApp orders are excluded.\n  The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.",
+    "HOW IT FITS": "Credited (?via=wa) orders and ordinary web orders (S5) follow the same path;\n  opting in never writes ordelo_wa_order, so Sales credit is unchanged.\nOrder page -> invite() issues an invitation; the chat's one Send -> peer redeem_invitation binds the chat.\n  job_customer_outbox_sweep -> /customer-hooks/outbox-sweep -> wake_pending() -> stage_progress -> POST\n  peer /progress-wake with a ticket -> peer claim -> WhatsApp send -> finish. STOP -> ordelo_wa_stop.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,\n  DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).",
+    "LIFECYCLE": "invitation: issued -> redeemed | expired -> purged after 7 days.\nsubscription: active -> stopped | expired -> destination cleared after 30 days (row kept).\ndelivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.\nrich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked\n  (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).",
+    "LIVE CHECK": "Matches live as of 7 Dec 2026 (all applies guarded by a live diff): S4 progress; W2 retention; S5 ordinary\n  web-order opt-in (order_number FKs -> food_order); control switches removed (progress_enabled has no\n  config switch); S3 rich details. ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are\n  no longer read (docs/to-do.md).",
+    "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.\ntable  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).\ntable  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nalter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).\nfn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).\nfn     ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text) -> jsonb\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb\nfn     ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries.\nfn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.\nfn     ordelo_wa_finish(uuid, boolean) -> void\nfn     ordelo_wa_rich_offer(text) -> boolean           S3: a linked chat without details yet.\nfn     ordelo_wa_rich_start(text, bytea) -> uuid       S3 backend: a code check (full page grant), the wake ticket.\nfn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.\nfn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  S3 backend: the typed code + details snapshot.\nfn     ordelo_wa_full_grant(text, bytea) -> boolean    internal.\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron.",
+    "SECURITY": "RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and\n  destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.\n  ordelo_wa_purge: no role but the owner (pg_cron). The random delivery ticket is an operation-specific claim.",
+    "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md",
+    "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after\n  stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),\n  and deletes delivery rows older than 90 days. It never touches ordelo_wa_order (Sales credit).",
+    "TESTS": "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,\n  no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)\ntests/watomation/routers/test_sweep_hooks.py (both queues isolated)"
+   },
+   "see_also": [
+    "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;",
+    "ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,",
+    "no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)",
+    "tests/watomation/routers/test_sweep_hooks.py (both queues isolated)"
+   ],
+   "title": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention."
+  },
+  {
    "called_by": {
     "order_customer_event": [
      {
@@ -6525,6 +6865,372 @@
     "tests/sql/test_order_intake_guard_sql.py (hide / show / list / audit and the order refusal)"
    ],
    "title": "Hidden menu items: a restaurant admin hides an item until an admin explicitly shows it again."
+  },
+  {
+   "called_by": {},
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.ordelo_wa_entry_purge()",
+     "file": "ordering/ordelo_wa_entry.sql",
+     "function": "ordelo_wa_entry_purge",
+     "job": "job_ordelo_wa_entry_purge",
+     "line": 117,
+     "schedule": "23 * * * *"
+    }
+   ],
+   "folder": "ordering",
+   "header_lines": 39,
+   "lines": 118,
+   "objects": [
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_entry",
+     "signature": "ordelo_wa_entry                       token hash -> chat, 24 h; claimed by one checkout."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_entry_create",
+     "signature": "ordelo_wa_entry_create(text, text) -> boolean      peer: a shopping link for this chat."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_entry_claim",
+     "signature": "ordelo_wa_entry_claim(bytea, text) -> boolean      backend: the first ?via=wa checkout claims it."
+    },
+    {
+     "description": "the claiming chat to the new order.",
+     "kind": "function",
+     "name": "ordelo_wa_entry_subscribe",
+     "signature": "ordelo_wa_entry_subscribe(text, text) -> boolean   backend, in the order transaction: subscribe"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_progress_linked",
+     "signature": "ordelo_wa_progress_linked(text) -> boolean         backend: the order already has a chat."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_entry_purge",
+     "signature": "ordelo_wa_entry_purge() -> integer                 pg_cron 'job_ordelo_wa_entry_purge' (hourly)."
+    }
+   ],
+   "path": "ordering/ordelo_wa_entry.sql",
+   "path_line": "ordelo_datamodels/ordering/ordelo_wa_entry.sql",
+   "requires": [
+    "notifications/ordelo_wa_progress.sql (subscription, progress_state, progress_enabled),",
+    "ordering/web_session_meta.sql, pg_cron."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/inbound.py: InboundHandler._entry_link() ->\n  ordelo_wa_entry_create. OrdeloAgent utils_common/web_ordering/web_checkout.py: start() ->\n  ordelo_wa_entry_claim; create() -> ordelo_wa_entry_subscribe. watomation/routers/web_hooks.py\n  view() -> utils_common/ordelo_wa/progress.py linked() -> ordelo_wa_progress_linked.",
+    "GOTCHAS": "Only ?via=wa checkouts claim (web_session_meta.utm ? 'ordelo_wa_basket'). Credit (ordelo_wa_order)\n  is unchanged: it still follows the basket marker. A chat with an entry-linked order does not\n  get the \"Get updates on WhatsApp\" button; order details (S3) still need the code check.",
+    "HOW IT FITS": "Chat \"order\" -> peer ordelo_wa_entry_create(token, sender) -> link ...?via=wa&entry=<token> -> the\n  storefront page's script stores the token in a cookie (link previews run no script) -> the first\n  ?via=wa checkout started with it calls ordelo_wa_entry_claim -> order creation (same transaction\n  as the credit row) calls ordelo_wa_entry_subscribe unless the customer unticked \"Send order\n  updates to the WhatsApp chat this link came from\" -> progress flows as for any subscription.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent. New table only.",
+    "LIFECYCLE": "entry: created -> claimed by one checkout (first wins) | expired (24 h) -> purged a day later.\nThe subscription is staged at the order's current state, so an unpaid draft never messages the\nchat; the first message is the payment confirmation. It expires 23 h 50 m after the chat's message.",
+    "LIVE CHECK": "New 7 Dec 2026 (owner: chat-started orders get updates by default, no \"Get updates\" step).\n  Applied to live ~12:25 UTC 7 Dec 2026 (new objects only; existing functions unchanged).",
+    "OBJECTS": "table  ordelo_wa_entry                       token hash -> chat, 24 h; claimed by one checkout.\nfn     ordelo_wa_entry_create(text, text) -> boolean      peer: a shopping link for this chat.\nfn     ordelo_wa_entry_claim(bytea, text) -> boolean      backend: the first ?via=wa checkout claims it.\nfn     ordelo_wa_entry_subscribe(text, text) -> boolean   backend, in the order transaction: subscribe\n                                                           the claiming chat to the new order.\nfn     ordelo_wa_progress_linked(text) -> boolean         backend: the order already has a chat.\nfn     ordelo_wa_entry_purge() -> integer                 pg_cron 'job_ordelo_wa_entry_purge' (hourly).",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "notifications/ordelo_wa_progress.sql (subscription, progress_state, progress_enabled),\n  ordering/web_session_meta.sql, pg_cron.",
+    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role; RPCs\n  service_role only; purge owner only. Only the token's SHA-256 is stored. Residual: someone who\n  opens a forwarded, never-used link can claim it; checkout shows the opt-out and the chat can STOP.",
+    "SEE ALSO": "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_hint.sql; docs/ordelo-wa-operations.md",
+    "SIDE EFFECTS": "Schedules 'job_ordelo_wa_entry_purge' (23 * * * *): deletes entries a day after they expire.",
+    "TESTS": "tests/sql/test_ordelo_wa_entry_sql.py"
+   },
+   "see_also": [
+    "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_hint.sql; docs/ordelo-wa-operations.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_entry_sql.py"
+   ],
+   "title": "Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the order it leads to back to the chat."
+  },
+  {
+   "called_by": {},
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.ordelo_wa_hint_purge()",
+     "file": "ordering/ordelo_wa_hint.sql",
+     "function": "ordelo_wa_hint_purge",
+     "job": "job_ordelo_wa_hint_purge",
+     "line": 73,
+     "schedule": "17 * * * *"
+    }
+   ],
+   "folder": "ordering",
+   "header_lines": 30,
+   "lines": 74,
+   "objects": [
+    {
+     "description": "",
+     "kind": "table",
+     "name": "ordelo_wa_hint",
+     "signature": "ordelo_wa_hint                    token hash -> canonical postcode, 2-hour lifetime."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_hint_create",
+     "signature": "ordelo_wa_hint_create(text, text) -> boolean   peer: store a hint for the link it sends."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_hint_read",
+     "signature": "ordelo_wa_hint_read(bytea) -> text             backend: the postcode for a live hint, else NULL."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_hint_purge",
+     "signature": "ordelo_wa_hint_purge() -> integer              pg_cron 'job_ordelo_wa_hint_purge' (hourly)."
+    }
+   ],
+   "path": "ordering/ordelo_wa_hint.sql",
+   "path_line": "ordelo_datamodels/ordering/ordelo_wa_hint.sql",
+   "requires": [
+    "pg_cron."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/inbound.py: InboundHandler._hinted_link() ->\n  ordelo_wa_hint_create. OrdeloAgent utils_common/ordelo_wa/hint.py: read() -> ordelo_wa_hint_read\n  (route POST /web/hint in watomation/routers/web_hooks.py). ordelo_wa_hint_purge: pg_cron only.",
+    "GOTCHAS": "A forwarded link pre-fills the same postcode for whoever opens it, and nothing more. No switch\n  (owner, 7 Dec 2026): live from deploy.",
+    "HOW IT FITS": "Chat postcode text or location pin -> peer (pin -> postcode via postcodes.io) -> ordelo_wa_hint_create ->\n  link <storefront>/town?via=wa&hint=<token> -> storefront server -> backend /web/hint ->\n  ordelo_wa_hint_read -> the postcode box opens pre-filled but unconfirmed; the customer presses Go and\n  the normal eligibility runs. Nothing is written to the saved-details profile (S1a).",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent. New table only: no lock on existing tables.",
+    "LIFECYCLE": "created -> readable for 2 hours (any number of reads: WhatsApp link previews also fetch the page)\n  -> purged within the hour after expiry.",
+    "LIVE CHECK": "New in S6. Applied to live 7 Dec 2026 ~11:30 UTC (owner approved the S6 design).",
+    "OBJECTS": "table  ordelo_wa_hint                    token hash -> canonical postcode, 2-hour lifetime.\nfn     ordelo_wa_hint_create(text, text) -> boolean   peer: store a hint for the link it sends.\nfn     ordelo_wa_hint_read(bytea) -> text             backend: the postcode for a live hint, else NULL.\nfn     ordelo_wa_hint_purge() -> integer              pg_cron 'job_ordelo_wa_hint_purge' (hourly).",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "pg_cron.",
+    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role. create/read:\n  service_role only; purge: owner only. Only the token's SHA-256 is stored; the postcode is the\n  only personal data and never appears in a URL or log.",
+    "SEE ALSO": "ordering/ordelo_wa_profile.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S6)",
+    "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_hint_purge' (17 * * * *): deletes expired hints.",
+    "TESTS": "tests/sql/test_ordelo_wa_hint_sql.py"
+   },
+   "see_also": [
+    "ordering/ordelo_wa_profile.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S6)"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_hint_sql.py"
+   ],
+   "title": "Ordelo WhatsApp postcode hints (S6): a postcode sent or pinned in the chat, carried to the storefront by an opaque token."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "ordering",
+   "header_lines": 25,
+   "lines": 34,
+   "objects": [
+    {
+     "description": "Sales credit (count and item gross) instead of the restaurant.",
+     "kind": "table",
+     "name": "ordelo_wa_order",
+     "signature": "ordelo_wa_order    order_number -> food_order; created_at. One row = Ordelo gets the order's"
+    }
+   ],
+   "path": "ordering/ordelo_wa_order.sql",
+   "path_line": "ordelo_datamodels/ordering/ordelo_wa_order.sql",
+   "requires": [
+    "food_order (restaurant-agents)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "python    utils_common/web_ordering/web_checkout.py: create() (direct INSERT in the order transaction)\nsql       admin_dashboard/ordelo_wa_sales.sql (views)",
+    "GOTCHAS": "Credit follows the basket marker only: historical orders are never inferred from URLs or subscriptions.",
+    "HOW IT FITS": "Chat link <storefront>/town?via=wa -> the storefront marks the basket (web_session_meta.utm\n  'ordelo_wa_basket') -> web_checkout.create() inserts this row in the same transaction as the order\n  -> admin_dashboard/ordelo_wa_sales.sql moves the credit from the restaurant's Sales to Ordelo's.\nThe restaurant still fulfils the order, keeps it on Orders and keeps its cut; payments are unchanged.",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (CREATE TABLE IF NOT EXISTS, REVOKE/GRANT).",
+    "LIFECYCLE": "inserted once at order creation, never updated; deleted only with its food_order (ON DELETE CASCADE).\nOrdinary web orders that opt in to WhatsApp updates later (S5) never get a row.",
+    "LIVE CHECK": "Applied to live 7 Dec 2026 (first-release pass, owner approved); unchanged since.",
+    "OBJECTS": "table  ordelo_wa_order    order_number -> food_order; created_at. One row = Ordelo gets the order's\n                          Sales credit (count and item gross) instead of the restaurant.",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "food_order (restaurant-agents).",
+    "SECURITY": "RLS on, no policies. Revoked from PUBLIC, anon, authenticated and service_role; service_role may SELECT\n  only. The backend's direct Postgres role writes it.",
+    "SEE ALSO": "admin_dashboard/ordelo_wa_sales.sql; ordering/ordelo_wa_entry.sql; docs/ordelo-wa-operations.md",
+    "SIDE EFFECTS": "none",
+    "TESTS": "tests/sql/test_ordelo_wa_sql.py (exclusive credit, £20 fixture); tests/utils_common/web_ordering"
+   },
+   "see_also": [
+    "admin_dashboard/ordelo_wa_sales.sql; ordering/ordelo_wa_entry.sql; docs/ordelo-wa-operations.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_sql.py (exclusive credit, £20 fixture); tests/utils_common/web_ordering"
+   ],
+   "title": "Ordelo WhatsApp Sales credit: one immutable row per order placed from a ?via=wa (Ordelo chat) basket."
+  },
+  {
+   "called_by": {},
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.ordelo_wa_profile_purge()",
+     "file": "ordering/ordelo_wa_profile.sql",
+     "function": "ordelo_wa_profile_purge",
+     "job": "job_ordelo_wa_profile_purge",
+     "line": 275,
+     "schedule": "50 3 * * *"
+    }
+   ],
+   "folder": "ordering",
+   "header_lines": 51,
+   "lines": 276,
+   "objects": [
+    {
+     "description": "optional remembered address, version, last_used_at.",
+     "kind": "table",
+     "name": "ordelo_wa_profile",
+     "signature": "ordelo_wa_profile         one row per chat (destination): last confirmed town/postcode,"
+    },
+    {
+     "description": "claiming chat, code hash, failures, verified_at.",
+     "kind": "table",
+     "name": "ordelo_wa_profile_check",
+     "signature": "ordelo_wa_profile_check   one ownership check per \"Use my saved details\" press: token hash,"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_enabled",
+     "signature": "ordelo_wa_profile_enabled(text, text) -> boolean          a live ?via=wa delivery checkout (no switch)."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_check_start",
+     "signature": "ordelo_wa_profile_check_start(text, text, bytea) -> boolean  backend: new check for a checkout."
+    },
+    {
+     "description": "stores the hash of the code it will send.",
+     "kind": "function",
+     "name": "ordelo_wa_profile_check_claim",
+     "signature": "ordelo_wa_profile_check_claim(text, text, text) -> boolean   peer: the chat's Send claims it and"
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_check_verify",
+     "signature": "ordelo_wa_profile_check_verify(text, text, bytea) -> jsonb   backend: the typed code."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_read",
+     "signature": "ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a verified checkout."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_remember",
+     "signature": "ordelo_wa_profile_remember(text, text, integer) -> jsonb    backend: save/replace from the checkout draft."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_forget",
+     "signature": "ordelo_wa_profile_forget(text, text, integer) -> jsonb      backend: clear the remembered address."
+    },
+    {
+     "description": "",
+     "kind": "function",
+     "name": "ordelo_wa_profile_purge",
+     "signature": "ordelo_wa_profile_purge() -> jsonb                         retention, pg_cron 'job_ordelo_wa_profile_purge'."
+    }
+   ],
+   "path": "ordering/ordelo_wa_profile.sql",
+   "path_line": "ordelo_datamodels/ordering/ordelo_wa_profile.sql",
+   "requires": [
+    "ordering/web_session_meta.sql, pg_cron."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "OrdeloAgent utils_common/ordelo_wa/profile.py: available() -> ordelo_wa_profile_enabled;\n  start() -> ordelo_wa_profile_check_start; verify() -> ordelo_wa_profile_check_verify;\n  read() -> ordelo_wa_profile_read; remember() -> ordelo_wa_profile_remember;\n  forget() -> ordelo_wa_profile_forget (routes in watomation/routers/web_hooks.py /profile/*).\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.reply() -> ordelo_wa_profile_check_claim.\nordelo_wa_profile_purge: pg_cron only.",
+    "GOTCHAS": "No control switch (owner, 7 Dec 2026): live for every ?via=wa delivery checkout from deploy. Only delivery checkouts on ?via=wa\n  baskets (web_session_meta.utm ? 'ordelo_wa_basket'). Saved address fields: flat, building,\n  house_number, street, town, postcode (never instructions or coordinates; the address step\n  recomputes the pin). Legacy customer_master rows are never read or written.",
+    "HOW IT FITS": "Checkout page (?via=wa basket, delivery) \"Use my saved details\" -> backend check_start (token) -> wa.me\n  prefill \"ORDELO-ME-<token>\" -> one Send -> peer check_claim(token, sender, code hash) -> peer replies\n  in that chat with a 6-digit code -> customer types it -> backend check_verify -> read returns the\n  remembered address only when its postcode equals the checkout's locked postcode. Remember/Forget\n  change the saved copy explicitly; placing or paying for an order never saves anything.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,\n  cron.schedule with an existing name updates in place). New tables only: no lock on existing tables.",
+    "LIFECYCLE": "check: started -> claimed (code sent) -> verified | expired (10 min) | locked (5 wrong codes) -> purged after 1 day.\nprofile: created at first verify -> address remembered/replaced/forgotten (version +1 each) -> purged\n  12 months after last_used_at.",
+    "LIVE CHECK": "New in S1a. Applied to live 7 Dec 2026 ~11:13 UTC with owner approval (12-month profile retention confirmed).\nControl switches removed (owner, 7 Dec 2026): applied to live ~11:26 UTC (only the *_enabled function changed).",
+    "OBJECTS": "table  ordelo_wa_profile         one row per chat (destination): last confirmed town/postcode,\n                                 optional remembered address, version, last_used_at.\ntable  ordelo_wa_profile_check   one ownership check per \"Use my saved details\" press: token hash,\n                                 claiming chat, code hash, failures, verified_at.\nfn     ordelo_wa_profile_enabled(text, text) -> boolean          a live ?via=wa delivery checkout (no switch).\nfn     ordelo_wa_profile_check_start(text, text, bytea) -> boolean  backend: new check for a checkout.\nfn     ordelo_wa_profile_check_claim(text, text, text) -> boolean   peer: the chat's Send claims it and\n                                                                  stores the hash of the code it will send.\nfn     ordelo_wa_profile_check_verify(text, text, bytea) -> jsonb   backend: the typed code.\nfn     ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a verified checkout.\nfn     ordelo_wa_profile_remember(text, text, integer) -> jsonb    backend: save/replace from the checkout draft.\nfn     ordelo_wa_profile_forget(text, text, integer) -> jsonb      backend: clear the remembered address.\nfn     ordelo_wa_profile_purge() -> jsonb                         retention, pg_cron 'job_ordelo_wa_profile_purge'.",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "ordering/web_session_meta.sql, pg_cron.",
+    "SECURITY": "RLS on, no policies; tables revoked from PUBLIC, anon, authenticated and service_role. RPCs: service_role\n  only; purge: owner only. The unsigned webhook sender is a claim, so possession is proved by the code\n  Ordelo sends to that chat, never by the claim. Limits per chat number: 3 codes per hour, 10 per day;\n  10 wrong codes in 24 h lock recall for that number. Per check: 5 wrong codes; per checkout: 5 checks.",
+    "SEE ALSO": "notifications/ordelo_wa_progress.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);\n  docs/ordelo-wa-operations.md",
+    "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_profile_purge' (50 3 * * * UTC): deletes checks older than 1 day and\n  profiles unused for 12 months (owner, 7 Dec 2026).",
+    "TESTS": "tests/sql/test_ordelo_wa_profile_sql.py"
+   },
+   "see_also": [
+    "notifications/ordelo_wa_progress.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);",
+    "docs/ordelo-wa-operations.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_profile_sql.py"
+   ],
+   "title": "Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout only after a code check."
   },
   {
    "called_by": {
@@ -10635,6 +11341,12 @@
       "via": "python"
      }
     ],
+    "t_rider_invite_pending_link": [
+     {
+      "text": "channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)",
+      "via": "python"
+     }
+    ],
     "t_rider_invite_revoke": [
      {
       "text": "channels/telegram/rider_invites.py: revoke()",
@@ -10644,14 +11356,20 @@
    },
    "cron": [],
    "folder": "telegram",
-   "header_lines": 57,
-   "lines": 320,
+   "header_lines": 64,
+   "lines": 356,
    "objects": [
     {
      "description": "Return the pending personal rider invite, creating a placeholder rider and invite if needed.",
      "kind": "function",
      "name": "t_rider_invite_issue",
      "signature": "t_rider_invite_issue(p_phone text) -> jsonb"
+    },
+    {
+     "description": "Return an existing pending rider invite code for the authenticated WhatsApp sender.",
+     "kind": "function",
+     "name": "t_rider_invite_pending_link",
+     "signature": "t_rider_invite_pending_link(p_phone text) -> jsonb"
     },
     {
      "description": "Revoke the pending personal rider invite for a phone.",
@@ -10703,19 +11421,19 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "t_rider_invite_issue:\n  python    channels/telegram/rider_invites.py: issue() (from scripts/create_rider_invite.py)\nt_rider_invite_revoke:\n  python    channels/telegram/rider_invites.py: revoke()\nt_rider_invite_claim:\n  python    channels/telegram/rider_invites.py: claim() (from channels/telegram/rider/router.py)\nt_rider_invite_alert_take:\n  python    channels/telegram/rider_invites.py: take_alert() (from channels/telegram/rider/invite_alerts.py)\nt_rider_invite_alert_finish:\n  python    channels/telegram/rider_invites.py: finish_alert() (from channels/telegram/rider/invite_alerts.py)",
-    "GOTCHAS": "take/finish never return invite_code. Transport is at least once: an ambiguous send is retried.\nOnly issue returns the code; never log it or select invite_code when inspecting rider rows.\njob_rider_invite_alerts() reads the due index only; it calls none of these functions.",
-    "HOW IT FITS": "scripts/create_rider_invite.py -> t_rider_invite_issue -> https://t.me/ByteloopRidersBot?start=ri_...\n/start ri_... -> t_rider_invite_claim (links rider_master and queues the alert in one transaction:\n  t_invites.rider_alert_next_at = now) -> pg_cron job_rider_invite_alerts (telegram/job_rider_invite_alerts.sql)\n  -> /rider-hooks/invite-alerts -> invite_alerts.sweep_pending() -> t_rider_invite_alert_take (lease, +2 min)\n  -> WhatsApp overwatch -> t_rider_invite_alert_finish (accepted | retry +1 min | ambiguous +1 min)\nIssue, revoke and claim share the per-phone advisory lock 81071 with contact linking.",
+    "CALLED BY": "t_rider_invite_issue:\n  python    channels/telegram/rider_invites.py: issue() (from scripts/create_rider_invite.py)\nt_rider_invite_pending_link:\n  python    channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)\nt_rider_invite_revoke:\n  python    channels/telegram/rider_invites.py: revoke()\nt_rider_invite_claim:\n  python    channels/telegram/rider_invites.py: claim() (from channels/telegram/rider/router.py)\nt_rider_invite_alert_take:\n  python    channels/telegram/rider_invites.py: take_alert() (from channels/telegram/rider/invite_alerts.py)\nt_rider_invite_alert_finish:\n  python    channels/telegram/rider_invites.py: finish_alert() (from channels/telegram/rider/invite_alerts.py)",
+    "GOTCHAS": "take/finish never return invite_code. Transport is at least once: an ambiguous send is retried.\nIssue and pending_link return the code; never log it or select invite_code when inspecting rider rows.\njob_rider_invite_alerts() reads the due index only; it calls none of these functions.",
+    "HOW IT FITS": "scripts/create_rider_invite.py -> t_rider_invite_issue -> https://t.me/ByteloopRidersBot?start=ri_...\n/start ri_... -> t_rider_invite_claim (links rider_master and queues the alert in one transaction:\n  t_invites.rider_alert_next_at = now) -> pg_cron job_rider_invite_alerts (telegram/job_rider_invite_alerts.sql)\n  -> /rider-hooks/invite-alerts -> invite_alerts.sweep_pending() -> t_rider_invite_alert_take (lease, +2 min)\n  -> WhatsApp overwatch -> t_rider_invite_alert_finish (accepted | retry +1 min | ambiguous +1 min)\nIssue, revoke and claim share the per-phone advisory lock 81071 with contact linking.\nWhatsApp simulation tap -> rider_invites.get_pending_link() -> read the pending invite for the sender.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE only. No BEGIN/COMMIT.\nApply the REQUIRES files (on live: migrations/telegram_rider_invites.sql) first.",
-    "LIFECYCLE": "invite: pending -> claimed | revoked.   alert: pending -> sending -> accepted | retry | ambiguous (-> sending ...)\nRESULT VOCABULARY (jsonb {result, ...})\n  issue:  ok (+ code) | bad_phone          revoke: ok | bad_phone | no_pending\n  claim:  ok | replay | unavailable | tuid_taken\n  take:   ok (+ update_id, phone_tail, tuid, username, previous_tuid, previous_username, accepted) | empty\n  finish: ok | stale | invalid",
-    "LIVE CHECK": "pending owner rollout of migrations/telegram_rider_invites.sql (the body below is copied from it byte for byte).",
-    "OBJECTS": "fn     t_rider_invite_issue(p_phone text) -> jsonb\n    Return the pending personal rider invite, creating a placeholder rider and invite if needed.\nfn     t_rider_invite_revoke(p_phone text) -> jsonb\n    Revoke the pending personal rider invite for a phone.\nfn     t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb\n    Claim a personal link and record one durable ops alert.\nfn     t_rider_invite_alert_take(p_lease uuid) -> jsonb\n    Lease the next due rider invite alert without returning the bearer code.\nfn     t_rider_invite_alert_finish(p_update_id bigint, p_lease uuid, p_result text, p_accepted text[]) -> jsonb\n    Record acceptance, retry or ambiguity for the current alert lease.",
-    "PYTHON MODEL": "channels/telegram/rider_invites.py (RiderInviteClaim, RiderInviteAlert outcome dataclasses)",
+    "LIFECYCLE": "invite: pending -> claimed | revoked.   alert: pending -> sending -> accepted | retry | ambiguous (-> sending ...)\nRESULT VOCABULARY (jsonb {result, ...})\n  issue:  ok (+ code) | bad_phone          revoke: ok | bad_phone | no_pending\n  pending_link: ok (+ code) | bad_phone | no_pending\n  claim:  ok | replay | unavailable | tuid_taken\n  take:   ok (+ update_id, phone_tail, tuid, username, previous_tuid, previous_username, accepted) | empty\n  finish: ok | stale | invalid",
+    "LIVE CHECK": "apply the pending-link function and grant before exercising the WhatsApp simulation callback.",
+    "OBJECTS": "fn     t_rider_invite_issue(p_phone text) -> jsonb\n    Return the pending personal rider invite, creating a placeholder rider and invite if needed.\nfn     t_rider_invite_pending_link(p_phone text) -> jsonb\n    Return an existing pending rider invite code for the authenticated WhatsApp sender.\nfn     t_rider_invite_revoke(p_phone text) -> jsonb\n    Revoke the pending personal rider invite for a phone.\nfn     t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb\n    Claim a personal link and record one durable ops alert.\nfn     t_rider_invite_alert_take(p_lease uuid) -> jsonb\n    Lease the next due rider invite alert without returning the bearer code.\nfn     t_rider_invite_alert_finish(p_update_id bigint, p_lease uuid, p_result text, p_accepted text[]) -> jsonb\n    Record acceptance, retry or ambiguity for the current alert lease.",
+    "PYTHON MODEL": "channels/telegram/rider_invites.py (PendingRiderInvite, RiderInviteClaim, RiderInviteAlert)",
     "REQUIRES": "telegram/t_invites.sql (rider columns, scope CHECKs and indexes)\ncore/rider_master.sql (invite_profile_update_id)\ntelegram/t_rider_onboarding.sql (t_rider_phone_digits)\nextension pgcrypto (gen_random_bytes)",
     "SECURITY": "RLS on t_invites; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
     "SEE ALSO": "telegram/t_invites.sql\ntelegram/job_rider_invite_alerts.sql\ntelegram/t_rider_onboarding.sql (t_rider_set_invite_profile)\nplans/telegram-rider-invites.md\ndocs/adr/0019-scheduled-work-is-owned-by-pg-cron.md",
     "SIDE EFFECTS": "none when applied (functions only). issue inserts a placeholder rider_master row ('TBD', inactive) if needed.",
-    "TESTS": "tests/sql/test_rider_invites_sql.py\ntests/channels/telegram/test_rider_invite_alerts.py"
+    "TESTS": "tests/sql/test_rider_invites_sql.py\ntests/channels/telegram/test_rider_invite_alerts.py\ntests/watomation/test_on_callback_wa_handler.py (WhatsApp simulation reply)"
    },
    "see_also": [
     "telegram/t_invites.sql",
@@ -10726,9 +11444,10 @@
    ],
    "tests": [
     "tests/sql/test_rider_invites_sql.py",
-    "tests/channels/telegram/test_rider_invite_alerts.py"
+    "tests/channels/telegram/test_rider_invite_alerts.py",
+    "tests/watomation/test_on_callback_wa_handler.py (WhatsApp simulation reply)"
    ],
-   "title": "Personal rider invites: issue, revoke and claim one-time rider bot links, and the durable claim alert queue (take / finish)."
+   "title": "Personal rider invites: issue, read pending, revoke and claim one-time links, and manage the durable claim alert queue."
   },
   {
    "called_by": {
@@ -12692,7 +13411,7 @@
    "file": "agent_threads/job_close_thread.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 41,
+   "line": 44,
    "role": "definition",
    "signature": "job_close_thread() -> boolean"
   },
@@ -12833,7 +13552,7 @@
   "job_rider_pickup_alerts": {
    "called_by": [
     {
-     "text": "'job_rider_pickup_alert' */5 * * * *",
+     "text": "'job_rider_pickup_alert' * * * * *",
      "via": "cron"
     },
     {
@@ -12853,7 +13572,7 @@
    "file": "dispatch/job_rider_pickup_alerts.sql",
    "folder": "dispatch",
    "kind": "function",
-   "line": 162,
+   "line": 164,
    "role": "definition",
    "signature": "job_rider_pickup_alerts() -> boolean"
   },
@@ -12906,7 +13625,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 238,
+   "line": 242,
    "role": "definition",
    "signature": "job_terminate_stale_active_threads() -> boolean"
   },
@@ -12921,7 +13640,7 @@
    "file": "agent_threads/job_terminate_stale_active_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 70,
+   "line": 72,
    "role": "definition",
    "signature": "job_terminate_stale_active_threads_new() -> jsonb"
   },
@@ -13184,6 +13903,416 @@
    "line": 31,
    "role": "definition",
    "signature": "ordelo_post(p_config_key text, p_path text, p_query text) -> TABLE(status integer, content text)"
+  },
+  "ordelo_wa_claim": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 307,
+   "role": "definition",
+   "signature": "ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket."
+  },
+  "ordelo_wa_delivery": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 119,
+   "role": "definition",
+   "signature": "ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded."
+  },
+  "ordelo_wa_entry": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 40,
+   "role": "definition",
+   "signature": "ordelo_wa_entry                       token hash -> chat, 24 h; claimed by one checkout."
+  },
+  "ordelo_wa_entry_claim": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 64,
+   "role": "definition",
+   "signature": "ordelo_wa_entry_claim(bytea, text) -> boolean      backend: the first ?via=wa checkout claims it."
+  },
+  "ordelo_wa_entry_create": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 51,
+   "role": "definition",
+   "signature": "ordelo_wa_entry_create(text, text) -> boolean      peer: a shopping link for this chat."
+  },
+  "ordelo_wa_entry_purge": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 100,
+   "role": "definition",
+   "signature": "ordelo_wa_entry_purge() -> integer                 pg_cron 'job_ordelo_wa_entry_purge' (hourly)."
+  },
+  "ordelo_wa_entry_subscribe": {
+   "called_by": [],
+   "description": "the claiming chat to the new order.",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 75,
+   "role": "definition",
+   "signature": "ordelo_wa_entry_subscribe(text, text) -> boolean   backend, in the order transaction: subscribe"
+  },
+  "ordelo_wa_finish": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 336,
+   "role": "definition",
+   "signature": "ordelo_wa_finish(uuid, boolean) -> void"
+  },
+  "ordelo_wa_full_grant": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 352,
+   "role": "definition",
+   "signature": "ordelo_wa_full_grant(text, bytea) -> boolean    internal."
+  },
+  "ordelo_wa_hint": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_hint.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 31,
+   "role": "definition",
+   "signature": "ordelo_wa_hint                    token hash -> canonical postcode, 2-hour lifetime."
+  },
+  "ordelo_wa_hint_create": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_hint.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 40,
+   "role": "definition",
+   "signature": "ordelo_wa_hint_create(text, text) -> boolean   peer: store a hint for the link it sends."
+  },
+  "ordelo_wa_hint_purge": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_hint.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 58,
+   "role": "definition",
+   "signature": "ordelo_wa_hint_purge() -> integer              pg_cron 'job_ordelo_wa_hint_purge' (hourly)."
+  },
+  "ordelo_wa_hint_read": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_hint.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 53,
+   "role": "definition",
+   "signature": "ordelo_wa_hint_read(bytea) -> text             backend: the postcode for a live hint, else NULL."
+  },
+  "ordelo_wa_invitation": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 71,
+   "role": "definition",
+   "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
+  },
+  "ordelo_wa_issue_invitation": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 197,
+   "role": "definition",
+   "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
+  },
+  "ordelo_wa_order": {
+   "called_by": [],
+   "description": "Sales credit (count and item gross) instead of the restaurant.",
+   "file": "ordering/ordelo_wa_order.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 26,
+   "role": "definition",
+   "signature": "ordelo_wa_order    order_number -> food_order; created_at. One row = Ordelo gets the order's"
+  },
+  "ordelo_wa_profile": {
+   "called_by": [],
+   "description": "optional remembered address, version, last_used_at.",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 52,
+   "role": "definition",
+   "signature": "ordelo_wa_profile         one row per chat (destination): last confirmed town/postcode,"
+  },
+  "ordelo_wa_profile_check": {
+   "called_by": [],
+   "description": "claiming chat, code hash, failures, verified_at.",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 62,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_check   one ownership check per \"Use my saved details\" press: token hash,"
+  },
+  "ordelo_wa_profile_check_claim": {
+   "called_by": [],
+   "description": "stores the hash of the code it will send.",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 114,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_check_claim(text, text, text) -> boolean   peer: the chat's Send claims it and"
+  },
+  "ordelo_wa_profile_check_start": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 99,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_check_start(text, text, bytea) -> boolean  backend: new check for a checkout."
+  },
+  "ordelo_wa_profile_check_verify": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 173,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_check_verify(text, text, bytea) -> jsonb   backend: the typed code."
+  },
+  "ordelo_wa_profile_enabled": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 83,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_enabled(text, text) -> boolean          a live ?via=wa delivery checkout (no switch)."
+  },
+  "ordelo_wa_profile_forget": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 230,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_forget(text, text, integer) -> jsonb      backend: clear the remembered address."
+  },
+  "ordelo_wa_profile_purge": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 248,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_purge() -> jsonb                         retention, pg_cron 'job_ordelo_wa_profile_purge'."
+  },
+  "ordelo_wa_profile_read": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 152,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a verified checkout."
+  },
+  "ordelo_wa_profile_remember": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_profile.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 203,
+   "role": "definition",
+   "signature": "ordelo_wa_profile_remember(text, text, integer) -> jsonb    backend: save/replace from the checkout draft."
+  },
+  "ordelo_wa_progress_enabled": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 160,
+   "role": "definition",
+   "signature": "ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec)."
+  },
+  "ordelo_wa_progress_linked": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/ordelo_wa_entry.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 94,
+   "role": "definition",
+   "signature": "ordelo_wa_progress_linked(text) -> boolean         backend: the order already has a chat."
+  },
+  "ordelo_wa_progress_state": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 165,
+   "role": "definition",
+   "signature": "ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts."
+  },
+  "ordelo_wa_purge": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 433,
+   "role": "definition",
+   "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
+  },
+  "ordelo_wa_redeem_invitation": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 222,
+   "role": "definition",
+   "signature": "ordelo_wa_redeem_invitation(text, text) -> jsonb"
+  },
+  "ordelo_wa_rich": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 144,
+   "role": "definition",
+   "signature": "ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot."
+  },
+  "ordelo_wa_rich_check": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 132,
+   "role": "definition",
+   "signature": "ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash)."
+  },
+  "ordelo_wa_rich_claim": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 379,
+   "role": "definition",
+   "signature": "ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary."
+  },
+  "ordelo_wa_rich_offer": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 343,
+   "role": "definition",
+   "signature": "ordelo_wa_rich_offer(text) -> boolean           S3: a linked chat without details yet."
+  },
+  "ordelo_wa_rich_start": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 359,
+   "role": "definition",
+   "signature": "ordelo_wa_rich_start(text, bytea) -> uuid       S3 backend: a code check (full page grant), the wake ticket."
+  },
+  "ordelo_wa_rich_verify": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 405,
+   "role": "definition",
+   "signature": "ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  S3 backend: the typed code + details snapshot."
+  },
+  "ordelo_wa_stage_progress": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 274,
+   "role": "definition",
+   "signature": "ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries."
+  },
+  "ordelo_wa_status": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 259,
+   "role": "definition",
+   "signature": "ordelo_wa_status(text, text) -> jsonb"
+  },
+  "ordelo_wa_stop": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 253,
+   "role": "definition",
+   "signature": "ordelo_wa_stop(text) -> void"
+  },
+  "ordelo_wa_subscription": {
+   "called_by": [],
+   "description": "",
+   "file": "notifications/ordelo_wa_progress.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 78,
+   "role": "definition",
+   "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
   },
   "order_access_grant": {
    "called_by": [
@@ -15395,7 +16524,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 285,
+   "line": 321,
    "role": "definition",
    "signature": "t_rider_invite_alert_finish(p_update_id bigint, p_lease uuid, p_result text, p_accepted text[]) -> jsonb"
   },
@@ -15410,7 +16539,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 242,
+   "line": 278,
    "role": "definition",
    "signature": "t_rider_invite_alert_take(p_lease uuid) -> jsonb"
   },
@@ -15425,7 +16554,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 155,
+   "line": 191,
    "role": "definition",
    "signature": "t_rider_invite_claim(p_code text, p_update_id bigint, p_tuid bigint, p_tcid bigint, p_username text, p_first_name text) -> jsonb"
   },
@@ -15440,9 +16569,24 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 73,
+   "line": 80,
    "role": "definition",
    "signature": "t_rider_invite_issue(p_phone text) -> jsonb"
+  },
+  "t_rider_invite_pending_link": {
+   "called_by": [
+    {
+     "text": "channels/telegram/rider_invites.py: get_pending_link() (from watomation/on_callback_wa_handler.py)",
+     "via": "python"
+    }
+   ],
+   "description": "Return an existing pending rider invite code for the authenticated WhatsApp sender.",
+   "file": "telegram/t_rider_invites.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 113,
+   "role": "definition",
+   "signature": "t_rider_invite_pending_link(p_phone text) -> jsonb"
   },
   "t_rider_invite_revoke": {
    "called_by": [
@@ -15455,7 +16599,7 @@
    "file": "telegram/t_rider_invites.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 116,
+   "line": 152,
    "role": "definition",
    "signature": "t_rider_invite_revoke(p_phone text) -> jsonb"
   },
@@ -15851,6 +16995,36 @@
    "line": 164,
    "role": "definition",
    "signature": "v_admin_orders_monthly"
+  },
+  "v_admin_sales_daily": {
+   "called_by": [],
+   "description": "your_cut still includes them (the restaurant keeps its cut).",
+   "file": "admin_dashboard/ordelo_wa_sales.sql",
+   "folder": "admin_dashboard",
+   "kind": "view",
+   "line": 27,
+   "role": "definition",
+   "signature": "v_admin_sales_daily     restaurant Sales per day/type: count and gross exclude credited orders;"
+  },
+  "v_admin_sales_monthly": {
+   "called_by": [],
+   "description": "",
+   "file": "admin_dashboard/ordelo_wa_sales.sql",
+   "folder": "admin_dashboard",
+   "kind": "view",
+   "line": 36,
+   "role": "definition",
+   "signature": "v_admin_sales_monthly   the same, rolled up by month."
+  },
+  "v_ordelo_wa_sales_daily": {
+   "called_by": [],
+   "description": "",
+   "file": "admin_dashboard/ordelo_wa_sales.sql",
+   "folder": "admin_dashboard",
+   "kind": "view",
+   "line": 42,
+   "role": "definition",
+   "signature": "v_ordelo_wa_sales_daily platform-only Ordelo WhatsApp Sales per day/type (count, gross)."
   },
   "vavi_menu": {
    "called_by": [

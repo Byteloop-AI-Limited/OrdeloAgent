@@ -5,6 +5,8 @@
 2. Look for Deccan
 3. Call Vinay
 
+## Change rider reminder msg to 5 mins instead od 10, as they might mistake that the order is ready.
+## Rider msg and self awareness, when asked how to get there after getting customer's address, it says 'I have sent you the dropoff location details via WhatsApp, please use...'
 
 ## Test the deploye of these apps on fly.io
 ## INFO:     2a00:23c8:47bd:b201:9528:5ae4:7210:5f25:0 - "GET /location-hooks/live-location-map/SFCS-CORT-21 HTTP/1.1" 404 Not Found - Called when asked about location, this will be part of the redesign

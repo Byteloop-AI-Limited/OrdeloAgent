@@ -25,9 +25,6 @@ record these as follow-ups; the organisation work documents them but does not ch
 - [ ] **Decide on `job_restaurant_confirmation_timeout`.** It is documented (`docs/delivery_process.md`, `.specify/design/`)
   but not scheduled; the 10-second `process_restaurant_confirmation` job appears to have replaced it. Done when it is
   either scheduled or moved to `_orphans/` and the docs say which job handles timeouts.
-- [ ] **Align the rider pickup-alert cadence.** `dispatch/job_rider_pickup_alerts.sql` says the sweep must run at least
-  as often as the smallest gap between two offsets (the defaults include 5 and 7 minutes, so every 2 minutes); the live
-  cron job runs every 5 minutes, so those checkpoints can collapse into one alert. Change the schedule or the offsets.
 - [ ] **Fix or drop `match_documents()`.** It declares `id uuid` but `documents.id` is text, so calling it raises
   (byteloop_agent/documents.sql).
 - [ ] **Apply or drop the unapplied indexes.** `idx_thread_active_rest_ref_last_access`
@@ -272,3 +269,17 @@ something is due" rule in `agents.md`. Each minute adds one HTTP request and one
   callback for WhatsApp orders), web payment release for restaurant-declined, no-rider and late-paid orders (the
   sweep is the only code that cancels the payment), checkout session expiry, storefront rate limits and
   tracking-page grants.
+
+## Ordelo WhatsApp peer (ORDELO_WA) fences (added 6 Dec 2026)
+
+- **Apply before the first ORDELO_WA thread exists.** `agent_threads/job_close_thread.sql` and the `_new` selector in `agent_threads/job_terminate_stale_active_threads.sql` now exclude agent `ORDELO_WA` and `ORDELO_WA-` thread ids. Neither change is applied to live. Until then the Python guard in `delivery_hooks.close_threads()` skips peer threads, and the stale selector's four-character `restaurant_master` join already drops them. Apply both, then run `python scripts/datamodels/drift_check.py`.
+- **Rider thread SQL has no agent predicate.** `rider_thread_touch` / `rider_thread_describe` (`agent_threads/rider_threads.sql`) look threads up by exact id only. Peer ids never reach them today (only rider dispatch ids are passed), but add an explicit namespace check before any caller can pass an arbitrary id.
+- **Orphan S1 objects on live (found 7 Dec 2026, left in place).** Live Supabase still has the removed S1 entry-path objects: tables `ordelo_wa_challenge`, `ordelo_wa_shopping_claim`, `ordelo_wa_shopping_scope`, `ordelo_wa_peer_command`, `ordelo_wa_peer_nonce`, and functions `ordelo_wa_issue_shopping_claim`, `ordelo_wa_mark_challenge_delivery`, `ordelo_wa_peer_complete`, `ordelo_wa_peer_consume_nonce`, `ordelo_wa_peer_reserve`, `ordelo_wa_scope_status`, `ordelo_wa_start_challenge`, `ordelo_wa_verify_challenge`. No current code or `ordelo_datamodels` file defines them, and RLS is on for every table. Owner decision needed before any drop. Prepare a reviewed cleanup script, and get explicit approval for that exact drop.
+
+- **The claim fence is in code, not grants (found 7 Dec 2026, S4 W1).** `ordelo_wa_subscription`, `_delivery` and `_invitation` are revoked from `anon`, `authenticated` and `service_role`, so their tables are reachable only through the `ordelo_wa_*` RPCs. But `service_role` can execute `ordelo_wa_claim`, `_finish` and `_stage_progress`, and the backend's direct pool connects as `postgres`, which owns everything. So the OrdeloAgent backend, and the Fly restaurant agents that share the `sbase_ordelo_*` service key, could claim at the grant level. Only the code keeps them out: nothing outside `restaurant-agents/apps/ordelo_agg` calls `ordelo_wa_claim`. Option: a dedicated `ordelo_wa_peer` Postgres role with the claim and finish grants, for the peer's key only. Matrix: [ordelo-wa-operations.md](ordelo-wa-operations.md#1-worker-inventory-and-fencing).
+- **Live DDL on these tables waits for Supabase backups (found 7 Dec 2026).** Two `supabase_admin` `pg_dump` sessions (30 and 90 minutes old) held share locks on every `ordelo_wa_*` table. A queued `ALTER TABLE` blocked the live `ordelo_wa_stage_progress` sweep until it was cancelled. Always apply with `SET LOCAL lock_timeout = '3s'` and retry once no `pg_dump` is running.
+- ~~**Two ordelo_wa SQL headers don't follow the 13-section standard.**~~ Done 7 Dec 2026: `ordering/ordelo_wa_order.sql` and `admin_dashboard/ordelo_wa_sales.sql` now carry the standard header (comment-only change; `tests/test_datamodels_standard.py` passes).
+- **Unused switch rows (7 Dec 2026).** `ordelo_config.ORDELO_WA_PROGRESS_MODE` and `ORDELO_WA_PROFILE_MODE` are no longer read (owner removed every gate). Deleting them needs explicit approval. Until then, never re-apply an old committed `ordelo_wa_progress.sql` (see [operations §3](ordelo-wa-operations.md#3-stop-sends)).
+- **`wa_chat.py say` reliability (7 Dec 2026).** Headed typing into WhatsApp Web sometimes interleaves with other keystrokes; the helper checks the box too early and refuses. Make it clear the box, type, wait, and send only on an exact match (the S3 run did this by hand).
+- ~~**S5 has no live run yet.**~~ Done 7 Dec 2026 (STRK-RPKP-29; see the S5/S1a release report).
+

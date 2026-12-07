@@ -34,6 +34,12 @@ from config.params import get_restaurant_webhook_url_async
 from config.pg_setting import pg_settings, client_ordelo
 from utils_common.order_management.customer_keys import is_web_customer_key
 
+# Channels this worker can deliver. Outbox rows are only created for these, so
+# a whatsapp_agg subscription is never claimed and terminally 'skipped' by a
+# worker that cannot send it. The peer owns a separate progress queue.
+SUPPORTED_CHANNELS = ("web_page", "whatsapp_restaurant")
+_SUPPORTED_SQL = ",".join(f"'{c}'" for c in SUPPORTED_CHANNELS)
+
 
 @dataclass(frozen=True)
 class CustomerOrderEvent:
@@ -189,6 +195,7 @@ async def _record(order_number: str, event: CustomerOrderEvent) -> list[int]:
             """
             INSERT INTO notification_outbox(event_id,subscription_id)
             SELECT %s,id FROM order_notification_subscription WHERE order_number=%s AND active
+              AND channel IN (""" + _SUPPORTED_SQL + """)
             ON CONFLICT(event_id,subscription_id) DO NOTHING
         """,
             (event_id, order_number),
@@ -300,6 +307,16 @@ async def publish(order_number: str, event: CustomerOrderEvent) -> None:
         )
 
 
+    # The peer reads the current authoritative state. The scheduled sweep
+    # also catches state changes whose first publisher never runs.
+    try:
+        from utils_common.ordelo_wa.progress import wake_pending
+
+        await wake_pending(order_number)
+    except Exception as exc:
+        logger.warning("ordelo wa: progress wake failed order={} error_type={}", order_number, type(exc).__name__)
+
+
 async def sweep_pending() -> int:
     """Recover committed but unattempted events; never retry an HTTP attempt.
 
@@ -318,6 +335,7 @@ async def sweep_pending() -> int:
         await cur.execute("""
             INSERT INTO notification_outbox(event_id,subscription_id)
             SELECT e.id,s.id FROM order_customer_event e JOIN order_notification_subscription s ON s.order_number=e.order_number AND s.active
+              AND s.channel IN (""" + _SUPPORTED_SQL + """)
             ON CONFLICT(event_id,subscription_id) DO NOTHING
         """)
         await cur.execute("""

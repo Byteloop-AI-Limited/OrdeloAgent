@@ -58,7 +58,10 @@ async def customer_outbox_sweep(background_tasks: BackgroundTasks):
     """
     from utils_common.notify.customer_notifier import sweep_pending
 
+    from utils_common.ordelo_wa.progress import wake_pending
+
     background_tasks.add_task(_run, "customer_outbox_sweep", sweep_pending)
+    background_tasks.add_task(_run, "ordelo_wa_progress", wake_pending)
     return {"status": "accepted"}
 
 

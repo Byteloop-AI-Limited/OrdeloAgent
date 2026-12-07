@@ -1,11 +1,11 @@
 -- ============================================================
--- SFCS: Verification Queries
+-- STRK: Verification Queries
 -- ============================================================
 
 select admins, city, * from restaurant_master; 
 select admins, city, * from restaurant_master where city='dummy'; 
 
-select * from ordelo_config where config_key like '%SFCS_APP_URL';
+select * from ordelo_config where config_key like '%STRK_APP_URL';
 select * from strk_menu where title='TEST3101' and sku='test_3101';
 select * from rider_master where rider_name in ('lohith', 'Rahul', 'Bloop');
 select * from rider_master where is_in_shift = true;
@@ -19,7 +19,7 @@ BEGIN
         rest_stale_active_threads_minutes = 10,
         city = 'dummy',
         service_hours_json = '{
-            "mon": [["10:00", "24:00"]],
+            "mon": [["00:00", "24:00"]],
             "tue": [["00:00", "24:00"]],
             "wed": [["00:00", "24:00"]],
             "thu": [["00:00", "24:00"]],
@@ -38,10 +38,6 @@ BEGIN
         'TEST3100', 'test_3100', 'Test item', 'in stock', 10.00, 'GBP',
         'https://strikersbar.com/', 'Orpington', 'Star Burgers', '{}'::jsonb
     WHERE NOT EXISTS (SELECT 1 FROM strk_menu WHERE sku = 'test_3101');
-
-    -- UPDATE ordelo_config
-    -- SET config_value = 'https://rest-agent-test.ordelo.app'
-    -- WHERE config_key = 'SFCS_APP_URL';
 
     update rider_master
     set is_in_shift = true,
@@ -96,10 +92,3 @@ BEGIN
 END;
 $$;
 
-select * from sfcs_menu where id='100'limit 1 ;
-
-
-
-UPDATE ordelo_config
-SET config_value = 'https://sfcs-agent.fly.dev'
-WHERE config_key = 'SFCS_APP_URL';
