@@ -5,11 +5,11 @@ Standard library only; no application import, no network call, no database acces
 press or set-value on one freshly found element. Usage (see ../SKILL.md):
 
   chrome_order.py windows
-  chrome_order.py open URL                                  open URL in a NEW Chrome window, print its window id
+  chrome_order.py open URL [--in WIN]                       open URL in a NEW Chrome window (or as a tab in WIN), print the window id
   chrome_order.py close WIN                                 close a window this run opened
   chrome_order.py dump WIN [--grep RE]                      text and controls of the visible page
   chrome_order.py click WIN ROLE NAME                       press the only element with this role and exact name
-  chrome_order.py order Collection|Delivery [--qty 2] [--review-only] [--via-wa]
+  chrome_order.py order Collection|Delivery [--qty 2] [--review-only] [--via-wa] [--in WIN]
                                                             new window: TEST3100 x qty -> review -> Simulate payment;
                                                             prints "ORDER WIN" (WIN = its tracking page);
                                                             --via-wa opens the WhatsApp-attributed storefront
@@ -129,8 +129,18 @@ def open_window(address):
     die("no new Chrome window")
 
 
+def open_tab(win, address):
+    """A new tab in an existing window of this run (the owner prefers tabs to new windows)."""
+    if win not in windows():
+        die(f"{win} is not an open Chrome window")
+    focus(win)
+    subprocess.run([CHROME, address], capture_output=True)  # Chrome opens it as a tab in the focused window
+    time.sleep(5)
+    return win
+
+
 def cmd_open(a):
-    print(open_window(a.url))
+    print(open_tab(a.into, a.url) if a.into else open_window(a.url))
 
 
 def cmd_close(a):
@@ -172,7 +182,8 @@ def test_basket_quantity(win):
 def cmd_order(a):
     if a.qty < 1:
         die("order quantity must be at least one")
-    win = open_window(STORE + ("?via=wa" if a.via_wa else ""))
+    address = STORE + ("?via=wa" if a.via_wa else "")
+    win = open_tab(a.into, address) if a.into else open_window(address)
     wait_for(win, has("checkbox", a.mode), 20, "storefront")
     time.sleep(2)
     nodes, where = page(win)
@@ -198,6 +209,9 @@ def cmd_order(a):
         die(f"{win}: expected {TEST_ITEM} × {a.qty} before checkout")
     press(win, "button", "Go to checkout")
     wait_for(win, has("button", "Continue to review"), 25, "checkout")
+    if a.stop_at_checkout:  # S1a: act on the checkout page (e.g. Use my saved details) before the address step
+        print("at-checkout", win)
+        return
     if a.mode == "Delivery":
         nodes, _u = page(win)
         house = [n for n in nodes if n.get("role") == "textfield" and "house number" in (n.get("name") or "") and n.get("ref_id")]
@@ -311,7 +325,7 @@ def main():
         s.set_defaults(fn=fn)
         return s
 
-    add("open", cmd_open, "url")
+    add("open", cmd_open, "url").add_argument("--in", dest="into", metavar="WIN", help="open as a tab in this window")
     add("close", cmd_close, "win")
     add("dump", cmd_dump, "win").add_argument("--grep")
     add("click", lambda a: (focus(a.win), press(a.win, a.role, a.name)), "win", "role", "name")
@@ -321,6 +335,8 @@ def main():
     s.add_argument("--house", default="1")
     s.add_argument("--review-only", action="store_true", help="stop before payment; the order exists and is unpaid")
     s.add_argument("--via-wa", action="store_true", help="open the WhatsApp-attributed storefront (?via=wa)")
+    s.add_argument("--in", dest="into", metavar="WIN", help="open the storefront as a tab in this window")
+    s.add_argument("--stop-at-checkout", action="store_true", help="stop on the checkout page, before the address step")
     s.set_defaults(fn=cmd_order)
     s = sub.add_parser("resume", help="continue from a checkout page this run left open (after a STOP at checkout)")
     s.add_argument("win")

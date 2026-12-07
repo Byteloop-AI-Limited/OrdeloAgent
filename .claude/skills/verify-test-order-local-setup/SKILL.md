@@ -51,7 +51,7 @@ If SQL is absent from the running checkout, resolve the files from the intended 
 
 ## 2. Open the windows
 
-Leave the owner's Telegram split view alone. It can hold a second account and personal chats. Open separate windows, each holding one page:
+Leave the owner's Telegram split view alone. It can hold a second account and personal chats. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
 
 ```zsh
 co() { python3 $SK/chrome_order.py "$@" }
@@ -128,7 +128,7 @@ Use the dashboard, not SQL, so the change is audited. `tg-say ... "/manage"`, pr
 
 For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the opt-in invitation, progress messages, chat questions, STOP and attributed Sales. The design is in [the plan](../../../plans/ordelo-whatsapp-aggregator/implementation-handoff.md).
 
-**Gate.** `ordelo_config.ORDELO_WA_PROGRESS_MODE` must be `test` for the run (only STRK, test payment, `TEST3100` as the sole item) and back to `off` at the end, verified with `ordelo_wa_progress_enabled`. Ask the owner before setting it; never set `on`. Keep the row, do not delete it.
+**No gate (owner, 7 December 2026).** Progress, the ordinary-order opt-in and saved details are live for every eligible order as soon as the SQL and code are in place; the old `ORDELO_WA_*_MODE` rows are not read. So any web order placed on the test storefront can link a chat: keep to STRK `TEST3100` orders anyway, and send STOP in the chat at the end. To rehearse a stop, use the emergency revoke in [docs/ordelo-wa-operations.md §3](../../../docs/ordelo-wa-operations.md#3-stop-sends) (owner approval), never a config row.
 
 **The chat.** The owner's WhatsApp Web shows the Ordelo peer number under a contact name (on 7 December, `Lohith Natwest`). Confirm the name with the owner, open that chat once by hand, and use only the helper:
 
@@ -171,7 +171,7 @@ Limits of simulated payment:
 - A decline showing “Payment released” proves simulated order and customer state. The test decline releases inline and creates no `web_payment_release` row. To claim scheduled release recovery, show a due queue row, a lifecycle tick that processes it, and the resulting row transition. Use isolated tests for the queued path and `ordelo-local-automatic-orders` for real Stripe sandbox evidence.
 - Test orders appear in the STRK dashboard and the nightly price audit.
 
-Before finishing, set `ORDELO_WA_PROGRESS_MODE` back to `off` if you changed it, check no `ordelo_wa_subscription` from the run is still active, and confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher, close your windows with `co close WIN`, and reselect the owner's previous Chrome tab if you switched to WhatsApp. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore.
+Before finishing, restore any grants you revoked, send STOP so no `ordelo_wa_subscription` from the run is still active, and confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher, close your windows with `co close WIN`, and reselect the owner's previous Chrome tab if you switched to WhatsApp. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore.
 
 ## When something goes wrong
 
@@ -186,5 +186,7 @@ Before finishing, set `ORDELO_WA_PROGRESS_MODE` back to `off` if you changed it,
 | `retry: unsafe` on a click | Normal for a press. Confirm by reading the page or row, never by pressing again blindly. |
 | `checkout must show only TEST3100 × 2` but the page looks right | The quantity, `×` and name can be separate text nodes; the helper accepts both. If it still stops, read `dump WIN`, then finish with `co resume WIN` rather than placing a new order. |
 | `wa say` reports the text is not in the box | The chat was not focused or the tab changed. Nothing was sent; `wa read` to confirm, then try once more. |
+| The WhatsApp box holds interleaved or doubled text | Headed typing raced other keystrokes. Never press Send: clear the box (focus it, cmd+a, backspace), type once, wait 3 s, and send only if the box equals the intended text exactly. |
+| Order-page WhatsApp link replaced the order tab | The button navigates its own tab to `api.whatsapp.com`. Reopen the order page as a tab (`open --in WIN`). Keep exactly one WhatsApp Web tab per window; reopen the peer chat with `https://web.whatsapp.com/send?phone=<peer>` rather than the chat list. |
 | Telegram URL button (e.g. the sys-admin link) does nothing | Telegram Web wraps the link; accessibility presses are dropped. Ask the owner to open it. |
 | `drift_check.py` fails locally | It needs `ORDELO_LIVE_DB_URI` and the `vector` extension in the local Postgres. Compare the live definitions in a rolled-back transaction instead and say so. |

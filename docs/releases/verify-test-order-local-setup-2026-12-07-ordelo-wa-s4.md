@@ -52,7 +52,7 @@ All four rows are `accepted`, in order, one per transition. I saw the opt-in rep
 - `v_admin_sales_daily` STRK: delivery 1 / £28.50 (an earlier unattributed order) with your_cut £53.20; takeaway 0 / £0.00 with your_cut £33.70. The restaurant keeps its cut for all four; count and Gross are credited only to Ordelo.
 - `v_admin_orders`: STRK-HWJX-23 takeaway £19.00, rest_cost £16.85; STRK-ZHBB-24 delivery £19.00, rest_cost £15.20. Operational Orders list both.
 - Each order's only customer notification subscription is `web_page`.
-- **Not done: the rendered Reports and WhatsApp Sales pages (owner step W5.5).** They need a `/sysadmin` sign-in by the owner.
+- **W5.5 (owner, signed in):** WhatsApp Sales shows the same data as the views. The page had no styling; it has since been restyled to match Rider Payouts (restaurant-frontend `app/sys-admin/ordelo-wa-sales/page.tsx`).
 
 ## Offline and isolated evidence (this session)
 
@@ -80,6 +80,6 @@ All four rows are `accepted`, in order, one per transition. I saw the opt-in rep
 
 ## Assumptions
 
-1. **The first Send (STRK-HWJX-23) was not pressed by the helper.** The invitation was redeemed at 10:09:27, and my first `send-invite` started at 10:09:37 and stopped at tab selection; the second stopped at the box check. Exactly one Send happened. It was most likely pressed by hand in the open tab. To confirm with the owner.
+1. **The first Send (STRK-HWJX-23) was pressed by the owner** (confirmed afterwards). The invitation was redeemed at 10:09:27, and my first `send-invite` started at 10:09:37 and stopped at tab selection; the second stopped at the box check. Exactly one Send happened. It was most likely pressed by hand in the open tab. To confirm with the owner.
 2. "A forwarded invitation redeemed from the same chat" was tested as a fresh invitation from the order page after STOP, sent from the same chat. Expiry was not forced live (as the plan asks): the invitations expire 10 minutes after issue (10:18:29 and 10:29:29). The isolated test `test_expired_invitation_is_refused_then_reissued` covers redeeming an expired invitation.
 3. One message, "Status of STRK-ZAFK-22?", picked up stray keystrokes ("…;'a") during `type --headed` and was **not sent**. I cleared the box with select-all and delete, checked it was empty, and sent the clean text once.

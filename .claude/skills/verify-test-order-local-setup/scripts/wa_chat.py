@@ -9,6 +9,7 @@ Phone numbers and ORDELO-INV invitation tokens are masked in everything printed.
   wa_chat.py read "CHAT NAME" [--tail 14]
   wa_chat.py say  "CHAT NAME" TEXT [--wait 10]          type TEXT, confirm it is in the box, press Send, then read
   wa_chat.py send-invite "CHAT NAME" [--wait 10]        press Send once on a prefilled ORDELO-INV message, then read
+  wa_chat.py send-prefill "CHAT NAME" [--wait 10]       same, for any prefilled ORDELO-INV or ORDELO-ME (saved details) message
   (any command) --win WIN                               use this window when more than one has a WhatsApp tab
 
 `say` refuses the Ordelo alert chat (ByteLoop Ai): that chat is read-only.
@@ -81,7 +82,8 @@ def select(win, match):
 
 
 def mask(s):
-    s = re.sub(r"ORDELO-INV-[A-Za-z0-9_-]+", "ORDELO-INV-<redacted>", s)
+    s = re.sub(r"ORDELO-(INV|ME)-[A-Za-z0-9_-]+", r"ORDELO-\1-<redacted>", s)
+    s = re.sub(r"(code (?:for \S+ )?is )\d{6}", r"\1<code>", s)  # S1a and S3 codes
     return re.sub(r"\+?\d[\d \-]{7,}\d", "<num>", s)
 
 
@@ -116,7 +118,7 @@ def say(win, chat, text):
 def send_invite(win, chat):
     ns = nodes(win)
     # The order page prefills "Get Ordelo updates ORDELO-INV-<token>", so look for the token anywhere in the box.
-    if not re.search(r"(?:^|\s)ORDELO-INV-[A-Za-z0-9_-]{43}\b", box(ns, chat).get("value") or ""):
+    if not re.search(r"(?:^|\s)ORDELO-(?:INV|ME)-[A-Za-z0-9_-]{43}", box(ns, chat).get("value") or ""):
         die("the box does not hold a prefilled ORDELO-INV message; open the tracking page's WhatsApp link first")
     send = [n["ref_id"] for n in ns if n.get("role") == "button" and n.get("name") == "Send"]
     if len(send) != 1:
@@ -126,7 +128,7 @@ def send_invite(win, chat):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("read", "say", "send-invite"))
+    p.add_argument("cmd", choices=("read", "say", "send-invite", "send-prefill"))
     p.add_argument("chat")
     p.add_argument("text", nargs="?")
     p.add_argument("--tail", type=int, default=14)
@@ -142,7 +144,7 @@ def main():
     select(win, is_web_tab)
     try:
         if a.cmd != "read":
-            say(win, a.chat, a.text) if a.cmd == "say" else send_invite(win, a.chat)
+            say(win, a.chat, a.text) if a.cmd == "say" else send_invite(win, a.chat)  # send-prefill = send-invite
             time.sleep(a.wait)
         read(win, a.chat, a.tail)
     finally:

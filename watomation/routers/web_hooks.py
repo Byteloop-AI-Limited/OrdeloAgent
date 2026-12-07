@@ -26,7 +26,7 @@ from utils_common.web_ordering import (
     web_checkout,
     customer_order_view,
 )
-from utils_common.ordelo_wa import progress
+from utils_common.ordelo_wa import hint, profile, progress
 from utils_common.payment_ms.return_urls import order_link, storefront_base
 from utils_common.web_ordering.common import WebError, query, RESTAURANTS, iso
 
@@ -194,6 +194,8 @@ async def view(order_number: str, request: Request):
     if grant["detail_level"] == "full" and result["display_status"] not in {"cancelled", "delivered", "collected", "payment_not_completed"}:
         if await progress.available(order_number):
             result["whatsapp_progress"] = True
+            if await progress.details_offered(order_number):
+                result["whatsapp_details"] = True
     etag = '"' + hashlib.sha256(str(result).encode()).hexdigest() + '"'
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=PRIVATE | {"ETag": etag})
@@ -204,6 +206,74 @@ async def view(order_number: str, request: Request):
 async def whatsapp_progress(order_number: str, request: Request):
     url = await progress.invite(order_number, request.headers.get("X-Order-Access", ""))
     return JSONResponse({"url": url}, status_code=201, headers=PRIVATE)
+
+
+class HintRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=64)
+
+
+# S6: the postcode a customer sent or pinned in the Ordelo chat (utils_common/ordelo_wa/hint.py).
+@router.post("/hint")
+async def postcode_hint(body: HintRequest):
+    return JSONResponse({"postcode": await hint.read(body.token)}, headers=PRIVATE)
+
+
+class ProfileRequest(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=150)
+    cust_id: str = Field(min_length=1, max_length=30)
+    code: str | None = Field(default=None, max_length=6)
+    version: int | None = Field(default=None, ge=1)
+
+
+# S1a saved details (utils_common/ordelo_wa/profile.py; rules in ordering/ordelo_wa_profile.sql).
+@router.post("/profile/status")
+async def profile_status(body: ProfileRequest):
+    if not await profile.available(body.thread_id, body.cust_id):
+        return JSONResponse({"available": False}, headers=PRIVATE)
+    return JSONResponse({"available": True, **await profile.read(body.thread_id, body.cust_id)}, headers=PRIVATE)
+
+
+@router.post("/profile/check", status_code=201)
+async def profile_check(body: ProfileRequest):
+    return JSONResponse({"url": await profile.start(body.thread_id, body.cust_id)}, status_code=201, headers=PRIVATE)
+
+
+@router.post("/profile/verify")
+async def profile_verify(body: ProfileRequest):
+    return JSONResponse(await profile.verify(body.thread_id, body.cust_id, body.code or ""), headers=PRIVATE)
+
+
+@router.post("/profile/remember")
+async def profile_remember(body: ProfileRequest):
+    if body.version is None:
+        raise WebError("invalid_request")
+    return JSONResponse(await profile.remember(body.thread_id, body.cust_id, body.version), headers=PRIVATE)
+
+
+@router.post("/profile/forget")
+async def profile_forget(body: ProfileRequest):
+    if body.version is None:
+        raise WebError("invalid_request")
+    return JSONResponse(await profile.forget(body.thread_id, body.cust_id, body.version), headers=PRIVATE)
+
+
+class DetailsCode(BaseModel):
+    code: str = Field(default="", max_length=6)
+
+
+# S3: order details in the linked chat, unlocked by a code Ordelo sends there (utils_common/ordelo_wa/progress.py).
+@router.post("/orders/{order_number}/whatsapp-details", status_code=202)
+async def whatsapp_details(order_number: str, request: Request):
+    await progress.details_start(order_number, request.headers.get("X-Order-Access", ""))
+    return JSONResponse({"ok": True}, status_code=202, headers=PRIVATE)
+
+
+@router.post("/orders/{order_number}/whatsapp-details/verify")
+async def whatsapp_details_verify(order_number: str, body: DetailsCode, request: Request):
+    return JSONResponse(
+        await progress.details_verify(order_number, request.headers.get("X-Order-Access", ""), body.code),
+        headers=PRIVATE,
+    )
 
 
 @router.post("/access/exchange")

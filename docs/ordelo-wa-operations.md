@@ -8,23 +8,23 @@ The database objects are in `ordelo_datamodels/ordering/ordelo_wa_order.sql` (cr
 
 Every process that can publish, stage, claim or sweep progress work, checked on 7 December 2026. "Grant" is what Postgres allows the process's credentials; "code" is what the deployed code actually calls.
 
-| Process | Revision | Can read `ordelo_wa_*` | Can claim (`ordelo_wa_claim`) | When the mode is `off` |
+| Process | Revision | Can read `ordelo_wa_*` | Can claim (`ordelo_wa_claim`) | When sends are stopped (section 3) |
 | --- | --- | --- | --- | --- |
-| pg_cron `job_customer_outbox_sweep` (every minute) | live SQL | No. It only POSTs `/customer-hooks/outbox-sweep` to `ORDELO_APP_URL` through `app_hook_post` | No | Still POSTs every minute; the backend's `wake_pending` stages nothing |
-| pg_cron `job_ordelo_wa_purge` (03:40 UTC daily, after W2 is applied) | live SQL | Owner role (`postgres`) | No | Still runs; retention does not depend on the mode |
+| pg_cron `job_customer_outbox_sweep` (every minute) | live SQL | No. It only POSTs `/customer-hooks/outbox-sweep` to `ORDELO_APP_URL` through `app_hook_post` | No | Still POSTs every minute; the backend stages rows and its wake-ups fail quietly |
+| pg_cron `job_ordelo_wa_purge` (03:40 UTC daily; live since 11:12 UTC 7 Dec) | live SQL | Owner role (`postgres`) | No | Still runs |
 | Other pg_cron jobs (23 listed in `cron.job`) | live SQL | No job body references `ordelo_wa_*` | No | Unaffected |
 | `fly_idle_suspend` (every 15 minutes) | live SQL | n/a | n/a | Only touches apps in `fly_config` (`bnat-agent`, `sfcs-agent`). `ordelo-wa-agent` is **not** in it, so it is never suspended by this job |
-| OrdeloAgent backend, local uvicorn on 3100 (`rider-agent-test.ordelo.app`, the current `ORDELO_APP_URL`) | `feature/ordelo-wa-agg` `f44c833` | Grant: yes (direct pool as `postgres`, the owner). Code: `ordelo_wa_progress_enabled`, `_issue_invitation`, `_stage_progress` only | Grant: yes. Code: no | `available()` is false, so `/web/orders/{n}/whatsapp-progress` returns 404; `stage_progress` returns no tickets, so no wake |
-| OrdeloAgent customer notifier (same process) | same | `sweep_pending` reads `notification_outbox` and `order_notification_subscription` only; `ordelo_wa_delivery` has no key to the outbox (tested). After each published customer event, `publish` also calls `wake_pending(order_number)` (a second, per-order publisher: on 7 December the rider-assigned message went out 6 s after the rider's Accept, before the minute sweep) | No | `stage_progress` stages nothing; publishing continues |
-| OrdeloAgent backend, AWS App Runner (`rider-agent.ordelo.app`) | Pre-feature image: its `/openapi.json` has no `/whatsapp-progress` route (66 paths, against 67 locally) | Grant: yes (same credentials). Code: none | Grant: yes. Code: no | Not reached while `ORDELO_APP_URL` is the test host. If `ORDELO_APP_URL` points at it before it is redeployed, progress is **silently not staged** in any mode and attributed checkouts write **no credit row**. Nothing breaks, but deploy the backend before the mode goes `on` |
-| Ordelo peer, Fly `ordelo-wa-agent` (`lhr`) | Release v1 only, image `deployment-01M97SBT48B0NZ04TSAJ5NBEXM`, owner-deployed 08:19 UTC from a working tree later committed as `1301fb2` (09:21); `1698b56` changes only a notebook. The image has no commit label, so this match is believed, not verified | Through RPCs (`service_role`): `_redeem_invitation`, `_status`, `_stop`, `_claim`, `_finish`. Table reads: no | **Yes, and the only caller in code** | RPCs refuse: redeem returns NULL, status returns `[]`, claim returns NULL. STOP still works |
+| OrdeloAgent backend, local uvicorn on 3100 (`rider-agent-test.ordelo.app`, the current `ORDELO_APP_URL`) | `feature/ordelo-wa-agg` `f44c833` | Grant: yes (direct pool as `postgres`, the owner). Code: `ordelo_wa_progress_enabled`, `_issue_invitation`, `_stage_progress` only | Grant: yes. Code: no | Keeps issuing invitations and staging rows; its wake-ups fail quietly while the peer is stopped or its RPCs are revoked |
+| OrdeloAgent customer notifier (same process) | same | `sweep_pending` reads `notification_outbox` and `order_notification_subscription` only; `ordelo_wa_delivery` has no key to the outbox (tested). After each published customer event, `publish` also calls `wake_pending(order_number)` (a second, per-order publisher: on 7 December the rider-assigned message went out 6 s after the rider's Accept, before the minute sweep) | No | Publishing continues; wake-ups fail quietly |
+| OrdeloAgent backend, AWS App Runner (`rider-agent.ordelo.app`) | Pre-feature image: its `/openapi.json` has no `/whatsapp-progress` route (66 paths, against 67 locally) | Grant: yes (same credentials). Code: none | Grant: yes. Code: no | Not reached while `ORDELO_APP_URL` is the test host. If `ORDELO_APP_URL` points at it before it is redeployed, progress is **silently not staged** and attributed checkouts write **no credit row**. Nothing breaks, but deploy the backend before or with the frontend |
+| Ordelo peer, Fly `ordelo-wa-agent` (`lhr`) | Release v1 only, image `deployment-01M97SBT48B0NZ04TSAJ5NBEXM`, owner-deployed 08:19 UTC from a working tree later committed as `1301fb2` (09:21); `1698b56` changes only a notebook. The image has no commit label, so this match is believed, not verified | Through RPCs (`service_role`): `_redeem_invitation`, `_status`, `_stop`, `_claim`, `_finish`. Table reads: no | **Yes, and the only caller in code** | With the emergency revoke its RPC calls fail: no sends, redemptions or codes. STOP still works |
 | Ordelo peer, local on 3101 (`rest-agent-test.ordelo.app`, the current `ORDELO_WA_APP_URL`) | `feature/ordelo-wa-agg` `1698b56` | Same as Fly | Yes (same code) | Same as Fly |
 | Restaurant agents on Fly (`bnat-agent`, `sfcs-agent`, suspended) | Images from 13 and 30 November | Grant: the shared `sbase_ordelo_*` service key can execute the RPCs. Code: none | Grant: yes. Code: no | Unaffected |
 | restaurant-frontend (Next.js server routes) | Local `0b368df`; Amplify production renders no `via=wa` links (pre-feature) | Sales views only (`v_admin_sales_*`, `v_ordelo_wa_sales_daily`) with its server key | No | Sales keep reading committed credit |
 | Orphan S1 tables (`ordelo_wa_challenge`, `_peer_command`, `_peer_nonce`, `_shopping_claim`, `_shopping_scope`) | live only | `service_role` can read and write them; no code calls them | n/a | n/a. Separate cleanup ([to-do](to-do.md)) |
 | `supabase_read_only_user`, `supabase_admin` (backups) | Supabase | Read | No | n/a. Their `pg_dump` sessions hold share locks, so DDL on these tables must use `lock_timeout` |
 
-**The fence.** `ordelo_wa_invitation`, `_subscription` and `_delivery` are revoked from `PUBLIC`, `anon`, `authenticated` and `service_role`, so no REST client can read the queue or a chat number directly; everything goes through the SECURITY DEFINER RPCs, which are revoked from `anon` and `authenticated` (`tests/sql/test_ordelo_wa_sql.py::test_worker_fence_grants`, checked on live). The claim itself is fenced **by code, not by grants**: `service_role` and the owner role can execute `ordelo_wa_claim`, and only the peer calls it. Every claim also rechecks the mode, the subscription and the current state, and one ticket is claimed once, so a stray caller could at worst send a current, correct message early. Tightening this to a dedicated peer role is in [to-do](to-do.md).
+**The fence.** `ordelo_wa_invitation`, `_subscription` and `_delivery` are revoked from `PUBLIC`, `anon`, `authenticated` and `service_role`, so no REST client can read the queue or a chat number directly; everything goes through the SECURITY DEFINER RPCs, which are revoked from `anon` and `authenticated` (`tests/sql/test_ordelo_wa_sql.py::test_worker_fence_grants`, checked on live). The claim itself is fenced **by code, not by grants**: `service_role` and the owner role can execute `ordelo_wa_claim`, and only the peer calls it. Every claim also rechecks the subscription and the current state, and one ticket is claimed once, so a stray caller could at worst send a current, correct message early. Tightening this to a dedicated peer role is in [to-do](to-do.md).
 
 **Two queues stay apart.** The customer outbox sweep and `ordelo_wa_progress` run as separate background tasks on the same cron tick (`tests/watomation/routers/test_sweep_hooks.py`). A failure in one never skips the other.
 
@@ -43,21 +43,29 @@ Check a run: `SELECT status, return_message, start_time FROM cron.job_run_detail
 
 ## 3. Stop sends
 
+**There is no control switch** (owner decision, 7 December 2026): progress updates (every web order), the ordinary-order opt-in (S5) and saved details (S1a, `?via=wa` delivery checkouts) are live from the moment the code is deployed. The `ORDELO_WA_*_MODE` rows in `ordelo_config` are no longer read. To stop, use one of these, fastest first:
+
+| Lever | Stops | Keeps |
+| --- | --- | --- |
+| **Emergency SQL (owner approval)**: revoke the peer's RPCs (below) | Every progress send, invitation redemption, chat status answer, saved-details code and order-details code or summary (S3), immediately, with no deploy | Order pages, kitchen, dispatch, payment; Sales credit; queued rows (they stay `pending`) |
+| Point the Ordelo number's Meta webhook away (owner) | Everything inbound: redemptions, questions, STOP, saved-details codes | Progress sends for chats already linked (the backend still wakes the peer) |
+| Stop the peer: `fly scale count 0 -a ordelo-wa-agent` | Everything the peer does, in and out | The backend's wake-ups fail quietly; rows stay `pending` |
+| Roll back or hide the frontend buttons (deploy) | New invitations and new saved-details checks | Chats already linked |
+
 ```sql
-UPDATE ordelo_config SET config_value = 'off' WHERE config_key = 'ORDELO_WA_PROGRESS_MODE';
-SELECT ordelo_wa_progress_enabled('<a recent attributed order>');   -- expect false
+-- Emergency stop (run in one transaction, owner approval):
+REVOKE EXECUTE ON FUNCTION public.ordelo_wa_claim(uuid), public.ordelo_wa_redeem_invitation(text, text),
+    public.ordelo_wa_status(text, text), public.ordelo_wa_profile_check_claim(text, text, text),
+    public.ordelo_wa_rich_claim(uuid, text) FROM service_role;
+-- Restore:
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_claim(uuid), public.ordelo_wa_redeem_invitation(text, text),
+    public.ordelo_wa_status(text, text), public.ordelo_wa_profile_check_claim(text, text, text),
+    public.ordelo_wa_rich_claim(uuid, text) TO service_role;
 ```
 
-Never delete the row: an absent row also means off, but `off` keeps the switch visible. With the mode `off`:
+**Re-applying `notifications/ordelo_wa_progress.sql` re-grants these RPCs, so it undoes an emergency revoke.** Re-apply only from the latest committed file: the version committed before 7 December 11:00 still had the mode gate, and with the `ORDELO_WA_PROGRESS_MODE` row at `off` it would silently stop every opt-in, send and answer.
 
-- Invitations stop: the order page's **Get updates on WhatsApp** returns 404 (`whatsapp_updates_unavailable`).
-- Redemption stops: a Send of an invitation gets "This update link has expired or already been used…".
-- Chat questions get "I can share progress for orders linked to this chat…", because the status read returns nothing.
-- Sends stop: `stage_progress` stages no row and returns no ticket, and any ticket already pending fails its claim.
-- STOP still works.
-- Order pages, the kitchen, dispatch, payment and the storefront `?via=wa` credit all carry on. Credit rows are still written for attributed checkouts.
-
-Turning it back on (`test` or `on`) restarts sends with **one catch-up message** per active subscription whose state changed while it was off: the newest state, not each missed step.
+While the RPCs are revoked, the peer's calls fail: chat questions get "I couldn't check order updates right now", and nothing is sent. STOP still works (`ordelo_wa_stop` stays granted). After a restore, the next sweep sends **one catch-up message** per active subscription with the newest state, not each missed step.
 
 ## 4. Peer rollback
 
@@ -71,7 +79,7 @@ Turning it back on (`test` or `on`) restarts sends with **one catch-up message**
 | Work | What happens | Do |
 | --- | --- | --- |
 | Unpaid, authorised and in-flight orders | Keep their order page and the normal kitchen and rider flow | Nothing |
-| `ordelo_wa_delivery` rows still `pending` | Stay queued; a claim with the mode off returns NULL and leaves them | **Never bulk-reset them.** When sends resume, staging supersedes stale rows and sends the current state once |
+| `ordelo_wa_delivery` rows still `pending` | Stay queued while sends are stopped | **Never bulk-reset them.** When sends resume, staging supersedes stale rows and sends the current state once |
 | Rows `attempted` for more than 5 minutes | The next `stage_progress` marks them `unconfirmed`; they are never re-sent | Nothing |
 | Active subscriptions | Stay active until `expires_at` (23 h 50 m after binding) or STOP | Nothing |
 | Committed attributed orders | Keep their `ordelo_wa_order` credit. Sales and reports keep crediting Ordelo; older reports must not count them back under the restaurant | Keep `admin_dashboard/ordelo_wa_sales.sql` applied |
@@ -84,9 +92,9 @@ Turning it back on (`test` or `on`) restarts sends with **one catch-up message**
 - **The webhook sender is a claim.** The public WhatsApp webhook is unsigned under the existing deployment contract, so a redemption trusts the sender number it is given. The invitation's secret is what proves intent.
 - **No real-device test yet.** The owner checks iOS or Android on their own phone during the deployed rehearsal (W6).
 
-## 7. Rehearse `off`
+## 7. Rehearse a stop
 
-During a run with an active subscription in `test`: set the mode to `off`, change the order's state (for example kitchen **Ready**), wait two sweeps and confirm no message arrives and no `ordelo_wa_delivery` row is created. Set `test` again: exactly one message with the current state follows on the next sweep. Evidence goes in the release report.
+On the test servers: with a subscription active, revoke the five RPCs (section 3), change the order's state (for example kitchen **Ready**), wait two sweeps and confirm no message arrives. Restore the grants: exactly one message with the current state follows on the next sweep. (The 7 December rehearsal used the old mode switch, which no longer exists.)
 
 ## 8. Components and the commit each runs
 
@@ -98,4 +106,16 @@ During a run with an active subscription in `test`: set the mode to `off`, chang
 | Frontend, local (`restaurant-test.ordelo.app`) | same | Present; `0b368df` |
 | Peer, Fly (`ordelo-wa-agent.fly.dev`) | `GET /identity` returns `{"app":"ORDELO_WA",...}`, `GET /healthz` returns ok, `fly releases` | v1; owner-deployed 08:19 UTC from a working tree later committed as `1301fb2` (09:21); `1698b56` changes only a notebook. The image has no commit label, so this match is believed, not verified |
 
-Deploy order (plan): SQL, then the backend and its sweep, then the peer, then the frontend button, then the mode last. The owner merges and deploys. Production routing values for go-live: `ORDELO_APP_URL` = `https://rider-agent.ordelo.app`, `RESTAURANT_MENU_APP_URL` = `https://restaurant.ordelo.app`, `ORDELO_WA_APP_URL` = `https://ordelo-wa-agent.fly.dev`; switch SQL in [local-testing-runbook.md](local-testing-runbook.md) sections 5 and 7.
+Deploy order (plan): SQL, then the backend and its sweep, then the peer, then the frontend buttons. There is no switch to turn on: each part is live once deployed. The owner merges and deploys. Production routing values for go-live: `ORDELO_APP_URL` = `https://rider-agent.ordelo.app`, `RESTAURANT_MENU_APP_URL` = `https://restaurant.ordelo.app`, `ORDELO_WA_APP_URL` = `https://ordelo-wa-agent.fly.dev`; switch SQL in [local-testing-runbook.md](local-testing-runbook.md) sections 5 and 7.
+
+## 9. Database objects
+
+| Object | Defined in | Called by | Tests |
+| --- | --- | --- | --- |
+| `ordelo_wa_order` (credit) | `ordering/ordelo_wa_order.sql` | `utils_common/web_ordering/web_checkout.py::create` | `tests/sql/test_ordelo_wa_sql.py` |
+| `ordelo_wa_invitation`, `_subscription`, `_delivery`; `ordelo_wa_progress_enabled/_state/_issue_invitation/_redeem_invitation/_stop/_status/_stage_progress/_claim/_finish`; `ordelo_wa_purge` (cron `job_ordelo_wa_purge`) | `notifications/ordelo_wa_progress.sql` | backend `utils_common/ordelo_wa/progress.py` (`available`, `invite`, `wake_pending`); peer `ordelo_wa_agent/progress.py` (`reply`, `deliver`) | `tests/sql/test_ordelo_wa_sql.py`, `tests/watomation/routers/test_sweep_hooks.py`, peer `tests/test_progress.py` |
+| S3 `ordelo_wa_rich_check`, `ordelo_wa_rich`; `ordelo_wa_rich_offer/_start/_claim/_verify`, `ordelo_wa_full_grant` | `notifications/ordelo_wa_progress.sql` | backend `progress.py` (`details_offered`, `details_start`, `details_verify`; routes `/web/orders/{n}/whatsapp-details[/verify]`); peer `Progress.details` (`POST /details-wake`) | `tests/sql/test_ordelo_wa_sql.py` (rich tests), `tests/utils_common/ordelo_wa/test_progress_details.py`, peer `tests/test_progress.py` |
+| S1a `ordelo_wa_profile`, `ordelo_wa_profile_check`; `ordelo_wa_profile_enabled/_check_start/_check_claim/_check_verify/_read/_remember/_forget/_purge` (cron `job_ordelo_wa_profile_purge`) | `ordering/ordelo_wa_profile.sql` | backend `utils_common/ordelo_wa/profile.py` (routes `/web/profile/*`); peer `Progress.reply` (`saved_details`) | `tests/sql/test_ordelo_wa_profile_sql.py`, `tests/utils_common/ordelo_wa/test_profile.py`, peer `tests/test_progress.py`, frontend `app/api/web/profile/[action]/route.test.ts` |
+| S6 `ordelo_wa_hint`; `ordelo_wa_hint_create/_read/_purge` (cron `job_ordelo_wa_hint_purge`) | `ordering/ordelo_wa_hint.sql` | peer `InboundHandler._hinted_link`; backend `utils_common/ordelo_wa/hint.py` (route `/web/hint`) | `tests/sql/test_ordelo_wa_hint_sql.py`, `tests/utils_common/ordelo_wa/test_hint.py`, peer `tests/test_app.py`, `tests/test_location.py`, frontend `lib/web/postcode-hint.test.ts` |
+| Sales views `v_admin_sales_daily/_monthly`, `v_ordelo_wa_sales_daily` | `admin_dashboard/ordelo_wa_sales.sql` | restaurant-frontend Sales and WhatsApp Sales routes | `tests/sql/test_ordelo_wa_sql.py` |
+

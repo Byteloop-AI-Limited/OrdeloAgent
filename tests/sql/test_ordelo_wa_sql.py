@@ -21,7 +21,6 @@ def order(db):
         """, (ORDER,))
         db.execute("INSERT INTO ordelo_wa_order(order_number) VALUES (%s)", (ORDER,))
         db.execute("INSERT INTO order_item(order_id,product_name,quantity) VALUES ('TEST-47','TEST3100',2)")
-        db.execute("INSERT INTO ordelo_config(config_key,config_value) VALUES ('ORDELO_WA_PROGRESS_MODE','test')")
         db.execute("""
             INSERT INTO order_access_grant(order_number,kind,secret_hash,expires_at)
             VALUES (%s,'page_token',%s,now()+interval '1 hour')
@@ -73,12 +72,10 @@ def test_committed_state_repair_only_sends_current_progress(order):
     ).fetchone()[0]
 
 
-def test_stop_and_mixed_basket_prevent_delivery(order):
+def test_stop_prevents_delivery(order):
     bind(order)
     order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
     ticket = call(order, "stage_progress", ORDER)
-    order.execute("INSERT INTO order_item(order_id,product_name,quantity) VALUES ('TEST-47','ordinary item',1)")
-    assert call(order, "claim", ticket) is None
     call(order, "stop", CHAT)
     assert call(order, "claim", ticket) is None
 
@@ -100,7 +97,7 @@ def test_worker_fence_grants(order):
     # conftest grants service_role every table after loading; re-apply the idempotent file so its own grants decide.
     order.execute(PROGRESS_SQL.read_text())
     priv = lambda kind, role, obj, p: order.execute(f"SELECT has_{kind}_privilege(%s,%s,%s)", (role, obj, p)).fetchone()[0]  # noqa: E731
-    for table in ("ordelo_wa_invitation", "ordelo_wa_subscription", "ordelo_wa_delivery"):
+    for table in ("ordelo_wa_invitation", "ordelo_wa_subscription", "ordelo_wa_delivery", "ordelo_wa_rich", "ordelo_wa_rich_check"):
         for role in ("anon", "authenticated", "service_role"):
             assert not priv("table", role, table, "SELECT"), (role, table)  # queue and destination are RPC-only
     for fn in PEER_RPCS + ["progress_state(text)"]:
@@ -122,12 +119,12 @@ def test_retention_purges_only_due_rows(order):
     order.execute("INSERT INTO ordelo_wa_delivery(subscription_id,progress,created_at,outcome) "
                   "VALUES (%s,'{}',now()-interval '91 days','accepted'), (%s,'{}',now()-interval '89 days','accepted')", (old, old))
     assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
-        "destinations_cleared": 1, "invitations_deleted": 0, "deliveries_deleted": 1}
+        "destinations_cleared": 1, "invitations_deleted": 0, "deliveries_deleted": 1, "details_deleted": 0}
     order.execute("UPDATE ordelo_wa_invitation SET expires_at=now()-interval '8 days'")
     assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
-        "destinations_cleared": 0, "invitations_deleted": 1, "deliveries_deleted": 0}
+        "destinations_cleared": 0, "invitations_deleted": 1, "deliveries_deleted": 0, "details_deleted": 0}
     assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
-        "destinations_cleared": 0, "invitations_deleted": 0, "deliveries_deleted": 0}
+        "destinations_cleared": 0, "invitations_deleted": 0, "deliveries_deleted": 0, "details_deleted": 0}
     assert order.execute("SELECT destination FROM ordelo_wa_subscription WHERE id=%s", (active,)).fetchone()[0] == CHAT
     assert order.execute("SELECT destination FROM ordelo_wa_subscription WHERE id=%s", (old,)).fetchone()[0] is None
     assert order.execute("SELECT count(*) FROM ordelo_wa_delivery WHERE subscription_id=%s", (active,)).fetchone()[0] == 1
@@ -146,3 +143,153 @@ def test_expired_invitation_is_refused_then_reissued(order):
     assert call(order, "issue_invitation", ORDER, PAGE, fresh)  # the page can issue a new one
     assert call(order, "redeem_invitation", INVITE.hex(), CHAT) is None  # the old secret is gone
     assert call(order, "redeem_invitation", fresh.hex(), CHAT)["order_number"] == ORDER
+
+
+# --- S5: ordinary web orders opt in under their own switch; no Sales credit is written ---
+
+PLAIN = "STRK-TEST-48"
+PLAIN_PAGE = sha256(b"plain page").digest()
+S4_PROGRESS_SQL = Path(__file__).resolve().parent / "fixtures" / "ordelo_wa_progress_s4.sql"
+
+
+def _mode(db, key, value):
+    db.execute("DELETE FROM ordelo_config WHERE config_key=%s", (key,))
+    if value is not None:
+        db.execute("INSERT INTO ordelo_config(config_key,config_value) VALUES (%s,%s)", (key, value))
+
+
+@pytest.fixture
+def plain(order):
+    """An ordinary (unattributed) web test order next to the attributed one."""
+    order.execute("""
+        INSERT INTO food_order(order_id, order_number, origin_channel, payment_mode,
+                               action, payment_status, total_price, rest_cost, commission_rate)
+        VALUES ('TEST-48', %s, 'web', 'test', 'delivery', 'requires_payment', 20, 12, .1)
+    """, (PLAIN,))
+    order.execute("INSERT INTO order_item(order_id,product_name,quantity) VALUES ('TEST-48','TEST3100',2)")
+    order.execute("""
+        INSERT INTO order_access_grant(order_number,kind,secret_hash,expires_at)
+        VALUES (%s,'page_token',%s,now()+interval '1 hour')
+    """, (PLAIN, PLAIN_PAGE))
+    yield order
+
+
+def enabled(db, number):
+    return db.execute("SELECT ordelo_wa_progress_enabled(%s)", (number,)).fetchone()[0]
+
+
+def test_every_web_order_is_eligible_without_a_switch(plain):
+    """No control switch (owner, 7 Dec 2026): config rows are ignored; only the order's origin matters."""
+    for value in (None, "off"):
+        _mode(plain, "ORDELO_WA_PROGRESS_MODE", value)
+        _mode(plain, "ORDELO_WA_WEB_OPTIN_MODE", value)
+        assert enabled(plain, ORDER) and enabled(plain, PLAIN)
+    plain.execute("INSERT INTO order_item(order_id,product_name,quantity) VALUES ('TEST-48','ordinary item',1)")
+    plain.execute("UPDATE food_order SET payment_mode='live', order_number=order_number WHERE order_number=%s", (PLAIN,))
+    assert enabled(plain, PLAIN)  # real orders and mixed baskets too
+    plain.execute("ALTER TABLE food_order DISABLE TRIGGER USER")  # origin is immutable in production
+    plain.execute("UPDATE food_order SET origin_channel='whatsapp' WHERE order_number=%s", (PLAIN,))
+    plain.execute("ALTER TABLE food_order ENABLE TRIGGER USER")
+    assert not enabled(plain, PLAIN)  # restaurant WhatsApp orders keep their own channel
+    assert not enabled(plain, "STRK-NONE-1")
+
+
+def test_plain_order_progress_never_writes_credit(plain):
+    plain.execute("INSERT INTO delivery_summary(order_number) VALUES (%s)", (PLAIN,))
+    before = plain.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone()
+    wa_before = plain.execute("SELECT count(*) FROM v_ordelo_wa_sales_daily").fetchone()[0]
+    assert call(plain, "issue_invitation", PLAIN, PLAIN_PAGE, INVITE)
+    assert call(plain, "redeem_invitation", INVITE.hex(), CHAT)["order_number"] == PLAIN
+    plain.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (PLAIN,))
+    ticket = call(plain, "stage_progress", PLAIN)
+    assert call(plain, "claim", ticket)["state"] == "waiting_for_restaurant"
+    call(plain, "finish", ticket, True)
+    assert set(call(plain, "status", CHAT, PLAIN)[0]) == {"order_number", "state", "collection"}
+    assert not plain.execute("SELECT 1 FROM ordelo_wa_order WHERE order_number=%s", (PLAIN,)).fetchone()
+    assert plain.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone() == before
+    assert plain.execute("SELECT count(*) FROM v_ordelo_wa_sales_daily").fetchone()[0] == wa_before
+    call(plain, "stop", CHAT)
+    assert call(plain, "status", CHAT, PLAIN) == []
+
+
+def test_upgrade_from_live_s4_shape_is_idempotent(order):
+    fk = """SELECT conrelid::regclass::text, confrelid::regclass::text, convalidated FROM pg_constraint
+            WHERE contype='f' AND conrelid IN ('ordelo_wa_invitation'::regclass,'ordelo_wa_subscription'::regclass)
+            ORDER BY 1"""
+    order.execute("DROP TABLE ordelo_wa_delivery, ordelo_wa_subscription, ordelo_wa_invitation CASCADE")
+    order.execute(S4_PROGRESS_SQL.read_text())
+    assert {r[1] for r in order.execute(fk).fetchall()} == {"ordelo_wa_order"}
+    _mode(order, "ORDELO_WA_PROGRESS_MODE", "test")  # the S4 functions still read the switch
+    bind(order)
+    for _ in range(2):  # the second apply must change nothing
+        order.execute(PROGRESS_SQL.read_text())
+        assert order.execute(fk).fetchall() == [("ordelo_wa_invitation", "food_order", True),
+                                               ("ordelo_wa_subscription", "food_order", True)]
+    assert order.execute("SELECT is_nullable FROM information_schema.columns WHERE table_name='ordelo_wa_subscription' "
+                         "AND column_name='destination'").fetchone()[0] == "YES"
+    assert order.execute("SELECT count(*) FROM ordelo_wa_subscription WHERE stopped_at IS NULL").fetchone()[0] == 1
+    assert order.execute("SELECT count(*) FROM ordelo_wa_invitation").fetchone()[0] == 1
+
+
+# --- S3: rich details unlocked by a code Ordelo sends to the linked chat ---
+
+DETAILS = {"restaurant": "Strikers Sports Bar", "phone": "01689000000", "items": [{"name": "TEST3100", "quantity": 2}],
+           "total": 20}
+
+
+def rich(db, fn, *args):
+    return db.execute(f"SELECT ordelo_wa_rich_{fn}({', '.join(['%s'] * len(args))})", args).fetchone()[0]
+
+
+def code_sent(db, code="123456"):
+    ticket = rich(db, "start", ORDER, PAGE)
+    claimed = rich(db, "claim", ticket, sha256(code.encode()).hexdigest())
+    assert claimed == {"kind": "code", "destination": CHAT, "order_number": ORDER}
+    return ticket
+
+
+def test_rich_unlock_lifecycle(order):
+    from psycopg.types.json import Jsonb
+    assert not rich(order, "offer", ORDER)                      # no linked chat yet
+    bind(order)
+    assert rich(order, "offer", ORDER)
+    assert rich(order, "start", ORDER, sha256(b"other page").digest()) is None   # needs the full page grant
+    ticket = code_sent(order)
+    assert rich(order, "claim", ticket, sha256(b"999999").hexdigest()) is None   # a check is claimed once
+    assert set(call(order, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection"}  # no details yet
+    assert rich(order, "verify", ORDER, PAGE, sha256(b"000000").digest(), Jsonb(DETAILS)) == {
+        "result": "wrong_code", "attempts_left": 4}
+    verified = rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))
+    assert verified["result"] == "verified" and str(verified["ticket"]) == str(ticket)
+    assert call(order, "status", CHAT, ORDER)[0]["details"] == DETAILS
+    assert not rich(order, "offer", ORDER)
+    summary = rich(order, "claim", ticket, None)                 # the one-time summary for the chat
+    assert summary == {"kind": "summary", "destination": CHAT, "order_number": ORDER, "details": DETAILS}
+    assert rich(order, "claim", ticket, None) is None
+    call(order, "stop", CHAT)
+    assert call(order, "status", CHAT, ORDER) == []
+
+
+def test_rich_wrong_codes_lock_and_limits(order):
+    from psycopg.types.json import Jsonb
+    bind(order)
+    code_sent(order)
+    for left in (4, 3, 2, 1, 0):
+        assert rich(order, "verify", ORDER, PAGE, sha256(b"000000").digest(), Jsonb(DETAILS))["attempts_left"] == left
+    assert rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS)) == {"result": "locked"}
+    for _ in range(4):
+        rich(order, "start", ORDER, PAGE)
+    assert rich(order, "start", ORDER, PAGE) is None             # 5 checks a day per chat
+    assert rich(order, "verify", ORDER, PAGE, sha256(b"1").digest(), Jsonb(["not", "an", "object"])) == {
+        "result": "unavailable"}
+
+
+def test_rich_details_purged_with_the_destination(order):
+    from psycopg.types.json import Jsonb
+    bind(order)
+    code_sent(order)
+    rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))
+    order.execute("UPDATE ordelo_wa_subscription SET stopped_at=now()-interval '31 days'")
+    order.execute("UPDATE ordelo_wa_rich_check SET created_at=now()-interval '2 days'")
+    assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0]["details_deleted"] == 1
+    assert order.execute("SELECT count(*) FROM ordelo_wa_rich_check").fetchone()[0] == 0

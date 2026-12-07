@@ -94,6 +94,8 @@ Run the skill's section 7 again on the committed branches, now that local is run
 5. **Owner:** sign in once with `/sysadmin` and open Reports and WhatsApp Sales for the run's London day. Compare them with the view rows.
 6. Set the mode back to `off` and verify it. Write a new report, `docs/releases/verify-test-order-local-setup-<date>-ordelo-wa-s4.md`.
 
+> **Superseded in part, 7 December 2026:** the owner removed every control gate, so W6 and W7 merge: deploying the frontend is going live for every restaurant's web customers. Deploy the backend and peer first, do the real-phone check on the test servers before the frontend deploy, and use the RPC revoke in `docs/ordelo-wa-operations.md` §3 as the stop.
+
 ### W6. Rehearsal on the deployed stack (before go-live)
 
 After W4's deploys, with the mode on `test`:
