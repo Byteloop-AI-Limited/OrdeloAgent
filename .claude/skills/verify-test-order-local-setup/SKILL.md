@@ -51,7 +51,7 @@ If SQL is absent from the running checkout, resolve the files from the intended 
 
 ## 2. Open the windows
 
-Leave the owner's Telegram split view alone. It can hold a second account and personal chats. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
+Leave the owner's Telegram split view alone. It can hold a second account and personal chats. **Chrome profile:** always the owner's **l0hith** profile (`--profile-directory=Default`; `chrome_order.py` passes it). Other profiles are logged out of Telegram or belong to other people. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
 
 ```zsh
 co() { python3 $SK/chrome_order.py "$@" }

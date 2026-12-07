@@ -105,3 +105,19 @@ Owner requirement: customers who start in the Ordelo chat are subscribed by defa
 Notes:
 - The kitchen Accept for STRK-RCCD-28 did not come from automation: Telegram Web in this Chrome profile is now logged out (QR screen). It was most likely accepted on the owner's phone.
 - **S5 (ordinary order) is still not run live.** It needs a kitchen Accept within 2 minutes; without Telegram Web the order would auto-decline and send seven overwatch alerts.
+
+## Update 12:52 UTC: S5 live, ordinary web order (STRK-RPKP-29)
+
+The run used the owner's **l0hith** Chrome profile (`--profile-directory=Default`; the helper now always passes it). The earlier logged-out Telegram was the `byteloop (blofop)` profile.
+
+| Step | Evidence |
+| --- | --- |
+| Ordinary collection order, no `?via=wa`, Simulate payment | `origin_channel=web`, test payment; **0 `ordelo_wa_order` rows** |
+| Kitchen Accept (automation, kitchen tab) | `auto_accept`, ready around 13:15 |
+| Order page in the foreground | **Get updates on WhatsApp** appeared within 10 s without a reload. This confirms the earlier "only after reload" was background-tab throttling, not a product bug |
+| One Send from the order page | "STRK-RPKP-29 · The restaurant is preparing your order. Collection estimate: 13:15 UK time." (12:47) |
+| Kitchen Ready | Delivery row `ready_for_collection`, `accepted` at 12:48:00; chat: "Your order is ready to collect." |
+| Sales | `v_ordelo_wa_sales_daily` takeaway count still 4 (the four `?via=wa` orders); the order is in `v_admin_orders` (restaurant credit) |
+| STOP | "Done…" (12:52); 0 active subscriptions |
+
+Leftovers: STRK-RPKP-29 and STRK-RCCD-28 end at `pickup_confirmed` (collections; RPKP has `ready_at`). Chrome run windows are closed.

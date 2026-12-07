@@ -281,5 +281,5 @@ something is due" rule in `agents.md`. Each minute adds one HTTP request and one
 - **Two ordelo_wa SQL headers don't follow the 13-section standard.** `ordering/ordelo_wa_order.sql` and `admin_dashboard/ordelo_wa_sales.sql` fail `tests/test_datamodels_standard.py` at HEAD; `notifications/ordelo_wa_progress.sql` was fixed in S4 W2. They need comment-only header rewrites.
 - **Unused switch rows (7 Dec 2026).** `ordelo_config.ORDELO_WA_PROGRESS_MODE` and `ORDELO_WA_PROFILE_MODE` are no longer read (owner removed every gate). Deleting them needs explicit approval. Until then, never re-apply an old committed `ordelo_wa_progress.sql` (see [operations §3](ordelo-wa-operations.md#3-stop-sends)).
 - **`wa_chat.py say` reliability (7 Dec 2026).** Headed typing into WhatsApp Web sometimes interleaves with other keystrokes; the helper checks the box too early and refuses. Make it clear the box, type, wait, and send only on an exact match (the S3 run did this by hand).
-- **S5 has no live run yet (7 Dec 2026).** Every live check used a `?via=wa` order. One ordinary order with opt-in and STOP would confirm no `ordelo_wa_order` row live.
+- ~~**S5 has no live run yet.**~~ Done 7 Dec 2026 (STRK-RPKP-29; see the S5/S1a release report).
 

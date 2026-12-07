@@ -28,6 +28,8 @@ import time
 
 APP = "Google Chrome"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# The owner's "l0hith" profile (directory Default): logged in to Telegram and WhatsApp Web. Never the last-used profile.
+PROFILE = "--profile-directory=Default"
 STORE = "https://restaurant-test.ordelo.app/town/orpington/strk"
 BOTS = ("OrdeloRestaurantBot", "ByteloopRidersBot")
 ORDER_RE = re.compile(r"\b[A-Z]{4}-[A-Z]{4}-\d{2,3}\b")
@@ -118,7 +120,7 @@ def has(role, name):
 def open_window(address):
     """A new window, never a tab: Chrome puts tabs in whichever window it thinks was used last."""
     before = set(windows())
-    subprocess.run([CHROME, "--new-window", address], capture_output=True)
+    subprocess.run([CHROME, PROFILE, "--new-window", address], capture_output=True)
     end = time.time() + 15
     while time.time() < end:
         new = [w for w in windows() if w not in before]
@@ -134,7 +136,7 @@ def open_tab(win, address):
     if win not in windows():
         die(f"{win} is not an open Chrome window")
     focus(win)
-    subprocess.run([CHROME, address], capture_output=True)  # Chrome opens it as a tab in the focused window
+    subprocess.run([CHROME, PROFILE, address], capture_output=True)  # a tab in the focused window (same profile)
     time.sleep(5)
     return win
 
