@@ -83,7 +83,7 @@ def select(win, match):
 
 def mask(s):
     s = re.sub(r"ORDELO-(INV|ME)-[A-Za-z0-9_-]+", r"ORDELO-\1-<redacted>", s)
-    s = re.sub(r"(code (?:for \S+ )?is )\d{3,8}", r"\1<code>", s)  # S1a, S3 and delivery handover codes
+    s = re.sub(r"(code (?:for \S+ )?is )\d{1,8}", r"\1<code>", s)  # S1a, S3 and delivery handover codes
     s = re.sub(r"/o/[A-Za-z0-9_-]+", "/o/<redacted>", s)  # chat-issued private order-page links
     return re.sub(r"\+?\d[\d \-]{7,}\d", "<num>", s)
 

@@ -70,3 +70,31 @@ Applied `notifications/ordelo_wa_progress.sql` to live at 18:42 after a rolled-b
 Not proven live: the terminal-order offer (a finished order with a still-live binding and no proof; covered by backend and frontend tests), and a redispatch on a chat-granted page (SQL and view tests). Leftover: STRK-SAMY-32 is at `preparing` (collection, Ready not pressed).
 
 **Older order pages stay summary-only (19:14–19:15).** The S3 order page on `origin/dev` still promises "Your address and delivery code stay on this page", and its backend calls the two-argument `ordelo_wa_rich_start`. Because `ORDELO_WA_APP_URL` points at the local peer, a check started there would have received the new link and code. The new privileges are now opt-in per check: `ordelo_wa_rich_start(text, bytea, p_private boolean DEFAULT false)`, `ordelo_wa_rich_check.private`, and `rich_verify` records proof only for private checks. This branch's backend passes `true`; a two-argument call stays summary-only. Live had 0 non-test bindings and 0 non-test checks at the time. The first apply at 19:14 left the old two-argument function beside the new one (a wrong DROP signature), so two-argument calls were ambiguous until the corrected apply at 19:15. A re-apply test now covers it.
+
+## Latest milestone and lifecycle coverage (S3d)
+
+**SQL, applied 19:37 UTC** in one guarded transaction: `migrations/ordelo_wa_progress_milestones_pre.sql`, `notifications/ordelo_wa_progress.sql`, `agent_threads/ordelo_wa_idle.sql`, `migrations/ordelo_wa_progress_milestones_post.sql`. A rolled-back dry run first showed no drift and only `ordelo_wa_progress_state`, `ordelo_wa_claim` and `ordelo_wa_thread_held` changing. No chat was bound and nothing was pending at the time, so the shape backfill changed no rows. The peer (restaurant-agents `8c520aa`) was reloaded before the apply (worker restarted 19:23:27) and renders an unknown state generically.
+
+What changed for the customer:
+- "Payment authorised. We're waiting for the restaurant to accept your order." replaces "Payment is confirmed".
+- New milestones: accepted (no pickup time yet), and for delivery "preparing… finding a rider" once a pickup time makes it dispatchable.
+- The current dispatch is part of the snapshot, so a second rider after a cancel-before-pickup is a new message ("A new rider has been assigned"), and the handover claim runs again for that dispatch.
+- Cancellation carries a reason (no rider, restaurant didn't confirm in time, restaurant declined) and, for paid orders, the payment outcome. "Released" needs a completed release job or a `payment_released` event; a release attempt alone says "We're releasing your payment hold".
+- A claim whose ticket is stale sends the newest milestone on that ticket instead of dropping it and waiting for the next sweep.
+- Milestones with no publisher (finding a rider, accepted) arrive through the minute sweep, so up to about a minute late.
+- The private order link is now one card with an **Open order page** URL button; the link is not in the text.
+
+Live run (TEST3100, kitchen and rider in Telegram, chat "Lohith Natwest"):
+
+| Order | UTC | Evidence |
+| --- | --- | --- |
+| STRK-MXEW-33 delivery | 19:39 | Placed; kitchen Accept → `auto_accept` with a 20:09 pickup; projection `looking_for_rider`. |
+| | 19:42 | Invitation sent from the chat: reply "The restaurant is preparing your order. We're finding a rider. Restaurant pickup estimate: 20:09 UK time." |
+| | 19:42:31 | Rider (lohithNwg) Accept → "A rider has been assigned." (`accepted`, snapshot has the dispatch). |
+| | 19:45 | Order-page code check → summary, then the **link card** (text without the URL, button "Open order page"), then the delivery code. WhatsApp's "Open this link?" → Yes opened the full order page (rider assigned, delivery code, address); tab closed. |
+| | 19:48:48 / 19:50:00 | Pickup → "Your order is on its way." (no second code: same dispatch). Delivered → "Your order was delivered." |
+| STRK-GRMU-34 collection | 19:51 | Linked: "Payment authorised. We're waiting for the restaurant to accept your order." Kitchen left silent. |
+| | 19:53:02 | Auto-decline → one message: "The restaurant didn't confirm your order in time, so it was cancelled. Your payment hold has been released." (`payment_released` event 19:53:01). |
+| both | 19:55 | "stop updates": both stopped; the chat grant for STRK-MXEW-33 expired. |
+
+Not proven live (tests only): a real redispatch, a refund-pending cancellation, and a stale claim. Capture and "rider nearby" are deliberately not chat milestones yet (the plan keeps money evidence separate; nearby needs freshness rules).
