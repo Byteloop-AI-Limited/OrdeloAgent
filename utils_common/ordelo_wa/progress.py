@@ -83,6 +83,15 @@ async def wake_pending(order_number: str | None = None) -> int:
     return len(rows)
 
 
+async def linked(order_number: str) -> bool:
+    """A chat already gets this order's updates (ordering/ordelo_wa_entry.sql: ordelo_wa_progress_linked)."""
+    try:
+        row = await one("SELECT public.ordelo_wa_progress_linked(%s) AS linked", (order_number,))
+    except psycopg.errors.UndefinedFunction:
+        return False
+    return bool(row and row["linked"])
+
+
 async def details_offered(order_number: str) -> bool:
     try:
         row = await one("SELECT public.ordelo_wa_rich_offer(%s) AS offered", (order_number,))

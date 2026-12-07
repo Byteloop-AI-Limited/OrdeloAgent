@@ -123,6 +123,7 @@ MIGRATION_FILES = [
     "web_session_meta.sql",
     "ordelo_wa_profile.sql",
     "ordelo_wa_hint.sql",
+    "ordelo_wa_entry.sql",
 ]
 
 

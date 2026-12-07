@@ -74,6 +74,8 @@ class Session(BaseModel):
     visitor_id: str = Field(min_length=1, max_length=80)
     postcode_district: str | None = Field(default=None, max_length=5)
     postcode: str | None = Field(default=None, max_length=10)
+    # The Ordelo chat link's entry token (ordering/ordelo_wa_entry.sql); only ?via=wa checkouts use it.
+    entry: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
 @router.post("/checkout-sessions", status_code=201)
@@ -95,6 +97,7 @@ async def start(body: Session, request: Request):
             body.postcode_district,
             postcode=body.postcode,
             basket=body.basket,
+            entry=body.entry,
         ),
         201,
         headers=PRIVATE,
@@ -193,7 +196,10 @@ async def view(order_number: str, request: Request):
     result = await customer_order_view.get_view(order_number, grant["detail_level"])
     if grant["detail_level"] == "full" and result["display_status"] not in {"cancelled", "delivered", "collected", "payment_not_completed"}:
         if await progress.available(order_number):
-            result["whatsapp_progress"] = True
+            if await progress.linked(order_number):
+                result["whatsapp_linked"] = True  # a chat already gets updates (chat-started order or a Send)
+            else:
+                result["whatsapp_progress"] = True
             if await progress.details_offered(order_number):
                 result["whatsapp_details"] = True
     etag = '"' + hashlib.sha256(str(result).encode()).hexdigest() + '"'

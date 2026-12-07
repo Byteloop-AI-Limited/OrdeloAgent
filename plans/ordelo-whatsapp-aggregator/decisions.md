@@ -168,3 +168,16 @@ Collected in one question in the S4 release session ([s4-release-handoff.md](s4-
 "I dont want these control gates. I want to go live with this… Everything is live from the time I deploy. No control gates." So `ORDELO_WA_PROGRESS_MODE`, `ORDELO_WA_WEB_OPTIN_MODE` and `ORDELO_WA_PROFILE_MODE` are no longer read. `ordelo_wa_progress_enabled` is true for every web order, and `ordelo_wa_profile_enabled` for every live `?via=wa` delivery checkout. W7's "set the mode to `on`" step no longer exists. The emergency stop is now an RPC revoke, an owner action documented in `docs/ordelo-wa-operations.md` §3, or a peer, webhook or frontend rollback. The existing `ORDELO_WA_PROGRESS_MODE` and `ORDELO_WA_PROFILE_MODE` rows are unused; deleting them needs separate approval.
 - **S6 (7 Dec, owner approved as proposed):** a postcode in the chat, or a location pin resolved by postcodes.io, gives an opaque 2-hour hint link; the storefront postcode box opens pre-filled but unconfirmed; nothing is saved to the profile. The hint can be read several times within its lifetime (link previews fetch the page). Applied to live ~11:30 UTC.
 - **S3 (7 Dec, owner):** a linked chat may get **items, the total and the restaurant phone** (not the address, delivery code or rider map), and only after the order-page holder types a code Ordelo sends to that chat; other chats stay progress-only. Applied to live ~11:38 UTC.
+
+## Owner decision · 7 December 2026 · chat-started orders get updates by default
+
+"Customers who message the conversational agent … are subscribed for updates by default. They don't need 'Get updates on WhatsApp'." A forwarded link must still let the recipient place their own order without sending updates to the original shopper.
+
+Mechanism (`ordering/ordelo_wa_entry.sql`, live ~12:25 UTC):
+- Every shopping link carries an opaque **entry** token for the chat that asked for it.
+- The storefront page's script stores the token in a cookie. Link previews run no script, so they never hold it.
+- The **first** `?via=wa` checkout started with that cookie claims the entry. A later opener of a forwarded link gets nothing.
+- Order creation subscribes the chat in the same transaction as the credit row. The subscription is staged at the current state, so an unpaid draft never messages; the first message is the payment confirmation.
+- Checkout shows "Send order updates to the WhatsApp chat this link came from" (on by default), so someone else can untick it. The order page then shows "Updates are going to your WhatsApp chat" instead of the button.
+
+Residual risk: someone who opens a forwarded link that was never used can claim it. The opt-out and STOP cover that case. Order details (S3) still need the code check.

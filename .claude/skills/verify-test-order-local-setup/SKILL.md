@@ -142,6 +142,8 @@ The helper finds the Chrome window with a WhatsApp tab, brings it forward, refus
 - Type only what the scenario needs: a question, `STOP`, or a replay of the invitation. Never send to any other chat.
 - agent-desktop's plain `type` does nothing in WhatsApp's contenteditable box. The helper uses `type --headed` (real keystrokes, so Chrome comes to the front briefly) and checks the box before pressing Send.
 
+**Chat-started orders (7 December 2026): no Send needed.** Ask in the chat ("order"), open the reply's link in the run window first (its script stores the entry cookie), then `co order … --via-wa --in WIN`: checkout shows "Send order updates to the WhatsApp chat this link came from" (ticked), and the order is subscribed with no Send. Expect the first chat message after payment. The Send journey below still applies to ordinary orders and to links opened without the entry.
+
 **Journey.**
 1. `co order Collection --qty 2 --via-wa` (or Delivery). Check `ordelo_wa_order` has a credit row for the order and the basket started fresh.
 2. On the tracking page, the WhatsApp updates button opens `wa.me`, which lands in the peer chat with a prefilled `ORDELO-INV-…` message in the box. **Opening the link must not bind the order:** check `ordelo_wa_subscription` has no row. Then `wa send-invite "Lohith Natwest"` presses Send once (it refuses unless the box holds an invitation). Expect one reply: updates on, with the current status and pickup estimate. Never print or record the token.
