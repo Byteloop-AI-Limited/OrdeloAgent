@@ -9,9 +9,11 @@ press or set-value on one freshly found element. Usage (see ../SKILL.md):
   chrome_order.py close WIN                                 close a window this run opened
   chrome_order.py dump WIN [--grep RE]                      text and controls of the visible page
   chrome_order.py click WIN ROLE NAME                       press the only element with this role and exact name
-  chrome_order.py order Collection|Delivery [--qty 2] [--review-only]
+  chrome_order.py order Collection|Delivery [--qty 2] [--review-only] [--via-wa]
                                                             new window: TEST3100 x qty -> review -> Simulate payment;
-                                                            prints "ORDER WIN" (WIN = its tracking page)
+                                                            prints "ORDER WIN" (WIN = its tracking page);
+                                                            --via-wa opens the WhatsApp-attributed storefront
+  chrome_order.py resume WIN [--qty 2]                      finish a checkout left open in WIN (same checks)
   chrome_order.py watch-page WIN SECONDS                    print the tracking page's wording as it changes
   chrome_order.py tg-read WIN BOT [--tail 30]
   chrome_order.py tg-tap WIN BOT ORDER LABEL_RE             press a button belonging to ORDER in the open bot chat
@@ -170,7 +172,7 @@ def test_basket_quantity(win):
 def cmd_order(a):
     if a.qty < 1:
         die("order quantity must be at least one")
-    win = open_window(STORE)
+    win = open_window(STORE + ("?via=wa" if a.via_wa else ""))
     wait_for(win, has("checkbox", a.mode), 20, "storefront")
     time.sleep(2)
     nodes, where = page(win)
@@ -203,18 +205,23 @@ def cmd_order(a):
             die("house number field not found; set a delivery postcode on the storefront first")
         if not house[0].get("value"):
             ad("set-value", house[0]["ref_id"], a.house)
+    review_and_pay(win, a.qty, a.review_only)
+
+
+def review_and_pay(win, qty, review_only=False):
+    """From the checkout page: require exactly TEST3100 × qty, review, require the test notice, simulate payment."""
     nodes, _ = page(win)
     # React renders `{qty} × {name}` as one node or as three ("2", "×", "TEST3100"); accept either.
     st = [text(n) for n in nodes if n.get("role") == "statictext"]
     order_lines = [t for t in st if re.match(r"^\d+\s*×\s+", t)]
     order_lines += [f"{st[i-1]} × {st[i+1]}" for i in range(1, len(st) - 1) if st[i] == "×" and re.fullmatch(r"\d+", st[i-1])]
-    if order_lines != [f"{a.qty} × {TEST_ITEM}"]:
-        die(f"{win}: checkout must show only {TEST_ITEM} × {a.qty} before review")
+    if order_lines != [f"{qty} × {TEST_ITEM}"]:
+        die(f"{win}: checkout must show only {TEST_ITEM} × {qty} before review, found {order_lines}")
     press(win, "button", "Continue to review")
     nodes = wait_for(win, has("button", "Simulate payment"), 25, "Simulate payment")
     if not any(TEST_NOTICE in text(n) for n in nodes):
         die("the review page does not say this is a test order")
-    if a.review_only:
+    if review_only:
         print("at-review", win)
         return
     press(win, "button", "Simulate payment")
@@ -313,7 +320,12 @@ def main():
     s.add_argument("--qty", type=int, default=2)
     s.add_argument("--house", default="1")
     s.add_argument("--review-only", action="store_true", help="stop before payment; the order exists and is unpaid")
+    s.add_argument("--via-wa", action="store_true", help="open the WhatsApp-attributed storefront (?via=wa)")
     s.set_defaults(fn=cmd_order)
+    s = sub.add_parser("resume", help="continue from a checkout page this run left open (after a STOP at checkout)")
+    s.add_argument("win")
+    s.add_argument("--qty", type=int, default=2)
+    s.set_defaults(fn=lambda a: (focus(a.win), review_and_pay(a.win, a.qty)))
     s = sub.add_parser("watch-page")
     s.add_argument("win")
     s.add_argument("seconds", type=float)

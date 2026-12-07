@@ -1,11 +1,11 @@
 ---
 name: verify-test-order-local-setup
-description: Verify Ordelo changes end to end through the local Cloudflare test hosts. Covers Strikers TEST3100 checkout and simulated payment, Telegram Web kitchen and rider actions, and pg_cron hooks and Overwatch alerts. For Stripe sandbox, Swagger or WhatsApp order tests use ordelo-local-automatic-orders.
+description: Verify Ordelo changes end to end through the local Cloudflare test hosts. Covers Strikers TEST3100 checkout and simulated payment, Telegram Web kitchen and rider actions, the Ordelo WhatsApp progress chat (ordelo-wa peer) in WhatsApp Web, pg_cron hooks and Overwatch alerts. For Stripe sandbox, Swagger or WhatsApp-agent order creation use ordelo-local-automatic-orders.
 ---
 
 # Verify a test order on the local setup
 
-Run the real journey in the owner's Chrome, then prove each step three ways: what the customer or Telegram screen shows, the backend log, and a read-only database row. First proved on 25 November 2026 ([report](../../../docs/releases/verify-test-order-local-setup-2026-11-25.md)).
+Run the real journey in the owner's Chrome, then prove each step three ways: what the customer or Telegram screen shows, the backend log, and a read-only database row. First proved on 25 November 2026 ([report](../../../docs/releases/verify-test-order-local-setup-2026-11-25.md)). The WhatsApp progress chat was added on 7 December 2026 ([report](../../../docs/releases/verify-test-order-local-setup-2026-12-07-ordelo-wa.md)).
 
 ## Facts to hold on to
 
@@ -21,6 +21,7 @@ Run the real journey in the owner's Chrome, then prove each step three ways: wha
 | Storefront, checkout, tracking page, dashboard links | You are on `restaurant-test.ordelo.app` |
 | Restaurant and rider hooks fired by database triggers and cron (timeout sweep, default pickup, dispatch, pickup set, alerts) | `ORDELO_APP_URL` is the test host |
 | Telegram taps, commands and typed messages | That bot's webhook is `rider-agent-test.ordelo.app/telegram/...`; otherwise the **deployed** bot handles them and calls the same SQL |
+| WhatsApp messages to the Ordelo peer number, and progress sends | Inbound: the number's Meta webhook points at the tunnel (`rest-agent-test.ordelo.app`, peer on 3101) rather than the Fly app `ordelo-wa-agg`. Sends: `ordelo_config.ORDELO_WA_APP_URL` is the tunnel. Check both; the identity route on 3101 answering `ORDELO_WA` only proves the local peer is up |
 
 If the change is in a Telegram handler and the webhook is still on production, the live run cannot verify it. Say so and ask the owner to switch the webhook.
 
@@ -58,7 +59,7 @@ KITCHEN=$(co open "https://web.telegram.org/k/#@OrdeloRestaurantBot")
 RIDER=$(co open "https://web.telegram.org/k/#@ByteloopRidersBot")
 ```
 
-The `/k/` URL without `?account=` is the first account (`lohith`: linked STRK admin and overwatch rider). Confirm recent STRK or ELAS cards are in the chat. The script refuses any chat other than these two bots. Never type in a person's chat.
+The `/k/` URL without `?account=` is the first account (`lohith`: linked STRK admin). Check its rider status in `preflight` before a delivery run: if that rider is `inactive` (as on 7 December), open the rider bot as the second account, `https://web.telegram.org/k/?account=2#@ByteloopRidersBot` (`lohithNwg`), and accept only the offer sent to that rider. Never tap another rider's offer. Confirm recent STRK or ELAS cards are in the chat. The script refuses any chat other than these two bots. Never type in a person's chat.
 
 ### Overwatch alerts on WhatsApp Web
 
@@ -98,7 +99,7 @@ co tg-read $KITCHEN OrdeloRestaurantBot --tail 20
 | To check | Do | Expect |
 | --- | --- | --- |
 | Pickup fallback | Accept, leave the time buttons | About 15 s + one 10 s sweep later: `auto_accept`, `after_order` = default minutes |
-| Explicit pickup | Accept, **wait 5 s**, then `tg-tap ... '^11:00 AM$'` before 15 s have passed | `restaurant_accept` stays; the chosen time survives the sweep |
+| Explicit pickup | Accept, **wait 5 s**, then `tg-tap ... '^11:00 AM$'` before 15 s have passed | `restaurant_accept` stays; the chosen time survives the sweep. The window is tight: read the time buttons in the same command sequence as the Accept, or the fallback wins (it did on 7 December). A revised time (`+10 min`) after the fallback is a valid way to test a pickup change |
 | Decline | `'Decline$'` | `declined` / `restaurant_decline`; shared "couldn't accept" copy |
 | Silence | Tap nothing; `watch-page $STORE 110` (repeat) | Countdown, "Checking with…" at zero, then `auto_decline` within one sweep; seven alerts sent |
 | Ready | `'Ready'` | `ready_at` set; the rider is told (delivery) |
@@ -123,7 +124,34 @@ To check the no-rider path, tap nothing: STRK times out after `STRK_DELIVERY_TIM
 
 Use the dashboard, not SQL, so the change is audited. `tg-say ... "/manage"`, press `link "Manage Strikers Sports Bar"` (**real restaurants are listed next to it**), then `OPEN`, then Actions. For a magic-link change also confirm the second tap of the same link is refused. "Use default" plus Save stores `''` (inherit). Capture the values first, restore them in the same session, and confirm with `preflight`. Only change a setting the user's task covers.
 
-## 7. Evidence and finish
+## 7. WhatsApp progress chat (ordelo-wa peer)
+
+For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the opt-in invitation, progress messages, chat questions, STOP and attributed Sales. The design is in [the plan](../../../plans/ordelo-whatsapp-aggregator/implementation-handoff.md).
+
+**Gate.** `ordelo_config.ORDELO_WA_PROGRESS_MODE` must be `test` for the run (only STRK, test payment, `TEST3100` as the sole item) and back to `off` at the end, verified with `ordelo_wa_progress_enabled`. Ask the owner before setting it; never set `on`. Keep the row, do not delete it.
+
+**The chat.** The owner's WhatsApp Web shows the Ordelo peer number under a contact name (on 7 December, `Lohith Natwest`). Confirm the name with the owner, open that chat once by hand, and use only the helper:
+
+```zsh
+wa() { python3 $SK/wa_chat.py "$@" }
+wa read "Lohith Natwest"                           # last messages, numbers and ORDELO-INV tokens masked
+wa say  "Lohith Natwest" "Where is my order?" --wait 10
+```
+
+The helper finds the Chrome window with a WhatsApp tab, brings it forward, refuses to act unless the open chat is the named one, and reselects the owner's previous tab. `ByteLoop Ai` (alerts) is read-only. Rules:
+- Type only what the scenario needs: a question, `STOP`, or a replay of the invitation. Never send to any other chat.
+- agent-desktop's plain `type` does nothing in WhatsApp's contenteditable box. The helper uses `type --headed` (real keystrokes, so Chrome comes to the front briefly) and checks the box before pressing Send.
+
+**Journey.**
+1. `co order Collection --qty 2 --via-wa` (or Delivery). Check `ordelo_wa_order` has a credit row for the order and the basket started fresh.
+2. On the tracking page, the WhatsApp updates button opens `wa.me`, which lands in the peer chat with a prefilled `ORDELO-INV-…` message in the box. **Opening the link must not bind the order:** check `ordelo_wa_subscription` has no row. Then `wa send-invite "Lohith Natwest"` presses Send once (it refuses unless the box holds an invitation). Expect one reply: updates on, with the current status and pickup estimate. Never print or record the token.
+3. Drive the kitchen and rider as in sections 4 and 5. For each transition expect one message, in order: rider assigned (with pickup estimate), a fresh rider-assigned message after a revised pickup, ready (collection), on its way, delivered. Correlate each with an `ordelo_wa_delivery` row (`accepted`), the backend `sweep[ordelo_wa_progress]` log (once a minute) and the peer's `/progress-wake` log in Rex. Allow up to about 70 s per message.
+4. Ask a question about this order (expect progress text only, no codes or address) and about another order number (expect a refusal).
+5. Send `STOP`: `stopped_at` is set and no further message arrives. Replay the invitation text: refused.
+
+**Sales.** Attributed orders appear in `v_ordelo_wa_sales_daily` and are excluded from the restaurant's count and Gross in `v_admin_sales_daily`/`_monthly`, which keep `your_cut`. The views are service-role only, so an anon read must be denied. The sys-admin pages need a `/sysadmin` magic link from Telegram. Its URL button would not open under agent-desktop on 7 December (the press is ignored and screen recording is off), so either ask the owner to sign in, or check the data layer with the frontend's server key and record that the rendered page was not checked. Unauthenticated `/api/sys-admin/...` and CSV requests must return 401.
+
+## 8. Evidence and finish
 
 ```zsh
 python $SK/db_evidence.py order $O
@@ -143,7 +171,7 @@ Limits of simulated payment:
 - A decline showing “Payment released” proves simulated order and customer state. The test decline releases inline and creates no `web_payment_release` row. To claim scheduled release recovery, show a due queue row, a lifecycle tick that processes it, and the resulting row transition. Use isolated tests for the queued path and `ordelo-local-automatic-orders` for real Stripe sandbox evidence.
 - Test orders appear in the STRK dashboard and the nightly price audit.
 
-Before finishing, confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher, close your windows with `co close WIN`, and reselect the owner's previous Chrome tab if you switched to WhatsApp. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore.
+Before finishing, set `ORDELO_WA_PROGRESS_MODE` back to `off` if you changed it, check no `ordelo_wa_subscription` from the run is still active, and confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher, close your windows with `co close WIN`, and reselect the owner's previous Chrome tab if you switched to WhatsApp. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore.
 
 ## When something goes wrong
 
@@ -156,3 +184,7 @@ Before finishing, confirm no order from this run awaits a decision or has an inf
 | Countdown missing from a tree | `--compact` snapshots drop it. The script does not use it. |
 | `AMBIGUOUS` or `STALE_REF` | Take a fresh read. Do not repeat the old ref. |
 | `retry: unsafe` on a click | Normal for a press. Confirm by reading the page or row, never by pressing again blindly. |
+| `checkout must show only TEST3100 × 2` but the page looks right | The quantity, `×` and name can be separate text nodes; the helper accepts both. If it still stops, read `dump WIN`, then finish with `co resume WIN` rather than placing a new order. |
+| `wa say` reports the text is not in the box | The chat was not focused or the tab changed. Nothing was sent; `wa read` to confirm, then try once more. |
+| Telegram URL button (e.g. the sys-admin link) does nothing | Telegram Web wraps the link; accessibility presses are dropped. Ask the owner to open it. |
+| `drift_check.py` fails locally | It needs `ORDELO_LIVE_DB_URI` and the `vector` extension in the local Postgres. Compare the live definitions in a rolled-back transaction instead and say so. |
