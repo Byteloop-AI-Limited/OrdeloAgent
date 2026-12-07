@@ -18,7 +18,7 @@ This session finishes [S4](all-phases.md#s4-integrated-release-and-inflight-reco
 | Item | Value |
 |---|---|
 | OrdeloAgent | `feature/ordelo-wa-agg` @ `f8fc604`, pushed |
-| restaurant-agents | `feature/ordelo-wa-agg` @ `1698b56`, **one commit ahead of origin** (the `notebooks/update_callback_url.py` switch to `ordelo_agg`). Ask the owner before pushing it |
+| restaurant-agents | `feature/ordelo-wa-agg` @ `1698b56`, pushed to origin on 7 December with the owner's approval (the `notebooks/update_callback_url.py` switch to `ordelo_agg`) |
 | restaurant-frontend | `feature/ordelo-wa-agg` @ `0b368df`, pushed |
 | Code review | Done by the owner. None of the three branches is merged to its default branch yet |
 | Live SQL | The three files are applied and match disk. Nothing else changed |
@@ -122,7 +122,6 @@ Update [implementation-handoff.md](implementation-handoff.md) with the checkpoin
 |---|---|
 | Retention (W2) | The defaults in W2 |
 | Merge path and deploy order (W4) | Merge to `dev`, then follow the plan's order: backend, peer, frontend, mode last |
-| Push the unpushed restaurant-agents commit | Yes, if the notebook change is intended |
 | Outside-window template | Not for this release. Document the limit |
 | Real-device iOS and Android check | The owner does one on their own phone during W6 |
 | Orphan S1 objects (`docs/to-do.md`) | Separate approval. Not part of this release |
