@@ -2,11 +2,10 @@
 -- ordelo_datamodels/notifications/ordelo_wa_progress.sql
 -- Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention.
 -- =============================================================================================
--- LIVE CHECK    Applied to live 7 Dec 2026. W2 retention (destination nullable, ordelo_wa_purge, cron job_ordelo_wa_purge)
---                 and S5 (FKs -> food_order, validated; ORDELO_WA_WEB_OPTIN_MODE in progress_enabled) applied 11:12 UTC in one
---                 transaction; the live diff was exactly those six objects.
---               Control switches removed (owner, 7 Dec 2026): applied to live ~11:26 UTC (only the *_enabled function changed).
---               S3 rich details (tables ordelo_wa_rich*, rich RPCs, details in ordelo_wa_status, purge): applied ~11:38 UTC (guarded diff).
+-- LIVE CHECK    Matches live as of 7 Dec 2026 (all applies guarded by a live diff): S4 progress; W2 retention; S5 ordinary
+--                 web-order opt-in (order_number FKs -> food_order); control switches removed (progress_enabled has no
+--                 config switch); S3 rich details. ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are
+--                 no longer read (docs/to-do.md).
 -- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
 --               table  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.
 --               table  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.
@@ -59,7 +58,7 @@
 -- SECURITY      RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and
 --                 destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.
 --                 ordelo_wa_purge: no role but the owner (pg_cron). The random delivery ticket is an operation-specific claim.
--- TESTS         tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 switch matrix,
+-- TESTS         tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,
 --                 no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)
 --               tests/watomation/routers/test_sweep_hooks.py (both queues isolated)
 -- GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.
@@ -67,7 +66,7 @@
 --                 One active chat per order and 10-minute invitations (owner, 7 Dec); restaurant WhatsApp orders are excluded.
 --                 The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.
 -- SEE ALSO      ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;
---                 plans/ordelo-whatsapp-aggregator/all-phases.md
+--                 ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_invitation (
     order_number text PRIMARY KEY REFERENCES public.food_order (order_number) ON DELETE CASCADE,

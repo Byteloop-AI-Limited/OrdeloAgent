@@ -1,7 +1,7 @@
 {
   "_about": "Hand-written content for ordelo-database-guide.{md,html}. Includes a dated read-only cron.job snapshot. SQL file headers supply the object and job descriptions. Every object named in 'flows' must exist in a SQL file or in external_objects.json (tests/test_datamodels_standard.py). Rebuild: python scripts/datamodels/build_guide.py",
   "cron_live": {
-    "checked": "2026-11-27",
+    "checked": "2026-12-07",
     "timezone": "GMT",
     "jobs": [
       {"job": "delete-job-run-details", "schedule": "0 12 * * *", "command": "DELETE FROM cron.job_run_details WHERE end_time < now() - interval '1 day'", "active": true},
@@ -14,11 +14,15 @@
       {"job": "job_customer_outbox_sweep", "schedule": "* * * * *", "command": "SELECT public.job_customer_outbox_sweep()", "active": true},
       {"job": "job_fly_idle_suspend", "schedule": "*/15 * * * *", "command": "SELECT public.fly_idle_suspend()", "active": true},
       {"job": "job_null_or_outdated_location", "schedule": "* * * * *", "command": "SELECT public.job_null_or_outdated_location()", "active": false},
+      {"job": "job_ordelo_wa_entry_purge", "schedule": "23 * * * *", "command": "SELECT public.ordelo_wa_entry_purge()", "active": true},
+      {"job": "job_ordelo_wa_hint_purge", "schedule": "17 * * * *", "command": "SELECT public.ordelo_wa_hint_purge()", "active": true},
+      {"job": "job_ordelo_wa_profile_purge", "schedule": "50 3 * * *", "command": "SELECT public.ordelo_wa_profile_purge()", "active": true},
+      {"job": "job_ordelo_wa_purge", "schedule": "40 3 * * *", "command": "SELECT public.ordelo_wa_purge()", "active": true},
       {"job": "job_pause_sweep", "schedule": "*/5 * * * *", "command": "SELECT public.job_pause_sweep()", "active": true},
       {"job": "job_process_owntracks", "schedule": "30 seconds", "command": "SELECT public.job_process_owntracks()", "active": true},
       {"job": "job_rider_invite_alerts", "schedule": "* * * * *", "command": "SELECT public.job_rider_invite_alerts()", "active": true},
       {"job": "job_rider_offer_alerts", "schedule": "5 seconds", "command": "SELECT public.job_rider_offer_alerts()", "active": true},
-      {"job": "job_rider_pickup_alert", "schedule": "*/5 * * * *", "command": "select job_rider_pickup_alerts();", "active": true},
+      {"job": "job_rider_pickup_alert", "schedule": "* * * * *", "command": "select job_rider_pickup_alerts();", "active": true},
       {"job": "job_terminate_stale_active_threads", "schedule": "*/3 * * * *", "command": "SELECT public.job_terminate_stale_active_threads()", "active": false},
       {"job": "jobTerminateStaleActiveThreadsNew", "schedule": "* * * * *", "command": "SELECT job_terminate_stale_active_threads_new();", "active": true},
       {"job": "job_t_order_alerts", "schedule": "5 seconds", "command": "SELECT public.job_t_order_alerts()", "active": true},
@@ -26,15 +30,14 @@
       {"job": "job_web_lifecycle_sweep", "schedule": "* * * * *", "command": "SELECT public.job_web_lifecycle_sweep()", "active": true},
       {"job": "job_web_price_audit", "schedule": "5 * * * *", "command": "SELECT public.job_web_price_audit()", "active": true},
       {"job": "process_delivery", "schedule": "5 seconds", "command": "SELECT public.process_delivery()", "active": true},
-      {"job": "process_restaurant_confirmation", "schedule": "10 seconds", "command": "SELECT public.process_restaurant_confirmation()", "active": true},
-      {"job": "test_123", "schedule": "0 0 * * *", "command": "SELECT 1;", "active": true, "purpose": "Temporary diagnostic created to confirm SQL-registered jobs are visible in the Supabase Cron dashboard."}
+      {"job": "process_restaurant_confirmation", "schedule": "10 seconds", "command": "SELECT public.process_restaurant_confirmation()", "active": true}
     ]
   },
   "capabilities": [
     {"folder": "core", "title": "Core master data", "summary": "Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads."},
-    {"folder": "ordering", "title": "Ordering and web checkout", "summary": "Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit)."},
+    {"folder": "ordering", "title": "Ordering and web checkout", "summary": "Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile)."},
     {"folder": "payment", "title": "Payment", "summary": "The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment."},
-    {"folder": "notifications", "title": "Customer notifications", "summary": "Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox)."},
+    {"folder": "notifications", "title": "Customer notifications", "summary": "Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only delivery queue and order details unlocked by a code."},
     {"folder": "delivery", "title": "Delivery orders", "summary": "The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out."},
     {"folder": "dispatch", "title": "Rider dispatch", "summary": "Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep."},
     {"folder": "takeaway", "title": "Takeaway (collection)", "summary": "The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it."},
@@ -43,7 +46,7 @@
     {"folder": "rider_location", "title": "Rider location", "summary": "OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies."},
     {"folder": "availability", "title": "Rider shifts and availability pauses", "summary": "WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013)."},
     {"folder": "agent_threads", "title": "Agent threads", "summary": "Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents)."},
-    {"folder": "admin_dashboard", "title": "Admin dashboard", "summary": "Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report."},
+    {"folder": "admin_dashboard", "title": "Admin dashboard", "summary": "Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant."},
     {"folder": "platform", "title": "Platform and operations", "summary": "HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches."},
     {"folder": "byteloop_agent", "title": "Byteloop agent", "summary": "Tables and vector search used by the separate Byteloop agent."},
     {"folder": "test_support", "title": "Test support", "summary": "Helpers and harness scripts for resetting and replaying orders. Not part of production flows."},
@@ -158,6 +161,20 @@
         {"title": "Subscribe", "text": "Web orders get a 'web_page' subscription with no destination; WhatsApp customers get 'whatsapp_restaurant'.", "objects": ["order_notification_subscription"]},
         {"title": "Record", "text": "One order_customer_event per order and deterministic event key.", "objects": ["order_customer_event"]},
         {"title": "Deliver", "text": "One notification_outbox row per event and subscription, claimed before any I/O; web-page delivery is a no-op because the page reads events.", "objects": ["notification_outbox"]}
+      ]
+    },
+    {
+      "id": "ordelo-whatsapp",
+      "title": "Ordelo WhatsApp chat",
+      "summary": "The Ordelo WhatsApp number (restaurant-agents peer ORDELO_WA) sends shopping links; orders placed from them are credited to Ordelo and get progress messages in that chat. Every RPC is service_role only; the tables are reachable only through them.",
+      "steps": [
+        {"title": "Shopping link", "text": "A chat message gets a link <storefront>/town?via=wa&entry=<token>, plus &hint=<token> when the customer sent a postcode or pin. The peer stores only token hashes.", "objects": ["ordelo_wa_entry_create", "ordelo_wa_entry", "ordelo_wa_hint_create", "ordelo_wa_hint", "ordelo_wa_hint_read"]},
+        {"title": "Checkout", "text": "The first ?via=wa checkout claims the entry token. Creating the order inserts the Sales credit row and, unless the customer unticks updates, subscribes the chat in the same transaction.", "objects": ["ordelo_wa_entry_claim", "ordelo_wa_order", "ordelo_wa_entry_subscribe", "ordelo_wa_subscription"]},
+        {"title": "Saved details", "text": "On a ?via=wa delivery checkout, 'Use my saved details' starts a check; the chat's one Send claims it and the peer replies with a 6-digit code; the typed code releases the remembered address. Remember and Forget are explicit.", "objects": ["ordelo_wa_profile_check_start", "ordelo_wa_profile_check_claim", "ordelo_wa_profile_check_verify", "ordelo_wa_profile_read", "ordelo_wa_profile_remember", "ordelo_wa_profile_forget", "ordelo_wa_profile", "ordelo_wa_profile_check"]},
+        {"title": "Opt-in from any order page", "text": "A full order-page holder issues a 10-minute invitation; one Send of the prefilled message binds that chat to the order (one active chat per order). No Sales credit.", "objects": ["ordelo_wa_issue_invitation", "ordelo_wa_redeem_invitation", "ordelo_wa_invitation"]},
+        {"title": "Progress messages", "text": "job_customer_outbox_sweep wakes the backend, which stages tickets from the current committed order state; the peer claims each ticket once, sends, and finishes it. STOP ends every subscription for the chat.", "objects": ["ordelo_wa_progress_state", "ordelo_wa_stage_progress", "ordelo_wa_claim", "ordelo_wa_finish", "ordelo_wa_delivery", "ordelo_wa_stop", "ordelo_wa_status"]},
+        {"title": "Order details in the chat", "text": "From the order page, 'Show order details in WhatsApp' starts a code check; the code sent to the chat unlocks items, total and the restaurant phone for that chat.", "objects": ["ordelo_wa_rich_start", "ordelo_wa_rich_claim", "ordelo_wa_rich_verify", "ordelo_wa_rich", "ordelo_wa_rich_check"]},
+        {"title": "Sales and retention", "text": "Sales views move credited orders from the restaurant's count and gross to Ordelo's (cut unchanged). Four daily or hourly pg_cron purges (job_ordelo_wa_purge, _profile_purge, _hint_purge, _entry_purge) keep personal data short-lived.", "objects": ["v_admin_sales_daily", "v_ordelo_wa_sales_daily", "ordelo_wa_purge", "ordelo_wa_profile_purge", "ordelo_wa_hint_purge", "ordelo_wa_entry_purge"]}
       ]
     },
     {

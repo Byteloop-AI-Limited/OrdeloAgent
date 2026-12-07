@@ -10,9 +10,9 @@ The SQL is the authoritative description of the live Supabase database for every
 | Folder | What is in it |
 |---|---|
 | `core/` | restaurants, customers, riders, menus, `ordelo_config` |
-| `ordering/` | order creation, `food_order` additions, web checkout tables |
+| `ordering/` | order creation, `food_order` additions, web checkout tables, Ordelo WhatsApp credit / entry / hint / saved details (`ordelo_wa_*`) |
 | `payment/` | payment inbox, authorisation, reconciler |
-| `notifications/` | customer events, subscriptions, outbox |
+| `notifications/` | customer events, subscriptions, outbox, Ordelo WhatsApp progress (`ordelo_wa_progress.sql`) |
 | `delivery/` | `delivery_summary`, options, `init_delivery`, `process_delivery` |
 | `dispatch/` | offers, assignment, in-flight job, completion, pickup alerts |
 | `takeaway/` | `takeaway_summary`, `init_takeaway` |
@@ -21,7 +21,7 @@ The SQL is the authoritative description of the live Supabase database for every
 | `rider_location/` | OwnTracks fixes and events, WhatsApp and Telegram location replies |
 | `availability/` | WhatsApp rider shift rule, timed rider/admin pauses, pause-message sweep |
 | `agent_threads/` | LangGraph state reads, idle thread jobs |
-| `admin_dashboard/` | magic-link sessions, order views, rider payout report |
+| `admin_dashboard/` | magic-link sessions, order views, rider payout report, Sales views with Ordelo WhatsApp credit |
 | `platform/` | HTTP helpers, cron housekeeping, Fly / AWS switches |
 | `byteloop_agent/` | Byteloop agent tables and vector search |
 | `test_support/` | test helpers and harness scripts (not production) |

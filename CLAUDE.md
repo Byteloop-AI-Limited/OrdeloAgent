@@ -100,7 +100,7 @@ Full details in `docs/delivery_process.md`.
 | `watomation/` | FastAPI app, routers, WhatsApp handlers |
 | `ordelo_datamodels/` | Pydantic models and SQL schema definitions |
 | `channels/telegram/` | Telegram bots (aiogram): registry, routers, DB wrappers over RPCs. See `docs/telegram-layer.md` |
-| `utils_common/ordelo_wa/` | Ordelo WhatsApp progress adapter (invitations, peer wake-ups). Stop, rollback, retention and worker fencing: `docs/ordelo-wa-operations.md` |
+| `utils_common/ordelo_wa/` | Ordelo WhatsApp (ORDELO_WA peer in restaurant-agents) backend wrappers: progress (invitations, peer wake-ups, order details), saved details (`profile.py`), postcode hints (`hint.py`). SQL in `ordelo_datamodels/{ordering,notifications,admin_dashboard}/ordelo_wa_*.sql`. Stop, rollback, retention and worker fencing: `docs/ordelo-wa-operations.md` |
 | `utils_common/db_utils/` | Supabase REST + psycopg async pool operations |
 | `utils_common/thread_management/` | LangGraph thread CRUD (ThreadHandler) |
 | `utils_common/waba_utils/` | WhatsApp message senders |

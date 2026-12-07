@@ -2,15 +2,15 @@
 
 **Written 7 December 2026, for a fresh session.** Suggested session name: **`ordelo-wa S4 release cutover`**.
 
-This session finishes [S4](all-phases.md#s4-integrated-release-and-inflight-recovery) for the release the owner narrowed on 7 December: a `?via=wa` shopping link, Ordelo Sales credit, and **progress-only** WhatsApp updates after a single Send from the order page ([decision](decisions.md#owner-decision--7-december-2026--progress-only-for-the-current-release)). Building new features is out of scope: no saved details (S1a), no chat location (S6), no rich answers, no finance changes (F1).
+This session finishes [S4](all-phases.md#s4-integrated-release-and-inflight-recovery) for the release the owner narrowed on 7 December: a `?via=wa` shopping link, Ordelo Sales credit, and **progress-only** WhatsApp updates after a single Send from the order page ([decision](../../ordelo-whatsapp-aggregator/decisions.md#owner-decision--7-december-2026--progress-only-for-the-current-release)). Building new features is out of scope: no saved details (S1a), no chat location (S6), no rich answers, no finance changes (F1).
 
 ## 1. Read first
 
 1. [implementation-handoff.md](implementation-handoff.md): the source map, the decisions, and what the two live runs proved.
-2. [Release report, 7 December](../../docs/releases/verify-test-order-local-setup-2026-12-07-ordelo-wa.md): evidence, assumptions and leftovers.
-3. [verify-test-order-local-setup skill](../../.claude/skills/verify-test-order-local-setup/SKILL.md), **section 7**, and its helpers `chrome_order.py --via-wa` and `wa_chat.py`.
-4. The three SQL files: [credit](../../ordelo_datamodels/ordering/ordelo_wa_order.sql), [progress](../../ordelo_datamodels/notifications/ordelo_wa_progress.sql), [Sales](../../ordelo_datamodels/admin_dashboard/ordelo_wa_sales.sql).
-5. The peer's [DEPLOYMENT.md](../../../restaurant-agents/apps/ordelo_agg/DEPLOYMENT.md).
+2. [Release report, 7 December](../../../docs/releases/verify-test-order-local-setup-2026-12-07-ordelo-wa.md): evidence, assumptions and leftovers.
+3. [verify-test-order-local-setup skill](../../../.claude/skills/verify-test-order-local-setup/SKILL.md), **section 7**, and its helpers `chrome_order.py --via-wa` and `wa_chat.py`.
+4. The three SQL files: [credit](../../../ordelo_datamodels/ordering/ordelo_wa_order.sql), [progress](../../../ordelo_datamodels/notifications/ordelo_wa_progress.sql), [Sales](../../../ordelo_datamodels/admin_dashboard/ordelo_wa_sales.sql).
+5. The peer's [DEPLOYMENT.md](../../../../restaurant-agents/apps/ordelo_agg/DEPLOYMENT.md).
 6. `CLAUDE.md`, and `docs/to-do.md` (the orphan S1 objects).
 
 ## 2. State at handover
@@ -59,7 +59,7 @@ The plan asks for a list of every process that publishes, claims or sweeps notif
 
 Nothing purges these rows today. The personal data is `ordelo_wa_subscription.destination` (the chat's phone number). `ordelo_wa_invitation` and `ordelo_wa_delivery` hold hashes, timestamps and outcomes.
 
-1. **Owner decision.** Recommended starting point: clear `destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire or are used; keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order`, the credit rows, with the order. Record the answer in [decisions.md](decisions.md).
+1. **Owner decision.** Recommended starting point: clear `destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire or are used; keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order`, the credit rows, with the order. Record the answer in [decisions.md](../../ordelo-whatsapp-aggregator/decisions.md).
 2. Implement it as one RPC in `ordelo_wa_progress.sql`, revoked from `anon` and `authenticated`, plus a daily `pg_cron` job. Follow the 13-section header, keep the file idempotent, and cross-reference callers both ways. Test it in the isolated SQL database (ordelo-sql-test-db skill): due rows only, active subscriptions untouched, idempotent. Run `scripts/datamodels/build_guide.py`.
 3. **Owner** approves the SQL. Apply it in one transaction, then compare against the live database with a rolled-back read. `drift_check.py` needs the `vector` extension locally, which may be missing. If it is, say so.
 
@@ -77,7 +77,7 @@ Write `docs/ordelo-wa-operations.md`, linked from `CLAUDE.md`'s docs and the pee
 
 1. For the App Runner backend, the Amplify frontend and the Fly peer, record the commit each one runs. Use `/openapi.json` for the progress route, the WhatsApp button on a deployed order page, and `GET /identity` and `/healthz` on Fly.
 2. **Owner:** choose the merge path (`feature/ordelo-wa-agg` into `dev`, then into the deploy branch) and the deploy order. The plan's order: SQL (already done), then the backend and its sweep, then the peer, then the frontend button, then the mode last.
-3. Production values for go-live, prepared but not applied: `ORDELO_APP_URL` = `https://rider-agent.ordelo.app`, `RESTAURANT_MENU_APP_URL` = `https://restaurant.ordelo.app`, `ORDELO_WA_APP_URL` = the Fly app's https URL. The switch SQL is in [the runbook](../../docs/local-testing-runbook.md) sections 5 and 7.
+3. Production values for go-live, prepared but not applied: `ORDELO_APP_URL` = `https://rider-agent.ordelo.app`, `RESTAURANT_MENU_APP_URL` = `https://restaurant.ordelo.app`, `ORDELO_WA_APP_URL` = the Fly app's https URL. The switch SQL is in [the runbook](../../../docs/local-testing-runbook.md) sections 5 and 7.
 
 ### W5. Local rehearsal on the committed code (after the owner switches the webhook back)
 
@@ -116,7 +116,7 @@ After W4's deploys, with the mode on `test`:
 
 ### W8. Records
 
-Update [implementation-handoff.md](implementation-handoff.md) with the checkpoint, [decisions.md](decisions.md) with the owner's answers, `docs/to-do.md`, and the release reports. Before handing back, check the mode, the routing and that nothing from the run is left open.
+Update [implementation-handoff.md](implementation-handoff.md) with the checkpoint, [decisions.md](../../ordelo-whatsapp-aggregator/decisions.md) with the owner's answers, `docs/to-do.md`, and the release reports. Before handing back, check the mode, the routing and that nothing from the run is left open.
 
 ## 5. Owner decisions to collect (ask once, together)
 

@@ -12,7 +12,7 @@
 -- SECURITY      RLS, service-role RPCs only. Random delivery ticket is an operation-specific claim.
 -- TESTS         tests/sql/test_ordelo_wa_sql.py
 -- GOTCHAS       Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.
--- SEE ALSO      ordering/ordelo_wa_order.sql; plans/ordelo-whatsapp-aggregator/all-phases.md
+-- SEE ALSO      ordering/ordelo_wa_order.sql; plans/archive/ordelo-whatsapp-aggregator/all-phases.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_invitation (
     order_number text PRIMARY KEY REFERENCES public.ordelo_wa_order ON DELETE CASCADE,

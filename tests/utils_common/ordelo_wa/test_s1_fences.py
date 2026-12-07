@@ -1,7 +1,7 @@
 """S1 fences that must hold before the first ORDELO_WA peer thread or bind.
 
 Written as strict xfails in S0.1 and turned on in S1. See
-plans/ordelo-whatsapp-aggregator/technical-implementation.md "Fence before
+plans/archive/ordelo-whatsapp-aggregator/technical-implementation.md "Fence before
 first peer thread write".
 
 Key Functions:

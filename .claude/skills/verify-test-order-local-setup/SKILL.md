@@ -126,7 +126,7 @@ Use the dashboard, not SQL, so the change is audited. `tg-say ... "/manage"`, pr
 
 ## 7. WhatsApp progress chat (ordelo-wa peer)
 
-For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the opt-in invitation, progress messages, chat questions, STOP and attributed Sales. The design is in [the plan](../../../plans/ordelo-whatsapp-aggregator/implementation-handoff.md).
+For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the opt-in invitation, progress messages, chat questions, STOP and attributed Sales. The design is in [the plan README](../../../plans/ordelo-whatsapp-aggregator/README.md); operations in [docs/ordelo-wa-operations.md](../../../docs/ordelo-wa-operations.md).
 
 **No gate (owner, 7 December 2026).** Progress, the ordinary-order opt-in and saved details are live for every eligible order as soon as the SQL and code are in place; the old `ORDELO_WA_*_MODE` rows are not read. So any web order placed on the test storefront can link a chat: keep to STRK `TEST3100` orders anyway, and send STOP in the chat at the end. To rehearse a stop, use the emergency revoke in [docs/ordelo-wa-operations.md §3](../../../docs/ordelo-wa-operations.md#3-stop-sends) (owner approval), never a config row.
 

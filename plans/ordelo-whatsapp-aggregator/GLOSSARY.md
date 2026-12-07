@@ -1,57 +1,66 @@
 # Ordelo chat ordering and updates
 
-Business terms for this plan, read alongside the [canonical OrdeloAgent glossary](../../GLOSSARY.md). The [6 December 2026 plain-link decision](decisions.md#owner-decision--6-december-2026-plain-shopping-link-no-entry-code) (no entry proof; anyone opening the shopping link starts a fresh order) and the [latest owner answers, 5 December 2026](decisions.md#latest-owner-answers--5-december-2026) take precedence over earlier identity, invitation and restaurant-sale attribution wording; the [accepted unchanged-payment boundary and scheduled F1 review](finance-review.md#accepted-boundary-and-schedule) distinguish reporting credit from proceeds; the final single-Send J4 decision supersedes extra-proof proposals in the [unsigned-entry comparison](unsigned-entry.md).
+Business terms for the Ordelo WhatsApp chat, read alongside the [canonical OrdeloAgent glossary](../../GLOSSARY.md). Owner decisions behind them are in [decisions](decisions.md).
+
+**Ordelo chat**:
+The conversation with Ordelo's own WhatsApp number (app key `ORDELO_WA`), distinct from any restaurant's WhatsApp service.
+_Avoid_: restaurant chat, aggregator agent
 
 **Shopping link**:
-A plain link from Ordelo chat to the existing storefront town page, marked as a WhatsApp entry, to choose food and place a fresh order. It carries no identity, so anyone opening it, including someone it was forwarded to, starts their own order; it gives no chat association, saved details or access to existing orders.
+A link from the Ordelo chat to the storefront town page, marked as a WhatsApp entry. Anyone opening it, including someone it was forwarded to, starts their own fresh order. It remembers which chat it was sent to, never who opens it, and gives no saved details or access to existing orders.
 _Avoid_: order-update invitation, private order-page link
 
-**Verified originating chat**:
-The Ordelo conversation an order has been linked to for updates (since 6 December, by a linking step after checkout, not by the shopping link), with that order association authorized. It receives updates exclusively from Ordelo WhatsApp, with direct-restaurant-style rich detail where authorized; the order is credited exclusively to Ordelo in accounting/reporting.
-_Avoid_: any chat holding a link, invited update recipient
+**Chat-started order**:
+An order placed from a shopping link. It is credited to Ordelo, and by default its updates go to the chat that sent the link; the customer can untick that at checkout. Only the first order placed from a given link is linked to the chat.
+_Avoid_: WhatsApp order (that means a restaurant-chat order)
 
-**Shareable order-update invitation**:
-An invitation issued only with full access to that order page, which its holder may deliberately share. One Send with a valid invitation immediately activates that order’s progress/timing for the message’s claimed sending number, without another confirmation or proof of control. Opening alone grants nothing; updates/answers exclude private details, links, credentials and the delivery code. This is not a proved destination or buyer/profile relationship.
+**Linked chat**:
+The one Ordelo chat an order currently sends progress updates to. An order gets one either by being chat-started or when someone with the order page sends an order-update invitation. It lasts until STOP or the end of the WhatsApp reply window.
+_Avoid_: verified originating chat, any chat holding a link
+
+**Progress update**:
+A message about where an order is (paid, accepted, pickup time, ready, on its way, delivered) with no private details: no address, items, money, contact numbers, codes or tracking links.
+
+**Order-update invitation**:
+A one-use message, issued only from a page with full access to the order, which its holder may forward. One Send of it links the sending chat to that order for progress updates. Opening it alone does nothing. It confers no order details, saved details or buyer relationship, and never changes Sales credit.
 _Avoid_: shopping link, private order-page link
 
 **Private order-page link**:
-A link permitting someone to view one order page at the detail level of its order access grant. It is separate from an invitation to receive progress and timing in WhatsApp.
+A link permitting someone to view one order page at the detail level of its order access grant. It is separate from an order-update invitation.
 _Avoid_: order-update invitation, order number
 
-**Fulfilment restaurant**:
-The restaurant supplying the menu/pricing and doing kitchen/fulfilment work; SFCS remains this reference in SFCS-ASDF-20. For J3 this does not confer sales/reporting credit or customer WhatsApp sending.
-_Avoid_: credited business, unqualified “owns the sale”
-
-**Originating app/source**:
-The customer entry service. Ordelo WhatsApp uses the app key `ORDELO_WA`, distinct from a restaurant’s own WhatsApp service. It identifies where shopping began, separately from fulfilment and reporting credit; later ordinary-web invitation opt-in does not change the original attribution.
-_Avoid_: fulfilment restaurant, credited business
-
-**Credited business**:
-The sole business receiving the existing order count and existing sales Gross in accounting/reporting: Ordelo for J3, without also crediting SFCS. This changes attribution, not the Gross measure or formula, and does not rename it as proceeds or cut. Fulfilment workload and proceeds are separate: current payment path, receiving entity and existing restaurant-cut behavior stay unchanged; Ordelo credit does not mean Ordelo retains all proceeds.
-_Avoid_: fulfilment restaurant, optional analytics tag
-
-**Customer WhatsApp sender**:
-The app that sends the customer’s WhatsApp updates: exclusively Ordelo for J3, addressed through that order’s subscription. SFCS customer chat is neither a fallback nor a retry path, including errors/offline cases; staff/kitchen messaging is separate.
-
 **Inbound sender claim**:
-The identity a received message says it comes from; that claim alone establishes neither control of the destination nor permission to use saved information.
-_Avoid_: proved destination, verified originating chat
+The number a received message says it comes from. The claim alone proves neither control of that WhatsApp number nor permission to see saved or private information.
+_Avoid_: proved destination
 
-**Proved WhatsApp destination**:
-A WhatsApp destination whose current control has been independently demonstrated for an authorized purpose. This does not establish the same historical person, ownership of an order or permission for every later message.
-_Avoid_: inbound sender claim
+**Chat code check**:
+Ordelo sends a short code to the chat, and the customer types it on the web page. Passing it proves the person at the page currently controls that chat, for one purpose: releasing saved details to a checkout, or unlocking order details in the chat.
+_Avoid_: login, verification of identity
 
-**Returning Ordelo customer information**:
-The last town and postcode confirmed for Ordelo, with a delivery address only when the customer explicitly chose to remember it. It is separate from unconfirmed hints, legacy restaurant details and individual order records.
+**Order details in chat**:
+Items, total and the restaurant's phone number for one order, sent to its linked chat only after a chat code check from the order page.
+_Avoid_: progress update
 
-**Ordelo shopper profile**:
-The established Ordelo relationship holding a shopper's confirmed return choices, separate from restaurant customer details and order records. Having an established profile does not prove that a later holder of the same phone number is the same person.
+**Postcode hint**:
+A postcode the customer typed or pinned in the Ordelo chat, pre-filled on the storefront for them to confirm. It is a suggestion, not a confirmed location, and is never saved.
 
 **Saved delivery address**:
-An address the customer explicitly chose to remember for future Ordelo orders, with its own postcode independent of the last confirmed town/postcode choice. Using a different address once is separate from choosing to replace or forget the saved address; forgetting ends reusable address recall.
+An address the customer explicitly chose to remember for future Ordelo orders, together with the last confirmed town and postcode. It is released to a checkout only after a chat code check and only when its postcode matches the checkout's. Using a different address once does not replace it; Replace and Forget are explicit. It is separate from restaurant customer records and past orders.
+_Avoid_: customer master, profile import
+
+**Fulfilment restaurant**:
+The restaurant supplying the menu and pricing and doing the kitchen and delivery work. It keeps the order on its Orders report and keeps its cut, but gets no Sales credit for a chat-started order.
+_Avoid_: credited business, "owns the sale"
+
+**Credited business**:
+The one business that receives an order's Sales count and item gross: Ordelo for a chat-started order, the restaurant otherwise. Credit changes reporting only; payments, the receiving entity and the restaurant's cut are unchanged. An ordinary web order that later gets a linked chat stays credited to the restaurant.
+_Avoid_: fulfilment restaurant, proceeds
+
+**Customer WhatsApp sender**:
+The app that sends a customer's WhatsApp messages about an Ordelo-chat order: always Ordelo. A restaurant's own chat is never a fallback, including on errors.
 
 **Guest ordering**:
-Buying without signing in to a membership account. A member may also buy as a guest; membership alone does not make a guest order part of that account's history.
+Buying without signing in to a membership account. There is no Ordelo membership today.
 
 **Optional membership**:
-A possible future signed-in relationship with Ordelo, separate from a verified chat, saved information or permission for one order. A shared invitation does not confer membership or connect accounts.
+A possible future signed-in relationship with Ordelo, separate from a linked chat, saved details or permission for one order.

@@ -1,12 +1,12 @@
 # Ordelo WhatsApp progress: operations
 
-How to stop, roll back and reason about the Ordelo WhatsApp (ORDELO_WA) progress feature: a `?via=wa` shopping link, Ordelo Sales credit, and progress-only WhatsApp updates after one Send from the order page. Written for the S4 release on 7 December 2026 ([handoff](../plans/ordelo-whatsapp-aggregator/s4-release-handoff.md), [decisions](../plans/ordelo-whatsapp-aggregator/decisions.md)).
+How to stop, roll back and reason about the Ordelo WhatsApp (ORDELO_WA) features: the `?via=wa` shopping link and Ordelo Sales credit, progress updates (automatic for chat-started orders, one Send from the order page for any other web order), saved details (S1a), postcode hints (S6) and order details in the chat (S3). Written for the release on 7 December 2026; feature summary and owner decisions in the [plan README](../plans/ordelo-whatsapp-aggregator/README.md) and [decisions](../plans/ordelo-whatsapp-aggregator/decisions.md).
 
-The database objects are in `ordelo_datamodels/ordering/ordelo_wa_order.sql` (credit), `notifications/ordelo_wa_progress.sql` (invitations, subscriptions, delivery queue, retention) and `admin_dashboard/ordelo_wa_sales.sql` (Sales views). The peer is `restaurant-agents/apps/ordelo_agg` ([DEPLOYMENT.md](../../restaurant-agents/apps/ordelo_agg/DEPLOYMENT.md)).
+The database objects are in six files, listed with their callers and tests in section 9. The peer is `restaurant-agents/apps/ordelo_agg` ([DEPLOYMENT.md](../../restaurant-agents/apps/ordelo_agg/DEPLOYMENT.md)).
 
 ## 1. Worker inventory and fencing
 
-Every process that can publish, stage, claim or sweep progress work, checked on 7 December 2026. "Grant" is what Postgres allows the process's credentials; "code" is what the deployed code actually calls.
+Every process that can publish, stage, claim or sweep progress work, checked on 7 December 2026 **before deploy** (the revision column is that day's snapshot; section 8 has the commits being deployed). "Grant" is what Postgres allows the process's credentials; "code" is what the deployed code actually calls.
 
 | Process | Revision | Can read `ordelo_wa_*` | Can claim (`ordelo_wa_claim`) | When sends are stopped (section 3) |
 | --- | --- | --- | --- | --- |
@@ -30,14 +30,19 @@ Every process that can publish, stage, claim or sweep progress work, checked on 
 
 ## 2. Retention
 
-Owner decision, 7 December 2026. `ordelo_wa_purge()` runs daily as pg_cron `job_ordelo_wa_purge` (`40 3 * * *` UTC) and returns its counts as `jsonb`.
+Owner decisions, 7 December 2026. Each file schedules its own pg_cron purge (all UTC):
 
-| Data | Rule |
-| --- | --- |
-| `ordelo_wa_subscription.destination` (the chat's phone number, the only personal data) | Set to NULL 30 days after `stopped_at`, or after `expires_at` if never stopped. The row stays as the audit |
-| `ordelo_wa_invitation` (hash and timestamps) | Deleted 7 days after `expires_at`. A used invitation expires 10 minutes after issue too |
-| `ordelo_wa_delivery` (state, timestamps, outcome) | Deleted 90 days after `created_at` |
-| `ordelo_wa_order` (the credit row) | Kept with the order. Sales depend on it |
+| Data | Rule | Job |
+| --- | --- | --- |
+| `ordelo_wa_subscription.destination` (the chat's phone number) | Set to NULL 30 days after `stopped_at`, or after `expires_at` if never stopped. The row stays as the audit | `job_ordelo_wa_purge` (`40 3 * * *`) |
+| `ordelo_wa_invitation` (hash and timestamps) | Deleted 7 days after `expires_at`. A used invitation expires 10 minutes after issue too | same |
+| `ordelo_wa_delivery` (state, timestamps, outcome) | Deleted 90 days after `created_at` | same |
+| `ordelo_wa_rich_check` / `ordelo_wa_rich` (S3 code checks / unlocked order details) | Checks deleted after 1 day; details deleted with the chat number (30 days) | same |
+| `ordelo_wa_profile_check` (S1a code checks) | Deleted after 1 day | `job_ordelo_wa_profile_purge` (`50 3 * * *`) |
+| `ordelo_wa_profile` (saved address) | Deleted 12 months after `last_used_at` | same |
+| `ordelo_wa_hint` (S6 postcode) | Deleted within the hour after its 2-hour lifetime | `job_ordelo_wa_hint_purge` (`17 * * * *`) |
+| `ordelo_wa_entry` (chat-started link token) | Deleted a day after its 24-hour lifetime | `job_ordelo_wa_entry_purge` (`23 * * * *`) |
+| `ordelo_wa_order` (the credit row) | Kept with the order. Sales depend on it | none |
 
 Check a run: `SELECT status, return_message, start_time FROM cron.job_run_details WHERE jobid = (SELECT jobid FROM cron.job WHERE jobname = 'job_ordelo_wa_purge') ORDER BY start_time DESC LIMIT 3;`
 
@@ -98,13 +103,13 @@ On the test servers: with a subscription active, revoke the five RPCs (section 3
 
 ## 8. Components and the commit each runs
 
-| Component | How to check | 7 December 2026 |
+Commits being deployed on 7 December 2026 (branch `feature/ordelo-wa-agg` in each repo): OrdeloAgent `d530f31`, restaurant-agents `1994f37`, restaurant-frontend `5c2c0ba`. All SQL is already live (section 9); nothing needs applying at deploy.
+
+| Component | How to check | Before deploy (7 December 2026) |
 | --- | --- | --- |
-| Backend, App Runner (`rider-agent.ordelo.app`) | `/openapi.json` lists `/web/orders/{order_number}/whatsapp-progress` | Not present: pre-feature image; its commit is not recorded |
-| Backend, local (`rider-agent-test.ordelo.app`) | same | Present; `f44c833` |
-| Frontend, Amplify (`restaurant.ordelo.app`) | `/town?via=wa` renders town links carrying `via=wa`; the order page shows **Get updates on WhatsApp** | No `via=wa` links: pre-feature |
-| Frontend, local (`restaurant-test.ordelo.app`) | same | Present; `0b368df` |
-| Peer, Fly (`ordelo-wa-agent.fly.dev`) | `GET /identity` returns `{"app":"ORDELO_WA",...}`, `GET /healthz` returns ok, `fly releases` | v1; owner-deployed 08:19 UTC from a working tree later committed as `1301fb2` (09:21); `1698b56` changes only a notebook. The image has no commit label, so this match is believed, not verified |
+| Backend, App Runner (`rider-agent.ordelo.app`) | `/openapi.json` lists `/web/orders/{order_number}/whatsapp-progress`, `/web/orders/{order_number}/whatsapp-details`, `/web/profile/check`, `/web/hint` | Pre-feature image |
+| Frontend, Amplify (`restaurant.ordelo.app`) | `/town?via=wa` renders town links carrying `via=wa`; the order page shows **Get updates on WhatsApp** | Pre-feature |
+| Peer, Fly (`ordelo-wa-agent.fly.dev`) | `GET /identity` returns `{"app":"ORDELO_WA",...}`, `GET /healthz` returns ok, `fly releases`; routes `/progress-wake`, `/details-wake` | v1 from before S5; needs the redeploy |
 
 Deploy order (plan): SQL, then the backend and its sweep, then the peer, then the frontend buttons. There is no switch to turn on: each part is live once deployed. The owner merges and deploys. Production routing values for go-live: `ORDELO_APP_URL` = `https://rider-agent.ordelo.app`, `RESTAURANT_MENU_APP_URL` = `https://restaurant.ordelo.app`, `ORDELO_WA_APP_URL` = `https://ordelo-wa-agent.fly.dev`; switch SQL in [local-testing-runbook.md](local-testing-runbook.md) sections 5 and 7.
 

@@ -1,7 +1,7 @@
 """
 Internally authenticated ORDELO_WA peer -> OrdeloAgent command envelope (S0.1).
 
-Proposed contract from plans/ordelo-whatsapp-aggregator/all-phases.md "Shared
+Proposed contract from plans/archive/ordelo-whatsapp-aggregator/all-phases.md "Shared
 proposed contracts". Unwired: no route accepts it yet.
 
 The peer (restaurant-agents app ORDELO_WA) signs each command with a rotating

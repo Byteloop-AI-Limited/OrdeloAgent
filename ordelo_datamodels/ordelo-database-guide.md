@@ -5,16 +5,16 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**155 SQL files · 322 objects** 233 functions · 70 tables · 13 triggers · 6 views · 28 cron jobs
+**155 SQL files · 326 objects** 233 functions · 71 tables · 13 triggers · 9 views · 27 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
 | [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
-| [`ordering/`](ordering/) | Ordering and web checkout | 18 | 43 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). |
+| [`ordering/`](ordering/) | Ordering and web checkout | 18 | 44 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
-| [`notifications/`](notifications/) | Customer notifications | 5 | 26 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). |
+| [`notifications/`](notifications/) | Customer notifications | 5 | 26 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only delivery queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 2 | 7 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
@@ -23,7 +23,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 5 | 15 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
-| [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 24 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. |
+| [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
 | [`platform/`](platform/) | Platform and operations | 7 | 8 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
 | [`test_support/`](test_support/) | Test support | 12 | 4 | Helpers and harness scripts for resetting and replaying orders. Not part of production flows. |
@@ -123,6 +123,18 @@ utils_common/notify/customer_notifier.py writes events and delivers them through
 - **Record** — One order_customer_event per order and deterministic event key. (`order_customer_event`)
 - **Deliver** — One notification_outbox row per event and subscription, claimed before any I/O; web-page delivery is a no-op because the page reads events. (`notification_outbox`)
 
+### Ordelo WhatsApp chat
+
+The Ordelo WhatsApp number (restaurant-agents peer ORDELO_WA) sends shopping links; orders placed from them are credited to Ordelo and get progress messages in that chat. Every RPC is service_role only; the tables are reachable only through them.
+
+- **Shopping link** — A chat message gets a link <storefront>/town?via=wa&entry=<token>, plus &hint=<token> when the customer sent a postcode or pin. The peer stores only token hashes. (`ordelo_wa_entry_create`, `ordelo_wa_entry`, `ordelo_wa_hint_create`, `ordelo_wa_hint`, `ordelo_wa_hint_read`)
+- **Checkout** — The first ?via=wa checkout claims the entry token. Creating the order inserts the Sales credit row and, unless the customer unticks updates, subscribes the chat in the same transaction. (`ordelo_wa_entry_claim`, `ordelo_wa_order`, `ordelo_wa_entry_subscribe`, `ordelo_wa_subscription`)
+- **Saved details** — On a ?via=wa delivery checkout, 'Use my saved details' starts a check; the chat's one Send claims it and the peer replies with a 6-digit code; the typed code releases the remembered address. Remember and Forget are explicit. (`ordelo_wa_profile_check_start`, `ordelo_wa_profile_check_claim`, `ordelo_wa_profile_check_verify`, `ordelo_wa_profile_read`, `ordelo_wa_profile_remember`, `ordelo_wa_profile_forget`, `ordelo_wa_profile`, `ordelo_wa_profile_check`)
+- **Opt-in from any order page** — A full order-page holder issues a 10-minute invitation; one Send of the prefilled message binds that chat to the order (one active chat per order). No Sales credit. (`ordelo_wa_issue_invitation`, `ordelo_wa_redeem_invitation`, `ordelo_wa_invitation`)
+- **Progress messages** — job_customer_outbox_sweep wakes the backend, which stages tickets from the current committed order state; the peer claims each ticket once, sends, and finishes it. STOP ends every subscription for the chat. (`ordelo_wa_progress_state`, `ordelo_wa_stage_progress`, `ordelo_wa_claim`, `ordelo_wa_finish`, `ordelo_wa_delivery`, `ordelo_wa_stop`, `ordelo_wa_status`)
+- **Order details in the chat** — From the order page, 'Show order details in WhatsApp' starts a code check; the code sent to the chat unlocks items, total and the restaurant phone for that chat. (`ordelo_wa_rich_start`, `ordelo_wa_rich_claim`, `ordelo_wa_rich_verify`, `ordelo_wa_rich`, `ordelo_wa_rich_check`)
+- **Sales and retention** — Sales views move credited orders from the restaurant's count and gross to Ordelo's (cut unchanged). Four daily or hourly pg_cron purges (job_ordelo_wa_purge, _profile_purge, _hint_purge, _entry_purge) keep personal data short-lived. (`v_admin_sales_daily`, `v_ordelo_wa_sales_daily`, `ordelo_wa_purge`, `ordelo_wa_profile_purge`, `ordelo_wa_hint_purge`, `ordelo_wa_entry_purge`)
+
 ### Agent threads
 
 thread is owned by restaurant-agents; LangGraph writes the checkpoint tables. OrdeloAgent reads state and closes idle threads.
@@ -199,7 +211,7 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint_create` | function |  |
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint_read` | function |  |
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint_purge` | function |  |
-| [`ordelo_wa_order.sql`](ordering/ordelo_wa_order.sql) | | script | LIVE CHECK    Additive expansion. Apply before enabling attributed checkout. OBJECTS       table ordelo_wa_order DOMAIN        Sales attribution; never used as payment, fulfilment or customer authority. PARAMETERS    order_number references the web order created in the same transaction. RETURNS       One credit row per attributed order. VALIDATION    The backend creates this row only for an attributed WEB checkout session. TRIGGERS      none CALLED BY     utils_common/web_ordering/web_checkout.py::create PYTHON MODEL  none SECURITY      RLS without public policies. Service role can read, with no UPDATE grant. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Historical orders are not inferred from URLs or subscriptions. SEE ALSO      admin_dashboard/ordelo_wa_sales.sql |
+| [`ordelo_wa_order.sql`](ordering/ordelo_wa_order.sql) | `ordelo_wa_order` | table | Sales credit (count and item gross) instead of the restaurant. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile` | table | optional remembered address, version, last_used_at. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_check` | table | claiming chat, code hash, failures, verified_at. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_enabled` | function |  |
@@ -498,7 +510,9 @@ Admin dashboard reads and platform helpers.
 | [`get_rider_jobs.sql`](admin_dashboard/get_rider_jobs.sql) | `get_rider_jobs` | function | One statement snapshot of rider jobs, aggregates and pagination; no customer details. |
 | [`get_rider_jobs.sql`](admin_dashboard/get_rider_jobs.sql) | `get_rider_profile` | function | Read only the session rider's name/town/vehicle and masked bank account suffix. |
 | [`get_rider_payout_report.sql`](admin_dashboard/get_rider_payout_report.sql) | `get_rider_payout_report` | function | Return one payable row per completed dispatch between p_start and p_end, excluding the given rider ids. |
-| [`ordelo_wa_sales.sql`](admin_dashboard/ordelo_wa_sales.sql) | | script | LIVE CHECK    Apply after the Ordelo WhatsApp attribution table. OBJECTS       views v_admin_sales_daily, v_admin_sales_monthly, v_ordelo_wa_sales_daily DOMAIN        Restaurant Sales and platform-only Ordelo WhatsApp Sales. PARAMETERS    None. API applies tenant scope and date/type filters. RETURNS       Credited order count and gross; restaurant cut remains the operational amount. VALIDATION    Credit goes to exactly one party. The attribution primary key prevents multiplication. TRIGGERS      none CALLED BY     restaurant-frontend app/api/{rest-admin/reports/sales,sys-admin/ordelo-wa-sales}/route.ts PYTHON MODEL  none SECURITY      Service role only. Platform API verifies the sys-admin session separately. TESTS         tests/sql/test_ordelo_wa_sql.py GOTCHAS       Existing v_admin_orders* views still serve operational Orders. SEE ALSO      ordering/ordelo_wa_order.sql, admin_dashboard/v_admin_orders.sql |
+| [`ordelo_wa_sales.sql`](admin_dashboard/ordelo_wa_sales.sql) | `v_admin_sales_daily` | view | your_cut still includes them (the restaurant keeps its cut). |
+| [`ordelo_wa_sales.sql`](admin_dashboard/ordelo_wa_sales.sql) | `v_admin_sales_monthly` | view |  |
+| [`ordelo_wa_sales.sql`](admin_dashboard/ordelo_wa_sales.sql) | `v_ordelo_wa_sales_daily` | view |  |
 | [`rest_admin_reports.sql`](admin_dashboard/rest_admin_reports.sql) | `order_milestone` | table | First-occurrence facts of an order that later updates would otherwise overwrite (restaurant decision). |
 | [`rest_admin_reports.sql`](admin_dashboard/rest_admin_reports.sql) | `order_milestone_capture` | function | Stamps the restaurant's first decision on delivery_summary / takeaway_summary; never fails the update. trigger delivery_summary_milestones, takeaway_summary_milestones AFTER UPDATE OF restaurant_confirmation_status on the two summary tables. |
 | [`rest_admin_reports.sql`](admin_dashboard/rest_admin_reports.sql) | `rest_admin_report_operations` | function | Acceptance and pickup measures for the signed-in admin's restaurant over London creation dates. |
@@ -613,7 +627,7 @@ Admin dashboard reads and platform helpers.
 
 ## Cron jobs
 
-Live schedule and state were read from `cron.job` on 2026-11-27 (GMT). The SQL schedule column shows what the runnable repository statement registers. A dash means that source has no entry.
+Live schedule and state were read from `cron.job` on 2026-12-07 (GMT). The SQL schedule column shows what the runnable repository statement registers. A dash means that source has no entry.
 
 | Job | Live schedule | Live state | SQL schedule | Command | Purpose | Owner file |
 |---|---|---|---|---|---|---|
@@ -627,15 +641,15 @@ Live schedule and state were read from `cron.job` on 2026-11-27 (GMT). The SQL s
 | `job_customer_outbox_sweep` | * * * * * | active | * * * * * | `SELECT public.job_customer_outbox_sweep()` | POST /customer-hooks/outbox-sweep every run; true when the app answered 2xx. | [`notifications/job_customer_outbox_sweep.sql`](notifications/job_customer_outbox_sweep.sql) |
 | `job_fly_idle_suspend` | */15 * * * * | active | — | `SELECT public.fly_idle_suspend()` | Suspend each started Fly machine whose agent reports no work and idle_seconds >= p_min_idle_seconds. | [`platform/fly_config.sql`](platform/fly_config.sql) |
 | `job_null_or_outdated_location` | * * * * * | inactive | * * * * * | `SELECT public.job_null_or_outdated_location()` | POST live jobs whose rider location is missing or stale to the null-or-outdated-location hook; returns whether it posted. | [`rider_location/job_null_or_outdated_location.sql`](rider_location/job_null_or_outdated_location.sql) |
-| `job_ordelo_wa_entry_purge` | — | — | 23 * * * * | `SELECT public.ordelo_wa_entry_purge()` | Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the order it leads to back to the chat. | [`ordering/ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) |
-| `job_ordelo_wa_hint_purge` | — | — | 17 * * * * | `SELECT public.ordelo_wa_hint_purge()` | Ordelo WhatsApp postcode hints (S6): a postcode sent or pinned in the chat, carried to the storefront by an opaque token. | [`ordering/ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) |
-| `job_ordelo_wa_profile_purge` | — | — | 50 3 * * * | `SELECT public.ordelo_wa_profile_purge()` | Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout only after a code check. | [`ordering/ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) |
-| `job_ordelo_wa_purge` | — | — | 40 3 * * * | `SELECT public.ordelo_wa_purge()` | Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention. | [`notifications/ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) |
+| `job_ordelo_wa_entry_purge` | 23 * * * * | active | 23 * * * * | `SELECT public.ordelo_wa_entry_purge()` | Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the order it leads to back to the chat. | [`ordering/ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) |
+| `job_ordelo_wa_hint_purge` | 17 * * * * | active | 17 * * * * | `SELECT public.ordelo_wa_hint_purge()` | Ordelo WhatsApp postcode hints (S6): a postcode sent or pinned in the chat, carried to the storefront by an opaque token. | [`ordering/ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) |
+| `job_ordelo_wa_profile_purge` | 50 3 * * * | active | 50 3 * * * | `SELECT public.ordelo_wa_profile_purge()` | Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout only after a code check. | [`ordering/ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) |
+| `job_ordelo_wa_purge` | 40 3 * * * | active | 40 3 * * * | `SELECT public.ordelo_wa_purge()` | Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention. | [`notifications/ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) |
 | `job_pause_sweep` | */5 * * * * | active | * * * * * | `SELECT public.job_pause_sweep()` | Close expired pauses, then POST the due "ends soon" and "back on" messages; mark them only on a 2xx reply. | [`availability/job_pause_sweep.sql`](availability/job_pause_sweep.sql) |
 | `job_process_owntracks` | 30 seconds | active | 30 seconds | `SELECT public.job_process_owntracks()` | Drain the 'owntracks' pgmq queue into rider_location / rider_location_event; returns how many messages it processed. | [`rider_location/job_process_owntracks.sql`](rider_location/job_process_owntracks.sql) |
 | `job_rider_invite_alerts` | * * * * * | active | * * * * * | `SELECT public.job_rider_invite_alerts()` | POST /rider-hooks/invite-alerts when any rider alert is due; true when idle or answered 2xx. | [`telegram/job_rider_invite_alerts.sql`](telegram/job_rider_invite_alerts.sql) |
 | `job_rider_offer_alerts` | 5 seconds | active | 5 seconds | `SELECT public.job_rider_offer_alerts()` | Telegram rider offer reminders and the unanswered-order escalation. | [`dispatch/job_rider_offer_alerts.sql`](dispatch/job_rider_offer_alerts.sql) |
-| `job_rider_pickup_alert` | */5 * * * * | active | * * * * * | `select job_rider_pickup_alerts();` | Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something. | [`dispatch/job_rider_pickup_alerts.sql`](dispatch/job_rider_pickup_alerts.sql) |
+| `job_rider_pickup_alert` | * * * * * | active | * * * * * | `select job_rider_pickup_alerts();` | Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something. | [`dispatch/job_rider_pickup_alerts.sql`](dispatch/job_rider_pickup_alerts.sql) |
 | `job_t_order_alerts` | 5 seconds | active | — | `SELECT public.job_t_order_alerts()` | Every 5 seconds: seed, cancel, find due reminders and stale cards, POST them, and mark them on success. | [`telegram/t_order_alerts.sql`](telegram/t_order_alerts.sql) |
 | `job_t_receipt_refresh` | 6 seconds | active | 5 seconds | `SELECT public.job_t_receipt_refresh()` | POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due. | [`restaurant_admin/restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) |
 | `job_terminate_stale_active_threads` | */3 * * * * | inactive | */3 * * * * | `SELECT public.job_terminate_stale_active_threads()` | Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads. | [`agent_threads/job_terminate_stale_active_threads.sql`](agent_threads/job_terminate_stale_active_threads.sql) |
@@ -644,7 +658,6 @@ Live schedule and state were read from `cron.job` on 2026-11-27 (GMT). The SQL s
 | `jobTerminateStaleActiveThreadsNew` | * * * * * | active | * * * * * | `SELECT job_terminate_stale_active_threads_new();` | Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report. | [`agent_threads/job_terminate_stale_active_threads.sql`](agent_threads/job_terminate_stale_active_threads.sql) |
 | `process_delivery` | 5 seconds | active | 5 seconds | `SELECT public.process_delivery()` | Advance every unassigned delivery: open the next vehicle-type option or time the order out; returns what it changed. | [`delivery/process_delivery.sql`](delivery/process_delivery.sql) |
 | `process_restaurant_confirmation` | 10 seconds | active | 10 seconds | `SELECT public.process_restaurant_confirmation()` | Mark overdue unanswered restaurant confirmations for delivery and takeaway: 'restaurant_timedout', or 'auto_decline' + status 'declined' where the restaurant declines on silence; returns the orders it changed. | [`restaurant_admin/process_restaurant_confirmation.sql`](restaurant_admin/process_restaurant_confirmation.sql) |
-| `test_123` | 0 0 * * * | active | — | `SELECT 1;` | Temporary diagnostic created to confirm SQL-registered jobs are visible in the Supabase Cron dashboard. | — |
 
 Job-style functions with no schedule in either source:
 
