@@ -4,7 +4,9 @@
 -- =============================================================================================
 -- LIVE CHECK    Matches live as of 7 Dec 2026 (all applies guarded by a live diff): S4 progress; W2 retention; S5 ordinary
 --                 web-order opt-in (order_number FKs -> food_order); control switches removed (progress_enabled has no
---                 config switch); S3 rich details. ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are
+--                 config switch); S3 rich details; milestones (accepted,
+--                 looking_for_rider, rider, rider_changed, cancellation reason/payment; claim sends the newest) 7 Dec
+--                 (migrations/ordelo_wa_progress_milestones_pre/post.sql). ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are
 --                 no longer read (docs/to-do.md).
 -- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
 --               table  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.
@@ -19,7 +21,8 @@
 --               alter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).
 --               alter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).
 --               fn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).
---               fn     ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts.
+--               fn     ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,
+--                                              pickup, collection, rider (current dispatch), rider_changed, reason, payment.
 --               fn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean
 --               fn     ordelo_wa_redeem_invitation(text, text) -> jsonb
 --               fn     ordelo_wa_stop(text) -> void
@@ -39,7 +42,7 @@
 --               fn     ordelo_wa_expire_chat_grants() -> trigger       internal.
 --               fn     ordelo_wa_purge() -> jsonb                       retention, daily.
 -- REQUIRES      ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,
---                 takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron.
+--                 takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), pg_cron.
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
 --                 DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).
 -- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after
@@ -52,6 +55,10 @@
 --                 peer /progress-wake with a ticket -> peer claim -> WhatsApp send -> finish. STOP -> ordelo_wa_stop.
 -- LIFECYCLE     invitation: issued -> redeemed | expired -> purged after 7 days.
 --               subscription: active -> stopped | expired -> destination cleared after 30 days (row kept).
+--               milestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |
+--                 looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->
+--                 collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |
+--                 refund_pending | released, paid orders only). An unpaid draft stays silent.
 --               delivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.
 --               rich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked
 --                 (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).
@@ -207,33 +214,68 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.ordelo_wa_progress_state(p_order_number text)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public AS $$
-    WITH current_state AS (
-        SELECT CASE
-            WHEN coalesce(d.status, t.status) IN ('declined','timedout','cancelled') THEN 'cancelled'
-            WHEN d.status = 'completed' THEN 'delivered'
-            WHEN t.status = 'completed' THEN 'collected'
-            WHEN dd.status = 'pickedup' THEN 'on_its_way'
-            WHEN dd.status = 'assigned' OR d.status = 'assigned' THEN 'rider_assigned'
-            WHEN t.ready_at IS NOT NULL THEN 'ready_for_collection'
-            WHEN coalesce(d.pickup_time, t.pickup_time) IS NOT NULL THEN 'preparing'
-            WHEN f.payment_status <> 'requires_payment' THEN 'waiting_for_restaurant'
-            ELSE 'awaiting_payment'
-        END AS state,
-        f.action,
-        coalesce(d.pickup_time, t.pickup_time) AS pickup
+    -- Latest accurate customer milestone from committed facts only (plans/ordelo-wa-conversation/order-updates.md).
+    -- Release needs a completed release job or release evidence, never the cancel attempt; capture needs its event.
+    -- 'rider' (current dispatch) makes a reassignment a new snapshot even when the gap was never staged.
+    WITH facts AS (
+        SELECT f.action, f.payment_status IS DISTINCT FROM 'requires_payment' AS authorised,
+               d.status AS d_status, t.status AS t_status, t.ready_at,
+               coalesce(d.restaurant_confirmation_status, t.restaurant_confirmation_status) AS confirmation,
+               coalesce(d.pickup_time, t.pickup_time) AS pickup,
+               d.redispatch_dtts IS NOT NULL AS redispatched,
+               dd.dispatch_id, dd.status AS dd_status,
+               r.order_number IS NOT NULL AS release_job,
+               (r.completed_at IS NOT NULL OR ev.released) AS released,
+               coalesce(ev.captured, false) AS captured,
+               coalesce(ev.no_rider, false) AS no_rider_event,
+               coalesce(ev.declined, false) AS declined_event
         FROM food_order f
         LEFT JOIN delivery_summary d USING (order_number)
         LEFT JOIN takeaway_summary t USING (order_number)
+        LEFT JOIN web_payment_release r USING (order_number)
         LEFT JOIN LATERAL (
-            SELECT status FROM delivery_dispatch WHERE order_number = f.order_number
+            SELECT dispatch_id, status FROM delivery_dispatch WHERE order_number = f.order_number
               AND status IN ('assigned','pickedup','completed')
             ORDER BY dispatch_id DESC LIMIT 1
         ) dd ON true
+        LEFT JOIN LATERAL (
+            SELECT bool_or(e.event_type = 'payment_released' OR e.data->'payload'->>'payment_cancelled' = 'true') AS released,
+                   bool_or(e.event_type = 'payment_captured') AS captured,
+                   bool_or(e.event_type = 'no_rider_found') AS no_rider,
+                   bool_or(e.event_type = 'restaurant_declined') AS declined
+            FROM order_customer_event e WHERE e.order_number = f.order_number
+              AND e.event_type IN ('payment_released','payment_captured','no_rider_found','restaurant_declined')
+        ) ev ON true
         WHERE f.order_number = p_order_number
+    ), current_state AS (
+        SELECT *, CASE
+            WHEN coalesce(d_status, t_status) IN ('declined','timedout','cancelled')
+              OR (authorised AND (release_job OR no_rider_event OR declined_event)) THEN 'cancelled'
+            WHEN d_status = 'completed' THEN 'delivered'
+            WHEN t_status = 'completed' THEN 'collected'
+            WHEN dd_status = 'pickedup' THEN 'on_its_way'
+            WHEN dd_status = 'assigned' OR d_status = 'assigned' THEN 'rider_assigned'
+            WHEN ready_at IS NOT NULL THEN 'ready_for_collection'
+            WHEN pickup IS NOT NULL AND action = 'delivery' THEN 'looking_for_rider'
+            WHEN pickup IS NOT NULL THEN 'preparing'
+            WHEN confirmation IN ('restaurant_accept','auto_accept','restaurant_pickuptime_adjusted') THEN 'accepted'
+            WHEN authorised THEN 'waiting_for_restaurant'
+            ELSE 'awaiting_payment'
+        END AS state
+        FROM facts
     )
     SELECT jsonb_strip_nulls(jsonb_build_object('state', state, 'pickup',
-        CASE WHEN state IN ('preparing','rider_assigned') THEN to_char(pickup AT TIME ZONE 'Europe/London', 'HH24:MI') END,
-        'collection', action = 'takeaway'))
+        CASE WHEN state IN ('preparing','looking_for_rider','rider_assigned')
+             THEN to_char(pickup AT TIME ZONE 'Europe/London', 'HH24:MI') END,
+        'collection', action = 'takeaway',
+        'rider', CASE WHEN state = 'rider_assigned' THEN dispatch_id END,
+        'rider_changed', CASE WHEN state IN ('looking_for_rider','rider_assigned') AND redispatched THEN true END,
+        'reason', CASE WHEN state = 'cancelled' THEN CASE
+            WHEN d_status = 'timedout' OR no_rider_event THEN 'no_rider'
+            WHEN confirmation = 'auto_decline' THEN 'not_answered'
+            WHEN coalesce(d_status, t_status) = 'declined' OR declined_event THEN 'restaurant_declined' END END,
+        'payment', CASE WHEN state = 'cancelled' AND authorised THEN CASE
+            WHEN released THEN 'released' WHEN captured THEN 'refund_pending' ELSE 'release_pending' END END))
     FROM current_state;
 $$;
 
@@ -349,6 +391,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     binding record;
     candidate record;
+    current jsonb;
 BEGIN
     SELECT s.* INTO binding FROM ordelo_wa_subscription s
         JOIN ordelo_wa_delivery d ON d.subscription_id = s.id
@@ -361,12 +404,22 @@ BEGIN
     SELECT progress INTO candidate FROM ordelo_wa_delivery
         WHERE id = p_ticket AND outcome = 'pending';
     IF NOT FOUND THEN RETURN NULL; END IF;
-    IF candidate.progress IS DISTINCT FROM ordelo_wa_progress_state(binding.order_number) THEN
-        UPDATE ordelo_wa_delivery SET outcome = 'superseded' WHERE id = p_ticket;
-        RETURN NULL;
-    END IF;
     IF EXISTS (SELECT 1 FROM ordelo_wa_delivery
                WHERE subscription_id = binding.id AND outcome = 'attempted') THEN RETURN NULL; END IF;
+    current := ordelo_wa_progress_state(binding.order_number);
+    IF candidate.progress IS DISTINCT FROM current THEN
+        -- The order moved on after staging (a missed or late wake): send the newest milestone on this ticket,
+        -- unless it is what this chat was last staged (another pending ticket already carries it).
+        IF current IS NOT DISTINCT FROM binding.staged_state OR current IS NULL THEN
+            UPDATE ordelo_wa_delivery SET outcome = 'superseded' WHERE id = p_ticket;
+            RETURN NULL;
+        END IF;
+        UPDATE ordelo_wa_delivery SET outcome = 'superseded'
+            WHERE subscription_id = binding.id AND outcome = 'pending' AND id <> p_ticket;
+        UPDATE ordelo_wa_subscription SET staged_state = current WHERE id = binding.id;
+        UPDATE ordelo_wa_delivery SET progress = current WHERE id = p_ticket;
+        candidate.progress := current;
+    END IF;
     UPDATE ordelo_wa_delivery SET outcome = 'attempted', attempted_at = now() WHERE id = p_ticket;
     RETURN candidate.progress || jsonb_build_object('order_number', binding.order_number,
         'destination', binding.destination);

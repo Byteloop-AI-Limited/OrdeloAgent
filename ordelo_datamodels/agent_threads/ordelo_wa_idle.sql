@@ -31,9 +31,9 @@
 --                                       peer thread)
 --               Idle = last_access_dtts at least 10 minutes old. Hold = a live (not stopped, not expired) order-update
 --                 subscription for the chat on a paid order whose delivery is not finished, or whose takeaway is still
---                 waiting for its pickup time to be confirmed. A release starts the wait from the later of release
---                 and the last customer message, because activity is measured from last_access_dtts and the scan
---                 re-evaluates the hold each minute.
+--                 waiting for its pickup time to be confirmed (state waiting_for_restaurant or accepted). A release
+--                 starts the wait from the later of release and the last customer message, because activity is
+--                 measured from last_access_dtts and the scan re-evaluates the hold each minute.
 -- CALLED BY     ordelo_wa_idle_threads: job_terminate_stale_active_threads_new() (agent_threads/job_terminate_stale_
 --                 active_threads.sql), pg_cron only.
 --               ordelo_wa_idle_claim: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/idle.py IdleWake.
@@ -73,7 +73,7 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_thread_held (p_recipient text)
                 AND s.expires_at > now()
                 AND f.payment_status IS DISTINCT FROM 'requires_payment'
                 AND CASE WHEN (st.state ->> 'collection')::boolean THEN
-                    st.state ->> 'state' = 'waiting_for_restaurant'
+                    st.state ->> 'state' IN ('waiting_for_restaurant', 'accepted')
                 ELSE
                     st.state ->> 'state' NOT IN ('delivered', 'cancelled', 'collected', 'awaiting_payment')
                 END);

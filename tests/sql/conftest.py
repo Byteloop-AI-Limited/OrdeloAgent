@@ -113,6 +113,7 @@ MIGRATION_FILES = [
     "order_intake_guard.sql",
     # Operational report: the progress-event table and the test-order rule it reads, then the report itself.
     "order_customer_event.sql",
+    "web_payment_release.sql",  # release evidence read by ordelo_wa_progress_state
     "order_has_test_item.sql",
     "rest_admin_reports.sql",
     "v_admin_orders.sql",

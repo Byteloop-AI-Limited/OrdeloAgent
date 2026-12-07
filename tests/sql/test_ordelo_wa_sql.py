@@ -64,9 +64,10 @@ def test_committed_state_repair_only_sends_current_progress(order):
     order.execute("INSERT INTO delivery_summary(order_number,pickup_time) VALUES (%s,'2026-12-07 18:10+00')", (ORDER,))
     old = call(order, "stage_progress", ORDER)
     order.execute("UPDATE delivery_summary SET pickup_time='2026-12-07 18:30+00' WHERE order_number=%s", (ORDER,))
-    assert call(order, "claim", old) is None
-    latest = call(order, "stage_progress", ORDER)
-    assert call(order, "claim", latest)["pickup"] == "18:30"
+    sent = call(order, "claim", old)  # the order moved on before the claim: the newest milestone, on this ticket
+    assert sent["state"] == "looking_for_rider" and sent["pickup"] == "18:30"
+    call(order, "finish", old, True)
+    assert order.execute("SELECT ordelo_wa_stage_progress(%s)", (ORDER,)).fetchall() == []  # nothing left to send
     assert "notification_outbox" not in order.execute(
         "SELECT string_agg(conname, ' ') FROM pg_constraint WHERE conrelid='ordelo_wa_delivery'::regclass"
     ).fetchone()[0]

@@ -123,7 +123,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "function": "ordelo_wa_purge",
    "job": "job_ordelo_wa_purge",
-   "line": 617,
+   "line": 670,
    "schedule": "40 3 * * *"
   },
   {
@@ -392,7 +392,7 @@
     "file_schedule": "40 3 * * *",
     "function": "ordelo_wa_purge",
     "job": "job_ordelo_wa_purge",
-    "line": 617,
+    "line": 670,
     "live_active": true,
     "live_schedule": "40 3 * * *",
     "purpose": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only delivery queue, retention."
@@ -2233,7 +2233,7 @@
     "GOTCHAS": "Never closes a thread that is held, retained or has a live prompt. Never opens a thread.\nThe hold is per chat (subscription destination), so a chat with a live paid order keeps its one\n  conversation open; a threadless invitation creates no conversation and so no prompt.",
     "HOW IT FITS": "cron -> job_terminate_stale_active_threads_new() peer branch -> ordelo_wa_idle_threads(50) ->\n  POST {thread_ids} to the peer's /conversation-idle-wake (one hop; skipped when ORDELO_WA_APP_URL is\n  empty; its own result entry and exception handler, so restaurant batches are never affected).\npeer idle.IdleWake -> ordelo_wa_idle_claim(thread_id) per id (REST, service_role):\n  'ask'    -> consent.ConsentIssuer.issue() (ordelo_wa_consent_issue rechecks thread and due) sends the\n              Yes/No card; the live prompt keeps the thread out of the next scans; a tap closes it, an\n              expired prompt makes it idle again and the next claim closes it (cooldown_attempt).\n  'closed' -> the claim already closed the thread (consent suppressed, settled or in cooldown).\nThe wake body is an unsigned claim: the peer trusts only what ordelo_wa_idle_claim re-derives.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (functions only).",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_idle_claim: ask (+ recipient, thread_id) | closed (+ thread_id) | pending (a live prompt)\n                        | not_idle (active again, held, retained, too recent, no checkpoint or not a\n                        peer thread)\nIdle = last_access_dtts at least 10 minutes old. Hold = a live (not stopped, not expired) order-update\n  subscription for the chat on a paid order whose delivery is not finished, or whose takeaway is still\n  waiting for its pickup time to be confirmed. A release starts the wait from the later of release\n  and the last customer message, because activity is measured from last_access_dtts and the scan\n  re-evaluates the hold each minute.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_idle_claim: ask (+ recipient, thread_id) | closed (+ thread_id) | pending (a live prompt)\n                        | not_idle (active again, held, retained, too recent, no checkpoint or not a\n                        peer thread)\nIdle = last_access_dtts at least 10 minutes old. Hold = a live (not stopped, not expired) order-update\n  subscription for the chat on a paid order whose delivery is not finished, or whose takeaway is still\n  waiting for its pickup time to be confirmed (state waiting_for_restaurant or accepted). A release\n  starts the wait from the later of release and the last customer message, because activity is\n  measured from last_access_dtts and the scan re-evaluates the hold each minute.",
     "LIVE CHECK": "New in the conversational release (owner decisions, 7 Dec 2026). Applied to live 7 Dec 2026.",
     "OBJECTS": "fn     ordelo_wa_thread_held(p_recipient text) -> boolean\n    A paid order linked to this chat holds its conversation open.\nfn     ordelo_wa_idle_threads(p_limit integer) -> text[]\n    Idle, unheld, unretained active ORDELO_WA threads with no live prompt (oldest first).\nfn     ordelo_wa_idle_claim(p_thread_id text) -> jsonb\n    Recheck one thread under the chat lock, then 'ask' (consent due) or close it now ('closed').",
     "PYTHON MODEL": "none",
@@ -5813,6 +5813,40 @@
    "cron": [],
    "folder": "migrations",
    "header_lines": 0,
+   "lines": 16,
+   "migration": {
+    "applied": "7 Dec 2026 (see ordelo_wa_progress_milestones_pre.sql for the order).",
+    "current": [
+     "notifications/ordelo_wa_progress.sql"
+    ],
+    "purpose": "where a binding's staged snapshot (or a pending send) was the old shape of the current state, restate it in the new shape, so only real changes are sent."
+   },
+   "objects": [],
+   "path": "migrations/ordelo_wa_progress_milestones_post.sql",
+   "role": "migration",
+   "title": "where a binding's staged snapshot (or a pending send) was the old shape of the current state, restate it in the new shape, so only real changes are sent."
+  },
+  {
+   "cron": [],
+   "folder": "migrations",
+   "header_lines": 0,
+   "lines": 12,
+   "migration": {
+    "applied": "7 Dec 2026, in one transaction: this file, notifications/ordelo_wa_progress.sql, agent_threads/ordelo_wa_idle.sql, then ordelo_wa_progress_milestones_post.sql.",
+    "current": [
+     "notifications/ordelo_wa_progress.sql (ordelo_wa_progress_state)"
+    ],
+    "purpose": "the milestone change alters the snapshot shape (looking_for_rider, rider, reason, payment). Without this, every active chat whose staged snapshot only changed shape would be re-sent its current milestone at the next sweep. Record each active binding's snapshot under the OLD function, before the file replaces it."
+   },
+   "objects": [],
+   "path": "migrations/ordelo_wa_progress_milestones_pre.sql",
+   "role": "migration",
+   "title": "the milestone change alters the snapshot shape (looking_for_rider, rider, reason, payment). Without this, every active chat whose staged snapshot only changed shape would be re-sent its current milestone at the next sweep. Record each active binding's snapshot under the OLD function, before the file replaces it."
+  },
+  {
+   "cron": [],
+   "folder": "migrations",
+   "header_lines": 0,
    "lines": 537,
    "migration": {
     "applied": "2026-11-19 (agent, owner-authorised implementation run, during the owner's verification window)",
@@ -6361,13 +6395,13 @@
      "file": "notifications/ordelo_wa_progress.sql",
      "function": "ordelo_wa_purge",
      "job": "job_ordelo_wa_purge",
-     "line": 617,
+     "line": 670,
      "schedule": "40 3 * * *"
     }
    ],
    "folder": "notifications",
-   "header_lines": 87,
-   "lines": 639,
+   "header_lines": 94,
+   "lines": 692,
    "objects": [
     {
      "description": "",
@@ -6436,10 +6470,10 @@
      "signature": "ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec)."
     },
     {
-     "description": "",
+     "description": "pickup, collection, rider (current dispatch), rider_changed, reason, payment.",
      "kind": "function",
      "name": "ordelo_wa_progress_state",
-     "signature": "ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts."
+     "signature": "ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,"
     },
     {
      "description": "",
@@ -6548,7 +6582,7 @@
    "path_line": "ordelo_datamodels/notifications/ordelo_wa_progress.sql",
    "requires": [
     "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,",
-    "takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron."
+    "takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), pg_cron."
    ],
    "role": "definition",
    "section_order": [
@@ -6571,11 +6605,11 @@
     "GOTCHAS": "Unsigned webhook sender is a claim. Ambiguous provider attempts are never repeated.\n  A purged destination is NULL; stop, status and claim never match it.\n  One active chat per order and 10-minute invitations (owner, 7 Dec); restaurant WhatsApp orders are excluded.\n  The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.",
     "HOW IT FITS": "Credited (?via=wa) orders and ordinary web orders (S5) follow the same path;\n  opting in never writes ordelo_wa_order, so Sales credit is unchanged.\nOrder page -> invite() issues an invitation; the chat's one Send -> peer redeem_invitation binds the chat.\n  job_customer_outbox_sweep -> /customer-hooks/outbox-sweep -> wake_pending() -> stage_progress -> POST\n  peer /progress-wake with a ticket -> peer claim -> WhatsApp send -> finish. STOP -> ordelo_wa_stop.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,\n  DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).",
-    "LIFECYCLE": "invitation: issued -> redeemed | expired -> purged after 7 days.\nsubscription: active -> stopped | expired -> destination cleared after 30 days (row kept).\ndelivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.\nrich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked\n  (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).\nprivate proof: verified -> link sent (once) -> handover code sent per current dispatch (assigned or picked\n  up, summary 'assigned', delivery only); deleted with the chat number. Chat-issued grant: expires at the\n  earlier of the source grant and the binding, or at once on STOP, replacement or purge.",
-    "LIVE CHECK": "Matches live as of 7 Dec 2026 (all applies guarded by a live diff): S4 progress; W2 retention; S5 ordinary\n  web-order opt-in (order_number FKs -> food_order); control switches removed (progress_enabled has no\n  config switch); S3 rich details. ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are\n  no longer read (docs/to-do.md).",
-    "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.\ntable  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).\ntable  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.\ntable  ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover\n                               code (source grant, link sent, dispatch whose code was released).\nalter  ordelo_wa_rich_check.page_grant_id (the full grant that started the check).\nalter  order_access_grant.source_grant_id, subscription_id (lineage of a chat-issued full grant).\ntrig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nalter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).\nfn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).\nfn     ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text) -> jsonb\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb\nfn     ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries.\nfn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.\nfn     ordelo_wa_finish(uuid, boolean) -> void\nfn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.\nfn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;\n                               true = private link and handover code (false: summary only).\nfn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.\nfn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.\nfn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.\nfn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.\nfn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).\nfn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.\nfn     ordelo_wa_expire_chat_grants() -> trigger       internal.\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
+    "LIFECYCLE": "invitation: issued -> redeemed | expired -> purged after 7 days.\nsubscription: active -> stopped | expired -> destination cleared after 30 days (row kept).\nmilestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |\n  looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->\n  collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |\n  refund_pending | released, paid orders only). An unpaid draft stays silent.\ndelivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.\nrich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked\n  (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).\nprivate proof: verified -> link sent (once) -> handover code sent per current dispatch (assigned or picked\n  up, summary 'assigned', delivery only); deleted with the chat number. Chat-issued grant: expires at the\n  earlier of the source grant and the binding, or at once on STOP, replacement or purge.",
+    "LIVE CHECK": "Matches live as of 7 Dec 2026 (all applies guarded by a live diff): S4 progress; W2 retention; S5 ordinary\n  web-order opt-in (order_number FKs -> food_order); control switches removed (progress_enabled has no\n  config switch); S3 rich details; milestones (accepted,\n  looking_for_rider, rider, rider_changed, cancellation reason/payment; claim sends the newest) 7 Dec\n  (migrations/ordelo_wa_progress_milestones_pre/post.sql). ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are\n  no longer read (docs/to-do.md).",
+    "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.\ntable  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).\ntable  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.\ntable  ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover\n                               code (source grant, link sent, dispatch whose code was released).\nalter  ordelo_wa_rich_check.page_grant_id (the full grant that started the check).\nalter  order_access_grant.source_grant_id, subscription_id (lineage of a chat-issued full grant).\ntrig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nalter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).\nfn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).\nfn     ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,\n                               pickup, collection, rider (current dispatch), rider_changed, reason, payment.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text) -> jsonb\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb\nfn     ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries.\nfn     ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket.\nfn     ordelo_wa_finish(uuid, boolean) -> void\nfn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.\nfn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;\n                               true = private link and handover code (false: summary only).\nfn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.\nfn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.\nfn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.\nfn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.\nfn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).\nfn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.\nfn     ordelo_wa_expire_chat_grants() -> trigger       internal.\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, ordelo_config, order_has_test_item(), pg_cron.",
+    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), pg_cron.",
     "SECURITY": "RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and\n  destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.\n  ordelo_wa_purge: no role but the owner (pg_cron). The random delivery ticket is an operation-specific claim.",
     "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md",
     "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after\n  stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),\n  and deletes delivery rows older than 90 days. It never touches ordelo_wa_order (Sales credit).",
@@ -14194,7 +14228,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 347,
+   "line": 389,
    "role": "definition",
    "signature": "ordelo_wa_claim(uuid) -> jsonb                   one claim per ticket."
   },
@@ -14244,7 +14278,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 136,
+   "line": 143,
    "role": "definition",
    "signature": "ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded."
   },
@@ -14314,7 +14348,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 574,
+   "line": 627,
    "role": "definition",
    "signature": "ordelo_wa_expire_chat_grants() -> trigger       internal."
   },
@@ -14324,7 +14358,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 376,
+   "line": 429,
    "role": "definition",
    "signature": "ordelo_wa_finish(uuid, boolean) -> void"
   },
@@ -14334,7 +14368,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 391,
+   "line": 444,
    "role": "definition",
    "signature": "ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only)."
   },
@@ -14344,7 +14378,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 384,
+   "line": 437,
    "role": "definition",
    "signature": "ordelo_wa_full_grant_id(text, bytea) -> bigint  internal."
   },
@@ -14354,7 +14388,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 535,
+   "line": 588,
    "role": "definition",
    "signature": "ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch."
   },
@@ -14424,7 +14458,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 88,
+   "line": 95,
    "role": "definition",
    "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
   },
@@ -14434,7 +14468,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 240,
+   "line": 282,
    "role": "definition",
    "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
   },
@@ -14464,7 +14498,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 181,
+   "line": 188,
    "role": "definition",
    "signature": "ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover"
   },
@@ -14474,7 +14508,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 505,
+   "line": 558,
    "role": "definition",
    "signature": "ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once."
   },
@@ -14584,7 +14618,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 203,
+   "line": 210,
    "role": "definition",
    "signature": "ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec)."
   },
@@ -14600,13 +14634,13 @@
   },
   "ordelo_wa_progress_state": {
    "called_by": [],
-   "description": "",
+   "description": "pickup, collection, rider (current dispatch), rider_changed, reason, payment.",
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 208,
+   "line": 215,
    "role": "definition",
-   "signature": "ordelo_wa_progress_state(text) -> jsonb       current state and pickup from committed order facts."
+   "signature": "ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,"
   },
   "ordelo_wa_purge": {
    "called_by": [],
@@ -14614,7 +14648,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 589,
+   "line": 642,
    "role": "definition",
    "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
   },
@@ -14624,7 +14658,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 262,
+   "line": 304,
    "role": "definition",
    "signature": "ordelo_wa_redeem_invitation(text, text) -> jsonb"
   },
@@ -14634,7 +14668,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 161,
+   "line": 168,
    "role": "definition",
    "signature": "ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot."
   },
@@ -14644,7 +14678,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 149,
+   "line": 156,
    "role": "definition",
    "signature": "ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash)."
   },
@@ -14654,7 +14688,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 435,
+   "line": 488,
    "role": "definition",
    "signature": "ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary."
   },
@@ -14664,7 +14698,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 399,
+   "line": 452,
    "role": "definition",
    "signature": "ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet."
   },
@@ -14674,7 +14708,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 412,
+   "line": 465,
    "role": "definition",
    "signature": "ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;"
   },
@@ -14684,7 +14718,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 466,
+   "line": 519,
    "role": "definition",
    "signature": "ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof."
   },
@@ -14694,7 +14728,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 314,
+   "line": 356,
    "role": "definition",
    "signature": "ordelo_wa_stage_progress(text) -> setof uuid    tickets for pending deliveries."
   },
@@ -14704,7 +14738,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 299,
+   "line": 341,
    "role": "definition",
    "signature": "ordelo_wa_status(text, text) -> jsonb"
   },
@@ -14714,7 +14748,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 293,
+   "line": 335,
    "role": "definition",
    "signature": "ordelo_wa_stop(text) -> void"
   },
@@ -14724,7 +14758,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 95,
+   "line": 102,
    "role": "definition",
    "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
   },
