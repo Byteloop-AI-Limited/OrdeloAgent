@@ -6,8 +6,8 @@
 --                 web-order opt-in (order_number FKs -> food_order); control switches removed (progress_enabled has no
 --                 config switch); S3 rich details; milestones (accepted,
 --                 looking_for_rider, rider, rider_changed, cancellation reason/payment; claim sends the newest) 7 Dec
---                 (migrations/ordelo_wa_progress_milestones_pre/post.sql). ordelo_config rows ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are
---                 no longer read (docs/to-do.md).
+--                 (migrations/ordelo_wa_progress_milestones_pre/post.sql). ordelo_config rows
+--                 ORDELO_WA_PROGRESS_MODE / _WEB_OPTIN_MODE are no longer read (docs/to-do.md).
 -- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
 --               table  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.
 --               table  ordelo_wa_delivery      peer-only queue: pending -> attempted -> accepted | unconfirmed, or superseded.
@@ -58,7 +58,7 @@
 --               milestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |
 --                 looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->
 --                 collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |
---                 refund_pending | released, paid orders only). An unpaid draft stays silent.
+--                 refund_pending | released | refunded, paid orders only). An unpaid draft stays silent.
 --               delivery: pending -> superseded | attempted -> accepted | unconfirmed (attempted > 5 min) -> purged after 90 days.
 --               rich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked
 --                 (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).
@@ -275,7 +275,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public AS $$
             WHEN confirmation = 'auto_decline' THEN 'not_answered'
             WHEN coalesce(d_status, t_status) = 'declined' OR declined_event THEN 'restaurant_declined' END END,
         'payment', CASE WHEN state = 'cancelled' AND authorised THEN CASE
-            WHEN released THEN 'released' WHEN captured THEN 'refund_pending' ELSE 'release_pending' END END))
+            WHEN released AND captured THEN 'refunded' WHEN released THEN 'released'
+            WHEN captured THEN 'refund_pending' ELSE 'release_pending' END END))
     FROM current_state;
 $$;
 

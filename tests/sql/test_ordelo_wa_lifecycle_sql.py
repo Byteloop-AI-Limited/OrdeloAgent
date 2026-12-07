@@ -137,14 +137,14 @@ def test_cancellation_reason_and_payment_outcome(order, setup, reason):  # noqa:
     assert send(order)["payment"] == "released"
 
 
-def test_captured_then_cancelled_is_refund_pending_until_released(order):  # noqa: F811
+def test_captured_then_cancelled_is_refund_pending_until_refunded(order):  # noqa: F811
     bind(order)
     paid(order)
     order.execute("INSERT INTO delivery_summary(order_number, status) VALUES (%s, 'declined')", (ORDER,))
     event(order, "payment_captured")
     assert send(order)["payment"] == "refund_pending"
     event(order, "payment_released", '{"payment_cancelled": true}')
-    assert send(order)["payment"] == "released"
+    assert send(order)["payment"] == "refunded"  # captured money has no hold to release
 
 
 def test_rejection_events_cancel_a_paid_order_without_a_terminal_summary(order):  # noqa: F811
