@@ -1,6 +1,6 @@
 # Ordelo WhatsApp: handover decision register
 
-Owner decisions for the Ordelo WhatsApp release, oldest first. **The 7 December 2026 sections at the end describe the shipped aggregator baseline** and govern over anything earlier: plain `?via=wa` shopping link with an entry token (chat-started orders get updates by default), one-Send invitations for other web orders, saved details and order details only after a code sent to the chat, postcode hints, exclusive Ordelo Sales credit, no control gates. The 5–6 December sections are kept as provenance; their identity-proof, J3/J4 and "recommendation" wording is superseded where it conflicts. The [baseline README](README.md) summarizes what was built. The [subsequent approved scope and design](../ordelo-wa-conversation/README.md) covers the combined conversation, membership and settlement release.
+Owner decisions for the Ordelo WhatsApp release, oldest first. **The 7 and 8 December 2026 sections at the end describe the shipped aggregator baseline** (8 December governs over 7 December) and govern over anything earlier: plain `?via=wa` shopping link with an entry token (chat-started orders get updates by default), one-Send invitations for other web orders, saved details and order details only after a code sent to the chat, postcode hints, exclusive Ordelo Sales credit, no control gates. The 5–6 December sections are kept as provenance; their identity-proof, J3/J4 and "recommendation" wording is superseded where it conflicts. The [baseline README](README.md) summarizes what was built. The [subsequent approved scope and design](../ordelo-wa-conversation/README.md) covers the combined conversation, membership and settlement release.
 
 ## Owner decision — 6 December 2026: plain shopping link, no entry code
 
@@ -183,6 +183,17 @@ Mechanism (`ordering/ordelo_wa_entry.sql`, live ~12:25 UTC):
 - Checkout shows "Send order updates to the WhatsApp chat this link came from" (on by default), so someone else can untick it. The order page then shows "Updates are going to your WhatsApp chat" instead of the button.
 
 Residual risk: someone who opens a forwarded link that was never used can claim it. The opt-out and STOP cover that case. Order details (S3) still need the code check.
+
+## Owner decisions · 8 December 2026 · one order at a time, chat-link saved details
+
+Bug that prompted it: a customer reopened an old "Open menu" link while `STRK-ZFTM-29` was in progress and placed `CRDO-YNPY-30`; the first-wins entry claim gave the second order no subscription, so the chat never learned about it.
+
+- **One order in progress per chat** ([ADR-0030](../../../restaurant-agents/docs/adr/0030-ordelo-one-order-in-progress-per-chat.md)). While the chat's current thread is retained (`retain_thread`), its shopping link shows "One order at a time" and checkout start is refused. Decided from the chat agent's state only; fails open.
+- **Every checkout claims the link** during its 24 hours, replacing "the first `?via=wa` checkout claims the entry" above. Each order subscribes the chat.
+- **A claimed link proves the chat for saved details** ([ADR-0031](../../../restaurant-agents/docs/adr/0031-ordelo-claimed-link-proves-chat-for-saved-details.md)): no code on chat-link delivery checkouts; every other delivery checkout gets the code option. Forwarded-link exposure of the saved address is accepted.
+- **The pre-checkout `profile_return` preflight is retired** before going live.
+
+Live SQL and verification: [release report](../../docs/releases/in-progress-block-and-saved-details-2026-12-08.md).
 
 ## Research checkpoint of 5 December
 

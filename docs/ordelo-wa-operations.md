@@ -322,15 +322,14 @@ storefront keeps the entry cookie after a checkout.
 - Collection checkouts get neither.
 - The postcode-match rule applies in both cases.
 
-**Apply order** (live, one transaction each, owner approval):
+**Database: live since 8 Dec 2026 ~16:22 UTC** (owner approval, one transaction each, in this order):
+`ordering/ordelo_wa_entry.sql`, `ordering/ordelo_wa_profile.sql`, `notifications/ordelo_wa_receipt.sql`
+(the full receipt is chosen through the claim table), then `migrations/drop_ordelo_wa_profile_return.sql`
+(a no-op: nothing was live). Re-apply in the same order. `drift_check.py` needs pgvector in the local scratch
+database; without it, compare function bodies read-only. The deployed code already runs against this SQL: every
+checkout re-claims a link and saved details work with link or code proof.
 
-1. `ordering/ordelo_wa_entry.sql`
-2. `ordering/ordelo_wa_profile.sql`
-3. `notifications/ordelo_wa_receipt.sql`
-4. `migrations/drop_ordelo_wa_profile_return.sql` (a no-op on live)
-
-Then run `python scripts/datamodels/drift_check.py`.
-
-**Deploy order:** the peer first (`/entry-status` is additive), then OrdeloAgent, then the storefront.
+**Deploy order:** the peer first (`/entry-status` is additive), then OrdeloAgent, then the storefront. Until the peer
+is deployed, OrdeloAgent's check fails open. Evidence: [release report](releases/in-progress-block-and-saved-details-2026-12-08.md).
 
 **Scope.** Membership is limited to provider-neutral preparation and offline authorization checks. Keep member auth, email/SMTP, member traffic, buyer cookies and history collection absent on rollout and restore. No member operation or member challenge is exposed. [G7 boundary](../plans/ordelo-wa-conversation/release-readiness.md#membership-preparation-and-g7) The [overarching plan](../plans/ordelo-wa-conversation/README.md) and [technical implementation and release plan](../plans/ordelo-wa-conversation/technical-implementation.md) hold the design. Use the [full-release cutover and mixed-version recovery](../plans/ordelo-wa-conversation/release-readiness.md#cutover-and-mixed-version-recovery) for partial deployment. The release must record its actual revisions, effective roles, cron schedules and operating evidence in this runbook.

@@ -3,7 +3,7 @@
 --   live this is a no-op; it cleans isolated and local databases. Apply after ordering/ordelo_wa_profile.sql (whose
 --   ordelo_wa_profile_purge() no longer calls ordelo_wa_return_purge()).
 -- Current definitions now live in: none. The guest saved-address return preflight (ORDELO-RETURN-) is retired
---   (plans/ordelo-wa-conversation/in-progress-block-and-saved-details.md D1); saved details are released by a claimed
+--   (restaurant-agents ADR-0031); saved details are released by a claimed
 --   shopping link or the code check in ordering/ordelo_wa_profile.sql (restaurant-agents docs/adr 0031).
 -- Purpose: drop every object the deleted ordering/ordelo_wa_profile_return.sql created: its seven functions, its two
 --   tables and the NOLOGIN ordelo_wa_return_browser_role. Guarded (IF EXISTS) and idempotent; no CASCADE, so an

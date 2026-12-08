@@ -64,9 +64,9 @@ Every reply goes through an action tool that returns `/DoNotRespond`; buttons ca
 | `confirm_stop` | The STOP Yes/No card (below). |
 | `capture_marketing_consent`, `terminate_conversation` | Only on a stale-thread run (below). |
 
-### Voluntary returning-customer journey
+### One-use tokens and saved details
 
-One-use tokens `ORDELO-INV-` and `ORDELO-ME-` go to a `redeem` node out of band; the thread records "[one-use Ordelo token]" and the node's outcome as a system message. INV redeems the invitation for the destination, then the graph adds the order to the current thread’s `linked_orders`. ME issues the checkout saved-details code. RETURN claims the pre-checkout saved-address code by calling `ordelo_wa_return_challenge_claim` directly (peer `profile_return.py`) ([`profile_return.py`](../../utils_common/ordelo_wa/profile_return.py), [`ordelo_wa_profile_return.sql`](../../ordelo_datamodels/ordering/ordelo_wa_profile_return.sql)); the browser shows the saved address only after that code and the full postcode match.
+One-use tokens `ORDELO-INV-` and `ORDELO-ME-` go to a `redeem` node out of band; the thread records "[one-use Ordelo token]" and the node's outcome as a system message. INV redeems the invitation for the destination, then the graph adds the order to the current thread’s `linked_orders`. ME issues the checkout saved-details code. A delivery checkout that claimed the chat's shopping link gets the saved address with no code (ADR-0031); the pre-checkout `ORDELO-RETURN-` flow was retired on 8 Dec 2026.
 
 ### Chat thread association
 

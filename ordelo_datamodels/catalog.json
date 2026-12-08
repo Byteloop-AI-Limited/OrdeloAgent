@@ -5694,7 +5694,7 @@
     "applied": "8 Dec 2026 ~16:22 UTC with owner approval (a no-op: no objects existed; verified none remain). Nothing from ordering/ordelo_wa_profile_return.sql was ever applied live, so on live this is a no-op; it cleans isolated and local databases. Apply after ordering/ordelo_wa_profile.sql (whose ordelo_wa_profile_purge() no longer calls ordelo_wa_return_purge()).",
     "current": [
      "none. The guest saved-address return preflight (ORDELO-RETURN-) is retired",
-     "(plans/ordelo-wa-conversation/in-progress-block-and-saved-details.md D1); saved details are released by a claimed",
+     "(restaurant-agents ADR-0031); saved details are released by a claimed",
      "shopping link or the code check in ordering/ordelo_wa_profile.sql (restaurant-agents docs/adr 0031)."
     ],
     "purpose": "drop every object the deleted ordering/ordelo_wa_profile_return.sql created: its seven functions, its two tables and the NOLOGIN ordelo_wa_return_browser_role. Guarded (IF EXISTS) and idempotent; no CASCADE, so an unexpected dependency stops the drop. Callers removed in the same change: OrdeloAgent utils_common/ordelo_wa/profile_return.py and watomation/routers/peer_profile_hooks.py, restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/profile_return.py, restaurant-frontend /api/web/profile/return/*."

@@ -51,13 +51,31 @@ If SQL is absent from the running checkout, resolve the files from the intended 
 
 ## 2. Open the windows
 
-Leave the owner's Telegram split view alone. It can hold a second account and personal chats. **Chrome profile:** always the owner's **l0hith** profile (`--profile-directory=Default`; `chrome_order.py` passes it). Other profiles are logged out of Telegram or belong to other people. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
+**Run Chrome in the background (owner, 8 December 2026).** Start Chrome with the flags that keep hidden windows rendering, so every step works while Chrome sits behind the owner's other apps. The owner has agreed to a restart for this; their tabs come back with `--restore-last-session`, but windows of other profiles do not reopen:
+
+```zsh
+osascript -e 'tell application "Google Chrome" to quit'          # wait until it has exited
+open -na "Google Chrome" --args --profile-directory=Default --restore-last-session \
+  --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling
+```
+
+`chrome_order.py` then skips its window focus (it checks the running Chrome for the flag), and `wa_chat.py say` sends without keystrokes. A step that loads a URL into an existing tab (`wa_chat.py say`, `wa-tab` hand-off, `tg-tab` re-point) raises Chrome for a moment, then puts the owner's previous app back in front. Without the flags the helpers still work, but bring Chrome forward.
+
+Leave the owner's Telegram split view alone. It can hold a second account and personal chats. **Chrome profile: local testing can only be done in the owner's "10hith" profile** (display name "lOhith", directory `Default`; `chrome_order.py` passes `--profile-directory=Default`). It is the only profile logged in to the kitchen and rider Telegram accounts and the WhatsApp Web chat; the other profiles belong to other people. If the run window's profile is anything else, stop. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
+
+**Reuse the owner's WhatsApp Web and Telegram Web tabs (owner, 8 December 2026).** Never open a new tab or window for WhatsApp Web or Telegram Web: a second WhatsApp Web tab takes over the owner's WhatsApp session, and extra Telegram tabs pile up. Before each Telegram or WhatsApp step, bring the existing tab forward with `tg-tab` or `wa-tab`, then act on the window it prints (normally the owner's main window, the one holding WhatsApp Web):
 
 ```zsh
 co() { python3 $SK/chrome_order.py "$@" }
-KITCHEN=$(co open "https://web.telegram.org/k/#@OrdeloRestaurantBot")
-RIDER=$(co open "https://web.telegram.org/k/#@ByteloopRidersBot")
+WIN=$(co tg-tab OrdeloRestaurantBot | awk '{print $NF}')   # kitchen: the account-1 tab already on that bot
+co tg-tab ByteloopRidersBot --account 2                     # rider lohithNwg (see below)
+co wa-tab                                                   # the single WhatsApp Web tab
 ```
+
+- `tg-tab BOT [--account N]` selects the Telegram tab already showing that bot for that account. If none shows it, it re-points one existing Telegram tab of that account to the bot chat. It refuses rather than open a tab when the account has no Telegram tab: ask the owner.
+- `wa-tab` selects the one WhatsApp Web tab. If a page opened `api.whatsapp.com/send` or `wa.me` in a tab (the order page's updates button, **Use my saved details**), it loads that prefilled message in the existing WhatsApp Web tab and closes the landing tab. Then send it with `wa_chat.py send-prefill`. Never press **Continue to WhatsApp Web**.
+- Both switch tabs with an accessibility press, because an AppleScript tab change does not reach the accessibility tree that `page()` reads.
+- Storefront and order pages may still open as new tabs with `--in WIN`; close them at the end.
 
 The `/k/` URL without `?account=` is the first account (`lohith`: linked STRK admin). Check its rider status in `preflight` before a delivery run: if that rider is `inactive` (as on 7 December), open the rider bot as the second account, `https://web.telegram.org/k/?account=2#@ByteloopRidersBot` (`lohithNwg`), and accept only the offer sent to that rider. Never tap another rider's offer. Confirm recent STRK or ELAS cards are in the chat. The script refuses any chat other than these two bots. Never type in a person's chat.
 
@@ -92,8 +110,9 @@ After an ambiguous result, look the order up in the database before retrying. If
 ## 4. Act as the restaurant
 
 ```zsh
-co tg-tap $KITCHEN OrdeloRestaurantBot $O 'Accept$'      # waits for the alert (about 5 s after payment)
-co tg-read $KITCHEN OrdeloRestaurantBot --tail 20
+co tg-tab OrdeloRestaurantBot                             # before every kitchen step
+co tg-tap $WIN OrdeloRestaurantBot $O 'Accept$'          # waits for the alert (about 5 s after payment)
+co tg-read $WIN OrdeloRestaurantBot --tail 20
 ```
 
 | To check | Do | Expect |
@@ -109,14 +128,15 @@ co tg-read $KITCHEN OrdeloRestaurantBot --tail 20
 ## 5. Act as the rider (delivery)
 
 ```zsh
-co tg-tap $RIDER ByteloopRidersBot $O 'Accept$'
+co tg-tab ByteloopRidersBot --account 2                  # before every rider step
+co tg-tap $WIN ByteloopRidersBot $O 'Accept$'
 python $SK/db_evidence.py order $O                             # assigned
 ```
 
 1. Wait for the job card and "Thank you for accepting".
 2. Read the restaurant code from the kitchen receipt and the customer code from the tracking page.
-3. `tg-say $RIDER ByteloopRidersBot 'Picked up, restaurant code NN'` → dispatch `pickedup`, page "On its way".
-4. `tg-say $RIDER ByteloopRidersBot 'Delivered, customer code NN'` → `completed`, page "Delivered".
+3. `tg-say $WIN ByteloopRidersBot 'Picked up, restaurant code NN'` → dispatch `pickedup`, page "On its way".
+4. `tg-say $WIN ByteloopRidersBot 'Delivered, customer code NN'` → `completed`, page "Delivered".
 
 To check the no-rider path, tap nothing: STRK times out after `STRK_DELIVERY_TIMEOUT_TIME` minutes. Never leave an accepted job unfinished.
 
@@ -130,17 +150,17 @@ For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the op
 
 **No gate (owner, 7 December 2026).** Progress, the ordinary-order opt-in and saved details are live for every eligible order as soon as the SQL and code are in place; the old `ORDELO_WA_*_MODE` rows are not read. So any web order placed on the test storefront can link a chat: keep to STRK `TEST3100` orders anyway, and send STOP in the chat at the end. To rehearse a stop, use the emergency revoke in [docs/ordelo-wa-operations.md §3](../../../docs/ordelo-wa-operations.md#3-stop-sends) (owner approval), never a config row.
 
-**The chat.** The owner's WhatsApp Web shows the Ordelo peer number under a contact name (on 7 December, `Lohith Natwest`). Confirm the name with the owner, open that chat once by hand, and use only the helper:
+**The chat.** The owner's WhatsApp Web shows the Ordelo peer number under a contact name: `Ordelo Agg` since 8 December (`Lohith Natwest` on 7 December). Confirm the name with the owner, open that chat once by hand, and use only the helper:
 
 ```zsh
 wa() { python3 $SK/wa_chat.py "$@" }
-wa read "Lohith Natwest"                           # last messages, numbers and ORDELO-INV tokens masked
-wa say  "Lohith Natwest" "Where is my order?" --wait 10
+wa read "Ordelo Agg"                           # last messages, numbers and ORDELO-INV tokens masked
+wa say  "Ordelo Agg" "Where is my order?" --wait 10
 ```
 
 The helper finds the Chrome window with a WhatsApp tab, brings it forward, refuses to act unless the open chat is the named one, and reselects the owner's previous tab. `ByteLoop Ai` (alerts) is read-only. Rules:
 - Type only what the scenario needs: a question, `STOP`, or a replay of the invitation. Never send to any other chat.
-- agent-desktop's plain `type` does nothing in WhatsApp's contenteditable box. The helper uses `type --headed` (real keystrokes, so Chrome comes to the front briefly). Live, the headed type often submits the message itself: `say` then finds the box empty and the text among the last messages, prints `(sent while typing)` and does not press Send. It presses Send only when the text is still in the box, and stops if neither holds (check the chat by hand before retrying, so nothing is sent twice).
+- `say` never types. WhatsApp's box ignores accessibility text entry, and real keystrokes needed Chrome in front and interleaved with other typing (7–8 December). Instead `say` loads `web.whatsapp.com/send?phone=<number>&text=<text>` in the existing WhatsApp Web tab, checks that the box belongs to the named chat and holds exactly the text, then presses Send through accessibility. Each message costs a WhatsApp Web reload (about 10 s). The number defaults to the local peer's `/web-chat`; pass `--phone` for another chat. If the number opens a differently named chat, or the box holds other text, nothing is sent.
 
 **The ADR-0029 chat (graph agent, live 7 December 2026).** Every message, STOP included, runs the peer's LangGraph conversation on the chat thread (`ORDELO_WA-<uuid>` in `thread`). A first message gets one welcome: "Hi, <WhatsApp name>! Welcome to Ordelo…", the answer to any question in it, and an **Open menu** URL button (the link carries a fresh `entry` token registered for the chat destination). Later answers come as buttons, lists or Yes/No cards; no welcome is sent while the model is down. `wa read` shows button titles as text; tap a button (Open menu, a reply option, Yes/No) with agent-desktop: snapshot the window, find the button by its name inside the last message and `click` its ref. WhatsApp may show an **Open this link?** dialog. Check the host and select **Yes, open** for the test storefront.
 
@@ -148,7 +168,7 @@ The helper finds the Chrome window with a WhatsApp tab, brings it forward, refus
 
 **Journey.**
 1. `co order Collection --qty 2 --via-wa` (or Delivery). Check `ordelo_wa_order` has a credit row for the order and the basket started fresh.
-2. On the tracking page, the WhatsApp updates button opens `wa.me`, which lands in the peer chat with a prefilled `ORDELO-INV-…` message in the box. **Opening the link must not bind the order:** check `ordelo_wa_subscription` has no row. Then `wa send-invite "Lohith Natwest"` presses Send once (it refuses unless the box holds an invitation). Expect one reply: updates on, with the current status and pickup estimate. Never print or record the token.
+2. On the tracking page, the WhatsApp updates button opens `wa.me` in a new tab; run `co wa-tab`, which moves the prefilled `ORDELO-INV-…` message into the existing WhatsApp Web tab and closes the `wa.me` tab. **Opening the link must not bind the order:** check `ordelo_wa_subscription` has no row. Then `wa send-invite "Ordelo Agg"` presses Send once (it refuses unless the box holds an invitation). Expect one reply: updates on, with the current status and pickup estimate. Never print or record the token.
 3. Drive the kitchen and rider as in sections 4 and 5. For each transition expect one message, in order: rider assigned (with pickup estimate), a fresh rider-assigned message after a revised pickup, ready (collection), on its way, delivered. Correlate each with an `ordelo_wa_order_event` row (`accepted`), the backend `sweep[ordelo_wa_progress]` log (once a minute) and the peer's `/order-event-wake` log in Rex. Check that the destination’s active thread checkpoint records the order, `version` rises per order and `update_due` matches what arrived. Each claim can start a new thread after an idle close. An older pending ticket is `superseded`. Allow up to about 70 s per message.
 4. Ask a question about this order (expect progress text only, no codes or address) and about another order number (expect a refusal).
 5. Send `STOP`: expect a Yes/No card ("Do you want to stop Ordelo order updates and marketing messages?") and nothing changes yet (`stopped_at` still NULL; updates continue with a reminder line). Tap **Yes** on that card with agent-desktop: expect "Done. You won't get Ordelo marketing messages or order updates from this chat.", `stopped_at` set and no further message. Tapping No keeps updates on. Replay the invitation text: refused.
@@ -189,8 +209,8 @@ Before finishing, restore any grants you revoked, send STOP so no `ordelo_wa_sub
 | `AMBIGUOUS` or `STALE_REF` | Take a fresh read. Do not repeat the old ref. |
 | `retry: unsafe` on a click | Normal for a press. Confirm by reading the page or row, never by pressing again blindly. |
 | `checkout must show only TEST3100 × 2` but the page looks right | The quantity, `×` and name can be separate text nodes; the helper accepts both. If it still stops, read `dump WIN`, then finish with `co resume WIN` rather than placing a new order. |
-| `wa say` reports the text is not in the box | The chat was not focused or the tab changed. Nothing was sent; `wa read` to confirm, then try once more. |
-| The WhatsApp box holds interleaved or doubled text | Headed typing raced other keystrokes. Never press Send: clear the box (focus it, cmd+a, backspace), type once, wait 3 s, and send only if the box equals the intended text exactly. |
-| Order-page WhatsApp link replaced the order tab | The button navigates its own tab to `api.whatsapp.com`. Reopen the order page as a tab (`open --in WIN`). Keep exactly one WhatsApp Web tab per window; reopen the peer chat with `https://web.whatsapp.com/send?phone=<peer>` rather than the chat list. |
+| `wa say` reports the text is not in the box | WhatsApp Web did not finish loading the send URL in 45 s, or the number opened another chat. Nothing was sent; `wa read` to confirm, then try once more. |
+| The WhatsApp box holds stray text | Left over from an older keystroke run or typed by the owner. `say` refuses to send over it; ask the owner to clear the box. |
+| A WhatsApp link opened `api.whatsapp.com` or `wa.me` | Run `co wa-tab`: it loads the message in the existing WhatsApp Web tab and closes the landing tab. The page that opened it (order page, checkout) is still in its own tab. Keep exactly one WhatsApp Web tab. |
 | Telegram URL button (e.g. the sys-admin link) does nothing | Telegram Web wraps the link; accessibility presses are dropped. Ask the owner to open it. |
 | `drift_check.py` fails locally | It needs `ORDELO_LIVE_DB_URI` and the `vector` extension in the local Postgres. Compare the live definitions in a rolled-back transaction instead and say so. |

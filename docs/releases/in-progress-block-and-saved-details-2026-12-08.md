@@ -1,6 +1,7 @@
 # One order at a time per chat, chat-link saved details: release and live local verification (8 Dec 2026)
 
-Plan: [in-progress-block-and-saved-details.md](../../plans/ordelo-wa-conversation/in-progress-block-and-saved-details.md).
+Operations: [One order at a time and chat-link saved details](../ordelo-wa-operations.md#one-order-at-a-time-and-chat-link-saved-details).
+The implementation plan (decisions D1–D7, codemap) was deleted once complete; its decisions are in the ADRs below.
 ADRs: restaurant-agents `docs/adr/0030-ordelo-one-order-in-progress-per-chat.md` and
 `0031-ordelo-claimed-link-proves-chat-for-saved-details.md`.
 
