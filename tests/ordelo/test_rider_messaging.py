@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiogram import Bot
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.methods import EditMessageText, SendContact, SendLocation, SendMessage, SendVenue, SetMessageReaction
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
 
@@ -29,6 +30,7 @@ from ordelo.rider_messaging import (
     tg_ref,
     use_messenger,
 )
+from ordelo.rider_messaging.job_card import JobCardDetails, JobCardView, job_card_view
 from ordelo.rider_messaging.fake import RecordingRiderMessenger
 from ordelo.rider_messaging.formatting import TELEGRAM_TEXT_LIMIT, wa_to_html
 from ordelo.rider_messaging.telegram import TelegramRiderMessenger
@@ -123,7 +125,8 @@ async def test_wa_job_card_matches_the_old_delivery_instructions(wa):
     """Byte-identical to agent_app_handlers._send_delivery_instructions before R3 (the '/riderLocationRequest' buttons)."""
     from utils_common.waba_utils.wa_senders import CallbackButtonData
 
-    ref = await WhatsAppRiderMessenger(wa, PHONE).job_card("🌟 ELAS-CEKT-22 🌟", "\nHi Sam, here are the Delivery details:\n", 84217)
+    view = JobCardView(84217, "assigned", "🌟 ELAS-CEKT-22 🌟", "\nHi Sam, here are the Delivery details:\n", ())
+    ref = await WhatsAppRiderMessenger(wa, PHONE).job_card(view)
     assert ref == "wamid.SENT"
     kw = wa.send_message.await_args.kwargs
     assert (kw["to"], kw["header"], kw["text"], kw["reply_to_message_id"]) == (
@@ -221,15 +224,127 @@ async def test_tg_offer_and_closed_edit_in_place(tg):
     assert len(session.sends) == sends_before  # no new message (D49)
 
 
-async def test_tg_job_card_has_the_three_job_buttons(tg):
+def _details(**kw):
+    base = dict(dispatch_id=84217, order_number="ELAS-CEKT-22", dispatch_status="assigned", status_at=None,
+                pickup_time="2026-05-09T12:30:00+00:00", rest_name="Elas", rest_address="1 High St", rider_payout=5.5,
+                distance=2.3, rider_name="Sam")
+    return JobCardDetails(**{**base, **kw})
+
+
+def _card(phase=None, **kw):
+    return job_card_view(_details(), phase, **kw)
+
+
+async def test_tg_job_card_has_job_buttons(tg):
+    """Cancel is shown only with show_cancel (the card default is True since S5)."""
     m, session = tg
-    ref = await m.job_card("🌟 ELAS-CEKT-22 🌟", "\nHi Sam\n  ⏰ Pickup Time - *@12:30*\n    ", 84217)
+    view = JobCardView(84217, "assigned", "🌟 ELAS-CEKT-22 🌟", "\nHi Sam\n  ⏰ Pickup Time - *@12:30*\n    ",
+                       job_card_view(_details(), "assigned", show_cancel=False).rows)
+    ref = await m.job_card(view)
     send = session.calls[-1]
     assert isinstance(send, SendMessage) and send.chat_id == 111 and ref == tg_ref(111, parse_tg_ref(ref)[1])
     assert send.text == "<b>🌟 ELAS-CEKT-22 🌟</b>\nHi Sam\n  ⏰ Pickup Time - <b>@12:30</b>"
     buttons = [b for row in send.reply_markup.inline_keyboard for b in row]
     assert [b.text for b in buttons] == ["Pickup Location", "Dropoff Location", "Contact Customer"]
     assert [b.callback_data for b in buttons] == ["rj1:84217:pk", "rj1:84217:dr", "rj1:84217:cc"]
+    await m.job_card(job_card_view(_details(), "assigned"))
+    shown = [b.callback_data for row in session.calls[-1].reply_markup.inline_keyboard for b in row]
+    assert shown[-1] == "rj1:84217:cx"
+
+
+async def test_tg_update_job_card_edits_in_place(tg):
+    m, session = tg
+    ref = tg_ref(111, 77)
+    out = await m.update_job_card(ref, _card("picked_up"))
+    edit = session.calls[-1]
+    assert out == ref and isinstance(edit, EditMessageText) and edit.message_id == 77 and edit.chat_id == 111
+    assert edit.text.startswith("<b>🌟 ELAS-CEKT-22 🌟</b>\n<b>📦 Picked up")
+    assert [b.callback_data for row in edit.reply_markup.inline_keyboard for b in row] == ["rj1:84217:dr", "rj1:84217:cc"]
+    await m.update_job_card(ref, _card("delivered"))
+    assert session.calls[-1].reply_markup is None
+
+
+async def test_tg_update_job_card_not_modified_is_success(tg):
+    m, session = tg
+    session.fail = lambda method: TelegramBadRequest(method, "Bad Request: message is not modified: same")
+    assert await m.update_job_card(tg_ref(111, 77), _card("picked_up"), resend=True) == tg_ref(111, 77)
+    assert not [c for c in session.calls if isinstance(c, SendMessage)]
+
+
+async def test_tg_update_job_card_gone_returns_none(tg):
+    m, session = tg
+    session.fail = lambda method: TelegramBadRequest(method, "Bad Request: message to edit not found")
+    assert await m.update_job_card(tg_ref(111, 77), _card("picked_up")) is None
+    assert not [c for c in session.calls if isinstance(c, SendMessage)]
+
+
+async def test_tg_update_job_card_gone_with_resend_sends_new(tg):
+    m, session = tg
+    session.fail = lambda method: (
+        TelegramBadRequest(method, "Bad Request: message to edit not found") if isinstance(method, EditMessageText) else None
+    )
+    out = await m.update_job_card(tg_ref(111, 77), _card("picked_up"), resend=True)
+    sends = [c for c in session.calls if isinstance(c, SendMessage)]
+    assert len(sends) == 1 and out == tg_ref(111, parse_tg_ref(out)[1]) and out != tg_ref(111, 77)
+
+
+async def test_tg_update_job_card_foreign_ref_returns_none(tg):
+    m, session = tg
+    for ref in (None, "wamid.X", tg_ref(999, 5)):
+        assert await m.update_job_card(ref, _card("picked_up")) is None
+    assert session.calls == []
+
+
+async def test_tg_update_job_card_retry_after_returns_none(tg):
+    m, session = tg
+    session.fail = lambda method: TelegramRetryAfter(method, "Flood", 5)
+    assert await m.update_job_card(tg_ref(111, 77), _card("picked_up"), resend=True) is None
+
+
+async def test_wa_update_job_card_sends_the_list_only_on_cancel_with_resend(wa):
+    from pywa.types import SectionList
+
+    m = WhatsAppRiderMessenger(wa, PHONE)
+    reasons = [type("R", (), {"code": c, "label": l})() for c, l in
+               (("vehicle", "Vehicle problem"), ("far", "Too far / wrong area"), ("restaurant_delay_long_code", "Restaurant delay"))]
+    cancelled = job_card_view(_details(dispatch_status="declined"), "cancelled", reasons=reasons)
+    # every other phase, and cancelled without resend, send nothing
+    for phase in ("assigned", "picked_up", "reason_given", "delivered"):
+        assert await m.update_job_card("wamid.X", _card(phase), resend=True) is None
+    assert await m.update_job_card("wamid.X", cancelled) is None
+    wa.send_message.assert_not_awaited()
+    assert await m.update_job_card("wamid.X", cancelled, resend=True) is None
+    wa.send_message.assert_awaited_once()
+    kw = wa.send_message.await_args.kwargs
+    assert kw["to"] == PHONE and kw["text"] == "Why did you cancel? (optional)"
+    sl = kw["buttons"]
+    assert isinstance(sl, SectionList) and sl.button_title == "Choose a reason"
+    rows = sl.sections[0].rows
+    assert [r.title for r in rows] == ["Vehicle problem", "Too far / wrong area", "Restaurant delay"]
+    payloads = [json.loads(r.callback_data) for r in rows]
+    assert payloads[0] == {**payloads[0], "action": "/riderCancelReason", "dispatch_id": 84217, "code": "vehicle"}
+    assert all(len(r.callback_data) <= 200 for r in rows)
+
+
+async def test_wa_reason_list_is_capped_at_ten_rows_and_24_char_titles(wa):
+    m = WhatsAppRiderMessenger(wa, PHONE)
+    reasons = [type("R", (), {"code": f"c{i}", "label": "L" * 40})() for i in range(12)]
+    view = job_card_view(_details(dispatch_status="declined"), "cancelled", reasons=reasons)
+    await m.update_job_card(None, view, resend=True)
+    rows = wa.send_message.await_args.kwargs["buttons"].sections[0].rows
+    assert len(rows) == 10 and all(len(r.title) <= 24 for r in rows)
+
+
+async def test_fake_records_job_card_calls():
+    fake = RecordingRiderMessenger()
+    view = _card("picked_up")
+    assert await fake.update_job_card("fake:9", view) == "fake:9"
+    assert fake.calls[-1] == ("update_job_card", {"ref": "fake:9", "view": view, "resend": False})
+    assert await fake.update_job_card("fake:9", view, resend=True) != "fake:9"
+    fake.card_editable = False
+    assert await fake.update_job_card("fake:9", view) is None
+    await fake.job_card(view)
+    assert fake.calls[-1] == ("job_card", {"view": view})
 
 
 @pytest.mark.parametrize("reason, text", [

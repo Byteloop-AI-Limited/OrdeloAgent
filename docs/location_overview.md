@@ -30,8 +30,8 @@ immediately. `_prompt_rider_via_agent()`:
    id via `WaLocation.record_prompt_sent()` — this id is the primary correlation
    key for the rider's reply (see below).
 3. If the LLM did not call the tool, one deterministic retry runs
-   (`agent_node` forces the tool call, mirroring the existing
-   `awaiting_cancel_reason` pattern). If that still fails, the request is marked
+   (`agent_node` forces the tool call, the same forced-tool pattern the
+   Cancel tap uses via `cancel_request`). If that still fails, the request is marked
    `failed` via `WaLocation.mark_prompt_failed()`, which clears
    `wa_location_prompt_time` so the cooldown does not block a later retry.
 

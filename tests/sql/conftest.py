@@ -94,6 +94,9 @@ MIGRATION_FILES = [
     "job_pause_sweep.sql",
     # Rider bot phases R2-R4: thread per dispatch (the thread table itself comes from minimal_schema.sql).
     "rider_threads.sql",
+    # Rider cancel: the race-safe cancel RPC and the reason RPCs (plans/telegram-rider-cancel-job-card-plan.md S1, S3).
+    "dispatch_cancel_before_pickup.sql",
+    "rider_cancel_reason.sql",
     # Rider bot phases R5-R6: shift rule, WhatsApp-only shift question, admin pauses, Telegram location source.
     "rider_shift.sql",
     "enquire_shift_availability.sql",

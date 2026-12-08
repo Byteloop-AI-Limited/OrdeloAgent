@@ -24,6 +24,7 @@ import pytest
 import respx
 
 from ordelo.agents import rider_agent
+from ordelo.rider_messaging.whatsapp import WhatsAppRiderMessenger
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
 from tests.fixtures.fake_wa import FakeAsyncWhatsApp, FakeMessage
 from utils_common.waba_utils import wa_senders
@@ -126,9 +127,22 @@ async def test_payment_and_reservation_templates_use_pywa_param_objects(fake_asy
 async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_context(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
     async def verdict(_):
         return rider_agent.job_exit.Verdict.ASK_CONFIRM
+    async def quiet(*a, **kw):
+        return None
+    closed = []
+    async def close(ctx):
+        closed.append(ctx.thread_id)
+    alerts = []
+    async def report(**kw):
+        alerts.append(kw)
     monkeypatch.setattr(rider_agent.job_exit, "verdict_for", verdict)
+    monkeypatch.setattr(rider_agent.job_exit, "report_cancel", report)
+    monkeypatch.setattr(rider_agent.rider_job_card, "redraw", quiet)
+    monkeypatch.setattr(rider_agent, "_close_own_thread", close)
     patch_supabase_client.register_rpc("dispatch_cancel_before_pickup", FakeSupabaseResponse(data="cancelled dispatch 10 for order ELAS-ABCD-1"))
-    runtime = _runtime(client=patch_supabase_client, wa=fake_async_wa)
+    messenger = WhatsAppRiderMessenger(fake_async_wa, "RIDER01")
+    runtime = SimpleNamespace(context=SimpleNamespace(client_ordelo=patch_supabase_client, wa_client=fake_async_wa,
+                                                      messenger=messenger, recipient="RIDER01", thread_id="ORDELO-dispatch-10"))
     assert not hasattr(runtime.context, "rider_name")
 
     result = await rider_agent.cancel_delivery_before_pickup(
@@ -137,8 +151,11 @@ async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_con
         runtime,
     )
 
-    assert "Ok Bas" in result.update["messages"][0].content
-    assert result.update["awaiting_cancel_reason"] is True
+    # D8: the text carries no rider name; the thread is closed at once; the alert still names the rider from state.
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Job cancelled, it has gone to other riders."
+    assert closed == ["ORDELO-dispatch-10"]
+    assert alerts[0]["rider_name"] == "Bas"
+    assert "awaiting_cancel_reason" not in result.update
 
 
 async def test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
@@ -164,8 +181,8 @@ async def test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic(
     assert calls == [{
         "recipient": "RIDER01",
         "dispatch_id": 10,
-        "system_msg": "call `tool request_cancel_confirmation` with the rider request",
         "human_msg": "I need to cancel order ELAS-ABCD-1 before pickup.",
+        "cancel_request": True,
     }]
 
 

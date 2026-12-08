@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The current tree contains rider messaging adapters and selective Telegram inbox claims described by Amendments 3 and 4. The [roster and recipient SQL](../../ordelo_datamodels/restaurant_admin/admin_roster.sql) and [admin linking wrapper](../../channels/telegram/admin_links.py) provide local evidence for Amendment 5. Treat rollout and any remaining proposed clauses according to their own evidence.
+The current tree contains rider messaging adapters and selective Telegram inbox claims described by Amendments 3 and 4, and the live rider job card of Amendment 6. The [roster and recipient SQL](../../ordelo_datamodels/restaurant_admin/admin_roster.sql) and [admin linking wrapper](../../channels/telegram/admin_links.py) provide local evidence for Amendment 5. Treat rollout and any remaining proposed clauses according to their own evidence.
 
 ## Status
 
@@ -539,7 +539,8 @@ across workers but cannot recover work lost after that acknowledgement.
 - Protected handlers opt in through `channels/telegram/inbox.py:process_once`:
   restaurant order-card and kitchen buttons, invite Yes, verified rider contact
   linking, rider town/vehicle choices, rider offer Accept/Decline, rider job-card
-  buttons, and rider text only after finding an active Telegram job thread.
+  buttons (including the job-card Cancel tap `rj1:<d>:cx`, the cancel Yes/No `rc1`
+  and the cancel-reason tap `rr1`), and rider text only after finding an active Telegram job thread.
   The rider text lookup and thread touch happen before the claim.
 - Read-only commands, invite No, invalid contacts, fallback, scratchpad and
   unmatched updates run without inbox RPCs. Redelivery may repeat their reply.
@@ -575,3 +576,7 @@ decisions D1-D13; terms in `CONTEXT.md`: Admin roster, Admin record, Admin link,
   problem can duplicate a message but never silence WhatsApp.
 - **Sequence (D12):** P1 roster and link (Telegram reads admin records or claimed invites), P2 WhatsApp honours channels,
   P3 cut-over removes the invite branches and functions. The `t_*` function names and signatures stay (D11).
+
+## Amendment 6 - 8 December 2026 (the rider job card is a live card)
+
+The offer is unchanged: once assigned it reads "✅ The job is yours" with no buttons (D49). The job card (the delivery instructions) is redrawn in place on Telegram at each phase (assigned, confirm, picked up, cancelled, reason given, delivered) by one port method, `update_job_card`. Text and buttons come from a pure view (`ordelo/rider_messaging/job_card.py`). Cancel lives on the job card; the Yes/No confirmation swaps the card's keyboard. WhatsApp cannot edit: only the reason list is sent there. The cancel reason is a fixed button (`ordelo_config.RIDER_CANCEL_REASONS`), written by the server-only RPC `rider_cancel_reason_set` without the agent. Decided 2026-12-08.

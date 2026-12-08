@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The current [rider thread wrapper](../../ordelo/agents/rider_threads.py) and [SQL](../../ordelo_datamodels/agent_threads/rider_threads.sql) implement Amendment 1. Threads belong to dispatch assignments. Active legacy threads remain discoverable, closed threads stay closed, and a replacement assignment can close an open cancellation-aftercare thread.
+The current [rider thread wrapper](../../ordelo/agents/rider_threads.py) and [SQL](../../ordelo_datamodels/agent_threads/rider_threads.sql) implement Amendment 1. Threads belong to dispatch assignments. Active legacy threads remain discoverable, closed threads stay closed, and Since 2026-12-08 a rider thread closes as soon as a pre-pickup cancel succeeds. There is no cancellation aftercare in the graph; the reason is a button handled outside the agent.
 
 ## Status
 
@@ -182,3 +182,9 @@ Decided with the owner on 22 October 2026 (D46, D47).
   `get_or_create_thread` for riders, so a late hook can no longer create a thread), and
   never reopens a closed one. Threads opened before R2 (`ORDELO-<uuid>`) are still found by
   `rider_thread_active` and are closed when the rider's next dispatch thread opens.
+
+## Amendment 2 - 8 December 2026 (a cancel closes the thread at once)
+
+A successful `dispatch_cancel_before_pickup` closes the thread at once. The reason is captured by `rider_cancel_reason_set`, so a reason tap needs no open thread and may arrive after the rider's next job started. A reason never given stays NULL (the "not given (next job started)" stamp only applies to threads `rider_thread_open` closes itself).
+
+Correction to Amendment 1 ("The scheduled stale close also closes a rider thread whose cancel reason is still missing"): not live. `job_close_thread()` has no pg_cron job and no Python caller, and `jobTerminateStaleActiveThreadsNew` cannot select `ORDELO-*` threads. After this amendment no rider thread waits for a reason.

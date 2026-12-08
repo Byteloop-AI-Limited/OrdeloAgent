@@ -77,11 +77,11 @@ class RiderOffer(CallbackData, prefix="ro1"):
 
 class RiderJobAction(CallbackData, prefix="rj1"):
     """A tap on a job-card button on the rider bot, e.g. 'rj1:84217:pk' (pickup pin), 'dr' (drop-off pin), 'cc' (customer
-    contact). The handler checks the tapping person is the dispatch's rider and the dispatch thread is open, then gives the
+    contact), 'cx' (Cancel job; the confirm step then happens inside the card). The handler checks the tapping person is the dispatch's rider and the dispatch thread is open, then gives the
     agent the same words a WhatsApp tap gives it (ordelo/rider_messaging/models.JOB_CARD_ACTIONS)."""
 
     d: int
-    a: Literal["pk", "dr", "cc"]
+    a: Literal["pk", "dr", "cc", "cx"]
 
 
 class RiderCancelConfirm(CallbackData, prefix="rc1"):
@@ -89,6 +89,15 @@ class RiderCancelConfirm(CallbackData, prefix="rc1"):
     d: int
     t: str
     a: Literal["y", "n"]
+
+
+class RiderCancelReason(CallbackData, prefix="rr1"):
+    """The reason picked under a cancelled job card, e.g. 'rr1:84217:vehicle' (D4). c is the reason CODE only (at most 16
+    chars, a-z0-9_; the RPC is the authority on which codes exist). Carries no authority: the handler finds the rider by the
+    tapping person's tuid and the RPC checks the dispatch belongs to them."""
+
+    d: int
+    c: str
 
 
 class RiderPause(CallbackData, prefix="rp1"):

@@ -97,7 +97,7 @@ Not fixed by that plan unless a phase says so.
   two HTTPS calls and database writes. Review duplicate-update logs and old `processing` / `failed`
   rows; verify that order, invite and signup RPCs tolerate repeated delivery; and prove a replacement
   dedupe key or equivalent guard prevents repeated rider agent turns (text and job-card taps) and
-  duplicate offer-decline cancellation. Done when the evidence and a keep-or-remove decision are
+  duplicate offer-decline cancellation and duplicate cancel / reason taps (the reason RPC is idempotent). Done when the evidence and a keep-or-remove decision are
   recorded, with duplicate-delivery tests for every path before removing the RPCs or table.
 
 - Rider offer alerts: correct the `job_create_dispatch.sql` header, which implies open offers block later batches.
@@ -105,8 +105,9 @@ Not fixed by that plan unless a phase says so.
 - `respond_to_offer()` writes `status_update_dtts` with the app server’s naive local clock; consider using database `now()`.
 
 
-- WhatsApp and Telegram job cards have no Cancel button; riders request cancellation by typing or by declining an existing offer.
-- Protect `dispatch_cancel_before_pickup` against a concurrent pickup with a database-level atomic transition; the existing status check and update are separate.
+- Protect `dispatch_cancel_before_pickup` against a concurrent pickup with a database-level atomic transition. Fixed in `ordelo_datamodels/dispatch/dispatch_cancel_before_pickup.sql` (status check inside the UPDATE); applied live 2026-12-08 (drift_check clean for it). Delete this entry once it is applied live and the pickup guard is deployed.
+- `job_close_thread()` is still unscheduled (no pg_cron job, no Python caller); no rider thread needs it after the cancel change, which closes the thread at the cancel itself (ADR 0012 Amendment 2).
+- R12: `dispatch_cancel_before_pickup(p_dispatch_id)` is still executable by PUBLIC (any anon or authenticated caller can cancel any assigned job). It is not revoked in the cancel-card change because a TS caller documents it: `restaurant-frontend/.codex/skills/ordelo-db-ops-ts/SKILL.md:82` (`supabase.rpc("dispatch_cancel_before_pickup", ...)`). Owner decision: confirm no frontend or other caller uses it, then `REVOKE ALL ... FROM PUBLIC, anon, authenticated; GRANT EXECUTE ... TO service_role;` and update that skill doc and the SQL SECURITY header.
 
 ## Telegram portal links and restaurant dashboard (added 19 Nov 2026)
 

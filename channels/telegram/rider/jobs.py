@@ -4,6 +4,10 @@
                             -> the offer is edited in place to its outcome, buttons removed (D49)
     rj1:<dispatch_id>:pk|dr|cc  job-card buttons -> the rider agent on that dispatch's thread, with the same words a
                             WhatsApp tap gives it (ordelo.rider_messaging.JOB_CARD_ACTIONS)
+    rj1:<dispatch_id>:cx    Cancel job -> the agent with cancel_request=True: the confirm step swaps the card's keyboard
+    rc1:<dispatch_id>:<token>:y|n  the in-card (or fallback message) confirm answer -> the agent (cancel_tap)
+    rr1:<dispatch_id>:<code>  a cancel reason under the cancelled card -> ordelo.cancel_reasons.record (no agent, no
+                            thread: the thread is closed at cancel, D5)
     /job                    the rider's current job (order, pickup, drop-off) or "no active job"
     text                    linked rider + open thread on Telegram -> the rider agent (run in the background, so a slow
                             LLM turn never hits the 25 s webhook limit); open thread on WhatsApp -> "please reply there"
@@ -24,15 +28,15 @@ from aiogram.types import CallbackQuery, Message, Update
 from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
-from ordelo import dispatch_actions
+from ordelo import cancel_reasons, dispatch_actions, rider_job_card
 from ordelo.agents import rider_threads
 from ordelo.rider_messaging import JOB_CARD_ACTIONS, dispatch_channel, tg_ref
 from ordelo.rider_messaging.formatting import wa_to_html
-from ordelo.rider_messaging.models import wrong_channel_text
+from ordelo.rider_messaging.models import CANCEL_REQUEST_TEXT, REASON_THANKS, wrong_channel_text
 from ordelo.rider_messaging.telegram import TelegramRiderMessenger
 
 from .. import rider_links
-from ..callbacks import RiderCancelConfirm, RiderJobAction, RiderOffer
+from ..callbacks import RiderCancelConfirm, RiderCancelReason, RiderJobAction, RiderOffer
 from ..inbox import process_once
 from ..replies import answer_quietly
 
@@ -144,12 +148,23 @@ async def _job_actor(query, dispatch_id, tgram_settings):
         await answer_quietly(query, NOT_LINKED, show_alert=True)
         return
     if thread is None or thread.rider_id != rider_id:
+        if thread is None:
+            await _strip_quietly(query)
         await answer_quietly(query, NOT_YOURS if thread is not None else EXPIRED, show_alert=True)
         return
     if not thread.is_active or thread.dispatch_status == "completed":
+        await _strip_quietly(query)
         await answer_quietly(query, EXPIRED)
         return
     return rider_id, thread
+
+
+async def _strip_quietly(query) -> None:
+    """A stale card must not keep live buttons: remove them, and never fail the tap because of it."""
+    try:
+        await query.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        logger.exception("telegram[rider]: could not strip the buttons of a stale card")
 
 
 async def _handle_job_action(query: CallbackQuery, callback_data: RiderJobAction, tgram_settings: TgramBotSettings):
@@ -160,6 +175,13 @@ async def _handle_job_action(query: CallbackQuery, callback_data: RiderJobAction
     await answer_quietly(query)
     from ordelo.agents.agent_runner import run_rider_agent_w_custom_msg
 
+    if callback_data.a == "cx":  # forced into the agent without the LLM (D3); the confirm happens inside the card
+        spawn(
+            run_rider_agent_w_custom_msg(recipient=rider_id, human_msg=CANCEL_REQUEST_TEXT,
+                                         thread_id=thread.thread_id, cancel_request=True),
+            f"cancel request for dispatch {callback_data.d}",
+        )
+        return
     spawn(
         run_rider_agent_w_custom_msg(recipient=rider_id, human_msg=JOB_CARD_ACTIONS[callback_data.a][1],
                                      thread_id=thread.thread_id),
@@ -188,6 +210,48 @@ async def _handle_cancel_confirm(query, callback_data, tgram_settings):
     spawn(run_rider_agent_w_custom_msg(recipient=rider_id, thread_id=thread.thread_id,
         human_msg=cancel_tap_text(callback_data.t, "yes" if callback_data.a == "y" else "no"), cancel_tap=True),
         f"cancel confirmation for dispatch {callback_data.d}")
+
+
+# ---- cancel reason (rr1) -------------------------------------------------------------------------------------------
+ALREADY_NOTED = "Already noted."
+CHOOSE_AGAIN = "Please choose again."
+
+
+async def on_cancel_reason(
+    query: CallbackQuery, callback_data: RiderCancelReason, tgram_settings: TgramBotSettings, event_update: Update
+):
+    await process_once(
+        tgram_settings.bot_key, event_update, query.from_user.id,
+        lambda: _handle_cancel_reason(query, callback_data, tgram_settings),
+    )
+
+
+async def _handle_cancel_reason(query: CallbackQuery, callback_data: RiderCancelReason, tgram_settings: TgramBotSettings):
+    """No _job_actor here: the thread is closed by design (D5). The RPC checks the dispatch is this rider's and cancelled."""
+    try:
+        rider_id = await _rider_id(query.from_user.id)
+        if rider_id is None:
+            await answer_quietly(query, NOT_LINKED, show_alert=True)
+            return
+        out = await cancel_reasons.record(callback_data.d, rider_id, callback_data.c)
+    except Exception:
+        logger.exception(f"telegram[{tgram_settings.bot_key}]: cancel reason tap failed for dispatch {callback_data.d}")
+        await answer_quietly(query, TROUBLE, show_alert=True)
+        return
+    logger.info(f"telegram[rider]: cancel reason {callback_data.c} for {callback_data.d} by {rider_id}: {out.result}")
+    if out.result == cancel_reasons.NOT_YOURS:
+        await answer_quietly(query, NOT_YOURS, show_alert=True)
+        return
+    if out.result in (cancel_reasons.NOT_CANCELLED, cancel_reasons.NOT_FOUND):
+        await answer_quietly(query, EXPIRED)
+        return
+    toast = {cancel_reasons.RECORDED: REASON_THANKS, cancel_reasons.ALREADY_SET: ALREADY_NOTED}.get(out.result, CHOOSE_AGAIN)
+    await answer_quietly(query, toast)
+    if isinstance(query.message, Message):
+        chat_id = query.message.chat.id
+        await rider_job_card.redraw(
+            TelegramRiderMessenger(query.bot, chat_id), tg_ref(chat_id, query.message.message_id), callback_data.d
+        )
 
 
 # ---- /job ----------------------------------------------------------------------------------------------------------
@@ -278,6 +342,7 @@ def build_jobs_router() -> Router:
     router.callback_query.register(on_offer_tap, RiderOffer.filter())
     router.callback_query.register(on_job_action, RiderJobAction.filter())
     router.callback_query.register(on_cancel_confirm, RiderCancelConfirm.filter())
+    router.callback_query.register(on_cancel_reason, RiderCancelReason.filter())
     router.message.register(cmd_job, Command("job"))
     router.message.register(on_text, F.text & ~F.text.startswith("/"))
     return router

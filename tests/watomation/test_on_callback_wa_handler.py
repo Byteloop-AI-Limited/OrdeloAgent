@@ -691,3 +691,47 @@ async def test_rider_cancel_confirmation_checks_actor_and_active_thread(monkeypa
     await handler.rider_cancel_confirm(fake_async_wa, FakeMessage(sender="RIDER01", data=payload))
     assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired."
     assert run.await_count == 1
+
+
+async def test_rider_cancel_reason_sender_is_the_actor_and_every_outcome(monkeypatch, fake_async_wa):
+    from tests.ordelo.fake_cancel_reasons import FakeCancelReasonDb
+
+    async def no_alert(text):
+        return None
+
+    db = FakeCancelReasonDb().install(monkeypatch)
+    monkeypatch.setattr("ordelo.cancel_reasons.alert_ops", no_alert)
+    db.add(dispatch_id=7, rider_id="RIDER01", status="declined")
+    payload = lambda code, did=7: json.dumps({"action": "/riderCancelReason", "dispatch_id": did, "code": code})  # noqa: E731
+
+    # another sender cannot write to the rider's dispatch, whatever the payload says
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="OTHER", data=payload("vehicle")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired." and db.reason_of(7) is None
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("nope")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Thanks." and db.reason_of(7) is None
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("vehicle")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Thanks, noted." and db.reason_of(7) == "Vehicle problem"
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Thanks, noted." and db.reason_of(7) == "Vehicle problem"
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far", did=99)))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired."
+
+    db.add(dispatch_id=8, rider_id="RIDER01", status="assigned")
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far", did=8)))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired." and db.reason_of(8) is None
+
+    db.fail_record = True
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far", did=7)))
+    assert "went wrong" in fake_async_wa.sent[-1].kwargs["text"]
+
+
+def test_cancel_reason_selection_handler_is_registered():
+    # Read the source rather than importing the app: the import needs WhatsApp Flow keys from the environment.
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[2] / "watomation" / "fapp_ordelo_agent.py").read_text()
+    assert "CallbackSelectionHandler(callback=rider_cancel_reason, filters=IS_CANCEL_REASON)" in src

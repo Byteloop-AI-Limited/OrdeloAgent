@@ -106,11 +106,49 @@ SELECT dispatch_id, rider_id, status, channel, channel_msg_ref IS NOT NULL AS ha
 -- (ordelo_config STRK_DELIVERY_TIMEOUT_TIME). Expect the Telegram offer to read "⌛ Offer expired", buttons gone.
 SELECT order_number, status FROM public.delivery_summary WHERE order_number LIKE 'STRK-TEST-%' ORDER BY order_number DESC LIMIT 1;  -- timedout
 
--- ===== STAGE 8: decline your own assigned job before pickup (optional) =====
--- On Telegram the accepted offer has no buttons left, so a rider cancels by asking the agent. Accept a fresh offer
--- (STAGE 2), then send "I need to cancel this job" in Telegram -> the agent asks for a reason and cancels before pickup.
+-- ===== STAGE 8: cancel your assigned job from the JOB CARD, then give a reason (scenarios A and B) =====
+-- Accept a fresh offer (STAGE 2). The job card shows Pickup / Dropoff / Contact / "🚫 Cancel job".
+--   A: tap Cancel -> the keyboard becomes Yes / No ("Cancel this job? It will go to other riders."). Tap No -> buttons are back,
+--      the dispatch is still 'assigned', no new message, the thread stays open.
+--   B: tap Cancel, then Yes -> the message "Job cancelled, it has gone to other riders."; the card reads "🚫 You cancelled this job"
+--      with 5 reason buttons; tap one -> toast "Thanks, noted." and the card reads "🚫 You cancelled · <label>" with no buttons.
+-- Read only: run it after each tap. The reason is NULL until you tap one (NULL means "not given").
+SELECT dispatch_id, status, reason_for_decline, status_update_dtts FROM public.delivery_dispatch
+ WHERE order_number LIKE 'STRK-TEST-%' AND rider_id = '447448440754' ORDER BY dispatch_id DESC LIMIT 1;
+-- after A: assigned | NULL        after Yes: declined | NULL        after a reason: declined | <the label you tapped>
+SELECT s.order_number, s.status, s.redispatch_dtts FROM public.delivery_summary s
+ WHERE s.order_number LIKE 'STRK-TEST-%' ORDER BY s.order_number DESC LIMIT 1;
+-- after Yes: unassigned | a NEW redispatch_dtts (the order is back with other overwatch riders at once)
+SELECT t.thread_id, t.is_active AS thread_open FROM public.thread t
+ WHERE t.thread_id = (SELECT thread_id FROM public.delivery_dispatch
+                       WHERE order_number LIKE 'STRK-TEST-%' AND rider_id = '447448440754' ORDER BY dispatch_id DESC LIMIT 1);
+-- after A: true        after Yes: false at once (the thread closes at the cancel; there is no awaiting-reason step)
+
+-- ===== STAGE 8b: typed cancel, and typing while the confirm shows (scenarios C and D) =====
+-- C: on a fresh job send "I need to cancel this job" -> the SAME in-card Yes / No (no separate message); Yes as in STAGE 8.
+-- D: with Yes / No showing, send the restaurant code (STAGE 4 shows it) -> the card goes back to the normal keyboard, the code is
+--    verified and the card reads "📦 Picked up HH:MM". Typed text drops the pending confirm and goes to the agent as usual.
+SELECT d.dispatch_id, d.status, d.reason_for_decline, t.is_active AS thread_open
+  FROM public.delivery_dispatch d LEFT JOIN public.thread t ON t.thread_id = d.thread_id
+ WHERE d.order_number LIKE 'STRK-TEST-%' AND d.rider_id = '447448440754' ORDER BY d.dispatch_id DESC LIMIT 1;
+-- C after Yes: declined | NULL | false        D: pickedup | NULL | true
+SELECT order_number, rest_confirmation_code FROM public.delivery_summary
+ WHERE order_number LIKE 'STRK-TEST-%' ORDER BY order_number DESC LIMIT 1;
+
+-- ===== STAGE 8c: cancel AFTER pickup is refused (scenario E) =====
+-- Pick the order up (STAGE 4, restaurant code only). Then send "cancel": a refusal text and one overwatch alert; the card has no
+-- Cancel button. A stale Cancel tap on an earlier card answers "expired" and its buttons are stripped.
 SELECT dispatch_id, status, reason_for_decline FROM public.delivery_dispatch
- WHERE order_number LIKE 'STRK-TEST-%' AND rider_id = '447448440754' ORDER BY dispatch_id DESC LIMIT 1;  -- declined | <your reason>
+ WHERE order_number LIKE 'STRK-TEST-%' AND rider_id = '447448440754' ORDER BY dispatch_id DESC LIMIT 1;  -- pickedup | NULL (it stays pickedup)
+
+-- ===== STAGE 8d: the reason is given late, after a new job started (scenario G) =====
+-- Cancel a job and give NO reason. Accept a NEW fake order (test_restaurant_notices.sql STAGE 0 deletes the old fake dispatch, so
+-- do NOT run it; release the new order with another fake order or a TEST3100 order instead). Then tap a reason on the OLD card.
+-- The old dispatch stays NULL until the tap, then holds the label; the new job's thread is unaffected.
+SELECT d.dispatch_id, d.order_number, d.status, d.reason_for_decline, t.is_active AS thread_open
+  FROM public.delivery_dispatch d LEFT JOIN public.thread t ON t.thread_id = d.thread_id
+ WHERE d.order_number LIKE 'STRK-TEST-%' AND d.rider_id = '447448440754' ORDER BY d.dispatch_id DESC LIMIT 2;
+-- newest: assigned | NULL | true      the old one: declined | NULL, then <label> after the tap | false
 
 -- ===== STAGE 9: back to WhatsApp, if you want (manual; your Telegram link is kept) =====
 -- UPDATE public.rider_master SET channel = 'whatsapp' WHERE rider_id = '447448440754' RETURNING rider_id, channel, tcid;

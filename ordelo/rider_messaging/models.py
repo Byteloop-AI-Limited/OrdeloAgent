@@ -28,6 +28,12 @@ JOB_CARD_ACTIONS: dict[str, tuple[str, str]] = {
     "cc": ("Contact Customer", "I cannot reach customer, please send me customer contact."),
 }
 
+JOB_CARD_CANCEL_TITLE = "🚫 Cancel job"
+CANCEL_CONFIRM_LINE = "Cancel this job? It will go to other riders."
+CANCEL_REQUEST_TEXT = "I want to cancel this job."
+CANCELLED_TEXT = "Job cancelled, it has gone to other riders."
+REASON_THANKS = "Thanks, noted."
+
 CANCEL_YES_TITLE = "Yes, cancel job"
 CANCEL_NO_TITLE = "No, keep it"
 CANCEL_CONFIRM_TEXT = "Do you want to cancel this job? It will be offered to other riders and you won't be offered it again."

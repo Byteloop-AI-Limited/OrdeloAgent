@@ -51,7 +51,7 @@ This is the function's main trap. `rider_agent.AgentState` (`ordelo/agents/rider
 
 | Readable inline (SQL-visible) | Blob-backed (`get_latest_state` returns `NULL`) |
 |---|---|
-| `rider_name`, `dispatch_id`, `order_number`, `reply_to_msg_id`, `delivery_start_dtts`, `is_restaurant_confirmation_code_verified`, `is_customer_confirmation_code_verified`, `awaiting_cancel_reason`, `latest_wa_msg_id`, `pickup_time`, `wa_location_request_id`, `force_wa_location_prompt` | `messages` |
+| `rider_name`, `dispatch_id`, `order_number`, `reply_to_msg_id`, `delivery_start_dtts`, `is_restaurant_confirmation_code_verified`, `is_customer_confirmation_code_verified`, `card_note`, `latest_wa_msg_id`, `pickup_time`, `wa_location_request_id`, `force_wa_location_prompt` | `messages` |
 
 Rule of thumb: primitives (`str` / `int` / `bool` / `None`) are inlined into `checkpoint -> 'channel_values'` and are SQL-readable. Anything structured (LangChain message objects, dicts, Pydantic models) is msgpack-serialised into `public.checkpoint_blobs`, which SQL cannot decode — `get_latest_state` reports those as metadata only (`channel`, `type`, `size_bytes`) under `blob_channels` in the full envelope, and as bare `NULL` for a single-key lookup.
 

@@ -267,14 +267,17 @@ A delivery with an active assignment, including the leg before the rider picks u
 **Pre-pickup cancellation**:
 Ending an assignment before the rider collects the food. The order can return to dispatch.
 
+**Cancel reason**:
+One fixed code chosen by button after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
+
 **Offer reminder**:
 A repeat prompt to a rider who has yet to answer an offer.
 
 **Job card**:
-The assigned rider's message with pickup details and job actions.
+The assigned rider's message with pickup details and job actions, including Cancel before pickup; redrawn in place on Telegram.
 
 **Rider thread**:
-The rider agent's conversation for an assignment, including any remaining cancellation discussion.
+The rider agent's conversation for an assignment; it closes when the job completes or is cancelled.
 _Avoid_: rider account, checkout session
 
 **Shift**:

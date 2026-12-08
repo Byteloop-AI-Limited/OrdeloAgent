@@ -17,13 +17,15 @@
 --                                                            (restaurant-agents), per restaurant, every minute
 --                   get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)
 --                 job_close_thread(): active threads whose last_access_dtts is older than ordelo_config THREAD_INACTIVE_TIME_INTERVAL
---                 minutes (default 5) -> POST /delivery-hooks/close-threads. Called from Python (delivery_hooks.py), not by pg_cron.
+--                 minutes (default 5) -> POST /delivery-hooks/close-threads. No pg_cron job and no Python caller (checked live 2026-12-08);
+--                 delivery_hooks.close_threads is the route it would POST to.
 --               Rider dispatch threads (ORDELO-dispatch-<id>, since R2 of docs/adr/0012-rider-threads-follow-dispatch-assignments.md) are in the same payload;
---                 close_threads() closes exactly that thread (rider_thread_close, agent_threads/rider_threads.sql) whether or not a
---                 cancel reason was given, and says goodbye on the job's channel (WhatsApp or Telegram). Other threads close as before.
+--                 if scheduled, close_threads() would close exactly that thread (rider_thread_close, agent_threads/rider_threads.sql) and say
+--                 goodbye on the job's channel (WhatsApp or Telegram). Other threads close as before. Since 2026-12-08 no rider thread
+--                 waits for a cancel reason: a cancel closes its thread at once (dispatch/rider_cancel_reason.sql).
 -- LIFECYCLE     none
 -- CALLED BY     job_close_thread:
---                 python    watomation/routers/delivery_hooks.py: close_threads()
+--                 none      (watomation/routers/delivery_hooks.py: close_threads() is the route it would POST to)
 -- PYTHON MODEL  none
 -- SECURITY      job_close_thread(): executable by PUBLIC (default)
 -- TESTS         none

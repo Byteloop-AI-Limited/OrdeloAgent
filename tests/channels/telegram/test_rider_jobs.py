@@ -1,6 +1,7 @@
 """The rider bot's job handlers (phase R4), driven through a real Dispatcher offline.
 
-channels/telegram/rider/jobs.py: offer taps (ro1), job-card taps (rj1), /job and a rider's text.
+channels/telegram/rider/jobs.py: offer taps (ro1), job-card taps (rj1 incl. cx Cancel), cancel confirms (rc1), cancel
+reasons (rr1), /job and a rider's text.
 The domain calls are faked at their seams: dispatch_channel (the offer row), dispatch_actions.respond_to_offer (the shared
 offer rules, tested in tests/ordelo/test_dispatch_actions.py), rider_threads (the thread SQL, tested in
 tests/sql/test_rider_threads_sql.py) and the agent runner (only the spawned coroutine is captured).
@@ -15,13 +16,16 @@ from aiogram.methods import EditMessageText, SendChatAction, SendMessage
 from aiogram.types import Update
 
 from channels.telegram.bots import build_rider_dispatcher
-from channels.telegram.callbacks import RiderJobAction, RiderOffer, fits_callback_limit
-from channels.telegram.keyboards import rider_job_card_kb, rider_offer_kb
+from channels.telegram.callbacks import RiderCancelReason, RiderJobAction, RiderOffer, fits_callback_limit
+from channels.telegram.keyboards import rider_job_card_markup, rider_offer_kb
 from channels.telegram.rider import jobs
 from config.tgram_setting import TgramBotSettings
 from ordelo import dispatch_actions
 from ordelo.agents.rider_threads import RiderThread
 from ordelo.rider_messaging import DispatchChannel, JOB_CARD_ACTIONS
+from ordelo.rider_messaging.job_card import JobCardDetails, job_card_view
+
+from tests.ordelo.fake_cancel_reasons import FakeCancelReasonDb
 
 from .conftest import callback_update, message_update
 
@@ -119,13 +123,64 @@ def spawned(monkeypatch):
 
 
 # ---- callbacks fit -------------------------------------------------------------------------------------------------
+def _card_details(**kw):
+    base = dict(dispatch_id=1, order_number="ELAS-ABCD-1", dispatch_status="assigned", status_at=None,
+                pickup_time="2026-05-09T12:30:00+00:00", rest_name="Elai", rest_address="1 Test Street", rider_payout=5.5,
+                distance=2.3, rider_name="Bas")
+    return JobCardDetails(**{**base, **kw})
+
+
+def _data(markup):
+    return [b.callback_data for row in markup.inline_keyboard for b in row]
+
+
 def test_offer_and_job_card_callbacks_fit_64_bytes():
+    from types import SimpleNamespace
+
     big = 2_147_483_647
+    view = job_card_view(_card_details(dispatch_id=big), "assigned", show_cancel=True)
     datas = [b.callback_data for row in rider_offer_kb(big).inline_keyboard for b in row]
-    datas += [b.callback_data for row in rider_job_card_kb(big).inline_keyboard for b in row]
-    assert len(datas) == 5 and all(1 <= len(d.encode()) <= 64 for d in datas)
-    assert fits_callback_limit(RiderJobAction(d=big, a="cc")) and fits_callback_limit(RiderOffer(d=big, a="d"))
-    assert [b.text for row in rider_job_card_kb(1).inline_keyboard for b in row] == [v[0] for v in JOB_CARD_ACTIONS.values()]
+    datas += _data(rider_job_card_markup(view))
+    datas += _data(rider_job_card_markup(job_card_view(_card_details(dispatch_id=big), "confirm", token="a1b2c3d4")))
+    reasons = [SimpleNamespace(code="a" * 16, label="Long code")]
+    datas += _data(rider_job_card_markup(job_card_view(_card_details(dispatch_id=big, dispatch_status="declined"), reasons=reasons)))
+    assert len(datas) == 5 + 1 + 2 + 1 and all(1 <= len(d.encode()) <= 64 for d in datas)
+    assert fits_callback_limit(RiderJobAction(d=big, a="cx")) and fits_callback_limit(RiderOffer(d=big, a="d"))
+    assert fits_callback_limit(RiderCancelReason(d=big, c="a" * 16))
+    assert RiderCancelReason.unpack(f"rr1:{big}:{'a' * 16}").c == "a" * 16
+    plain = job_card_view(_card_details(), "assigned", show_cancel=False)
+    assert [b.text for row in rider_job_card_markup(plain).inline_keyboard for b in row] == [v[0] for v in JOB_CARD_ACTIONS.values()]
+
+
+def test_job_card_markup_per_phase():
+    from types import SimpleNamespace
+
+    reasons = [SimpleNamespace(code="vehicle", label="Vehicle problem"), SimpleNamespace(code="far", label="Too far")]
+    assigned = rider_job_card_markup(job_card_view(_card_details(), "assigned", show_cancel=False))
+    assert [[b.callback_data for b in row] for row in assigned.inline_keyboard] == [["rj1:1:pk", "rj1:1:dr"], ["rj1:1:cc"]]
+    default = rider_job_card_markup(job_card_view(_card_details(), "assigned"))  # Cancel is on by default since S5
+    assert _data(default)[-1] == "rj1:1:cx"
+    with_cancel = rider_job_card_markup(job_card_view(_card_details(), "assigned", show_cancel=True))
+    assert [b.text for b in with_cancel.inline_keyboard[-1]] == ["🚫 Cancel job"]
+    assert with_cancel.inline_keyboard[-1][0].callback_data == "rj1:1:cx"
+    confirm = rider_job_card_markup(job_card_view(_card_details(), "confirm", token="12345678"))
+    yes, no = confirm.inline_keyboard[0]
+    assert (yes.callback_data, no.callback_data) == ("rc1:1:12345678:y", "rc1:1:12345678:n")
+    assert (yes.style, no.style) == ("danger", "success")
+    assert _data(rider_job_card_markup(job_card_view(_card_details(dispatch_status="pickedup")))) == ["rj1:1:dr", "rj1:1:cc"]
+    cancelled = rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined"), reasons=reasons))
+    assert [[b.callback_data for b in row] for row in cancelled.inline_keyboard] == [["rr1:1:vehicle"], ["rr1:1:far"]]
+    assert [b.text for row in cancelled.inline_keyboard for b in row] == ["Vehicle problem", "Too far"]
+    assert rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined", reason_for_decline="Too far"))) is None
+    assert rider_job_card_markup(job_card_view(_card_details(dispatch_status="completed"))) is None
+
+
+def test_job_card_markup_leaves_out_a_button_that_cannot_travel():
+    from types import SimpleNamespace
+
+    bad = [SimpleNamespace(code="x:y", label="Bad"), SimpleNamespace(code="ok", label="Fine")]
+    markup = rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined"), reasons=bad))
+    assert _data(markup) == ["rr1:1:ok"]
 
 
 # ---- offer taps ----------------------------------------------------------------------------------------------------
@@ -336,3 +391,134 @@ async def test_cancel_button_for_other_rider_is_rejected(recording_bot, rider_db
     await feed(bot, callback_update(RiderCancelConfirm(d=7, t="12345678", a="y").pack()))
     assert await spawned() == []
     assert session.answers == [(jobs.NOT_YOURS, True)]
+
+
+# ---- cancel (cx), stale cards, reasons (rr1) -----------------------------------------------------------------------
+async def test_cancel_job_tap_forces_a_cancel_request(recording_bot, linked, threads, spawned):
+    bot, session = recording_bot
+    await feed(bot, callback_update(RiderJobAction(d=7, a="cx").pack()))
+    runs = await spawned()
+    assert runs == [("run_rider_agent_w_custom_msg", (PHONE,), {
+        "thread_id": "ORDELO-dispatch-7", "human_msg": "I want to cancel this job.", "cancel_request": True})]
+    assert session.answers == [(None, False)]
+
+
+async def test_cancel_job_redelivery_queues_one_turn(recording_bot, linked, threads, spawned, inbox_db):
+    bot, _ = recording_bot
+    payload = callback_update(RiderJobAction(d=7, a="cx").pack(), update_id=402)
+    await feed(bot, payload)
+    await feed(bot, payload)
+    assert len(await spawned()) == 1
+    assert inbox_db.status_of(402, "rider") == "done"
+
+
+async def test_cancel_job_tap_on_another_riders_job_is_refused(recording_bot, rider_db, threads, spawned):
+    from aiogram.methods import EditMessageReplyMarkup
+    bot, session = recording_bot
+    rider_db.add("447700900999", tuid=111, tcid=111)
+    await feed(bot, callback_update(RiderJobAction(d=7, a="cx").pack()))
+    assert await spawned() == []
+    assert session.answers == [(jobs.NOT_YOURS, True)]
+    assert not any(isinstance(c, EditMessageReplyMarkup) for c in session.calls)  # NOT_YOURS never edits
+
+
+async def test_cancel_job_tap_on_a_closed_job_strips_buttons_and_says_expired(recording_bot, linked, threads, spawned):
+    from aiogram.methods import EditMessageReplyMarkup
+    bot, session = recording_bot
+    threads.by_dispatch[7] = RiderThread("ORDELO-dispatch-7", PHONE, dispatch_id=7, order_number=ORDER,
+                                         dispatch_status="declined", channel="telegram", tcid=111, is_active=False)
+    await feed(bot, callback_update(RiderJobAction(d=7, a="cx").pack()))
+    assert await spawned() == []
+    assert session.answers == [(jobs.EXPIRED, False)]
+    assert any(isinstance(c, EditMessageReplyMarkup) for c in session.calls)
+
+
+@pytest.fixture
+def card(monkeypatch):
+    """rider_job_card.redraw recorder for the reason tap."""
+    calls = []
+
+    async def fake_redraw(messenger, ref, dispatch_id, **kw):
+        calls.append((ref, dispatch_id, kw))
+
+    monkeypatch.setattr(jobs.rider_job_card, "redraw", fake_redraw)
+    return calls
+
+
+@pytest.fixture
+def reasons_db(monkeypatch):
+    alerts = []
+
+    async def alert(text):
+        alerts.append(text)
+
+    monkeypatch.setattr("ordelo.cancel_reasons.alert_ops", alert)
+    db = FakeCancelReasonDb().install(monkeypatch)
+    db.alerts = alerts
+    return db
+
+
+async def test_reason_tap_records_once_and_redraws(recording_bot, linked, reasons_db, card):
+    bot, session = recording_bot
+    reasons_db.add(7, rider_id=PHONE)
+    await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack(), update_id=501))
+    assert reasons_db.reason_of(7) == "Vehicle problem"
+    assert session.answers == [("Thanks, noted.", False)]
+    assert len(card) == 1 and card[0][1] == 7 and card[0][0].startswith("tg:")
+    assert len(reasons_db.alerts) == 1  # D7d follow-up on RECORDED
+    await feed(bot, callback_update(RiderCancelReason(d=7, c="far").pack(), update_id=502))  # a second tap: first reason wins
+    assert reasons_db.reason_of(7) == "Vehicle problem"
+    assert session.answers[-1] == ("Already noted.", False)
+    assert len(card) == 2 and len(reasons_db.alerts) == 1
+
+
+async def test_reason_tap_by_another_rider_is_refused(recording_bot, rider_db, reasons_db, card):
+    bot, session = recording_bot
+    rider_db.add("447700900999", tuid=111, tcid=111)
+    reasons_db.add(7, rider_id=PHONE)
+    await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
+    assert session.answers == [(jobs.NOT_YOURS, True)]
+    assert reasons_db.reason_of(7) is None and card == []
+
+
+async def test_reason_tap_unlinked(recording_bot, rider_db, reasons_db, card):
+    bot, session = recording_bot
+    reasons_db.add(7, rider_id=PHONE)
+    await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
+    assert session.answers == [(jobs.NOT_LINKED, True)]
+    assert reasons_db.rpc_names == [] and card == []
+
+
+async def test_reason_tap_redelivery_runs_once(recording_bot, linked, reasons_db, card, inbox_db):
+    bot, _ = recording_bot
+    reasons_db.add(7, rider_id=PHONE)
+    payload = callback_update(RiderCancelReason(d=7, c="vehicle").pack(), update_id=503)
+    await feed(bot, payload)
+    await feed(bot, payload)
+    assert reasons_db.rpc_names.count("rider_cancel_reason_set") == 1
+    assert inbox_db.status_of(503, "rider") == "done"
+
+
+@pytest.mark.parametrize("setup, code, toast, alert, redrawn", [
+    ({}, "vehicle", "Thanks, noted.", False, True),
+    ({"reason": "Too far"}, "vehicle", "Already noted.", False, True),
+    ({"rider_id": "447700900999"}, "vehicle", jobs.NOT_YOURS, True, False),
+    ({"status": "assigned"}, "vehicle", jobs.EXPIRED, False, False),
+    ({}, "nope", "Please choose again.", False, True),
+    (None, "vehicle", jobs.EXPIRED, False, False),  # not found
+])
+async def test_reason_tap_maps_every_outcome(recording_bot, linked, reasons_db, card, setup, code, toast, alert, redrawn):
+    bot, session = recording_bot
+    if setup is not None:
+        reasons_db.add(7, **{"rider_id": PHONE, **setup})
+    await feed(bot, callback_update(RiderCancelReason(d=7, c=code).pack()))
+    assert session.answers == [(toast, alert)]
+    assert bool(card) is redrawn
+
+
+async def test_reason_tap_rpc_failure_is_trouble(recording_bot, linked, reasons_db, card):
+    bot, session = recording_bot
+    reasons_db.add(7, rider_id=PHONE)
+    reasons_db.fail_record = True
+    await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
+    assert session.answers == [(jobs.TROUBLE, True)] and card == []

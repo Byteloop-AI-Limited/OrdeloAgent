@@ -46,6 +46,8 @@
 --                 rider_thread_close:    closed | not_active
 --               Snapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid.
 --               Closing another thread on open (D47) records its missing cancel reason as 'not given (next job started)'.
+--               That stamp applies only to threads this function closes itself. Since 2026-12-08 a cancel closes its thread at once,
+--               so a reason never given stays NULL (NULL means not given; see dispatch/rider_cancel_reason.sql).
 -- CALLED BY     rider_thread_id:
 --                 sql       rider_thread_open() (agent_threads/rider_threads.sql)
 --               rider_thread_open:
@@ -127,7 +129,8 @@ REVOKE ALL ON FUNCTION public.rider_thread_describe (text, bigint) FROM PUBLIC, 
 --   Called once per assignment by the inflight hook. In one transaction, serialised per rider:
 --     1. the dispatch must exist and belong to p_rider_id               (else not_found)
 --     2. close every OTHER open thread of this rider and agent (D47); a declined dispatch among them gets
---        reason_for_decline 'not given (next job started)' if it had none
+--        reason_for_decline 'not given (next job started)' if it had none (only threads closed here; since 2026-12-08
+--        a cancel closes its thread at once, so a reason never given stays NULL: dispatch/rider_cancel_reason.sql)
 --     3. insert the dispatch thread ON CONFLICT DO NOTHING                (opened | existing | closed)
 --     4. record it on delivery_dispatch.thread_id
 --   Data: reads/writes thread, delivery_dispatch.

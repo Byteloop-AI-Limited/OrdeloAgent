@@ -72,7 +72,7 @@ def data(db):
 
 
 def test_the_script_has_every_stage():
-    assert list(STAGES) == ["PREREQUISITES CHECK (read only)", "STAGE 0", "STAGE 0b"] + [f"STAGE {n}" for n in range(1, 10)]
+    assert list(STAGES) == ["PREREQUISITES CHECK (read only)", "STAGE 0", "STAGE 0b"] + [f"STAGE {n}" for n in range(1, 8)] + ["STAGE 8", "STAGE 8b", "STAGE 8c", "STAGE 8d", "STAGE 9"]
 
 
 def test_it_deletes_and_inserts_nothing_and_updates_only_its_scope():
@@ -114,6 +114,30 @@ def test_the_read_only_stages_show_the_job(db, data):
     assert stage2[0][0][:4] == (fake, "assigned", f"ORDELO-dispatch-{fake}", True)
     assert stage2[1][0][0]["channel"] == "telegram"
     assert run(db, "STAGE 3")[0][0][:2] == (f"ORDELO-dispatch-{fake}", True)
-    for name in ("STAGE 4", "STAGE 5", "STAGE 6", "STAGE 7", "STAGE 8"):
+    for name in ("STAGE 4", "STAGE 5", "STAGE 6", "STAGE 7"):
         run(db, name)
         run(db, name)
+
+
+def test_cancel_stages_are_read_only_and_follow_the_cancel_lifecycle(db, data):
+    fake, _real = data
+    for name in ("STAGE 8", "STAGE 8b", "STAGE 8c", "STAGE 8d"):
+        assert all(s.upper().startswith("SELECT") for s in statements(STAGES[name]))
+    # A: tap Cancel then No changes nothing
+    first = run(db, "STAGE 8")
+    assert first[0][0][:3] == (fake, "assigned", None) and first[2][0][1] is True
+    # B: Yes closes the thread and reopens the order, reason still NULL; the reason tap records the label
+    db.execute("UPDATE public.delivery_dispatch SET status = 'declined' WHERE dispatch_id = %s", (fake,))
+    db.execute("UPDATE public.thread SET is_active = FALSE WHERE thread_id = %s", (f"ORDELO-dispatch-{fake}",))
+    after_yes = run(db, "STAGE 8")
+    assert after_yes[0][0][:3] == (fake, "declined", None) and after_yes[2][0][1] is False
+    result = db.execute("SELECT public.rider_cancel_reason_set(%s, %s, 'vehicle')", (fake, ME)).fetchone()[0]
+    assert result["result"] == "recorded"
+    assert run(db, "STAGE 8d")[0][0][3] == "Vehicle problem"
+    assert run(db, "STAGE 8")[0][0][2] == "Vehicle problem"
+    for name in ("STAGE 8b", "STAGE 8c"):
+        run(db, name)
+        run(db, name)
+    # E: after pickup the status stays pickedup
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup', reason_for_decline = NULL WHERE dispatch_id = %s", (fake,))
+    assert run(db, "STAGE 8c")[0][0][1:] == ("pickedup", None)

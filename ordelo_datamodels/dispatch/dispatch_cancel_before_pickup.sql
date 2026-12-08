@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/dispatch_cancel_before_pickup.sql
 -- Rider cancels an assigned job before pickup: free the rider and restart dispatch for the order from scratch.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    matched live 2026-12-08 (drift_check, after applying the status check inside the UPDATE, plans/telegram-rider-cancel-job-card-plan.md D7a).
 -- OBJECTS       fn     dispatch_cancel_before_pickup(p_dispatch_id bigint) -> text
 --                   Roll back an assigned, not-yet-collected dispatch and reopen the order for a fresh dispatch round; returns a message.
 -- REQUIRES      none
@@ -29,17 +29,21 @@
 --                 6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,
 --                            dispatch_complete_func() marks everything 'completed' and removes the inflight row.
 --                 Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.
---                 Called by the rider agent tool cancel_delivery_before_pickup (ordelo/agents/rider_agent.py) after the rider gives a reason.
+--                 Called by the rider agent tool cancel_delivery_before_pickup (ordelo/agents/rider_agent.py) after the rider taps Yes;
+--                 the reason comes later, as a button (dispatch/rider_cancel_reason.sql).
 -- LIFECYCLE     only allowed while the dispatch is 'assigned' (returns 'cannot cancel; dispatch status is ...' otherwise).
+--               The status check is inside the UPDATE (row lock), so a pickup that commits first makes the cancel refuse.
 -- CALLED BY     dispatch_cancel_before_pickup:
 --                 python    ordelo/agents/rider_agent.py: cancel_delivery_before_pickup()
 -- PYTHON MODEL  none
 -- SECURITY      dispatch_cancel_before_pickup(): executable by PUBLIC (default)
--- TESTS         tests/ordelo/agents/test_rider_agent.py
+-- TESTS         tests/sql/test_dispatch_cancel_before_pickup_sql.py
+--               tests/ordelo/agents/test_rider_agent.py
 --               tests/regressions/test_p5_regressions.py
 -- GOTCHAS       Deleting the other dispatches also deletes their rider_pickup_alert ledgers (ON DELETE CASCADE).
 --               A Telegram kitchen receipt becomes stale ('rider_cancelled'); job_t_receipt_refresh replaces it.
 -- SEE ALSO      dispatch/job_create_dispatch.sql
+--               dispatch/rider_cancel_reason.sql (the optional reason, recorded after this call)
 --               restaurant_admin/restaurant_ready_adjust_notices.sql (t_receipt_status)
 -- =============================================================================================
 
@@ -57,31 +61,33 @@ DECLARE
     v_order_number text;
     v_dispatch_status text;
 BEGIN
-    SELECT
-        order_number,
-        status INTO v_order_number,
-        v_dispatch_status
-    FROM
-        delivery_dispatch
-    WHERE
-        dispatch_id = p_dispatch_id
-    LIMIT 1;
-
-    IF v_order_number IS NULL THEN
-        RETURN 'dispatch not found';
-    END IF;
-    -- Only allow cancel before pickup (dispatch must still be assigned)
-    IF v_dispatch_status <> 'assigned' THEN
-        RETURN 'cannot cancel; dispatch status is ' || v_dispatch_status;
-    END IF;
-    -- Mark dispatch as declined (cancelled before pickup)
+    -- One atomic step: only an 'assigned' dispatch is cancelled. The status check is inside the UPDATE, so a concurrent
+    -- pickup (status 'pickedup') either committed first (no row matches) or waits for this row lock.
     UPDATE
         delivery_dispatch
     SET
         status = 'declined',
         status_update_dtts = CURRENT_TIMESTAMP
     WHERE
-        dispatch_id = p_dispatch_id;
+        dispatch_id = p_dispatch_id
+        AND status = 'assigned'
+    RETURNING
+        order_number INTO v_order_number;
+
+    IF NOT FOUND THEN
+        -- Re-read only to word the refusal.
+        SELECT
+            status INTO v_dispatch_status
+        FROM
+            delivery_dispatch
+        WHERE
+            dispatch_id = p_dispatch_id;
+
+        IF NOT FOUND THEN
+            RETURN 'dispatch not found';
+        END IF;
+        RETURN 'cannot cancel; dispatch status is ' || v_dispatch_status;
+    END IF;
     -- Remove inflight record so rider is freed for new jobs
     DELETE FROM delivery_inflight
     WHERE dispatch_id = p_dispatch_id;

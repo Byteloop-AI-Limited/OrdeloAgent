@@ -7,7 +7,8 @@ Mapping (D45, D49, D50):
     request_location  send_message with a one-time "📍 Share current location" reply keyboard
     send_contact    send_contact
     mark            set_message_reaction 👍 / 👎 (Telegram's reaction set has no ✅ / ❌)
-    job_card        send_message with Pickup / Dropoff / Contact inline buttons (RiderJobAction 'rj1:<dispatch_id>:pk|dr|cc')
+    job_card        send_message with the view's inline buttons (rider_job_card_markup: rj1 / rc1 / rr1 callbacks)
+    update_job_card edit the card in place (silent); not modified = success; gone -> fresh card when resend, else None
     offer_job       send_message with Accept / Decline inline buttons (RiderOffer 'ro1:<dispatch_id>:a|d')
     delete          delete_message (older repeated offer)
     offer_closed    edit the offer in place, buttons removed; NO new message (an edit does not buzz the phone)
@@ -20,13 +21,16 @@ from __future__ import annotations
 from html import escape
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji, ReplyParameters
 from loguru import logger
 
-from channels.telegram.keyboards import location_request_kb, rider_cancel_confirm_kb, rider_job_card_kb, rider_offer_kb
+from channels.telegram.keyboards import location_request_kb, rider_cancel_confirm_kb, rider_job_card_markup, rider_offer_kb
+
+from channels.telegram.replies import is_not_modified
 
 from .formatting import wa_to_html
+from .job_card import JobCardView
 from .models import ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place, parse_tg_ref, tg_ref
 
 REACTION_OK = "👍"
@@ -95,10 +99,37 @@ class TelegramRiderMessenger:
             self.tcid, parsed[1], reaction=[ReactionTypeEmoji(emoji=REACTION_OK if ok else REACTION_FAIL)]
         )
 
-    async def job_card(self, header: str, text: str, dispatch_id: int) -> MsgRef:
-        body = f"<b>{escape(header, quote=False)}</b>\n{wa_to_html(text.strip())}"
-        sent = await self.bot.send_message(self.tcid, body, reply_markup=rider_job_card_kb(dispatch_id))
+    @staticmethod
+    def _card_body(view: JobCardView) -> str:
+        return f"<b>{escape(view.header, quote=False)}</b>\n{wa_to_html(view.text.strip())}"
+
+    async def job_card(self, view: JobCardView) -> MsgRef:
+        sent = await self.bot.send_message(self.tcid, self._card_body(view), reply_markup=rider_job_card_markup(view))
         return tg_ref(self.tcid, sent.message_id)
+
+    async def update_job_card(self, ref: MsgRef | None, view: JobCardView, *, resend: bool = False) -> MsgRef | None:
+        parsed = parse_tg_ref(ref)
+        if parsed is None or parsed[0] != self.tcid:
+            logger.warning(f"telegram[rider]: job card update without a Telegram card ref ({ref!r}); nothing to edit")
+            return None
+        try:
+            await self.bot.edit_message_text(
+                self._card_body(view), chat_id=self.tcid, message_id=parsed[1], reply_markup=rider_job_card_markup(view)
+            )
+            return ref
+        except TelegramRetryAfter as e:  # no sleeping inside a tool call (10 s session)
+            logger.warning(f"telegram[rider]: job card {ref} edit rate limited ({e.retry_after}s)")
+            return None
+        except (TelegramBadRequest, TelegramForbiddenError) as e:
+            if is_not_modified(e):
+                return ref
+            logger.info(f"telegram[rider]: job card {ref} not edited: {e}")
+            if resend:
+                return await self.job_card(view)
+            return None
+        except TelegramAPIError as e:
+            logger.warning(f"telegram[rider]: job card {ref} edit failed: {e}")
+            return None
 
     async def confirm_cancel(self, dispatch_id: int, token: str, text: str) -> MsgRef:
         sent = await self.bot.send_message(self.tcid, wa_to_html(text), reply_markup=rider_cancel_confirm_kb(dispatch_id, token))

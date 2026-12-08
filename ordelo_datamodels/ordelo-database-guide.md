@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**164 SQL files · 358 objects** 259 functions · 75 tables · 15 triggers · 9 views · 28 cron jobs
+**165 SQL files · 360 objects** 261 functions · 75 tables · 15 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -16,7 +16,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 8 | 47 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
-| [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
+| [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
 | [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 11 | 61 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 9 | 41 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
@@ -339,6 +339,8 @@ Admin dashboard reads and platform helpers.
 | [`job_rider_offer_alerts.sql`](dispatch/job_rider_offer_alerts.sql) | `job_rider_offer_alerts` | function |  |
 | [`job_rider_pickup_alerts.sql`](dispatch/job_rider_pickup_alerts.sql) | `job_rider_pickup_alerts` | function | Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something. |
 | [`notify_missed_dispatches.sql`](dispatch/notify_missed_dispatches.sql) | `notify_missed_dispatches` | function | POST every accepted-but-lost dispatch (all orders) to /delivery-hooks/notify-missed-dispatches; returns true once posted. |
+| [`rider_cancel_reason.sql`](dispatch/rider_cancel_reason.sql) | `rider_cancel_reasons` | function | The reasons in display order, from ordelo_config RIDER_CANCEL_REASONS, else the default list. |
+| [`rider_cancel_reason.sql`](dispatch/rider_cancel_reason.sql) | `rider_cancel_reason_set` | function | Record the rider's chosen reason (its label) on the cancelled dispatch; first reason wins. config RIDER_CANCEL_REASONS (ordelo_config row; JSON object code -> label; optional, seed below) |
 | [`rider_offer_alert.sql`](dispatch/rider_offer_alert.sql) | `rider_offer_alert` | table |  |
 | [`rider_offer_alert.sql`](dispatch/rider_offer_alert.sql) | `rider_offer_order_open` | function |  |
 | [`rider_offer_alert.sql`](dispatch/rider_offer_alert.sql) | `rider_offer_state` | function |  |

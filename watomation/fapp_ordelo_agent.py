@@ -101,6 +101,8 @@ from watomation.on_callback_wa_handler import (
     IS_SIM_ORDER_RESPONSE,
     IS_LOCATION_REQUEST,
     IS_CANCEL_CONFIRM,
+    IS_CANCEL_REASON,
+    rider_cancel_reason,
     IS_SHIFT_AVAILABILITY,
     IS_ADMIN_AVAILABILITY,
     IS_RESTAURANT_ORDER_ACCEPT_DECLINE,
@@ -244,6 +246,7 @@ wa.add_handlers(
         callback=rider_request_location, filters=IS_LOCATION_REQUEST
     ),
     handlers.CallbackButtonHandler(callback=rider_cancel_confirm, filters=IS_CANCEL_CONFIRM),
+    handlers.CallbackSelectionHandler(callback=rider_cancel_reason, filters=IS_CANCEL_REASON),
     handlers.CallbackButtonHandler(
         callback=handle_shift_availability, filters=IS_SHIFT_AVAILABILITY
     ),

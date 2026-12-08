@@ -43,6 +43,7 @@ from utils_common.notify import customer_notifier
 from utils_common.notify.customer_notifier import CustomerOrderEvent
 
 # %%
+import asyncio
 import base64
 import json
 from datetime import datetime, timezone
@@ -65,6 +66,7 @@ from utils_common.lg_utils import (
     get_state_values,
     shorten_state_messages,
 )
+from ordelo.rider_messaging.job_card import JobCardDetails, job_card_view
 from utils_common.tz_utils import fmt_uk_time
 from supabase._sync.client import Client
 from utils_common.db_utils.sbase_pool_ops import execute_sql_query
@@ -416,36 +418,39 @@ async def _send_delivery_instructions(
     Returns (reference of the job card, body_text); the reference becomes the thread's reply_to_msg_id.
     """
     dispatch = (
-        client_ordelo.table("delivery_dispatch")
-        .select("*")
-        .eq("dispatch_id", dispatch_id)
-        .limit(1)
-        .execute()
-        .data[0]
-    )
+        await asyncio.to_thread(
+            lambda: client_ordelo.table("delivery_dispatch")
+            .select("*")
+            .eq("dispatch_id", dispatch_id)
+            .limit(1)
+            .execute()
+        )
+    ).data[0]
     order_number = dispatch["order_number"]
 
-    summary = DeliverySummary.from_order_number(order_number)
+    summary = await asyncio.to_thread(DeliverySummary.from_order_number, order_number)
     summary: dict = summary.model_dump()
     logger.info(f"Summary: {summary}")
 
     pickup_display = fmt_uk_time(summary["pickup_time"])
 
-    body_text = f"""
-Hi {rider_name}, here are the Delivery details:
-  ⏰ Pickup Time - *@{pickup_display}*
-  🏠 Pickup location - *{summary["rest_name"]}* {summary["rest_address"]}
-
-  💰 Earning - *£{dispatch["rider_payout"]}*
-  🛣️ Distance - *{dispatch["distance"]} miles*
-
-🔑 After pickup, send me the 2-digit *Restaurant* confirmation code
-
-🔑 After dropoff, send me the 2-digit *Customer* confirmation code
-
-👨‍💻 Please let me know if you have any questions during the delivery process.
-    """
-    card_ref = await messenger.job_card(f"🌟 {summary['order_number']} 🌟", body_text, dispatch_id)
+    view = job_card_view(
+        JobCardDetails(
+            dispatch_id=dispatch_id,
+            order_number=summary["order_number"],
+            dispatch_status="assigned",
+            status_at=None,
+            pickup_time=summary["pickup_time"],
+            rest_name=summary["rest_name"],
+            rest_address=summary["rest_address"],
+            rider_payout=dispatch["rider_payout"],
+            distance=dispatch["distance"],
+            rider_name=rider_name,
+        ),
+        "assigned",
+    )
+    body_text = view.text
+    card_ref = await messenger.job_card(view)
 
     # Timing reminder — ask rider to arrive at pickup time, not before
     await messenger.say(

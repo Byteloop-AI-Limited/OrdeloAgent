@@ -447,7 +447,7 @@ The rider agent is a LangGraph `StateGraph` that manages the rider through the e
 | `delivery_start_dtts` | `str` | ISO timestamp when delivery started |
 | `is_restaurant_confirmation_code_verified` | `bool` | Whether restaurant CC has been verified |
 | `is_customer_confirmation_code_verified` | `bool` | Whether customer CC has been verified |
-| `awaiting_cancel_reason` | `bool` | Whether agent is waiting for rider's cancel reason |
+| `card_note` | `str \| None` | Transient one-line note (for example "Okay, the job stays with you.") set by `agent_node`; the `restoreCard` node shows it and clears it |
 | `latest_wa_msg_id` | `str` | ID of the most recent WhatsApp message in this thread |
 | `pickup_time` | `str` | ISO timestamp of the scheduled pickup time; patched into state by `run_rider_agent_w_custom_msg()` when an admin adjusts it mid-delivery so `notify_pickup_time_adjusted` can read the fresh value |
 
@@ -455,15 +455,17 @@ The rider agent is a LangGraph `StateGraph` that manages the rider through the e
 
 ```
 START → riderAgent → toolNode → riderAgent → respondNode → END
+              └→ restoreCard → END (or back to riderAgent)
 ```
 
-- **`riderAgent`** (`agent_node`): Main decision node. Invokes the LLM-backed rider agent, routes to `toolNode` if a tool call is produced, or to `respondNode` for a plain text reply. Also handles the `awaiting_cancel_reason` shortcut: when the agent is waiting for a cancel reason and the rider replies, it synthesizes a `terminate_delivery_job` tool call with the rider's message as `reason_for_decline`.
-- **`toolNode`** (`ToolNode`): Executes tool calls against the 11 registered tools, then returns to `riderAgent`.
+- **`riderAgent`** (`agent_node`): Main decision node. Invokes the LLM-backed rider agent, routes to `toolNode` if a tool call is produced, or to `respondNode` for a plain text reply. When the runner is called with `cancel_request=True` (a Cancel tap or a WhatsApp Decline re-tap) it forces a `request_cancel_confirmation` tool call without the LLM. A No tap, an expired confirmation, or typed text while a confirmation is pending drops the pending token and goes to `restoreCard`.
+- **`restoreCard`** (`restore_card_node`): redraws the job card with its normal keyboard through `ordelo/rider_job_card.py` `redraw`. If there is a `card_note` and no card was redrawn (WhatsApp), it says the note as a message. With no note (typed text) it returns to `riderAgent` so the LLM answers the text and a pickup code still works. It is a graph node, not an LLM tool.
+- **`toolNode`** (`ToolNode`): Executes tool calls against the registered tools, then returns to `riderAgent`.
 - **`respondNode`** (`respond_node`): Sends the final `AIMessage` content to the rider via WhatsApp, then ends the turn.
 
 **Persistence:** `AsyncPostgresSaver` (PostgreSQL checkpointer). Each rider has a LangGraph thread managed via `ThreadHandler`, keyed by recipient phone number.
 
-##### Agent Tools (11 total)
+##### Agent Tools (10 listed, plus `request_cancel_confirmation`)
 
 | # | Tool | Arguments | Description |
 |---|------|-----------|-------------|
@@ -473,13 +475,12 @@ START → riderAgent → toolNode → riderAgent → respondNode → END
 | 4 | `send_pickup_location` | *(none)* | Re-sends the pickup (restaurant) location to the rider via WhatsApp. |
 | 5 | `send_dropoff_location` | *(none)* | Re-sends the dropoff (customer) location to the rider via WhatsApp. |
 | 6 | `send_customer_contact` | *(none)* | Sends the customer's WhatsApp contact card to the rider. Used when the rider cannot reach the customer at the door. |
-| 7 | `cancel_delivery_before_pickup` | *(none)* | Cancels an assigned dispatch before pickup. Calls `dispatch_cancel_before_pickup(p_dispatch_id)` RPC to revert statuses. Only allowed when `delivery_dispatch.status = 'assigned'` (before restaurant CC verification marks it `pickedup`). Sets `awaiting_cancel_reason = True`. |
-| 8 | `capture_reason_for_cancel_before_pickup` | `reason_for_decline: str` | Persists the rider's cancel reason on `delivery_dispatch.reason_for_decline`. Should be called after tool #7. Sets `awaiting_cancel_reason = False`. |
-| 9 | `verify_restaurant_confirmation_code` | `restaurant_confirmation_code: int` | Verifies the 2-digit restaurant code. On success: marks `delivery_dispatch.status = 'pickedup'`, records an approximate restaurant-confirmation WaLocation observation, sets `is_restaurant_confirmation_code_verified = True`, and posts a customer notification. |
-| 10 | `verify_customer_confirmation_code` | `customer_confirmation_code: int` | Verifies the 2-digit customer code. On success: calls `dispatch_complete_func(p_dispatch_id)` RPC, notifies customer and restaurant admins, makes the thread inactive, and sets `is_customer_confirmation_code_verified = True`. |
-| 11 | `terminate_delivery_job` | `reason_for_decline: str (optional)` | Closes the delivery job. If `awaiting_cancel_reason` is true and a reason is provided, persists it first. It does not send a tracking link. |
+| 7 | `cancel_delivery_before_pickup` | *(none)* | Cancels an assigned dispatch before pickup. Calls `dispatch_cancel_before_pickup(p_dispatch_id)` RPC to revert statuses. Only allowed when `delivery_dispatch.status = 'assigned'` (before restaurant CC verification marks it `pickedup`). The tool runs only after a trusted Yes tap. On success, in order: closes the rider thread, syncs the rider menu, alerts overwatch (`job_exit.report_cancel`), says "Job cancelled, it has gone to other riders.", then redraws the job card as cancelled with the reason buttons (`rider_job_card.redraw(..., resend=True)`; WhatsApp sends the reason list). |
+| 8 | `verify_restaurant_confirmation_code` | `restaurant_confirmation_code: int` | Verifies the 2-digit restaurant code. On success: marks `delivery_dispatch.status = 'pickedup'`, records an approximate restaurant-confirmation WaLocation observation, sets `is_restaurant_confirmation_code_verified = True`, and posts a customer notification. |
+| 9 | `verify_customer_confirmation_code` | `customer_confirmation_code: int` | Verifies the 2-digit customer code. On success: calls `dispatch_complete_func(p_dispatch_id)` RPC, notifies customer and restaurant admins, makes the thread inactive, and sets `is_customer_confirmation_code_verified = True`. |
+| 10 | `terminate_delivery_job` | `reason_for_decline: str (optional)` | Closes the delivery job. It has no reason argument (a cancel reason is a button, see below). It does not send a tracking link. |
 
-> **Note:** `end_delivery` is defined in `rider_agent.py` but is **not** in the registered `_rider_agent_tools` list. It is effectively dead code — `terminate_delivery_job` (tool #12) handles job closure.
+> **Note:** `end_delivery` is defined in `rider_agent.py` but is **not** in the registered `_rider_agent_tools` list. It is effectively dead code — `terminate_delivery_job` handles job closure.
 
 ##### Agent Workflow
 
@@ -488,20 +489,19 @@ The rider agent follows this flow during a normal delivery:
 1. **Delivery Instructions** — `init_ordelo_graph()` seeds the graph state (`dispatch_id`, `order_number`, `rider_name`, `delivery_start_dtts`) and invokes the graph. The LLM calls `send_delivery_instructions` to send pickup/dropoff details.
 2. **Pickup Verification** — When the rider provides a 2-digit number, the agent calls `verify_restaurant_confirmation_code`. On success, `delivery_dispatch.status` transitions to `pickedup`, an approximate restaurant-confirmation observation is recorded for WaLocation, and the customer is notified that food has been picked up.
 3. **Dropoff Verification** — After delivery, the rider provides the customer confirmation code. The agent calls `verify_customer_confirmation_code`. On success, `dispatch_complete_func` is called (see Phase 6) and the thread is closed.
-4. **Job Closure** — The agent calls `terminate_delivery_job` after a cancellation reason; it closes the conversation without a tracking link.
+4. **Job Closure** — The agent calls `terminate_delivery_job` only after a completed delivery; it closes the conversation without a tracking link. A cancelled job is closed by the system, not by this tool.
 
 During the delivery, the rider may request re-sends of pickup/dropoff locations or customer contact details. The dedicated WaLocation handler separately processes an authorised WhatsApp current-location request when needed.
 
 ##### Pre-Pickup Cancellation Flow
 
-If the rider indicates they cannot complete pickup **before** restaurant code verification:
+If the rider cancels **before** restaurant code verification:
 
-1. Agent calls `cancel_delivery_before_pickup` → Supabase RPC `dispatch_cancel_before_pickup(p_dispatch_id)`.
-2. RPC sets `delivery_dispatch.status = 'declined'`, deletes the `delivery_inflight` row, and reverts `delivery_detail` + `delivery_summary` to `unassigned`.
-3. Agent sets `awaiting_cancel_reason = True` and asks the rider for a reason.
-4. When the rider replies, `agent_node` detects `awaiting_cancel_reason` and synthesizes a `terminate_delivery_job` tool call with `reason_for_decline` set to the rider's message.
-5. `terminate_delivery_job` persists the reason on `delivery_dispatch.reason_for_decline` and closes the thread.
-6. The order is now `unassigned` and eligible for re-dispatch. The cancelled rider already has a `delivery_dispatch` row with `status = 'declined'`, so `get_available_riders()` excludes them from future batches for this order.
+1. Rider taps 🚫 Cancel job (Telegram) or Decline again (WhatsApp), or types cancel → `request_cancel_confirmation` (forced without the LLM for taps). On Telegram the card swaps to Yes/No.
+2. Yes → `cancel_delivery_before_pickup` → Supabase RPC `dispatch_cancel_before_pickup(p_dispatch_id)` (the status check is inside its UPDATE, so a concurrent pickup wins cleanly). The RPC sets `delivery_dispatch.status = 'declined'`, deletes the `delivery_inflight` row, and reverts `delivery_detail` + `delivery_summary` to `unassigned`.
+3. The rider thread is closed, overwatch is alerted, the rider gets "Job cancelled, it has gone to other riders.", and the card shows reason buttons (WhatsApp: a reason list).
+4. A reason tap → `rider_cancel_reason_set` (via `ordelo/cancel_reasons.py`, no agent, no thread) → "Thanks, noted." plus an overwatch follow-up line. A reason never given stays NULL.
+5. The order is now `unassigned` and eligible for re-dispatch. The cancelled rider already has a `delivery_dispatch` row with `status = 'declined'`, so `get_available_riders()` excludes them from future batches for this order.
 
 ##### Graph Initialization (`init_ordelo_graph`)
 
@@ -881,6 +881,6 @@ flowchart TD
 
 ### Rider exit guard
 
-Before pickup, a rider request to cancel or close requires a confirmation button tap. After pickup, the agent refuses and alerts overwatch on every request; the rider thread remains open. A simultaneous pickup and cancellation can race in the existing SQL function and requires database-level locking to guarantee this rule.
+Before pickup, a rider request to cancel or close requires a confirmation button tap. After pickup, the agent refuses and alerts overwatch on every request; the rider thread remains open. A simultaneous pickup and cancellation is guarded on both sides: `dispatch_cancel_before_pickup` checks the status inside its UPDATE and `verify_restaurant_confirmation_code` only marks 'pickedup' while the dispatch is 'assigned' (the SQL change is in the file; live apply is an owner gate).
 
-The agent verifies the tap and its confirmation token. A confirmed [pre-pickup cancellation](../GLOSSARY.md#dispatch-and-availability) reopens dispatch and keeps the rider thread available to record the cancellation reason, then closes it. If the agent cannot read the dispatch status, it asks the rider to retry. See [ADR 0012](adr/0012-rider-threads-follow-dispatch-assignments.md) for thread ownership and [job_exit.py](../ordelo/job_exit.py) for the guard.
+The agent verifies the tap and its confirmation token. A confirmed [pre-pickup cancellation](../GLOSSARY.md#dispatch-and-availability) reopens dispatch and closes the rider thread at once; the reason is a later button tap. If the agent cannot read the dispatch status, it asks the rider to retry. See [ADR 0012](adr/0012-rider-threads-follow-dispatch-assignments.md) for thread ownership and [job_exit.py](../ordelo/job_exit.py) for the guard.

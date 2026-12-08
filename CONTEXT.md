@@ -328,7 +328,7 @@ was offered on until the job ends, so a job conversation never moves between app
 
 ### Rider thread
 
-[ADR 0012](docs/adr/0012-rider-threads-follow-dispatch-assignments.md) describes dispatch-based IDs, legacy lookups, and the lifetime of cancellation aftercare.
+[ADR 0012](docs/adr/0012-rider-threads-follow-dispatch-assignments.md) describes dispatch-based IDs, legacy lookups, and and that a rider thread closes as soon as a pre-pickup cancel succeeds (no cancellation aftercare).
 
 ### Offer
 
@@ -339,8 +339,8 @@ expires or is cancelled, the offer is closed: on Telegram it is edited in place 
 
 ### Job card
 
-The message a rider gets once a job is theirs: pickup time, restaurant, earning, distance, and three buttons (Pickup
-Location, Dropoff Location, Contact Customer). A button tap reaches the rider agent as the rider's own words, so both apps
+The message a rider gets once a job is theirs: pickup time, restaurant, earning, distance, and Pickup
+Location, Dropoff Location, Contact Customer and 🚫 Cancel job. On Telegram it is redrawn in place at each phase (confirm, picked up, cancelled, reason given, delivered); on WhatsApp it is sent once. A button tap reaches the rider agent as the rider's own words, so both apps
 behave the same.
 
 ### Pause
@@ -352,7 +352,9 @@ behave the same.
 A restaurant admin cannot pause alerts if no other admin of that restaurant would stay unpaused, so a restaurant always has someone receiving its new Telegram order alerts.
 
 
-**Cancel confirmation**: Before pickup, a rider must tap a channel button before cancellation; the callback carries a token and is marked as a trusted tap in the agent input.
+**Cancel confirmation**: Before pickup, a rider must tap a channel button before cancellation; the callback carries a token and is marked as a trusted tap in the agent input. On Telegram the Yes/No buttons replace the job card's buttons; typed text while they show drops the confirmation and restores the card.
+
+**Cancel reason**: One fixed code chosen by button after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
 
 **Post-pickup refusal**: The agent refuses rider requests to cancel or close after pickup and alerts overwatch for each attempt. Database concurrency still needs a lock to guarantee this during simultaneous pickup and cancellation.
 

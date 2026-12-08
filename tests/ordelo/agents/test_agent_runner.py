@@ -367,3 +367,16 @@ async def test_job_end_stale_conversations_uses_supplied_handler() -> None:
     await agent_runner.job_end_stale_conversations(thread_handler=handler, stale_minutes=15)
 
     assert handler.requested_minutes == 15
+
+
+async def test_run_rider_agent_marks_a_cancel_request(patched_runner) -> None:
+    graph, _builder, _threads = patched_runner
+
+    await agent_runner.run_rider_agent_w_custom_msg("RIDER01", human_msg="I want to cancel this job.", cancel_request=True)
+    await agent_runner.run_rider_agent_w_custom_msg("RIDER01", human_msg="hello")
+    await agent_runner.run_rider_agent_w_custom_msg("RIDER01", human_msg="[cancel-confirm:12345678:yes]", cancel_tap=True)
+
+    flagged, plain, tap = (inv["input"]["messages"][-1].additional_kwargs for inv in graph.invocations[-3:])
+    assert flagged == {"cancel_request": True}
+    assert plain == {}
+    assert tap == {"cancel_tap": True}
