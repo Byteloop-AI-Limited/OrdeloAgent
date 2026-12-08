@@ -5,7 +5,8 @@
 2. Look for Deccan
 3. Call Vinay
 
-## Change rider reminder msg to 5 mins instead od 10, as they might mistake that the order is ready.
+## remove customer details from the msgs / kitche receipt to restaurant admins. Very Important.
+
 ## Rider msg and self awareness, when asked how to get there after getting customer's address, it says 'I have sent you the dropoff location details via WhatsApp, please use...'
 
 ## Test the deploye of these apps on fly.io

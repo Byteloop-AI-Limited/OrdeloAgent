@@ -46,6 +46,8 @@
 --                 rider_thread_close:    closed | not_active
 --               Snapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid.
 --               Closing another thread on open (D47) records its missing cancel reason as 'not given (next job started)'.
+--               That stamp applies only to threads this function closes itself. Since 2026-12-08 a cancel closes its thread at once,
+--               so a reason never given stays NULL (NULL means not given; see dispatch/rider_cancel_reason.sql).
 -- CALLED BY     rider_thread_id:
 --                 sql       rider_thread_open() (agent_threads/rider_threads.sql)
 --               rider_thread_open:
@@ -64,7 +66,9 @@
 --               tests/sql/test_rider_telegram_r2_r4_migration_sql.py
 --               tests/sql/test_rider_telegram_jobs_script_sql.py
 --               tests/ordelo/agents/test_rider_threads.py
--- GOTCHAS       thread.recipient is varchar(12): the rider_id (phone) fits; the thread is still addressed by its dispatch's channel.
+-- GOTCHAS       thread.recipient is varchar(15) (widened for the Ordelo WhatsApp peer): the rider_id (phone) fits.
+--               Peer fence: describe, touch and close never see an ORDELO_WA row (agent or id prefix), so an arbitrary id
+--                 cannot read, touch or close a peer conversation (they answer not_found / not_active).
 --               rider_thread_open() serialises per rider with pg_advisory_xact_lock(hashtext('rider_thread:' || rider_id)), so two
 --                 assignments for one rider at the same moment cannot both stay open.
 --               A dispatch id is never reused (serial), so a closed dispatch thread is never reopened.
@@ -113,6 +117,8 @@ CREATE OR REPLACE FUNCTION public.rider_thread_describe (p_thread_id text DEFAUL
                 FROM delivery_dispatch dd
                 WHERE
                     dd.dispatch_id = p_dispatch_id))
+            AND t.agent IS DISTINCT FROM 'ORDELO_WA'
+            AND upper(split_part(t.thread_id, '-', 1)) <> 'ORDELO_WA'
         LIMIT 1), jsonb_build_object('result', 'not_found'));
 $$;
 
@@ -123,7 +129,8 @@ REVOKE ALL ON FUNCTION public.rider_thread_describe (text, bigint) FROM PUBLIC, 
 --   Called once per assignment by the inflight hook. In one transaction, serialised per rider:
 --     1. the dispatch must exist and belong to p_rider_id               (else not_found)
 --     2. close every OTHER open thread of this rider and agent (D47); a declined dispatch among them gets
---        reason_for_decline 'not given (next job started)' if it had none
+--        reason_for_decline 'not given (next job started)' if it had none (only threads closed here; since 2026-12-08
+--        a cancel closes its thread at once, so a reason never given stays NULL: dispatch/rider_cancel_reason.sql)
 --     3. insert the dispatch thread ON CONFLICT DO NOTHING                (opened | existing | closed)
 --     4. record it on delivery_dispatch.thread_id
 --   Data: reads/writes thread, delivery_dispatch.
@@ -232,7 +239,9 @@ BEGIN
         last_access_dtts = CURRENT_TIMESTAMP
     WHERE
         thread_id = p_thread_id
-        AND is_active IS TRUE;
+        AND is_active IS TRUE
+        AND agent IS DISTINCT FROM 'ORDELO_WA'
+        AND upper(split_part(thread_id, '-', 1)) <> 'ORDELO_WA';
     v_snap := rider_thread_describe (p_thread_id, NULL);
     IF v_snap ->> 'result' = 'not_found' THEN
         RETURN v_snap;
@@ -302,7 +311,9 @@ BEGIN
         is_active = FALSE
     WHERE
         thread_id = p_thread_id
-        AND is_active IS TRUE;
+        AND is_active IS TRUE
+        AND agent IS DISTINCT FROM 'ORDELO_WA'
+        AND upper(split_part(thread_id, '-', 1)) <> 'ORDELO_WA';
     IF FOUND THEN
         RETURN jsonb_build_object('result', 'closed', 'thread_id', p_thread_id);
     END IF;

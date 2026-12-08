@@ -4,10 +4,16 @@ Reply keyboards (request_contact / request_location) produce plain MESSAGES, not
 queries, and work in private chats only.
 """
 
-from aiogram.types import InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
-from aiogram.utils.keyboard import InlineKeyboardBuilder
+from typing import TYPE_CHECKING
 
-from .callbacks import AdminChannels, AdminPause, InviteDecision, RiderCancelConfirm, RiderJobAction, RiderOffer, RiderPause, RiderSignup, RiderInviteSignup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+from loguru import logger
+
+from .callbacks import AdminChannels, AdminPause, InviteDecision, RiderCancelConfirm, RiderCancelReason, RiderJobAction, RiderOffer, RiderPause, RiderSignup, RiderInviteSignup
+
+if TYPE_CHECKING:
+    from ordelo.rider_messaging.job_card import JobCardView
 
 
 def contact_request_kb() -> ReplyKeyboardMarkup:
@@ -79,15 +85,46 @@ def rider_offer_kb(dispatch_id: int) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def rider_job_card_kb(dispatch_id: int) -> InlineKeyboardMarkup:
-    """Pickup Location / Dropoff Location / Contact Customer under the delivery instructions (R3)."""
-    from ordelo.rider_messaging.models import JOB_CARD_ACTIONS  # values only; no import cycle at module load
+def rider_job_card_markup(view: "JobCardView") -> InlineKeyboardMarkup | None:
+    """The ONLY job-card keyboard builder: one keyboard row per view.rows row. pk/dr/cc/cx -> RiderJobAction, cy/cn ->
+    RiderCancelConfirm (danger / success), rr -> RiderCancelReason. A button whose packed data exceeds 64 bytes is left out
+    and logged. No rows -> None (the card shows no buttons)."""
+    rows: list[list[InlineKeyboardButton]] = []
+    for row in view.rows:
+        buttons: list[InlineKeyboardButton] = []
+        for btn in row:
+            style = None
+            try:
+                if btn.action in ("pk", "dr", "cc", "cx"):
+                    packed = RiderJobAction(d=view.dispatch_id, a=btn.action).pack()
+                elif btn.action in ("cy", "cn"):
+                    packed = RiderCancelConfirm(d=view.dispatch_id, t=btn.value, a="y" if btn.action == "cy" else "n").pack()
+                    style = "danger" if btn.action == "cy" else "success"
+                else:
+                    packed = RiderCancelReason(d=view.dispatch_id, c=btn.value).pack()
+            except ValueError:
+                logger.warning(f"telegram[rider]: job card button {btn.action}:{btn.value!r} does not fit callback data; left out")
+                continue
+            buttons.append(
+                InlineKeyboardButton(text=btn.title, callback_data=packed, **({"style": style} if style else {}))
+            )
+        if buttons:
+            rows.append(buttons)
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
-    b = InlineKeyboardBuilder()
-    for code in ("pk", "dr", "cc"):
-        b.button(text=JOB_CARD_ACTIONS[code][0], callback_data=RiderJobAction(d=dispatch_id, a=code).pack())
-    b.adjust(2, 1)
-    return b.as_markup()
+
+def rider_cancel_reason_kb(dispatch_id: int, reasons) -> InlineKeyboardMarkup | None:
+    """One RiderCancelReason button per row, one per reason (code + label). A button whose data exceeds 64 bytes is left
+    out and logged. No buttons -> None."""
+    rows: list[list[InlineKeyboardButton]] = []
+    for r in reasons:
+        try:
+            packed = RiderCancelReason(d=dispatch_id, c=r.code).pack()
+        except ValueError:
+            logger.warning(f"telegram[rider]: cancel reason {r.code!r} does not fit callback data; left out")
+            continue
+        rows.append([InlineKeyboardButton(text=r.label, callback_data=packed)])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
 def rider_cancel_confirm_kb(dispatch_id: int, token: str) -> InlineKeyboardMarkup:

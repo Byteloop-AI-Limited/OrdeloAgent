@@ -25,6 +25,8 @@
 -- SECURITY      order_access_grant: RLS ON; service role only (anon/authenticated revoked)
 -- TESTS         none
 -- GOTCHAS       kind 'wa_handoff' is allowed by the schema but current code only issues 'page_token'.
+--               Columns source_grant_id and subscription_id (a full grant the Ordelo chat received after the order-page
+--                 chat check, ADR-0027) are added by notifications/ordelo_wa_progress.sql, which mints and expires them.
 --                New CHECK is NOT VALID for historical rows. Levels: full/recovered/status_only.
 --               Captured from live on 2026-10-16; first created by migrations/ordelo_agg_r3.sql (history).
 -- SEE ALSO      docs/web-ordering-playground.md

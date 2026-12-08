@@ -61,8 +61,9 @@ class _FakeCallback:
         self.sender = sender
         self.replies = []
 
-    async def reply(self, text: str):
+    async def reply(self, text: str, **kwargs):
         self.replies.append(text)
+        self.buttons = kwargs.get("buttons")
 
 
 def _progress(state: DeliveryProgress, row: dict | None = None):
@@ -634,6 +635,7 @@ async def test_admin_takeaway_ready_validates_and_posts_webhook(monkeypatch, inl
 
     assert route.called
     assert callback.replies[-1] == "Customer notification request sent."
+    assert json.loads(callback.buttons.callback_data)["action"] == "/AdminTakeawayCollected"
 
 
 async def test_admin_takeaway_ready_second_tap_replies_already_ready(actions_db, monkeypatch) -> None:
@@ -656,6 +658,21 @@ async def test_admin_takeaway_ready_second_tap_replies_already_ready(actions_db,
     assert published == ["ELAS-ABCD-1"]   # the customer is told once
 
 
+async def test_takeaway_collected_button_checks_state_and_repeats(actions_db, monkeypatch):
+    actions_db.add("ELAS-ABCD-1", "takeaway", rider=None)
+    data = json.dumps({"action": "/AdminTakeawayCollected", "order_number": "ELAS-ABCD-1"})
+    before = _FakeCallback(data=data)
+    await handler.admin_takeaway_collected(None, before)
+    assert before.replies == ["Mark the order ready first."]
+    actions_db.orders[("takeaway", "ELAS-ABCD-1")]["ready_at"] = "2026-10-15T12:01:00+00:00"
+    first, repeat = _FakeCallback(data=data), _FakeCallback(data=data)
+    await handler.admin_takeaway_collected(None, first)
+    await handler.admin_takeaway_collected(None, repeat)
+    assert first.replies == ["Marked collected. Order complete."]
+    assert repeat.replies == ["Already marked collected."]
+    assert actions_db.orders[("takeaway", "ELAS-ABCD-1")]["status"] == "completed"
+
+
 async def test_rider_cancel_confirmation_checks_actor_and_active_thread(monkeypatch, fake_async_wa):
     from ordelo.agents import rider_threads
     from unittest.mock import AsyncMock
@@ -674,3 +691,47 @@ async def test_rider_cancel_confirmation_checks_actor_and_active_thread(monkeypa
     await handler.rider_cancel_confirm(fake_async_wa, FakeMessage(sender="RIDER01", data=payload))
     assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired."
     assert run.await_count == 1
+
+
+async def test_rider_cancel_reason_sender_is_the_actor_and_every_outcome(monkeypatch, fake_async_wa):
+    from tests.ordelo.fake_cancel_reasons import FakeCancelReasonDb
+
+    async def no_alert(text):
+        return None
+
+    db = FakeCancelReasonDb().install(monkeypatch)
+    monkeypatch.setattr("ordelo.cancel_reasons.alert_ops", no_alert)
+    db.add(dispatch_id=7, rider_id="RIDER01", status="declined")
+    payload = lambda code, did=7: json.dumps({"action": "/riderCancelReason", "dispatch_id": did, "code": code})  # noqa: E731
+
+    # another sender cannot write to the rider's dispatch, whatever the payload says
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="OTHER", data=payload("vehicle")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired." and db.reason_of(7) is None
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("nope")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Thanks." and db.reason_of(7) is None
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("vehicle")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Thanks, noted." and db.reason_of(7) == "Vehicle problem"
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far")))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Thanks, noted." and db.reason_of(7) == "Vehicle problem"
+
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far", did=99)))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired."
+
+    db.add(dispatch_id=8, rider_id="RIDER01", status="assigned")
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far", did=8)))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired." and db.reason_of(8) is None
+
+    db.fail_record = True
+    await handler.rider_cancel_reason(fake_async_wa, FakeMessage(sender="RIDER01", data=payload("far", did=7)))
+    assert "went wrong" in fake_async_wa.sent[-1].kwargs["text"]
+
+
+def test_cancel_reason_selection_handler_is_registered():
+    # Read the source rather than importing the app: the import needs WhatsApp Flow keys from the environment.
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[2] / "watomation" / "fapp_ordelo_agent.py").read_text()
+    assert "CallbackSelectionHandler(callback=rider_cancel_reason, filters=IS_CANCEL_REASON)" in src

@@ -1,6 +1,7 @@
 """Channel isolation, no-retry delivery and recovery."""
 
 import asyncio
+import inspect
 from unittest.mock import AsyncMock
 
 import httpx
@@ -101,6 +102,21 @@ async def test_persistence_failure_does_not_send_legacy_fallback(monkeypatch, pa
     )
     dispatch.assert_not_awaited()
     assert any(call.table == 'order_customer_event' and call.verb == 'upsert' for call in patch_supabase_client.calls)
+
+
+async def test_publish_never_wakes_the_ordelo_chat(monkeypatch):
+    """ADR 0020: the order_progress_changed triggers wake the peer at commit; publish does not."""
+    from utils_common.ordelo_wa import progress
+
+    wake = AsyncMock()
+    monkeypatch.setattr(progress, "wake_pending", wake)
+    monkeypatch.setattr(n, "_record", AsyncMock(return_value=[7]))
+    dispatch = AsyncMock()
+    monkeypatch.setattr(n, "dispatch", dispatch)
+    await n.publish("BNAT-ABCD-1", n.CustomerOrderEvent("delivered", "delivered", "rider-cust-cc"))
+    dispatch.assert_awaited_once_with(7)
+    wake.assert_not_awaited()
+    assert "wake_pending" not in inspect.getsource(n.publish)
 
 
 async def test_sweep_only_recovers_pending_unattempted_rows(

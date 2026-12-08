@@ -18,7 +18,7 @@
 --                 All six tables are server-only (RLS on, anon/authenticated revoked) and reached with client_ordelo_service.
 -- LIFECYCLE     see docs/web-ordering-playground.md (Tables section) for who writes and reads each column.
 -- CALLED BY     web_payment_release:
---                 python    utils_common/web_ordering/customer_order_view.py: get_view()
+--                 sql       order_progress() (notifications/order_progress.sql; the page reads it through get_view())
 --                 python    utils_common/web_ordering/lifecycle.py: queue_release(), reject_late(), release(), sweep()
 -- PYTHON MODEL  none
 -- SECURITY      web_payment_release: RLS ON; service role only (anon/authenticated revoked)

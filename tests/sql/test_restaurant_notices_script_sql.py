@@ -198,8 +198,9 @@ def test_stage0_copies_the_linked_chat_to_strk_only_once(db):
 
 
 def test_stage0_works_when_the_optional_tables_do_not_exist(db):
-    db.execute("DROP TABLE public.notification_outbox, public.order_notification_subscription, public.order_customer_event, public.rider_pickup_alert")
-    run(db, "STAGE 0")  # the to_regclass guards skip them
+    with db.transaction(force_rollback=True):
+        db.execute("DROP TABLE public.notification_outbox, public.order_notification_subscription, public.order_customer_event, public.rider_pickup_alert")
+        run(db, "STAGE 0")  # the to_regclass guards skip them
 
 
 def test_stage1_creates_the_complete_delivery_order(db):

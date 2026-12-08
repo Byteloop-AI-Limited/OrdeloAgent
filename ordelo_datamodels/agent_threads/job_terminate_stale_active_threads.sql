@@ -2,61 +2,49 @@
 -- ordelo_datamodels/agent_threads/job_terminate_stale_active_threads.sql
 -- Every minute: per restaurant, find idle agent threads and ask restaurant-agents to terminate them.
 -- =============================================================================================
--- LIVE CHECK    Base matched live 2026-10-16. ORDELO_WA peer-thread exclusion in the _new selector added 2026-12-06 (S1), not yet applied.
+-- LIVE CHECK    This file (ORDELO_WA in the shared selection): SQL applied live 7 Dec 2026 22:4x UTC (ADR-0029 cutover),
+--               with migrations/ordelo_wa_order_event_cleanup.sql. Checkpoint retention and the cap applied 8 Dec 2026.
 -- OBJECTS       fn     job_terminate_stale_active_threads_new() -> jsonb
---                   Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.
+--                      Batch idle agent threads by service (restaurants and ORDELO_WA) and POST them to each service thread hook; returns a jsonb report.
 --               fn     job_terminate_stale_active_threads() -> boolean
---                   Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads.
--- REQUIRES      none
--- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
---               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
--- SIDE EFFECTS  Each run POSTs to restaurant-agents once per restaurant with stale threads.
--- HOW IT FITS   Agent threads (the LangGraph conversation per WhatsApp user and agent):
---                 thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are
---                 written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:
---                   job_close_thread()                       idle OrdeloAgent threads -> POST /delivery-hooks/close-threads
---                   job_terminate_stale_active_threads_new() idle restaurant threads  -> POST <REST>_APP_URL/thread-hooks/<rest>/terminate-stale-active-threads
---                                                            (restaurant-agents), per restaurant, every minute
---                   get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)
---                 job_terminate_stale_active_threads_new(): for each restaurant, active threads idle longer than
---                 restaurant_master.rest_stale_active_threads_minutes (no retained checkpoint) are batched and POSTed to the
---                 restaurant's <REST>_APP_URL + /thread-hooks/<rest>/terminate-stale-active-threads; returns a jsonb report
---                 (counts, HTTP successes/failures, restaurants with no URL).
+--                      Inactive shim that posts to OrdeloAgent.
+-- REQUIRES      thread, checkpoints, restaurant_master, ordelo_config, pgsql-http, pg_cron;
+--                 agent_threads/ordelo_wa_threads.sql (ordelo_wa_stale_minutes, the ORDELO_WA idle timeout);
+-- HOW TO RUN    Apply the whole file in one transaction. Cron registrations are idempotent.
+-- SIDE EFFECTS  Posts a batch per service with eligible stale threads. Applying only registers the schedules.
+-- HOW IT FITS   The latest root checkpoint's retain_thread controls retention. ORDELO_WA uses its
+--               configured idle period and a 24-hour idle cap that overrides retention.
+--               Each service receives {job_run_id, threads:[{thread_id, recipient}]} at
+--               /thread-hooks/<rest_ref>/terminate-stale-active-threads and queues eligible threads.
 -- LIFECYCLE     none
--- CALLED BY     job_terminate_stale_active_threads_new:
---                 cron      'jobTerminateStaleActiveThreadsNew' * * * * *
---               job_terminate_stale_active_threads:
---                 cron      'job_terminate_stale_active_threads' */3 * * * * (INACTIVE)
--- PYTHON MODEL  none
--- SECURITY      job_terminate_stale_active_threads_new(): executable by PUBLIC (default)
---               job_terminate_stale_active_threads(): executable by PUBLIC (default)
--- TESTS         tests/ordelo_datamodels/test_stale_thread_job_sql.py
--- GOTCHAS       Two versions are live: job_terminate_stale_active_threads() (old, OrdeloAgent /thread-hooks, cron INACTIVE) and
---                 job_terminate_stale_active_threads_new() (active). Only the new one is used.
---               The index from migrations/add_stale_thread_dispatch_index.sql was never created (docs/to-do.md).
---               ORDELO_WA peer threads are excluded explicitly (2026-12-06, S1, not yet applied to live), although the four-character
---                 restaurant_master join already drops them: the peer app is not a restaurant and owns its own expiry.
--- SEE ALSO      agent_threads/job_close_thread.sql
---               restaurant-agents thread_hooks.py
+-- CALLED BY     pg_cron 'jobTerminateStaleActiveThreadsNew' (* * * * *); old shim cron inactive (*/3 * * * *).
+-- PYTHON MODEL  none; receivers are restaurant-agents watomation/routers/thread_hooks.py (restaurants) and
+--               apps/ordelo_agg/src/ordelo_wa_agent/app.py stale_active_threads() (ORDELO_WA peer).
+-- SECURITY      Existing job functions executable by PUBLIC (default).
+-- TESTS         tests/sql/test_ordelo_wa_stale_threads_sql.py; tests/ordelo_datamodels/test_stale_thread_job_sql.py
+-- GOTCHAS       Missing checkpoints are skipped except at the ORDELO_WA idle cap. HTTP success means the service accepted the request.
+-- SEE ALSO      agent_threads/job_close_thread.sql; docs/ordelo-wa-operations.md
 -- =============================================================================================
 
 -- ---------------------------------------------------------------------------------------------
 -- function job_terminate_stale_active_threads_new() -> jsonb
---   Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.
+--   Batch idle agent threads by service (restaurants and ORDELO_WA) and POST them to each service thread hook; returns a jsonb report.
 --   Data: reads checkpoints, ordelo_config, restaurant_master, thread.
 --   HTTP: POST /terminate-stale-active-threads -> restaurant-agents (per-restaurant <REST>_APP_URL); POST /thread-hooks/
 -- ---------------------------------------------------------------------------------------------
 /*
 Direct stale-thread termination dispatcher.
 
-The existing pg_cron schedule calls job_terminate_stale_active_threads() every
-five minutes. This function now owns stale-thread selection and persisted-state
-retention checks, then posts one batch directly to each restaurant service.
+The active pg_cron schedule calls this function every minute. It checks persisted
+retention state and posts one batch directly to each service.
 
 Routing and eligibility rules:
   * rest_ref is the uppercase prefix before the first '-' in thread.thread_id.
-  * restaurant_master.rest_stale_active_threads_minutes supplies the timeout.
+  * restaurant_master.rest_stale_active_threads_minutes supplies the timeout for restaurants.
+  * ORDELO_WA uses ordelo_wa_stale_minutes() (ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES, default 10)
+    and has no restaurant_master row.
   * only the latest root checkpoint (checkpoint_ns = '') is inspected.
+  * ORDELO_WA threads idle at least 24 hours are eligible even with no checkpoint or a retained checkpoint.
   * only JSON boolean true at channel_values.retain_thread retains a thread.
   * missing checkpoints are skipped; missing/null/malformed retain_thread values
     are treated as false.
@@ -67,8 +55,6 @@ The function returns dispatch-level JSONB. Restaurant services trust the selecte
 batch and execute termination asynchronously, so this result does not represent
 confirmed conversation closure.
 */
-DROP FUNCTION IF EXISTS job_terminate_stale_active_threads_new ();
-
 CREATE OR REPLACE FUNCTION job_terminate_stale_active_threads_new ()
     RETURNS jsonb
     LANGUAGE plpgsql
@@ -93,20 +79,28 @@ BEGIN
             upper(split_part(t.thread_id, '-', 1)) AS rest_ref
         FROM
             public.thread AS t
-            JOIN public.restaurant_master AS rm ON rm.rest_ref = upper(split_part(t.thread_id, '-', 1))
-        WHERE
-            t.is_active IS TRUE
-            AND t.last_access_dtts IS NOT NULL
-            AND t.last_access_dtts < (CURRENT_TIMESTAMP - make_interval(mins => rm.rest_stale_active_threads_minutes))
-            AND t.agent IS DISTINCT FROM 'ORDELO_WA'
-            AND upper(split_part(t.thread_id, '-', 1)) <> 'ORDELO_WA'
+        LEFT JOIN public.restaurant_master AS rm ON rm.rest_ref = upper(split_part(t.thread_id, '-', 1))
+    WHERE
+        t.is_active IS TRUE
+        AND t.last_access_dtts IS NOT NULL
+        AND (t.last_access_dtts < CURRENT_TIMESTAMP - make_interval(mins => CASE WHEN upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA'
+                AND t.agent = 'ORDELO_WA' THEN
+                public.ordelo_wa_stale_minutes ()
+            ELSE
+                rm.rest_stale_active_threads_minutes
+            END)
+            OR (t.agent = 'ORDELO_WA' AND upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA'
+                AND t.last_access_dtts <= CURRENT_TIMESTAMP - interval '24 hours'))
 ),
 with_checkpoint AS (
     SELECT
         s.*,
         cp.checkpoint_id,
         cp.checkpoint -> 'channel_values' -> 'retain_thread' AS retain_thread_value,
-        app_config.base_url
+        app_config.base_url,
+        (s.rest_ref = 'ORDELO_WA'
+            AND s.agent = 'ORDELO_WA'
+            AND s.last_access_dtts <= CURRENT_TIMESTAMP - interval '24 hours') AS idle_cap
     FROM
         stale_active AS s
         LEFT JOIN LATERAL (
@@ -133,10 +127,10 @@ with_checkpoint AS (
 evaluated AS (
     SELECT
         w.*,
-        (w.checkpoint_id IS NULL) AS checkpoint_missing,
-        (w.retain_thread_value = 'true'::jsonb) IS TRUE AS is_retained,
-        (w.checkpoint_id IS NOT NULL
-            AND (w.retain_thread_value = 'true'::jsonb) IS NOT TRUE) AS is_eligible,
+        (NOT w.idle_cap AND w.checkpoint_id IS NULL) AS checkpoint_missing,
+        (NOT w.idle_cap AND (w.retain_thread_value = 'true'::jsonb) IS TRUE) AS is_retained,
+        (w.idle_cap OR (w.checkpoint_id IS NOT NULL
+            AND (w.retain_thread_value = 'true'::jsonb) IS NOT TRUE)) AS is_eligible,
         (upper(w.agent) IS DISTINCT FROM w.rest_ref) AS agent_prefix_mismatch
     FROM
         with_checkpoint AS w
@@ -292,9 +286,9 @@ SELECT
 
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
--- shows them. Applied to live only with owner approval (plan Gate 2); until then they exist only in this file.
+-- shows them. Applied to live with this file at the ADR-0029 cutover (7 Dec 2026).
 -- ---------------------------------------------------------------------------------------------
-COMMENT ON FUNCTION public.job_terminate_stale_active_threads_new () IS 'Batch idle threads per restaurant and POST them to restaurant-agents for termination; returns a jsonb report.';
+COMMENT ON FUNCTION public.job_terminate_stale_active_threads_new () IS 'Batch idle agent threads by service (restaurants and ORDELO_WA) and POST them to each service thread hook; retention from the latest root checkpoint, with a 24-hour ORDELO_WA idle cap; returns a jsonb report.';
 
 COMMENT ON FUNCTION public.job_terminate_stale_active_threads () IS 'Old version (cron inactive): POST stale threads to OrdeloAgent /thread-hooks/terminate-stale-active-threads.';
 
@@ -326,10 +320,12 @@ COMMENT ON FUNCTION public.job_terminate_stale_active_threads () IS 'Old version
 --         CURRENT_TIMESTAMP AS database_time,
 --         CURRENT_TIMESTAMP - t.last_access_dtts AS thread_age,
 --         upper(split_part(t.thread_id, '-', 1)) AS derived_rest_ref,
---         rm.rest_stale_active_threads_minutes AS stale_after_minutes,
+--         CASE WHEN upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA' AND t.agent = 'ORDELO_WA'
+--              THEN public.ordelo_wa_stale_minutes () ELSE rm.rest_stale_active_threads_minutes END AS stale_after_minutes,
 --         t.last_access_dtts
 --             + make_interval(
---                 mins => rm.rest_stale_active_threads_minutes
+--                 mins => CASE WHEN upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA' AND t.agent = 'ORDELO_WA'
+--                              THEN public.ordelo_wa_stale_minutes () ELSE rm.rest_stale_active_threads_minutes END
 --             ) AS became_stale_at,
 --         cp.checkpoint_id AS latest_root_checkpoint_id,
 --         cp.checkpoint

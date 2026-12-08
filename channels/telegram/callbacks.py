@@ -30,15 +30,15 @@ class OrderAction(CallbackData, prefix="ord"):
     """A tap on an order card or kitchen receipt, e.g. 'ord:ELAS-CEKT-22:d:pk:15'.
 
     o: order number; t: 'd' delivery / 't' takeaway; a: 'acc' accept, 'dec' decline, 'pk' pickup
-    time (order cards); 'rdy' food ready, 'adj' move pickup later, 'st' tap on the status badge (kitchen receipts;
-    'st' changes nothing: it only redraws the receipt's copies from the database).
+    time (order cards); 'rdy' food ready, 'adj' move pickup later, 'col' takeaway collected, 'st' tap on the status badge
+    (kitchen receipts; 'st' changes nothing: it only redraws the receipt's copies from the database).
     m: minutes after the order time for 'pk'; +minutes over the ORIGINAL pickup (10 or 20) for 'adj'; 0 otherwise.
     Carries no authority: the database re-checks who tapped and the order's current state on every tap.
     """
 
     o: str
     t: Literal["d", "t"]
-    a: Literal["acc", "dec", "pk", "rdy", "adj", "st"]
+    a: Literal["acc", "dec", "pk", "rdy", "adj", "col", "st"]
     m: int = 0
 
 
@@ -77,11 +77,11 @@ class RiderOffer(CallbackData, prefix="ro1"):
 
 class RiderJobAction(CallbackData, prefix="rj1"):
     """A tap on a job-card button on the rider bot, e.g. 'rj1:84217:pk' (pickup pin), 'dr' (drop-off pin), 'cc' (customer
-    contact). The handler checks the tapping person is the dispatch's rider and the dispatch thread is open, then gives the
+    contact), 'cx' (Cancel job; the confirm step then happens inside the card). The handler checks the tapping person is the dispatch's rider and the dispatch thread is open, then gives the
     agent the same words a WhatsApp tap gives it (ordelo/rider_messaging/models.JOB_CARD_ACTIONS)."""
 
     d: int
-    a: Literal["pk", "dr", "cc"]
+    a: Literal["pk", "dr", "cc", "cx"]
 
 
 class RiderCancelConfirm(CallbackData, prefix="rc1"):
@@ -89,6 +89,15 @@ class RiderCancelConfirm(CallbackData, prefix="rc1"):
     d: int
     t: str
     a: Literal["y", "n"]
+
+
+class RiderCancelReason(CallbackData, prefix="rr1"):
+    """The reason picked under a cancelled job card, e.g. 'rr1:84217:vehicle' (D4). c is the reason CODE only (at most 16
+    chars, a-z0-9_; the RPC is the authority on which codes exist). Carries no authority: the handler finds the rider by the
+    tapping person's tuid and the RPC checks the dispatch belongs to them."""
+
+    d: int
+    c: str
 
 
 class RiderPause(CallbackData, prefix="rp1"):

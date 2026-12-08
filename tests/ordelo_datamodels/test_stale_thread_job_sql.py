@@ -66,3 +66,19 @@ def test_stale_thread_dispatch_index_supports_prefix_and_age_lookup():
     assert "upper(split_part(thread_id, '-', 1))" in sql
     assert "last_access_dtts" in sql
     assert "WHERE is_active IS TRUE" in sql
+
+
+def test_peer_uses_the_shared_stale_thread_batch():
+    sql = _squash(_new_job_definition())
+    assert _squash("t.agent = 'ORDELO_WA' THEN public.ordelo_wa_stale_minutes ()") in sql
+    assert _squash("'threads', v_restaurant_batch -> 'threads'") in sql
+    assert "conversation-idle-wake" not in sql
+    assert "ordelo_wa_idle_threads" not in sql
+
+
+def test_peer_retention_follows_the_checkpoint_until_the_idle_cap():
+    sql = _squash(_new_job_definition())
+    assert _squash("s.last_access_dtts <= CURRENT_TIMESTAMP - interval '24 hours'") in sql
+    assert _squash("w.idle_cap OR (w.checkpoint_id IS NOT NULL") in sql
+    for legacy_source in ("peer_retained", "web_session_meta", "ordelo_wa_subscription", "chat_thread_id"):
+        assert legacy_source not in sql

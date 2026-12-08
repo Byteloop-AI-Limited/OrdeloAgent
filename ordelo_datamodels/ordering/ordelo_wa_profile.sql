@@ -1,52 +1,76 @@
 -- =============================================================================================
 -- ordelo_datamodels/ordering/ordelo_wa_profile.sql
--- Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout only after a code check.
+-- Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout after a code check or a claimed chat link.
 -- =============================================================================================
 -- LIVE CHECK    New in S1a. Applied to live 7 Dec 2026 ~11:13 UTC with owner approval (12-month profile retention confirmed).
 --               Control switches removed (owner, 7 Dec 2026): applied to live ~11:26 UTC (only the *_enabled function changed).
+--               Every delivery checkout + claimed-link proof + "proof" field (ADR 0031): applied live
+--                 8 Dec 2026 ~16:22 UTC with owner approval (in place, after ordering/ordelo_wa_entry.sql).
 -- OBJECTS       table  ordelo_wa_profile         one row per chat (destination): last confirmed town/postcode,
 --                                                optional remembered address, version, last_used_at.
 --               table  ordelo_wa_profile_check   one ownership check per "Use my saved details" press: token hash,
 --                                                claiming chat, code hash, failures, verified_at.
---               fn     ordelo_wa_profile_enabled(text, text) -> boolean          a live ?via=wa delivery checkout (no switch).
+--               fn     ordelo_wa_profile_enabled(text, text) -> boolean          a live delivery checkout (no switch).
 --               fn     ordelo_wa_profile_check_start(text, text, bytea) -> boolean  backend: new check for a checkout.
 --               fn     ordelo_wa_profile_check_claim(text, text, text) -> boolean   peer: the chat's Send claims it and
 --                                                                                 stores the hash of the code it will send.
 --               fn     ordelo_wa_profile_check_verify(text, text, bytea) -> jsonb   backend: the typed code.
---               fn     ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a verified checkout.
+--               fn     ordelo_wa_profile_locked(text) -> boolean                 internal: 10 wrong codes in 24 h for a chat.
+--               fn     ordelo_wa_profile_session(text, text) -> text             internal: the proven chat (code, else claimed link).
+--               fn     ordelo_wa_profile_proof(text, text) -> text               internal: 'code' | 'link' | NULL, same precedence.
+--               fn     ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a proven checkout,
+--                                                                                 with "proof": "code" | "link".
+--               fn     ordelo_wa_profile_town(text) -> text                        peer: saved town slug for the inbound chat.
 --               fn     ordelo_wa_profile_remember(text, text, integer) -> jsonb    backend: save/replace from the checkout draft.
 --               fn     ordelo_wa_profile_forget(text, text, integer) -> jsonb      backend: clear the remembered address.
 --               fn     ordelo_wa_profile_purge() -> jsonb                         retention, pg_cron 'job_ordelo_wa_profile_purge'.
--- REQUIRES      ordering/web_session_meta.sql, pg_cron.
+-- REQUIRES      ordering/web_session_meta.sql, ordering/ordelo_wa_entry.sql (ordelo_wa_entry_checkout), pg_cron.
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
 --                 cron.schedule with an existing name updates in place). New tables only: no lock on existing tables.
 -- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_profile_purge' (50 3 * * * UTC): deletes checks older than 1 day and
 --                 profiles unused for 12 months (owner, 7 Dec 2026).
--- HOW IT FITS   Checkout page (?via=wa basket, delivery) "Use my saved details" -> backend check_start (token) -> wa.me
---                 prefill "ORDELO-ME-<token>" -> one Send -> peer check_claim(token, sender, code hash) -> peer replies
---                 in that chat with a 6-digit code -> customer types it -> backend check_verify -> read returns the
---                 remembered address only when its postcode equals the checkout's locked postcode. Remember/Forget
---                 change the saved copy explicitly; placing or paying for an order never saves anything.
+-- HOW IT FITS   Two proofs of the chat, then the same read/remember/forget:
+--                 link (ADR 0031): a delivery checkout that claimed a chat's shopping link (ordering/ordelo_wa_entry.sql
+--                 ordelo_wa_entry_claim -> ordelo_wa_entry_checkout) is proven for that link's chat while the link is
+--                 unexpired; read returns "proof": "link" and no code is offered.
+--                 code: any other delivery checkout (plain web, expired link) "Use my saved details" -> backend
+--                 check_start (token) -> wa.me prefill "ORDELO-ME-<token>" -> one Send -> peer check_claim(token,
+--                 sender, code hash) -> peer replies in that chat with a 6-digit code -> customer types it -> backend
+--                 check_verify. The code releases the saved address only (no subscription, no Sales credit).
+--                 A verified code wins over a link. read returns the remembered address only when its postcode
+--                 equals the checkout's locked postcode. Remember/Forget change the saved copy explicitly; placing
+--                 or paying for an order never saves anything.
 -- LIFECYCLE     check: started -> claimed (code sent) -> verified | expired (10 min) | locked (5 wrong codes) -> purged after 1 day.
---               profile: created at first verify -> address remembered/replaced/forgotten (version +1 each) -> purged
+--               profile: created at first verify, or at the first Remember of a link-proven checkout ->
+--                 address remembered/replaced/forgotten (version +1 each) -> purged
 --                 12 months after last_used_at.
 -- CALLED BY     OrdeloAgent utils_common/ordelo_wa/profile.py: available() -> ordelo_wa_profile_enabled;
 --                 start() -> ordelo_wa_profile_check_start; verify() -> ordelo_wa_profile_check_verify;
 --                 read() -> ordelo_wa_profile_read; remember() -> ordelo_wa_profile_remember;
 --                 forget() -> ordelo_wa_profile_forget (routes in watomation/routers/web_hooks.py /profile/*).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.reply() -> ordelo_wa_profile_check_claim.
---               ordelo_wa_profile_purge: pg_cron only.
+--               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent: menu routing -> ordelo_wa_profile_town.
+--               ordelo_wa_profile_purge: pg_cron only. The link proof reads ordelo_wa_entry_checkout, written by
+--                 web_checkout.py start() -> ordelo_wa_entry_claim (ordering/ordelo_wa_entry.sql).
 -- PYTHON MODEL  none
 -- SECURITY      RLS on, no policies; tables revoked from PUBLIC, anon, authenticated and service_role. RPCs: service_role
---                 only; purge: owner only. The unsigned webhook sender is a claim, so possession is proved by the code
---                 Ordelo sends to that chat, never by the claim. Limits per chat number: 3 codes per hour, 10 per day;
---                 10 wrong codes in 24 h lock recall for that number. Per check: 5 wrong codes; per checkout: 5 checks.
+--                 only; purge: owner only. Two proofs: (1) the code Ordelo sends to the chat (the unsigned webhook
+--                 sender is only a claim, never proof); (2) a claimed shopping link: the link was sent only to that
+--                 chat, so holding it proves the chat (ADR 0031, supersedes "code only"). Accepted risk: anyone
+--                 holding a forwarded link sees that chat's saved address for a checkout with the same postcode and
+--                 can Remember/Forget it during the link's 24 h. Code limits per chat number: 3 codes per hour, 10 per
+--                 day; 10 wrong codes in 24 h lock recall for that number. Per check: 5 wrong codes; per checkout: 5.
 -- TESTS         tests/sql/test_ordelo_wa_profile_sql.py
--- GOTCHAS       No control switch (owner, 7 Dec 2026): live for every ?via=wa delivery checkout from deploy. Only delivery checkouts on ?via=wa
---                 baskets (web_session_meta.utm ? 'ordelo_wa_basket'). Saved address fields: flat, building,
+-- GOTCHAS       No control switch (owner, 7 Dec 2026): live for every delivery checkout (web or ?via=wa; 8 Dec 2026)
+--                 from apply; collection checkouts never. A link proof needs both an unexpired checkout session and an
+--                 unexpired entry. "result": "not_verified" (with "proof": "code") is the storefront's code-mode
+--                 signal. Only read carries "proof"; remember and forget return a bare {"result": "not_verified"}
+--                 (the storefront learns the mode from read). A link-proven chat with no profile row reads without "version"; Remember provisions the
+--                 row at version 1 first, so the storefront's version 1 default works. Saved address fields: flat, building,
 --                 house_number, street, town, postcode (never instructions or coordinates; the address step
 --                 recomputes the pin). Legacy customer_master rows are never read or written.
--- SEE ALSO      notifications/ordelo_wa_progress.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);
+-- SEE ALSO      notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; restaurant-agents docs/adr 0031;
+--                 plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);
 --                 docs/ordelo-wa-operations.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_profile (
@@ -79,13 +103,13 @@ ALTER TABLE public.ordelo_wa_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordelo_wa_profile_check ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ordelo_wa_profile, public.ordelo_wa_profile_check FROM PUBLIC, anon, authenticated, service_role;
 
--- A live, unexpired delivery checkout on a ?via=wa basket. No control switch (owner, 7 Dec 2026).
+-- A live, unexpired delivery checkout (web or ?via=wa, 8 Dec 2026). No control switch (owner, 7 Dec 2026).
 CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_enabled(p_thread_id text, p_cust_id text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = public AS $$
     SELECT EXISTS (
         SELECT 1 FROM web_session_meta
         WHERE thread_id = p_thread_id AND cust_id = p_cust_id AND expires_at > now()
-          AND mode = 'delivery' AND utm ? 'ordelo_wa_basket'
+          AND mode = 'delivery'
     );
 $$;
 
@@ -138,29 +162,53 @@ BEGIN
 END;
 $$;
 
--- The verified check for this checkout, if any (internal).
+-- Internal: how this checkout proved its chat, 'code' (its newest verified check) before 'link' (the unexpired
+-- entry its thread claimed, ordering/ordelo_wa_entry.sql), else NULL. Needs an unexpired delivery session.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_proof(p_thread_id text, p_cust_id text)
+RETURNS text LANGUAGE sql STABLE SET search_path = public AS $$
+    SELECT CASE
+        WHEN NOT ordelo_wa_profile_enabled(p_thread_id, p_cust_id) THEN NULL
+        WHEN EXISTS (SELECT 1 FROM ordelo_wa_profile_check k
+                     WHERE k.thread_id = p_thread_id AND k.cust_id = p_cust_id AND k.verified_at IS NOT NULL)
+            THEN 'code'
+        WHEN EXISTS (SELECT 1 FROM ordelo_wa_entry_checkout c JOIN ordelo_wa_entry e ON e.token_hash = c.token_hash
+                     WHERE c.thread_id = p_thread_id AND e.expires_at > now())
+            THEN 'link'
+    END;
+$$;
+
+-- Internal: the chat this checkout proved (see ordelo_wa_profile_proof for the precedence), else NULL.
+-- read, remember and forget all go through it.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_session(p_thread_id text, p_cust_id text)
 RETURNS text LANGUAGE sql STABLE SET search_path = public AS $$
-    SELECT k.destination FROM ordelo_wa_profile_check k
-    JOIN web_session_meta m ON m.thread_id = k.thread_id AND m.cust_id = k.cust_id
-    WHERE k.thread_id = p_thread_id AND k.cust_id = p_cust_id AND k.verified_at IS NOT NULL
-      AND m.expires_at > now()
-      AND ordelo_wa_profile_enabled(p_thread_id, p_cust_id)
-    ORDER BY k.verified_at DESC LIMIT 1;
+    SELECT CASE ordelo_wa_profile_proof(p_thread_id, p_cust_id)
+        WHEN 'code' THEN (SELECT k.destination FROM ordelo_wa_profile_check k
+                          WHERE k.thread_id = p_thread_id AND k.cust_id = p_cust_id AND k.verified_at IS NOT NULL
+                          ORDER BY k.verified_at DESC LIMIT 1)
+        WHEN 'link' THEN (SELECT e.destination FROM ordelo_wa_entry_checkout c
+                          JOIN ordelo_wa_entry e ON e.token_hash = c.token_hash
+                          WHERE c.thread_id = p_thread_id AND e.expires_at > now())
+    END;
 $$;
+
+COMMENT ON FUNCTION public.ordelo_wa_profile_proof(text, text) IS 'Internal: code or link proof of the chat for a saved-details checkout.';
+COMMENT ON FUNCTION public.ordelo_wa_profile_session(text, text) IS 'Internal: the chat a saved-details checkout proved (code before link).';
 
 CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_read(p_thread_id text, p_cust_id text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     chat text := ordelo_wa_profile_session(p_thread_id, p_cust_id);
+    how text := ordelo_wa_profile_proof(p_thread_id, p_cust_id);
     p ordelo_wa_profile%ROWTYPE;
     locked_postcode text;
 BEGIN
-    IF chat IS NULL THEN RETURN jsonb_build_object('result', 'not_verified'); END IF;
+    -- "proof": "code" on not_verified tells the storefront to offer the code check.
+    IF chat IS NULL THEN RETURN jsonb_build_object('result', 'not_verified', 'proof', 'code'); END IF;
     SELECT * INTO p FROM ordelo_wa_profile WHERE destination = chat;
     SELECT postcode INTO locked_postcode FROM web_session_meta WHERE thread_id = p_thread_id;
     RETURN jsonb_strip_nulls(jsonb_build_object(
         'result', 'ok',
+        'proof', how,
         'version', p.version,
         'has_address', p.address IS NOT NULL,
         -- Prefill only for the same full postcode: address() keeps the locked postcode and checks only the sector.
@@ -169,6 +217,17 @@ BEGIN
                                THEN p.address->>'postcode' END));
 END;
 $$;
+
+-- Read only the saved town slug for the service's inbound sender. Missing or blank towns return NULL.
+-- Browsing does not refresh retention or grant access to the checkout profile.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_town(p_sender text)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT nullif(btrim(p.town_slug), '')
+    FROM ordelo_wa_profile p
+    WHERE p.destination = p_sender;
+$$;
+
+COMMENT ON FUNCTION public.ordelo_wa_profile_town(text) IS 'Read the inbound chat saved town slug without updating profile retention.';
 
 CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_check_verify(p_thread_id text, p_cust_id text, p_code_hash bytea)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -216,6 +275,11 @@ BEGIN
     SELECT jsonb_strip_nulls(jsonb_build_object('flat', draft->'flat', 'building', draft->'building',
         'house_number', draft->'house_number', 'street', draft->'street', 'town', draft->'town',
         'postcode', draft->'postcode')) INTO saved;
+    -- A link-proven chat may have no profile yet (only check_verify provisions one): create it at version 1, the
+    -- version the storefront assumes when read returned none.
+    INSERT INTO ordelo_wa_profile(destination, town_slug, postcode)
+        SELECT chat, m.town_slug, m.postcode FROM web_session_meta m WHERE m.thread_id = p_thread_id
+    ON CONFLICT (destination) DO NOTHING;
     UPDATE ordelo_wa_profile SET address = saved, version = version + 1, last_used_at = now()
         WHERE destination = chat AND version = p_expected_version
         RETURNING version INTO next_version;
@@ -261,14 +325,14 @@ $$;
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_profile_enabled(text, text), public.ordelo_wa_profile_locked(text),
     public.ordelo_wa_profile_check_start(text, text, bytea), public.ordelo_wa_profile_check_claim(text, text, text),
-    public.ordelo_wa_profile_session(text, text), public.ordelo_wa_profile_read(text, text),
+    public.ordelo_wa_profile_session(text, text), public.ordelo_wa_profile_proof(text, text), public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_town(text),
     public.ordelo_wa_profile_check_verify(text, text, bytea), public.ordelo_wa_profile_remember(text, text, integer),
     public.ordelo_wa_profile_forget(text, text, integer), public.ordelo_wa_profile_purge()
     FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_profile_enabled(text, text),
     public.ordelo_wa_profile_check_start(text, text, bytea), public.ordelo_wa_profile_check_claim(text, text, text),
-    public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_check_verify(text, text, bytea),
+    public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_town(text), public.ordelo_wa_profile_check_verify(text, text, bytea),
     public.ordelo_wa_profile_remember(text, text, integer), public.ordelo_wa_profile_forget(text, text, integer)
     TO service_role;
 

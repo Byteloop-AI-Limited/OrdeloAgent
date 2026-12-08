@@ -134,6 +134,25 @@ async def test_status_change_while_sending_triggers_a_redraw(env):
 
 # ---- taps --------------------------------------------------------------------------------------------------------
 
+async def test_takeaway_collected_through_dispatcher(env):
+    receipts, store, session, db, tap, _ = env
+    await receipts.send(TAKEAWAY, None)
+    await tap("ord:ELAS-TK-1:t:rdy:0")
+    assert any("col" in str(button_data_of(edit)) for edit in session.edits)
+    await tap("ord:ELAS-TK-1:t:col:0")
+    assert db.orders[("takeaway", "ELAS-TK-1")]["status"] == "completed"
+    assert all(row["status"] == "done" for row in store.live())
+    assert ("Marked collected", False) in session.answers
+
+
+async def test_takeaway_collected_rejects_unlinked_telegram_actor(env):
+    receipts, store, session, db, tap, _ = env
+    await receipts.send(TAKEAWAY, None)
+    await tap("ord:ELAS-TK-1:t:rdy:0")
+    await tap("ord:ELAS-TK-1:t:col:0", user_id=999)
+    assert db.orders[("takeaway", "ELAS-TK-1")]["status"] == "pickup_confirmed"
+    assert ("You're not an admin for this restaurant any more.", True) in session.answers
+
 
 async def test_ready_tap_notifies_the_rider_answers_and_redraws_every_copy(env, nudges, inbox_db):
     receipts, store, session, db, tap, _ = env
@@ -313,7 +332,7 @@ async def test_takeaway_receipt_ready_tap_notifies_the_customer(env, nudges):
     await tap("ord:ELAS-TK-1:t:rdy:0", 111)
     assert session.answers == [("Marked ready — customer told", False)] and nudges == [("customer", "ELAS-TK-1", ADA_PHONE)]
     last = edits_for(session, 111)[-1]
-    assert "✅ Marked ready by You" in text_of(last) and button_data_of(last) == ["ord:ELAS-TK-1:t:st:0"]
+    assert "✅ Marked ready by You" in text_of(last) and button_data_of(last) == ["ord:ELAS-TK-1:t:st:0", "ord:ELAS-TK-1:t:col:0"]
 
 
 async def test_old_card_buttons_still_reach_the_order_cards(env, card_store):

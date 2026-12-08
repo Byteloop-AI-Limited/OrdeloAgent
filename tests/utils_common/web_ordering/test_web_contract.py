@@ -1,6 +1,15 @@
-"""R3 negative-path, access, payment-state and WhatsApp coexistence contracts."""
+"""R3 negative-path, access, payment-state and WhatsApp coexistence contracts.
+    . The page view is an adapter over SQL order_progress(): _view_projection fakes that one call; the
+      projection rules themselves are tested in tests/sql/test_order_progress_sql.py.
+    . Detail-level gating stays proven here: status_only redaction, recovered vs full, the handover-code
+      guard, restaurant contact, support and page_path, and a missing projection is not_found.
+  Key helpers/tests
+    . _view_projection, _view_one, _confirmation_view_fakes
+    . test_status_only_view_redacts_before_return, test_view_copies_only_page_keys_and_adds_contact,
+      test_view_without_a_projection_is_not_found, test_handover_code_needs_the_current_assignment
+"""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
@@ -104,6 +113,116 @@ def test_overnight_close_running_into_next_day_opening_is_continuous():
     assert availability.opening(hours, datetime(2026, 10, 3, 0, 50, tzinfo=availability.UK), 15)[0]
 
 
+@pytest.mark.asyncio
+async def test_dated_hours_distinguishes_override_closure_unknown_and_overnight(monkeypatch):
+    now = datetime(2026, 10, 2, 23, 50, tzinfo=availability.UK)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {"service_hours_json": {"fri": [["20:00", "26:00"]], "sat": [["12:00", "14:00"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    paused = AsyncMock(return_value=False)
+    monkeypatch.setattr(availability, "flag_enabled", paused)
+    saturday = (now + timedelta(days=1)).date()
+
+    scheduled = await availability.dated_hours("STRK", saturday, mode="delivery")
+    assert scheduled["local_intervals"] == [
+        ["2026-10-03T00:00:00+01:00", "2026-10-03T02:00:00+01:00"],
+        ["2026-10-03T12:00:00+01:00", "2026-10-03T14:00:00+01:00"],
+    ]
+    assert "online_order_state" not in scheduled
+    assert scheduled["scheduled_order_state"] == "open"
+    assert scheduled["next_open_at"] == "2026-10-03T00:00:00+01:00"
+    paused.assert_not_awaited()
+    current = await availability.dated_hours("STRK", now.date(), mode="delivery")
+    assert current["online_order_state"] == "accepting"
+    assert current["cutoff_minutes"] == 15
+    assert current["next_open_at"] == "2026-10-03T12:00:00+01:00"
+    assert "scheduled_order_state" not in current
+
+    row["service_hours_json"]["dates"] = {saturday.isoformat(): []}
+    override = await availability.dated_hours("STRK", saturday)
+    assert (override["venue_state"], override["schedule_source"], override["local_intervals"]) == (
+        "closed", "override", [],
+    )
+    assert "scheduled_order_state" not in override
+    overridden = await availability.dated_hours("STRK", saturday, local_time=time(0, 30), mode="collection")
+    assert overridden["scheduled_order_state"] == "closed"
+    assert overridden["next_open_at"] == "2026-10-09T20:00:00+01:00"
+    row["service_hours_json"]["dates"][saturday.isoformat()] = None
+    unknown = await availability.dated_hours("STRK", saturday, mode="delivery")
+    assert unknown["venue_state"] == unknown["scheduled_order_state"] == "unknown"
+    assert "next_open_at" not in unknown
+
+
+async def test_exact_hours_forecast_uses_mode_cutoff_independently_of_live_pause(monkeypatch):
+    now = datetime(2026, 10, 2, 23, 40, tzinfo=availability.UK)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {
+        "service_hours_json": {"fri": [["20:00", "25:00"]], "sat": [["12:00", "14:00"]]},
+        "delivery_order_cutoff_minutes": 45,
+        "takeaway_order_cutoff_minutes": 10,
+    }
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    paused = AsyncMock(return_value=True)
+    monkeypatch.setattr(availability, "flag_enabled", paused)
+    tomorrow = now.date() + timedelta(days=1)
+
+    for mode, state, cutoff in (("delivery", "closed", 45), ("collection", "open", 15)):
+        result = await availability.dated_hours("STRK", tomorrow, local_time=time(0, 15), mode=mode)
+        assert result["venue_state"] == "open"
+        assert result["scheduled_order_state"] == state
+        assert result["cutoff_minutes"] == cutoff
+        assert result["next_open_at"] == "2026-10-03T12:00:00+01:00"
+        assert "online_order_state" not in result
+
+    same_day = await availability.dated_hours("STRK", now.date(), local_time=time(23, 55), mode="delivery")
+    assert same_day["scheduled_order_state"] == "open"
+    paused.assert_not_awaited()
+
+    live = await availability.dated_hours("STRK", now.date(), mode="collection")
+    assert live["online_order_state"] == "paused"
+    assert not {"scheduled_order_state", "cutoff_minutes", "next_open_at"} & live.keys()
+    paused.assert_awaited_once_with("STRK_WEB_ORDERING_PAUSED")
+
+
+async def test_date_only_forecast_skips_service_windows_consumed_by_cutoff(monkeypatch):
+    monkeypatch.setattr(availability, "utcnow", lambda: NOW)
+    row = {"service_hours_json": {"sat": [["12:00", "12:15"]], "sun": [["12:00", "14:00"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    saturday = NOW.date() + timedelta(days=1)
+    result = await availability.dated_hours("STRK", saturday, mode="collection")
+    assert result["venue_state"] == "scheduled"
+    assert result["scheduled_order_state"] == "closed"
+    assert result["next_open_at"] == "2026-10-04T12:00:00+01:00"
+
+
+@pytest.mark.parametrize("day", ["2026-03-29", "2026-10-25"])
+async def test_dated_hours_reports_clock_change_wall_times_as_unknown(monkeypatch, day):
+    day = datetime.fromisoformat(day).date()
+    monkeypatch.setattr(availability, "utcnow", lambda: datetime.combine(day, time(), timezone.utc))
+    row = {"service_hours_json": {"sun": [["00:00", "04:00"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+
+    for fold in (0, 1):
+        result = await availability.dated_hours("STRK", day, local_time=time(1, 30, fold=fold), mode="delivery")
+        assert result["venue_state"] == result["scheduled_order_state"] == "unknown"
+        assert not {"cutoff_minutes", "next_open_at", "online_order_state"} & result.keys()
+
+    result = await availability.dated_hours("STRK", day, local_time=time(2, 30), mode="delivery")
+    assert result["venue_state"] == result["scheduled_order_state"] == "open"
+
+
+async def test_date_only_forecast_does_not_claim_a_window_in_the_spring_gap(monkeypatch):
+    now = datetime(2026, 3, 28, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {"service_hours_json": {"sun": [["01:00", "01:30"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+
+    sunday = now.date() + timedelta(days=1)
+    result = await availability.dated_hours("STRK", sunday, mode="collection")
+    assert result["scheduled_order_state"] == "unknown"
+    assert "next_open_at" not in result
+
+
 @pytest.mark.parametrize("token", ["", "short", "a" * 42, "a" * 44, "!" * 43])
 def test_malformed_access_rejected(token):
     with pytest.raises(WebError) as caught:
@@ -161,65 +280,6 @@ def test_all_accepted_lines_retained_and_limit_enforced():
     body["order_items"].append(body["order_items"][0])
     with pytest.raises(ValidationError):
         web_checkout.OrderInput(**body)
-
-
-@pytest.mark.parametrize(
-    "events,state",
-    [
-        ([], "authorised"),
-        ([{"event_type": "payment_captured", "data": {}}], "captured"),
-        (
-            [
-                {
-                    "event_type": "no_rider_found",
-                    "data": {"payload": {"payment_cancelled": False}},
-                }
-            ],
-            "release_pending",
-        ),
-        (
-            [
-                {
-                    "event_type": "no_rider_found",
-                    "data": {"payload": {"payment_cancelled": True}},
-                }
-            ],
-            "released",
-        ),
-    ],
-)
-def test_payment_display_does_not_trust_stale_order_column(events, state):
-    food = FOOD | {"payment_status": "requires_capture"}
-    assert customer_order_view.derive(food, {}, {}, events, at=NOW)[1] == state
-
-
-def test_waiting_payment_window_is_35_minutes():
-    assert (
-        customer_order_view.derive(FOOD, {}, {}, [], at=NOW + timedelta(minutes=34))[0]
-        == "confirming_payment"
-    )
-    assert (
-        customer_order_view.derive(FOOD, {}, {}, [], at=NOW + timedelta(minutes=36))[0]
-        == "payment_not_completed"
-    )
-
-
-@pytest.mark.parametrize(
-    ("event_types", "minutes", "expected"),
-    [
-        ([], 0, "awaiting_payment"),
-        (["payment_handoff_started"], 0, "payment_in_progress"),
-        ([], 35, "payment_not_completed"),
-        (["payment_handoff_started", "payment_authorised"], 1, "waiting_for_restaurant"),
-    ],
-)
-def test_web_payment_progress_uses_payment_handoff_evidence(event_types, minutes, expected):
-    food = FOOD | {"origin_channel": "web"}
-    events = [{"event_type": event_type} for event_type in event_types]
-    status, *_ = customer_order_view.derive(
-        food, {}, {}, events, at=NOW + timedelta(minutes=minutes)
-    )
-    assert status == expected
 
 
 async def test_status_only_grant_cannot_resume_quote(monkeypatch):
@@ -328,6 +388,31 @@ async def test_emergency_pause_stops_new_web_orders(monkeypatch, feature_flags):
     assert await availability.available("ELAS", "collection", new_order=False) == row
 
 
+def _view_projection(fake):
+    """Supply a SQL projection to page adapter tests; SQL behavior has its own tests."""
+    async def one(sql, params=()):
+        if 'public.order_progress' not in sql:
+            return await fake(sql, params)
+        food = await fake("FROM food_order WHERE origin_channel IN ('web','whatsapp')", params)
+        summary = await fake('FROM ' + ('delivery_summary' if food['action'] == 'delivery' else 'takeaway_summary'), params) or {}
+        dispatch = await fake('FROM delivery_dispatch', params) or {}
+        policy = await fake('restaurant_confirmation_policy', params) or {}
+        confirmation = summary.get('restaurant_confirmation_status')
+        status = ('on_its_way' if dispatch.get('status') == 'pickedup' else
+                  'rider_assigned' if dispatch.get('status') == 'assigned' else
+                  'preparing' if confirmation == 'restaurant_accept' else 'waiting_for_restaurant')
+        value = {'order_number': params[0], 'origin_channel': food['origin_channel'],
+                 'mode': 'delivery' if food['action'] == 'delivery' else 'collection',
+                 'display_status': status, 'payment': {'state': 'authorised', 'captured': False},
+                 'last_event_id': 0, 'updated_at': NOW.isoformat(), 'placed_at': NOW.isoformat(), 'timeline': []}
+        if summary.get('pickup_time'):
+            value['pickup_time'] = {'at': summary['pickup_time'].isoformat(), 'is_estimate': True, 'updated': False}
+        if status == 'waiting_for_restaurant' and confirmation == 'restaurant_unconfirmed' and summary.get('dtts') and policy.get('timeout_action') == 'decline':
+            value['confirmation'] = {'deadline_at': (summary['dtts'] + timedelta(minutes=float(policy['timeout_minutes']))).isoformat(), 'on_timeout': 'decline'}
+        return {'progress': value}
+    return one
+
+
 async def test_status_only_view_redacts_before_return(monkeypatch):
     async def one(sql, params=()):
         if "FROM food_order" in sql:
@@ -343,7 +428,7 @@ async def test_status_only_view_redacts_before_return(monkeypatch):
             return {"customer_address": "private", "cust_confirmation_code": 22}
         return None
 
-    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(one))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1", "status_only")
     assert not {"delivery", "items", "charges", "notes"} & view.keys()
@@ -362,7 +447,7 @@ def _confirmation_view_fakes(monkeypatch, summary, policy):
         return None
 
     event = {"id": 1, "event_type": "payment_authorised", "occurred_at": NOW, "data": {}}
-    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(one))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(side_effect=lambda sql, params=(): [] if "order_item" in sql else [event]))
 
 
@@ -373,7 +458,7 @@ async def test_view_has_absolute_confirmation_deadline_for_decline_policy(monkey
     _confirmation_view_fakes(monkeypatch, summary, {"timeout_minutes": 2, "timeout_action": "decline"})
     view = await customer_order_view.get_view("ELAS-ABCD-1", detail)
     assert view["display_status"] == "waiting_for_restaurant"
-    assert view["confirmation"] == {"deadline_at": customer_order_view.iso(placed + timedelta(minutes=2)), "on_timeout": "decline"}
+    assert view["confirmation"] == {"deadline_at": (placed + timedelta(minutes=2)).isoformat(), "on_timeout": "decline"}
     # The ETag covers the whole view, so the deadline must not move between two reads.
     again = await customer_order_view.get_view("ELAS-ABCD-1", detail)
     assert again["confirmation"] == view["confirmation"]
@@ -499,13 +584,6 @@ async def test_pricing_quotes_an_empty_basket_without_a_fee(monkeypatch):
     assert option["minimum_order_value"] == 12.0
     assert "delivery_fee" not in option
     assert payloads[0]["total_food_value"] == 0.0
-
-
-def test_confirmed_release_survives_missing_event():
-    status, state, _, _ = customer_order_view.derive(
-        FOOD, {}, {}, [], release={"completed_at": NOW}, at=NOW
-    )
-    assert (status, state) == ("cancelled", "released")
 
 
 async def test_late_guard_never_interferes_with_whatsapp(monkeypatch, feature_flags):
@@ -1048,7 +1126,7 @@ def _view_one(origin, action="delivery"):
 
 
 async def test_whatsapp_delivery_view(monkeypatch):
-    monkeypatch.setattr(customer_order_view, "one", _view_one("whatsapp"))
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(_view_one("whatsapp")))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1")
     assert view["origin_channel"] == "whatsapp"
@@ -1058,14 +1136,47 @@ async def test_whatsapp_delivery_view(monkeypatch):
 
 
 async def test_whatsapp_takeaway_view_reads_takeaway_summary(monkeypatch):
-    monkeypatch.setattr(customer_order_view, "one", _view_one("whatsapp", "takeaway"))
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(_view_one("whatsapp", "takeaway")))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1")
     assert view["mode"] == "collection" and "pickup_time" in view
 
 
+async def test_view_copies_only_page_keys_and_adds_contact(monkeypatch):
+    """The adapter copies the page keys of order_progress and adds contact, support and page_path in Python."""
+    fake = _view_projection(_view_one("web"))
+
+    async def one(sql, params=()):
+        row = await fake(sql, params)
+        if "public.order_progress" in sql:
+            row["progress"] |= {"milestone": {"state": "preparing"}, "timing": {"placed_at": NOW.isoformat()}}
+        return row
+
+    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
+    view = await customer_order_view.get_view("ELAS-ABCD-1", "status_only")
+    assert "milestone" not in view and "timing" not in view
+    assert view["detail_level"] == "status_only"
+    assert view["page_path"] == f"/town/{RESTAURANTS['ELAS']['town']}/orders/ELAS-ABCD-1"
+    assert view["restaurant"]["phone"] == RESTAURANTS["ELAS"]["phone"]
+    assert view["support"]["call_restaurant"] == "tel:" + RESTAURANTS["ELAS"]["phone"]
+
+
+async def test_view_without_a_projection_is_not_found(monkeypatch):
+    fake = _view_one("web")
+
+    async def one(sql, params=()):
+        return {"progress": None} if "public.order_progress" in sql else await fake(sql, params)
+
+    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
+    with pytest.raises(WebError) as error:
+        await customer_order_view.get_view("ELAS-ABCD-1")
+    assert error.value.status == 404
+
+
 async def test_web_view_still_has_no_whatsapp_support(monkeypatch):
-    monkeypatch.setattr(customer_order_view, "one", _view_one("web"))
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(_view_one("web")))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1")
     assert view["origin_channel"] == "web"
@@ -1093,7 +1204,7 @@ async def test_lookup_detail_levels_are_redacted_server_side(monkeypatch, detail
     async def query(sql, params=()):
         return [{'product_name': 'Meal', 'quantity': 1, 'price': 10}] if 'order_item' in sql else []
 
-    monkeypatch.setattr(customer_order_view, 'one', one)
+    monkeypatch.setattr(customer_order_view, 'one', _view_projection(one))
     monkeypatch.setattr(customer_order_view, 'query', query)
     view = await customer_order_view.get_view('ELAS-ABCD-1', detail)
     assert view['display_status'] == 'rider_assigned'
@@ -1137,3 +1248,46 @@ def test_early_close_and_special_hours():
 def test_dates_key_is_ignored_on_other_days():
     hours = {**_WEEK, "dates": {"2027-01-01": []}}
     assert availability.opening(hours, datetime(2026, 12, 3, 13, 0, tzinfo=availability.UK), 15)[0] is True
+
+
+@pytest.mark.parametrize('summary_status,dispatch_status,has_code', [
+    ('assigned', 'assigned', True), ('assigned', 'pickedup', True),
+    ('unassigned', 'assigned', False),   # redispatch reopened the summary: a historical assignment is not enough
+])
+async def test_handover_code_needs_the_current_assignment(monkeypatch, summary_status, dispatch_status, has_code):
+    async def one(sql, params=()):
+        if 'FROM food_order' in sql:
+            return FOOD | {'payment_status': 'authorised', 'origin_channel': 'web', 'order_number': 'ELAS-ABCD-1', 'order_id': '1', 'total_price': 10}
+        if 'FROM restaurant_master' in sql:
+            return {'rest_name': 'Elai'}
+        if 'FROM delivery_summary' in sql:
+            return {'status': summary_status, 'restaurant_confirmation_status': 'restaurant_accept', 'customer_address': 'private', 'cust_confirmation_code': 22}
+        if 'FROM delivery_dispatch' in sql:
+            return {'status': dispatch_status, 'rider_id': 'R1'}
+        if 'FROM rider_master' in sql:
+            return {'rider_name': 'Alex Private'}
+        return None
+
+    async def query(sql, params=()):
+        return []
+
+    monkeypatch.setattr(customer_order_view, 'one', _view_projection(one))
+    monkeypatch.setattr(customer_order_view, 'query', query)
+    view = await customer_order_view.get_view('ELAS-ABCD-1', 'full')
+    assert view['display_status'] in ('rider_assigned', 'on_its_way')
+    assert ('customer_code' in view.get('delivery', {})) is has_code
+
+
+async def test_dated_hours_uses_the_instant_for_both_occurrences_of_repeated_hour(monkeypatch):
+    now = datetime(2026, 10, 25, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {"service_hours_json": {"sun": [["00:00", "01:45"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    first = await availability.dated_hours(
+        "STRK", now.date(), instant=now.replace(minute=15), mode="collection"
+    )
+    second = await availability.dated_hours(
+        "STRK", now.date(), instant=now.replace(hour=1, minute=15), mode="collection"
+    )
+    assert (first["venue_state"], first["scheduled_order_state"]) == ("open", "open")
+    assert (second["venue_state"], second["scheduled_order_state"]) == ("closed", "closed")

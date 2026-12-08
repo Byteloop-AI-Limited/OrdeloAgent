@@ -102,3 +102,36 @@ def test_routes(monkeypatch, peer):
     assert api.post("/web/profile/status", json=body).headers["cache-control"] == "private, no-store"
     sql.results["enabled"] = False
     assert api.post("/web/profile/status", json=body).json() == {"available": False}
+
+
+def test_routes_take_a_plain_web_delivery_checkout(monkeypatch, peer):
+    """The storefront calls /web/profile/* for every delivery checkout (no ?via=wa basket): the routes take only
+    thread_id/cust_id, add no basket or utm rule, and leave eligibility to ordelo_wa_profile_enabled."""
+    sql = FakeSql(enabled=True, read={"result": "not_verified", "proof": "code"}, check_start=True,
+                  check_verify={"result": "verified", "version": 1, "has_address": True},
+                  remember={"result": "saved", "version": 2}, forget={"result": "forgotten", "version": 3})
+    monkeypatch.setattr(profile, "one", sql)
+    api = client(monkeypatch)
+    body = {"thread_id": "WEB-PLAIN", "cust_id": "W9"}
+    assert api.post("/web/profile/status", json=body).json() == {"available": True, "result": "not_verified",
+                                                                  "proof": "code"}
+    assert api.post("/web/profile/check", json=body).status_code == 201
+    assert api.post("/web/profile/verify", json={**body, "code": "123456"}).json()["result"] == "verified"
+    assert api.post("/web/profile/remember", json={**body, "version": 1}).json()["result"] == "saved"
+    assert api.post("/web/profile/forget", json={**body, "version": 2}).json()["result"] == "forgotten"
+    assert all(params[:2] == ("WEB-PLAIN", "W9") for _, params in sql.calls)
+    assert {name for name, _ in sql.calls} == {"enabled", "read", "check_start", "check_verify", "remember", "forget"}
+
+
+@pytest.mark.parametrize("read,expected", [
+    # link mode (ADR 0031): a checkout that claimed the chat link reads the saved address with no code
+    ({"result": "ok", "version": 2, "has_address": True, "proof": "link"}, "link"),
+    # code mode: any other delivery checkout is offered the WhatsApp code check
+    ({"result": "not_verified", "proof": "code"}, "code"),
+    ({"result": "ok", "version": 2, "has_address": True, "proof": "code"}, "code"),
+])
+def test_status_passes_the_proof_through(monkeypatch, peer, read, expected):
+    monkeypatch.setattr(profile, "one", FakeSql(enabled=True, read=read))
+    body = client(monkeypatch).post("/web/profile/status", json={"thread_id": "WEB-T1", "cust_id": "W1"}).json()
+    assert body == {"available": True, **read}
+    assert body["proof"] == expected

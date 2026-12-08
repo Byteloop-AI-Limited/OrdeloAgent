@@ -14,6 +14,7 @@ import hashlib
 import os
 import re
 import secrets
+from datetime import date, datetime, time
 from typing import Literal
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse, Response
@@ -26,7 +27,7 @@ from utils_common.web_ordering import (
     web_checkout,
     customer_order_view,
 )
-from utils_common.ordelo_wa import hint, profile, progress
+from utils_common.ordelo_wa import entry as entry_status, hint, profile, progress
 from utils_common.payment_ms.return_urls import order_link, storefront_base
 from utils_common.web_ordering.common import WebError, query, RESTAURANTS, iso
 
@@ -74,7 +75,8 @@ class Session(BaseModel):
     visitor_id: str = Field(min_length=1, max_length=80)
     postcode_district: str | None = Field(default=None, max_length=5)
     postcode: str | None = Field(default=None, max_length=10)
-    # The Ordelo chat link's entry token (ordering/ordelo_wa_entry.sql); only ?via=wa checkouts use it.
+    # The Ordelo chat link's entry token (ordering/ordelo_wa_entry.sql). Only ?via=wa checkouts claim it; the
+    # in-progress check (utils_common/ordelo_wa/entry.py) also runs on link open via /entry/status, with no basket.
     entry: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
@@ -194,14 +196,16 @@ async def view(order_number: str, request: Request):
         request.headers.get("X-Order-Access", ""), order_number
     )
     result = await customer_order_view.get_view(order_number, grant["detail_level"])
-    if grant["detail_level"] == "full" and result["display_status"] not in {"cancelled", "delivered", "collected", "payment_not_completed"}:
-        if await progress.available(order_number):
-            if await progress.linked(order_number):
-                result["whatsapp_linked"] = True  # a chat already gets updates (chat-started order or a Send)
-            else:
-                result["whatsapp_progress"] = True
-            if await progress.details_offered(order_number):
-                result["whatsapp_details"] = True
+    if grant["detail_level"] == "full" and await progress.available(order_number):
+        terminal = result["display_status"] in {"cancelled", "delivered", "collected", "payment_not_completed"}
+        if await progress.linked(order_number):
+            result["whatsapp_linked"] = True  # a chat already gets updates (chat-started order or a Send)
+        elif not terminal:
+            result["whatsapp_progress"] = True  # a new invitation only before a terminal state
+        # The chat check for the private link stays open while a binding is live, terminal or not (ADR-0027);
+        # a link the chat itself received cannot start another check.
+        if not grant.get("chat_issued") and await progress.details_offered(order_number):
+            result["whatsapp_details"] = True
     etag = '"' + hashlib.sha256(str(result).encode()).hexdigest() + '"'
     if request.headers.get("If-None-Match") == etag:
         return Response(status_code=304, headers=PRIVATE | {"ETag": etag})
@@ -224,6 +228,17 @@ async def postcode_hint(body: HintRequest):
     return JSONResponse({"postcode": await hint.read(body.token)}, headers=PRIVATE)
 
 
+class EntryStatusRequest(BaseModel):
+    entry: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+# One order at a time per chat (ADR 0030): the storefront asks when a chat link opens (utils_common/ordelo_wa/entry.py).
+# Always 200: clear, or in_progress with the order number and the chat's wa.me link; the peer failing reads as clear.
+@router.post("/entry/status")
+async def entry_status_check(body: EntryStatusRequest):
+    return JSONResponse((await entry_status.status(body.entry)).as_dict(), headers=PRIVATE)
+
+
 class ProfileRequest(BaseModel):
     thread_id: str = Field(min_length=1, max_length=150)
     cust_id: str = Field(min_length=1, max_length=30)
@@ -232,6 +247,7 @@ class ProfileRequest(BaseModel):
 
 
 # S1a saved details (utils_common/ordelo_wa/profile.py; rules in ordering/ordelo_wa_profile.sql).
+# status passes read()'s "proof" through: "link" (a claimed chat link, no code) or "code" (the WhatsApp code check).
 @router.post("/profile/status")
 async def profile_status(body: ProfileRequest):
     if not await profile.available(body.thread_id, body.cust_id):
@@ -291,6 +307,7 @@ async def exchange(request: Request):
         {
             "order_number": grant["order_number"],
             "page_path": f"/town/{RESTAURANTS[ref]['town']}/orders/{grant['order_number']}",
+            "chat_issued": bool(grant.get("chat_issued")),  # the browser keeps its checkout access (ADR-0027)
         },
         headers=PRIVATE,
     )
@@ -330,3 +347,20 @@ async def collection_availability(body: CollectionEligibility):
     return JSONResponse(
         await availability.eligibility("", "collection", refs), headers=PRIVATE
     )
+
+
+class DatedHours(BaseModel):
+    rest_ref: str = Field(pattern=r"^[A-Z0-9]{4}$")
+    local_date: date
+    local_time: time | None = None
+    instant: datetime | None = None
+    mode: Literal["delivery", "collection"] | None = None
+
+
+@router.post("/opening-hours")
+async def opening_hours(body: DatedHours):
+    """Project a single allowlisted branch's public London service schedule."""
+    result = await availability.dated_hours(
+        body.rest_ref, body.local_date, local_time=body.local_time, instant=body.instant, mode=body.mode
+    )
+    return JSONResponse(result, headers=PRIVATE)

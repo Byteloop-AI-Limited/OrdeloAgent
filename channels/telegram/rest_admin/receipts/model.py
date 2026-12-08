@@ -108,6 +108,8 @@ class ReceiptFacts:
     accepted_by: Actor | None = None
     accepted_at: datetime | None = None
     accepted_auto: bool = False
+    # P5: a ready takeaway can be marked Collected. Defaults to False so a database without the key shows no button.
+    can_collect: bool = False
 
 
 @dataclass(frozen=True)
@@ -170,6 +172,7 @@ class ReceiptSnapshot:
             accepted_by=_actor(f.get("accepted_by")),
             accepted_at=_when(f.get("accepted_at")),
             accepted_auto=bool(f.get("accepted_auto")),
+            can_collect=bool(f.get("can_collect")),
         )
         return cls(
             status=data["status"] or "gone",
@@ -358,6 +361,8 @@ class Receipt:
         if self.kind == "open":
             label = "🍳 Ready – notify rider" if f.order_type == "delivery" else "🍳 Ready for collection"
             rows.append([(label, OrderAction(o=f.order_number, t=t, a="rdy"))])
+        if f.order_type == "takeaway" and self.kind == "ready" and f.can_collect:
+            rows.append([("📦 Collected", OrderAction(o=f.order_number, t=t, a="col"))])
         if f.order_type == "delivery" and self.kind in ("open", "ready") and base is not None:
             rows.append([
                 (f"{fmt_uk_time(base + timedelta(minutes=m))} (+{m})", OrderAction(o=f.order_number, t=t, a="adj", m=m))
@@ -500,7 +505,7 @@ class Receipt:
             return [
                 InputRichBlockButtons(buttons=[
                     RichMessageButton(
-                        text=label, style="success" if action.a == "rdy" else "primary", callback_data=action.pack()
+                        text=label, style="success" if action.a in ("rdy", "col") else "primary", callback_data=action.pack()
                     )
                     for label, action in row
                 ])
@@ -617,9 +622,16 @@ def gone_view() -> View:
     return View(GONE_TEXT, None, True, rich=_note_rich(GONE_TEXT))
 
 
-def receipt_toast(action: Literal["rdy", "adj"], order_type: OrderType, out: ActionOutcome) -> tuple[str, bool]:
-    """(callback answer text, show_alert) for a Ready / +N tap."""
+def receipt_toast(action: Literal["rdy", "adj", "col"], order_type: OrderType, out: ActionOutcome) -> tuple[str, bool]:
+    """(callback answer text, show_alert) for a Ready / +N / Collected tap."""
     r = out.result
+    if action == "col":
+        if r == "ok":
+            return "Marked collected", False
+        if r == "already_collected":
+            return "Already collected", False
+        if r == "not_ready_state" and out.progress == "not_ready":
+            return "Mark it ready first", False
     if r == "ok":
         if action == "rdy":
             who = "Rider" if order_type == "delivery" else "Customer"

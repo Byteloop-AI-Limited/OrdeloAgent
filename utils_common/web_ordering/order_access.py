@@ -77,13 +77,16 @@ async def issue_for_whatsapp(order_number, recipient):
 
 
 async def verify(token, order_number=None):
-    """Return the order and detail level for an unexpired page-token grant.
+    """Return the order, detail level and chat_issued flag for an unexpired page-token grant.
+
+    chat_issued: a full grant the Ordelo chat received after the order-page chat check (ADR-0027). It expires with
+    its chat binding (notifications/ordelo_wa_progress.sql trigger) and cannot start a new chat check or invitation.
 
     Raise unauthorised (401) for invalid/expired secrets and forbidden (403) if
     an optional order_number differs. Does not consume the reusable page token.
     """
     row = await one(
-        """SELECT order_number,detail_level FROM order_access_grant
+        """SELECT order_number,detail_level,source_grant_id IS NOT NULL AS chat_issued FROM order_access_grant
         WHERE secret_hash=%s AND kind='page_token' AND expires_at>now()""",
         (digest(token),),
     )

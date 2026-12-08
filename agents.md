@@ -157,7 +157,7 @@ Use the project-local [zip-transfer skill](.agents/skills/zip-transfer/SKILL.md)
 `initial_handle_of_rider_response` performs lightweight DB transitions:
   - Accept on `delivery_summary.status='unassigned'` → `delivery_dispatch.status='accepted'`.
   - Decline:
-    - If the decline targets a dispatch already `status='assigned'`, the handler triggers the cancel path by running the rider graph with system message `call tool cancel_delivery_before_pickup`.
+    - If the decline targets a dispatch already `status='assigned'`, `dispatch_actions.respond_to_offer` (the shared Accept/Decline path) forces `request_cancel_confirmation` by running the rider graph with `cancel_request=True` (no LLM, no system message); the rider then confirms Yes and the agent calls `cancel_delivery_before_pickup`.
     - Otherwise it marks the dispatch `status='declined'`.
 
 2) Becoming Inflight and Initializing the Agent
@@ -173,8 +173,7 @@ Use the project-local [zip-transfer skill](.agents/skills/zip-transfer/SKILL.md)
   - Native WhatsApp current-location responses are handled by `on_wa_location_handler` only when an authorised WaLocation request is pending.
   - Verify restaurant and customer confirmation codes; on success the customer/restaurant webhooks fire and DB status is updated (`dispatch_complete_func`).
   - Pre‑pickup cancellation:
-    - `cancel_delivery_before_pickup` calls `dispatch_cancel_before_pickup`, reopens dispatching, and asks the rider for a reason.
-    - `capture_reason_for_cancel_before_pickup` writes `reason_for_decline` and closes the rider job.
+    - `cancel_delivery_before_pickup` calls `dispatch_cancel_before_pickup`, reopens dispatching and closes the rider thread at once. The reason is a button handled by `ordelo/cancel_reasons.py` (`rider_cancel_reason_set`), with no agent and no thread. The job card is redrawn by `ordelo/rider_job_card.py`; a No tap, an expired confirmation or typed text goes through the `restoreCard` graph node (the transient state field `card_note` carries its one-line note).
 - On each incoming rider message, the WA handler `process_wa_msg` locates the active thread for that rider and runs `run_rider_agent_w_custom_msg(recipient, human_msg=..., thread_id=...)`.
 - The agent responds either directly (respond node → WhatsApp) or by executing tools (ToolNode), which themselves perform WhatsApp sends and DB operations.
 
@@ -237,7 +236,7 @@ The [glossary](GLOSSARY.md) owns business vocabulary. The [database capability i
   - `dispatch_accept_func`, `dispatch_complete_func`, `dispatch_cancel_before_pickup` (pre‑pickup rollback), `process_delivery` (scheduled), `clear_dispatch` (testing), `init_delivery` (testing).
 - Dispatch lifecycle data is stored per rider offer in `delivery_dispatch`:
   - Status progression includes `assigned` → `pickedup` → `completed`.
-  - `reason_for_decline` (nullable) records explicit decline/cancel reasons per `dispatch_id`.
+  - `reason_for_decline` (nullable) holds the LABEL of the rider's chosen cancel reason (NULL if none was given) per `dispatch_id`.
 - LangGraph state checkpointing:
   - Postgres checkpointer (configured per‑message): `AsyncPostgresSaver` compiled into the rider graph. Current rider graph threads are opened and resolved per dispatch by [rider_threads.py](ordelo/agents/rider_threads.py). The wrapper also locates legacy active threads.
 
@@ -373,7 +372,7 @@ When a change touches a Telegram bot, a dashboard magic link, checkout, order tr
 - Initialize graph after rider accepts: `init_ordelo_graph` in `ordelo/agents/agent_runner.py`
 - Send delivery instructions: `send_delivery_instructions` in `ordelo/agents/rider_agent.py`
 - Verify restaurant/customer confirmation codes: `verify_restaurant_confirmation_code`, `verify_customer_confirmation_code` in `ordelo/agents/rider_agent.py`
-- Pre‑pickup cancel + reason capture: `ordelo/agents/rider_agent.py` tools `cancel_delivery_before_pickup` and `capture_reason_for_cancel_before_pickup`
+- Pre‑pickup cancel + reason: `ordelo/agents/rider_agent.py` tool `cancel_delivery_before_pickup` + `ordelo/cancel_reasons.py`
 - Mark job complete: `verify_customer_confirmation_code` in `ordelo/agents/rider_agent.py`
 - Rider location prompt (agent tool): `ordelo/agents/rider_agent.py` tool `request_rider_current_location`, invoked from `ordelo/wa_location.py`'s `WaLocation._prompt_rider_via_agent`
 - Generate OwnTracks config link: `create_start_job_config` in `ordelo/agent_app_handlers.py`

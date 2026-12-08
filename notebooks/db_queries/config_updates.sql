@@ -25,7 +25,7 @@ update ordelo_config set config_value = 'https://rest-agent-test.ordelo.app' whe
 update ordelo_config set config_value = 'https://wren-agg-test.ordelo.app' where config_key = 'WREN_APP_URL';
 --
 -- Revert to production setup;
-
+select * from ordelo_wa_profile;
 
 -- Reset cache
 SELECT * FROM ordelo_post('ORDELO_APP_URL', '/internal/cache/reset');
@@ -34,6 +34,7 @@ UPDATE ordelo_config SET config_value = 'false', updated_at = now() WHERE config
 
 update ordelo_config set config_value = 'https://rider-agent.ordelo.app' where config_key = 'ORDELO_APP_URL';
 update ordelo_config set config_value = 'https://restaurant.ordelo.app' where config_key = 'RESTAURANT_MENU_APP_URL'; 
+update ordelo_config set config_value = 'https://ordelo-wa-agent.fly.dev' where config_key = 'ORDELO_WA_APP_URL'; 
 update ordelo_config set config_value = 'https://restaurant.ordelo.app' where config_key = 'WEB_STOREFRONT_URL'; 
 
 update ordelo_config set config_value = 'https://bnat-agent.fly.dev' where config_key = 'BNAT_APP_URL';
@@ -453,3 +454,8 @@ update ordelo_config set config_value = '0,15,30,35' where config_key = 'STRK_TG
 
 select * from ordelo_config where config_key like 'STRK%';
 
+INSERT INTO ordelo_config (config_key, config_value, description)
+VALUES ('ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES', '10', 'Idle minutes before an ORDELO_WA chat thread is closed by the stale-thread job (if no order or link keeps it open)') ON CONFLICT (config_key) DO
+UPDATE
+SET config_value = EXCLUDED.config_value,
+    description = EXCLUDED.description;

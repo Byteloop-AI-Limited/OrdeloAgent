@@ -15,7 +15,7 @@ drop table public.thread;
 create table public.thread (
     thread_id text,
     agent text,
-    recipient varchar(12),
+    recipient varchar(15),  -- legacy copy; owner: restaurant-agents thread_recipient_width.sql
     is_active boolean,
     retain_thread boolean default false,
     dt date default current_date,

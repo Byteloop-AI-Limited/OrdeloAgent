@@ -1,10 +1,27 @@
 """Order-page invitations, S3 order-details unlock and peer wakeups.
 
-SQL owns invitations, progress state, and delivery claims (notifications/ordelo_wa_progress.sql).
+Database objects (ordelo_datamodels/notifications/ordelo_wa_progress.sql):
+    available -> ordelo_wa_progress_enabled
+    invite -> ordelo_wa_issue_invitation
+    wake_pending -> ordelo_wa_stage_order_events
+    details_offered -> ordelo_wa_rich_offer
+    details_start -> ordelo_wa_rich_start
+    details_verify -> ordelo_wa_rich_verify
+Database objects (ordelo_datamodels/ordering/ordelo_wa_entry.sql):
+    linked -> ordelo_wa_progress_linked
+(end of database objects)
 S3: details_offered() -> ordelo_wa_rich_offer, details_start() -> ordelo_wa_rich_start (then POST peer
 /details-wake with the ticket: the peer sends a code to the linked chat), details_verify() -> ordelo_wa_rich_verify
 (the typed code plus a snapshot of items, total and restaurant phone; then the peer sends a one-time summary).
-Wakeups pass a random delivery ticket; customer data stays in the peer's service-role RPC.
+Private access (ADR-0027): the check is bound to the full grant that started it, and a verified check commits proof
+in the same transaction. The same wake ticket then lets the peer mint the chat's own full order-page link
+(ordelo_wa_private_link_claim; the raw token exists only in the peer's send) and release the delivery handover code
+for the current assignment (ordelo_wa_handover_claim, also tried after each order-event claim). "verified" means
+the proof committed; whether WhatsApp accepted the messages is a separate, peer-side result.
+Wakeups pass a random order-event ticket; customer data stays in the peer's service-role RPC.
+wake_pending is for the minute sweep only (watomation/routers/sweep_hooks.py customer_outbox_sweep): the
+database change signal (ordelo_datamodels/notifications/order_progress.sql, order_progress_changed, ADR 0020)
+stages and wakes at commit, and customer_notifier.publish no longer calls it.
 """
 
 import hashlib
@@ -65,7 +82,7 @@ async def invite(order_number: str, page_token: str) -> str:
 async def wake_pending(order_number: str | None = None) -> int:
     # A compatible backend can run before the expansion, with an empty queue.
     try:
-        rows = await query("SELECT public.ordelo_wa_stage_progress(%s) AS ticket", (order_number,))
+        rows = await query("SELECT public.ordelo_wa_stage_order_events(%s) AS ticket", (order_number,))
     except psycopg.errors.UndefinedFunction:
         return 0
     if not rows:
@@ -75,7 +92,7 @@ async def wake_pending(order_number: str | None = None) -> int:
         for row in rows:
             try:
                 response = await client.post(
-                    f"{base}/progress-wake", headers={"X-Ordelo-Delivery": str(row["ticket"])}
+                    f"{base}/order-event-wake", headers={"X-Ordelo-Event": str(row["ticket"])}
                 )
                 response.raise_for_status()
             except httpx.HTTPError as exc:
@@ -122,7 +139,7 @@ async def details_start(order_number: str, page_token: str) -> None:
     """Ask Ordelo to send a 6-digit code to the order's linked chat."""
     page_hash = await _full(order_number, page_token)
     try:
-        row = await one("SELECT public.ordelo_wa_rich_start(%s, %s) AS ticket", (order_number, page_hash))
+        row = await one("SELECT public.ordelo_wa_rich_start(%s, %s, true) AS ticket", (order_number, page_hash))
     except psycopg.errors.UndefinedFunction:
         raise WebError("whatsapp_details_unavailable", 404) from None
     if not row or not row["ticket"]:

@@ -20,6 +20,7 @@ class RecordingRiderMessenger:
         self.rider_id = rider_id
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._ids = count(1)
+        self.card_editable = True
 
     def _record(self, method: str, **kwargs) -> MsgRef:
         self.calls.append((method, kwargs))
@@ -40,8 +41,18 @@ class RecordingRiderMessenger:
     async def mark(self, ref, ok) -> None:
         self._record("mark", ref=ref, ok=ok)
 
-    async def job_card(self, header, text, dispatch_id) -> MsgRef:
-        return self._record("job_card", header=header, text=text, dispatch_id=dispatch_id)
+    async def job_card(self, view) -> MsgRef:
+        return self._record("job_card", view=view)
+
+    async def update_job_card(self, ref, view, *, resend=False) -> MsgRef | None:
+        """Records the redraw; returns ref (or a fresh fake ref when resend). card_editable = False -> None."""
+        self.calls.append(("update_job_card", {"ref": ref, "view": view, "resend": resend}))
+        if not self.card_editable:
+            return None
+        return MsgRef(f"fake:{next(self._ids)}") if resend or ref is None else ref
+
+    async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef:
+        return self._record("ask_cancel_reason", dispatch_id=dispatch_id, order_number=order_number, reasons=list(reasons))
 
     async def confirm_cancel(self, dispatch_id, token, text) -> MsgRef:
         return self._record("confirm_cancel", dispatch_id=dispatch_id, token=token, text=text)

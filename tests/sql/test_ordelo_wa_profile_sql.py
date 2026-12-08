@@ -1,6 +1,7 @@
 """S1a saved details: code-checked recall, per-chat limits, versioned Remember/Forget (ordering/ordelo_wa_profile.sql)."""
 
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +10,9 @@ CHAT, OTHER = "447700900001", "447700900002"
 POSTCODE = "BR6 6DN"
 ADDRESS = {"flat": "2", "house_number": "1", "street": "Waring Drive", "town": "Orpington",
            "postcode": POSTCODE, "instructions": "Ring twice", "latitude": 51.3, "longitude": 0.1}
+
+
+NOT_VERIFIED = {"result": "not_verified", "proof": "code"}
 
 
 def h(text):
@@ -55,14 +59,14 @@ def verified(db, token="tok1", sender=CHAT):
 
 
 def test_lifecycle_and_first_use_profile(db_tx):
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "not_verified"}
+    assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED
     assert verify(db_tx) == {"result": "no_code"}
     assert start(db_tx)
     assert not claim(db_tx, "unknown-token")
     assert claim(db_tx)
     assert not claim(db_tx, sender=OTHER)           # one claimant per check
     assert verify(db_tx, "000000") == {"result": "wrong_code", "attempts_left": 4}
-    assert verify(db_tx) == {"result": "verified", "version": 1, "has_address": False}
+    assert verify(db_tx) == {"result": "verified", "proof": "code", "version": 1, "has_address": False}
     assert db_tx.execute("SELECT town_slug, postcode FROM ordelo_wa_profile WHERE destination=%s",
                          (CHAT,)).fetchone() == ("orpington", POSTCODE)
     assert verify(db_tx) == {"result": "no_code"}    # a code is used once
@@ -105,10 +109,10 @@ def test_wrong_codes_across_checks_lock_the_chat(db_tx):
 def test_session_binding(db_tx):
     session(db_tx, "WEB-T2", "W00000000002")
     assert verified(db_tx)["result"] == "verified"
-    assert fn(db_tx, "read", "WEB-T2", "W00000000002") == {"result": "not_verified"}
-    assert fn(db_tx, "read", THREAD, "W00000000002") == {"result": "not_verified"}  # wrong cust for the thread
+    assert fn(db_tx, "read", "WEB-T2", "W00000000002") == NOT_VERIFIED
+    assert fn(db_tx, "read", THREAD, "W00000000002") == NOT_VERIFIED  # wrong cust for the thread
     db_tx.execute("UPDATE web_session_meta SET expires_at=now()-interval '1 second' WHERE thread_id=%s", (THREAD,))
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "not_verified"}
+    assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED
 
 
 def test_remember_read_replace_forget_with_versions(db_tx):
@@ -120,25 +124,27 @@ def test_remember_read_replace_forget_with_versions(db_tx):
     saved = db_tx.execute("SELECT address FROM ordelo_wa_profile WHERE destination=%s", (CHAT,)).fetchone()[0]
     assert saved == {k: ADDRESS[k] for k in ("flat", "house_number", "street", "town", "postcode")}  # no instructions/pin
     assert fn(db_tx, "remember", THREAD, CUST, 1) == {"result": "stale", "version": 2}  # an old tab loses
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "version": 2, "has_address": True, "address": saved}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 2, "has_address": True,
+                                                 "address": saved}
     assert fn(db_tx, "forget", THREAD, CUST, 1) == {"result": "stale", "version": 2}
     assert fn(db_tx, "forget", THREAD, CUST, 2) == {"result": "forgotten", "version": 3}
     assert db_tx.execute("SELECT address, postcode FROM ordelo_wa_profile WHERE destination=%s",
                          (CHAT,)).fetchone() == (None, POSTCODE)  # the pair survives an address forget
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "version": 3, "has_address": False}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 3, "has_address": False}
 
 
 def test_prefill_only_for_the_same_full_postcode(db_tx):
     verified(db_tx)
     db_tx.execute("UPDATE ordelo_wa_profile SET address=%s::jsonb WHERE destination=%s",
                   ('{"street": "Elsewhere Road", "town": "Orpington", "postcode": "BR6 6AA"}', CHAT))
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "version": 1, "has_address": True,
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 1, "has_address": True,
                                                "saved_postcode": "BR6 6AA"}
 
 
 @pytest.mark.parametrize("rest,via,checkout,offered", [
     ("STRK", True, "delivery", True), ("ELAS", True, "delivery", True),   # any restaurant: no switch
-    ("STRK", False, "delivery", False), ("STRK", True, "collection", False)])
+    ("STRK", False, "delivery", True),                                    # every delivery checkout (D7)
+    ("STRK", True, "collection", False), ("STRK", False, "collection", False)])
 def test_eligibility_without_a_switch(db, rest, via, checkout, offered):
     with db.transaction(force_rollback=True):
         db.execute("INSERT INTO ordelo_config(config_key,config_value) VALUES ('ORDELO_WA_PROFILE_MODE','off')")  # ignored
@@ -153,8 +159,8 @@ def test_expired_checkout_refuses_claim_verify_and_read(db_tx):
     db_tx.execute("UPDATE web_session_meta SET expires_at=now()-interval '1 second' WHERE thread_id=%s", (THREAD,))
     assert not claim(db_tx, "tok2")
     assert verify(db_tx) == {"result": "unavailable"}
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "not_verified"}
-    assert fn(db_tx, "forget", THREAD, CUST, 1) == {"result": "not_verified"}
+    assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED
+    assert fn(db_tx, "forget", THREAD, CUST, 1) == {"result": "not_verified"}  # only read carries proof
 
 
 def test_checkout_limit_and_grants(db_tx):
@@ -173,9 +179,127 @@ def test_checkout_limit_and_grants(db_tx):
     assert priv("function", "service_role", "ordelo_wa_profile_check_claim(text,text,text)", "EXECUTE")
 
 
+def test_town_read_is_service_only_and_leaves_profile_and_proof_intact(db_tx):
+    db_tx.execute(
+        """INSERT INTO ordelo_wa_profile(destination, town_slug, postcode, address, last_used_at)
+           VALUES (%s, 'orpington', %s, '{"street": "An Address"}', now() - interval '11 months')""",
+        (CHAT, POSTCODE),
+    )
+    db_tx.execute("INSERT INTO ordelo_wa_profile(destination) VALUES (%s)", (OTHER,))
+    profiles = "SELECT to_jsonb(p) FROM ordelo_wa_profile p ORDER BY destination"
+    before = db_tx.execute(profiles).fetchall()
+    sql = Path(__file__).resolve().parents[2] / "ordelo_datamodels/ordering/ordelo_wa_profile.sql"
+    for _ in range(2):
+        db_tx.execute(sql.read_text())
+        for role in ("public", "anon", "authenticated"):
+            assert not db_tx.execute(
+                "SELECT has_function_privilege(%s, 'ordelo_wa_profile_town(text)', 'EXECUTE')", (role,),
+            ).fetchone()[0]
+        db_tx.execute("SET LOCAL ROLE service_role")
+        assert fn(db_tx, "town", CHAT) == "orpington"
+        assert fn(db_tx, "town", OTHER) is None
+        assert fn(db_tx, "town", "447700900003") is None
+        assert fn(db_tx, "town", "+447700900001") is None
+        assert fn(db_tx, "town", None) is None
+        assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED
+        db_tx.execute("RESET ROLE")
+        assert db_tx.execute(profiles).fetchall() == before
+        assert db_tx.execute("SELECT count(*) FROM ordelo_wa_profile_check").fetchone() == (0,)
+
+
 def test_purge(db_tx):
     verified(db_tx)
     db_tx.execute("UPDATE ordelo_wa_profile_check SET created_at=now()-interval '2 days'")
     db_tx.execute("UPDATE ordelo_wa_profile SET last_used_at=now()-interval '13 months'")
     assert fn(db_tx, "purge") == {"checks_deleted": 1, "profiles_deleted": 1}
     assert fn(db_tx, "purge") == {"checks_deleted": 0, "profiles_deleted": 0}
+
+
+def link(db, thread=THREAD, token="link1", chat=CHAT):
+    """The chat's shopping link, claimed by this checkout (ordering/ordelo_wa_entry.sql)."""
+    assert db.execute("SELECT ordelo_wa_entry_create(%s, %s)", (hx(token), chat)).fetchone()[0]
+    assert db.execute("SELECT ordelo_wa_entry_claim(%s, %s)", (h(token), thread)).fetchone()[0]
+
+
+def test_claimed_link_reads_remembers_and_forgets_without_a_check(db_tx):
+    """D6: a checkout that claimed the chat's link is proven for that chat; no profile row is needed first."""
+    link(db_tx)
+    assert fn(db_tx, "session", THREAD, CUST) == CHAT
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "has_address": False}
+    db_tx.execute("UPDATE web_session_meta SET address=%s::jsonb WHERE thread_id=%s",
+                  (__import__("json").dumps(ADDRESS), THREAD))
+    assert fn(db_tx, "remember", THREAD, CUST, 1) == {"result": "saved", "version": 2}  # storefront default version
+    saved = {k: ADDRESS[k] for k in ("flat", "house_number", "street", "town", "postcode")}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "version": 2, "has_address": True,
+                                               "address": saved}
+    assert fn(db_tx, "remember", THREAD, CUST, 2) == {"result": "saved", "version": 3}  # Replace
+    assert fn(db_tx, "forget", THREAD, CUST, 3) == {"result": "forgotten", "version": 4}
+    assert db_tx.execute("SELECT town_slug, postcode, address FROM ordelo_wa_profile WHERE destination=%s",
+                         (CHAT,)).fetchone() == ("orpington", POSTCODE, None)
+    assert db_tx.execute("SELECT count(*) FROM ordelo_wa_profile_check").fetchone() == (0,)
+
+
+def test_link_proof_keeps_the_postcode_rule(db_tx):
+    db_tx.execute("""INSERT INTO ordelo_wa_profile(destination, address)
+                     VALUES (%s, '{"street": "Elsewhere Road", "postcode": "BR6 6AA"}')""", (CHAT,))
+    link(db_tx)
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "version": 1, "has_address": True,
+                                               "saved_postcode": "BR6 6AA"}
+
+
+def test_link_proof_needs_an_unexpired_link_and_session(db_tx):
+    link(db_tx)
+    db_tx.execute("UPDATE ordelo_wa_entry SET expires_at=now()-interval '1 second'")
+    assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED                   # an expired link falls back to the code
+    assert fn(db_tx, "remember", THREAD, CUST, 1) == {"result": "not_verified"}
+    db_tx.execute("UPDATE ordelo_wa_entry SET expires_at=now()+interval '1 hour'")
+    assert fn(db_tx, "read", THREAD, CUST)["proof"] == "link"
+    assert fn(db_tx, "read", THREAD, "W00000000009") == NOT_VERIFIED          # wrong cust for the thread
+    db_tx.execute("UPDATE web_session_meta SET expires_at=now()-interval '1 second' WHERE thread_id=%s", (THREAD,))
+    assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED
+
+
+def test_link_on_collection_checkout_gives_nothing(db):
+    with db.transaction(force_rollback=True):
+        session(db, mode="collection")
+        link(db)
+        assert fn(db, "enabled", THREAD, CUST) is False
+        assert fn(db, "read", THREAD, CUST) == NOT_VERIFIED
+
+
+def test_web_delivery_checkout_gets_the_code_option(db):
+    """D7: a plain web delivery checkout (no link) is offered the code; the code releases the address."""
+    with db.transaction(force_rollback=True):
+        session(db, via=False)
+        assert fn(db, "read", THREAD, CUST) == NOT_VERIFIED
+        assert verified(db)["proof"] == "code"
+        assert fn(db, "session", THREAD, CUST) == CHAT
+
+
+def test_a_verified_code_wins_over_the_link(db_tx):
+    link(db_tx, chat=OTHER)
+    assert fn(db_tx, "read", THREAD, CUST)["proof"] == "link"
+    assert verified(db_tx)["proof"] == "code"
+    assert fn(db_tx, "session", THREAD, CUST) == CHAT
+    assert fn(db_tx, "read", THREAD, CUST)["proof"] == "code"
+
+
+def test_internal_helpers_are_not_granted(db_tx):
+    priv = lambda role, obj: db_tx.execute("SELECT has_function_privilege(%s,%s,'EXECUTE')", (role, obj)).fetchone()[0]  # noqa: E731
+    for role in ("anon", "authenticated", "service_role"):
+        assert not priv(role, "ordelo_wa_profile_proof(text,text)")
+        assert not priv(role, "ordelo_wa_profile_session(text,text)")
+
+
+def test_link_mode_without_a_profile_row_forget_and_wrong_version_are_stale(db_tx):
+    link(db_tx)
+    assert fn(db_tx, "forget", THREAD, CUST, 1) == {"result": "stale", "version": None}  # nothing to forget yet
+    assert db_tx.execute("SELECT count(*) FROM ordelo_wa_profile").fetchone() == (0,)
+    db_tx.execute("UPDATE web_session_meta SET address=%s::jsonb WHERE thread_id=%s",
+                  (__import__("json").dumps(ADDRESS), THREAD))
+    assert fn(db_tx, "remember", THREAD, CUST, 2) == {"result": "stale", "version": 1}  # provisioned at 1
+
+
+def test_read_after_a_verified_code_reports_proof_code(db_tx):
+    assert verified(db_tx) == {"result": "verified", "proof": "code", "version": 1, "has_address": False}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 1, "has_address": False}

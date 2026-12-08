@@ -28,6 +28,12 @@ Database objects and tests:
 
 Owner applies SQL before deploying backend; frontend follows backend. Live migrations and drift verification remain owner-controlled.
 
+## Proposed amendment (8 December 2026): payment receipt follows the grant
+
+Status: **Proposed**, together with restaurant-agents ADR 0027's amendment of the same date.
+
+An Ordelo chat linked by invitation gets items and charges in its payment receipt only when the invitation was made from a recovered or full grant. A status-only grant leads to a summary receipt. The chat never shows more than the page that created the link.
+
 ## Reading this decision in the current workflow
 
 A lookup lists recent matching web orders with status-only access. A delivery house match can issue recovered access, including items, charges and address. Full access can also include the customer delivery confirmation code. Collection orders without a lookup postcode remain outside discovery.

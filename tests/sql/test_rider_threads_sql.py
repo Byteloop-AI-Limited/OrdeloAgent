@@ -215,6 +215,21 @@ def test_close_closes_exactly_one_thread(db):
     assert thread_row(db, t2)[2] is True
 
 
+@pytest.mark.parametrize("tid, agent, recipient", [
+    ("ORDELO_WA-6f1c2a8e-3b7d-4c1a-9e2f-0a1b2c3d4e5f", "ORDELO_WA", "447700900123451"),  # canonical peer row
+    ("ordelo_wa-6f1c2a8e-3b7d-4c1a-9e2f-0a1b2c3d4e50", "ORDELO", "447700900123452"),     # case-folded prefix, other agent
+    ("ORDELO-peer-mismatch-1", "ORDELO_WA", "447700900123453"),                          # peer agent, foreign-looking id
+])
+def test_peer_threads_are_invisible_to_rider_functions(db, tid, agent, recipient):
+    db.execute("INSERT INTO public.thread (thread_id, agent, recipient, is_active, last_access_dtts) "
+               "VALUES (%s, %s, %s, TRUE, now() - interval '2 hours')", (tid, agent, recipient))
+    assert call(db, "rider_thread_describe", tid, None) == {"result": "not_found"}
+    assert call(db, "rider_thread_touch", tid) == {"result": "not_found"}
+    assert call(db, "rider_thread_close", tid) == {"result": "not_active", "thread_id": tid}
+    assert fetch_one(db, "SELECT is_active AND last_access_dtts < now() - interval '1 hour' FROM public.thread "
+                         "WHERE thread_id = %s", (tid,))
+
+
 # ---- grants --------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("role", ["anon", "authenticated"])
 def test_public_roles_cannot_call(db, role):

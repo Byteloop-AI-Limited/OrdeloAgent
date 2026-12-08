@@ -8,7 +8,7 @@ Key Functions:
   - test_payment_and_reservation_templates_use_pywa_param_objects
   - test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_context
   - test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic
-  - test_admin_takeaway_ready_records_failed_restaurant_notice
+  - test_admin_takeaway_ready_records_failed_restaurant_notice (P5: the Ready reply carries a Collected button)
   - test_location_customer_enter_records_webhook_http_error
   - test_restaurant_confirmation_flow_returns_error_for_invalid_payload
 """
@@ -24,6 +24,7 @@ import pytest
 import respx
 
 from ordelo.agents import rider_agent
+from ordelo.rider_messaging.whatsapp import WhatsAppRiderMessenger
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
 from tests.fixtures.fake_wa import FakeAsyncWhatsApp, FakeMessage
 from utils_common.waba_utils import wa_senders
@@ -76,9 +77,11 @@ class _FakeCallback:
         self.data = data
         self.sender = sender
         self.replies = []
+        self.buttons = []
 
-    async def reply(self, text: str):
+    async def reply(self, text: str, buttons=None):
         self.replies.append(text)
+        self.buttons.append(buttons)
 
 
 async def test_payment_and_reservation_templates_use_pywa_param_objects(fake_async_wa: FakeAsyncWhatsApp) -> None:
@@ -124,9 +127,25 @@ async def test_payment_and_reservation_templates_use_pywa_param_objects(fake_asy
 async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_context(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
     async def verdict(_):
         return rider_agent.job_exit.Verdict.ASK_CONFIRM
+    async def quiet(*a, **kw):
+        return None
+    closed = []
+    async def close(ctx):
+        closed.append(ctx.thread_id)
+    alerts = []
+    async def report(**kw):
+        alerts.append(kw)
     monkeypatch.setattr(rider_agent.job_exit, "verdict_for", verdict)
+    monkeypatch.setattr(rider_agent.job_exit, "report_cancel", report)
+    async def reasons():
+        return [SimpleNamespace(code="far", label="Too far")]
+    monkeypatch.setattr(rider_agent.cancel_reasons, "reasons", reasons)
+    monkeypatch.setattr(rider_agent.rider_job_card, "redraw", quiet)
+    monkeypatch.setattr(rider_agent, "_close_own_thread", close)
     patch_supabase_client.register_rpc("dispatch_cancel_before_pickup", FakeSupabaseResponse(data="cancelled dispatch 10 for order ELAS-ABCD-1"))
-    runtime = _runtime(client=patch_supabase_client, wa=fake_async_wa)
+    messenger = WhatsAppRiderMessenger(fake_async_wa, "RIDER01")
+    runtime = SimpleNamespace(context=SimpleNamespace(client_ordelo=patch_supabase_client, wa_client=fake_async_wa,
+                                                      messenger=messenger, recipient="RIDER01", thread_id="ORDELO-dispatch-10"))
     assert not hasattr(runtime.context, "rider_name")
 
     result = await rider_agent.cancel_delivery_before_pickup(
@@ -135,8 +154,11 @@ async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_con
         runtime,
     )
 
-    assert "Ok Bas" in result.update["messages"][0].content
-    assert result.update["awaiting_cancel_reason"] is True
+    # D8: the text carries no rider name; the thread is closed at once; the alert still names the rider from state.
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Why did you cancel *ELAS-ABCD-1*? Tap one:"
+    assert closed == ["ORDELO-dispatch-10"]
+    assert alerts[0]["rider_name"] == "Bas"
+    assert "awaiting_cancel_reason" not in result.update
 
 
 async def test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
@@ -162,14 +184,16 @@ async def test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic(
     assert calls == [{
         "recipient": "RIDER01",
         "dispatch_id": 10,
-        "system_msg": "call `tool request_cancel_confirmation` with the rider request",
         "human_msg": "I need to cancel order ELAS-ABCD-1 before pickup.",
+        "cancel_request": True,
     }]
 
 
 @respx.mock
 async def test_admin_takeaway_ready_records_failed_restaurant_notice(monkeypatch, inline_notifier, actions_db) -> None:
-    """Since R3.1 the notifier records a failed restaurant-app notice (no retry); the admin's tap is acknowledged."""
+    """Since R3.1 the notifier records a failed restaurant-app notice (no retry); the admin's tap is acknowledged.
+
+    Since P5 (collection completion) the Ready acknowledgement also offers the Collected button."""
     actions_db.add("ELAS-ABCD-1", "takeaway", rider=None, recipient="4474")   # Ready is now decided in SQL (restaurant_actions)
     async def _webhook(rest_ref, webhook_type):
         return "https://rest.example.com/takeaway-ready"
@@ -185,6 +209,10 @@ async def test_admin_takeaway_ready_records_failed_restaurant_notice(monkeypatch
     await on_callback_wa_handler.admin_takeaway_ready(FakeAsyncWhatsApp(), callback)
 
     assert callback.replies == ["Customer notification request sent."]
+    (button,) = callback.buttons
+    assert button.title == "Collected"
+    assert json.loads(button.callback_data) == {**json.loads(button.callback_data), "action": "/AdminTakeawayCollected",
+                                                "order_number": "ELAS-ABCD-1"}
     assert [status for _, status, _ in inline_notifier.finished] == ["failed"]
 
 

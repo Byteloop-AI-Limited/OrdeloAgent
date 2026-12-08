@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Drive the Strikers web storefront and the owner's Telegram Web chats through agent-desktop (headless).
 
-Standard library only; no application import, no network call, no database access. Every action is an accessibility
-press or set-value on one freshly found element. Usage (see ../SKILL.md):
+Standard library only; no application import, no network call, no database access. Every page action is an accessibility
+press or set-value on one freshly found element; tg-tab and wa-tab only select or re-point an existing Chrome tab
+(AppleScript), never open one. Usage (see ../SKILL.md):
 
   chrome_order.py windows
   chrome_order.py open URL [--in WIN]                       open URL in a NEW Chrome window (or as a tab in WIN), print the window id
@@ -18,6 +19,10 @@ press or set-value on one freshly found element. Usage (see ../SKILL.md):
   chrome_order.py tg-read WIN BOT [--tail 30]
   chrome_order.py tg-tap WIN BOT ORDER LABEL_RE             press a button belonging to ORDER in the open bot chat
   chrome_order.py tg-say WIN BOT TEXT                       type TEXT into the open bot chat and send it
+  chrome_order.py tg-tab BOT [--account N]                  bring the owner's EXISTING Telegram Web tab for BOT to the front
+                                                            (re-points a Telegram tab of that account if none shows BOT)
+  chrome_order.py wa-tab                                    bring the owner's EXISTING WhatsApp Web tab to the front; if a page
+                                                            opened api.whatsapp.com / wa.me, load that message there and close it
 """
 import argparse
 import json
@@ -28,8 +33,11 @@ import time
 
 APP = "Google Chrome"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-# The owner's "l0hith" profile (directory Default): logged in to Telegram and WhatsApp Web. Never the last-used profile.
+# The owner's "10hith" profile (display name "lOhith", directory Default) is the ONLY profile for local testing.
 PROFILE = "--profile-directory=Default"
+# Only take effect when they start Chrome; a running Chrome ignores them (restart it as in ../SKILL.md section 2).
+BACKGROUND_ARGS = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                   "--disable-background-timer-throttling"]
 STORE = "https://restaurant-test.ordelo.app/town/orpington/strk"
 BOTS = ("OrdeloRestaurantBot", "ByteloopRidersBot")
 ORDER_RE = re.compile(r"\b[A-Z]{4}-[A-Z]{4}-\d{2,3}\b")
@@ -76,8 +84,24 @@ def windows():
     return [w["id"] for w in ad("list-windows", "--app", APP)]
 
 
+BACKGROUND_FLAG = BACKGROUND_ARGS[0]
+_background_ok = None
+
+
+def background_ok():
+    """Chrome was started with the flags that keep hidden windows rendering (see ../SKILL.md, section 2)."""
+    global _background_ok
+    if _background_ok is None:
+        ps = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+        _background_ok = any(line.startswith(CHROME) and BACKGROUND_FLAG in line for line in ps.splitlines())
+    return _background_ok
+
+
 def focus(win):
-    # A window hidden behind another stops rendering, so its tree goes stale or empty.
+    # A window hidden behind another stops rendering, so its tree goes stale or empty, unless Chrome runs with the
+    # background flags: then every step works with Chrome behind other apps and nothing is brought forward.
+    if background_ok():
+        return
     ad("focus-window", "--window-id", win)
     time.sleep(1.5)
 
@@ -120,7 +144,7 @@ def has(role, name):
 def open_window(address):
     """A new window, never a tab: Chrome puts tabs in whichever window it thinks was used last."""
     before = set(windows())
-    subprocess.run([CHROME, PROFILE, "--new-window", address], capture_output=True)
+    subprocess.run([CHROME, PROFILE, *BACKGROUND_ARGS, "--new-window", address], capture_output=True)
     end = time.time() + 15
     while time.time() < end:
         new = [w for w in windows() if w not in before]
@@ -136,10 +160,157 @@ def open_tab(win, address):
     if win not in windows():
         die(f"{win} is not an open Chrome window")
     focus(win)
-    subprocess.run([CHROME, PROFILE, address], capture_output=True)  # a tab in the focused window (same profile)
+    subprocess.run([CHROME, PROFILE, *BACKGROUND_ARGS, address], capture_output=True)  # a tab in the focused window (same profile)
     time.sleep(5)
     return win
 
+
+def osa(script, *args):
+    """Run AppleScript with argv; return its stripped result or die."""
+    run = subprocess.run(["osascript", "-", *args], input=script, capture_output=True, text=True)
+    if run.returncode:
+        die("osascript: " + run.stderr.strip()[:200])
+    return run.stdout.strip()
+
+
+# Owner, 8 Dec 2026: reuse the WhatsApp Web and Telegram Web tabs already open in Chrome; never open new ones.
+TG_TAB = """
+on run argv
+  tell application "System Events" to set frontApp to name of first process whose frontmost is true
+  set res to my main(argv)
+  if frontApp is not "Google Chrome" then tell application frontApp to activate
+  return res
+end run
+
+on main(argv)
+  set bot to item 1 of argv
+  set acct to item 2 of argv
+  tell application "Google Chrome"
+    set fallbackW to missing value
+    repeat with w in windows
+      set i to 0
+      repeat with t in tabs of w
+        set i to i + 1
+        set u to URL of t
+        if u starts with "https://web.telegram.org/" then
+          if acct is "1" then
+            set mine to (u does not contain "account=") or (u contains "account=1")
+          else
+            set mine to (u contains ("account=" & acct))
+          end if
+          if mine then
+            if u contains ("#@" & bot) then return "reused " & i & " " & (count of tabs of w)
+            if fallbackW is missing value then
+              set fallbackW to w
+              set fallbackI to i
+            end if
+          end if
+        end if
+      end repeat
+    end repeat
+    if fallbackW is missing value then return "none"
+    set t to tab fallbackI of fallbackW
+    if acct is "1" then
+      set URL of t to "https://web.telegram.org/k/#@" & bot
+    else
+      set URL of t to "https://web.telegram.org/k/?account=" & acct & "#@" & bot
+    end if
+    return "re-pointed " & fallbackI & " " & (count of tabs of fallbackW)
+  end tell
+end main
+"""
+
+WA_TAB = """
+on run argv
+  tell application "System Events" to set frontApp to name of first process whose frontmost is true
+  set res to my main(argv)
+  if frontApp is not "Google Chrome" then tell application frontApp to activate
+  return res
+end run
+
+on main(argv)
+  tell application "Google Chrome"
+    set waW to missing value
+    set handoff to ""
+    repeat with w in windows
+      set i to 0
+      repeat with t in tabs of w
+        set i to i + 1
+        set u to URL of t
+        if u starts with "https://web.whatsapp.com" then
+          if waW is not missing value then return "many"
+          set waW to w
+          set waI to i
+        end if
+      end repeat
+    end repeat
+    if waW is missing value then return "none"
+    repeat with w in windows
+      repeat with t in tabs of w
+        set u to URL of t
+        if (u starts with "https://api.whatsapp.com/send") or (u starts with "https://wa.me/") then
+          if u contains "?" then
+            set handoff to text ((offset of "?" in u) + 1) thru -1 of u
+            if u starts with "https://wa.me/" then
+              set ph to text 15 thru ((offset of "?" in u) - 1) of u
+              set handoff to "phone=" & ph & "&" & handoff
+            end if
+          end if
+          close t
+          exit repeat
+        end if
+      end repeat
+      if handoff is not "" then exit repeat
+    end repeat
+    if handoff is not "" then set URL of (tab waI of waW) to "https://web.whatsapp.com/send?" & handoff
+    if handoff is "" then return "reused " & waI & " " & (count of tabs of waW)
+    return "handoff " & waI & " " & (count of tabs of waW)
+  end tell
+end main
+"""
+
+
+def select_tab(index, count, word):
+    """Press Chrome tab number INDEX (1-based, of COUNT tabs in its window) through accessibility.
+
+    AppleScript's active-tab change does not reach the accessibility tree, so page() would still read the old tab.
+    Tab titles carry their own numbers and unread counts, so the tab is found by position, not by title.
+    """
+    index, count = int(index), int(count)
+    for win in windows():
+        tree = ad("snapshot", "--window-id", win, "--max-depth", "12", check=False).get("tree")
+        if not tree:  # not exposed through accessibility (minimised, another Space)
+            continue
+        strip = [n for n in flat(tree) if n.get("role") == "radiobutton" and n.get("ref_id")]
+        if len(strip) == count and re.search(word, strip[index - 1].get("name") or "", re.I):
+            focus(win)
+            ad("click", strip[index - 1]["ref_id"])
+            return win
+    die(f"tab {index} of {count} ({word}) not found through accessibility")
+
+
+def cmd_tg_tab(a):
+    if a.bot not in BOTS:
+        die(f"only {BOTS}")
+    out = osa(TG_TAB, a.bot, str(a.account))
+    if out == "none":
+        die("no Telegram Web tab for that account is open: ask the owner to open one (never open a new tab)")
+    how, index, count = out.split()
+    if how == "re-pointed":
+        time.sleep(4)
+    win = select_tab(index, count, "Telegram|web\\.telegram")
+    time.sleep(3)
+    print(how, "tab", index, "in", win)
+
+
+def cmd_wa_tab(a):
+    out = osa(WA_TAB)
+    if out in ("none", "many"):
+        die(f"expected exactly one WhatsApp Web tab, found {out}: ask the owner")
+    how, index, count = out.split()
+    win = select_tab(index, count, "WhatsApp")
+    time.sleep(10 if how == "handoff" else 3)
+    print(how, "tab", index, "in", win)  # handoff: the message waits in the chat's box; send it with wa_chat.py send-prefill
 
 def cmd_open(a):
     print(open_tab(a.into, a.url) if a.into else open_window(a.url))
@@ -351,6 +522,8 @@ def main():
     add("tg-read", cmd_tg_read, "win", "bot").add_argument("--tail", type=int, default=30)
     add("tg-tap", cmd_tg_tap, "win", "bot", "order", "label").add_argument("--wait", type=float, default=15)
     add("tg-say", cmd_tg_say, "win", "bot", "text")
+    add("tg-tab", cmd_tg_tab, "bot").add_argument("--account", type=int, default=1)
+    add("wa-tab", cmd_wa_tab)
     a = p.parse_args()
     a.fn(a)
 

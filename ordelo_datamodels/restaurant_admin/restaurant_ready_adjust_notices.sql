@@ -1,8 +1,11 @@
 -- =============================================================================================
 -- ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
--- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup), Telegram kitchen receipts and plain notices.
+-- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices.
 -- =============================================================================================
--- LIVE CHECK    2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,
+-- LIVE CHECK    2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and
+--               t_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.
+--               Python defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).
+--               2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,
 --               plans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.
 --               accepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); "accepted by" is whoever
 --               last set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.
@@ -12,10 +15,14 @@
 --                   Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).
 --               fn     restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb
 --                   Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing.
+--               fn     restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb
+--                   Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.
 --               fn     t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb
 --                   Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().
 --               fn     t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb
 --                   Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().
+--               fn     t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb
+--                   Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().
 --               fn     t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text
 --                   Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).
 --               fn     t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb
@@ -33,6 +40,7 @@
 --               fn     job_t_receipt_refresh() -> boolean
 --                   POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.
 -- REQUIRES      dispatch/delivery_dispatch.sql
+--               notifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)
 --               dispatch/delivery_inflight.sql
 --               delivery/delivery_summary.sql
 --               takeaway/takeaway_summary.sql
@@ -44,6 +52,9 @@
 -- HOW IT FITS   After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20
 --                 (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:
 --                   Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).
+--                   Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'
+--                          customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still
+--                          ready 2 h after ready_at (channel 'auto').
 --                   +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets
 --                          restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells
 --                          the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.
@@ -57,13 +68,14 @@
 --                 tapped (t_receipts_stale() still uses t_order_card_destinations()).
 --                 Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,
 --                 food_order / order_item (restaurant-agents), t_invites, t_sent_messages.
---                 Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() (WhatsApp and Telegram actors);
+--                 Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);
 --                         channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;
 --                         watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 restaurant_order_ready:          ok | already_ready | not_ready_state | not_found
 --                 restaurant_order_adjust_pickup:  ok | unchanged | not_ready_state | not_found
---                 t_order_ready / t_order_adjust_pickup: the same, plus not_authorised (checked right after not_found)
+--                 restaurant_order_collected:      ok | already_collected | not_ready_state (progress not_ready | not_in_progress) | not_found
+--                 t_order_ready / t_order_adjust_pickup / t_order_collected: the same, plus not_authorised (checked right after not_found)
 --               Receipt status keys (must match channels/telegram/rest_admin/receipts/model.py ReceiptStatus):
 --                 delivery: gone | done | picked_up | ready@HH:MI | open@HH:MI | rider_cancelled ; takeaway: gone | done | ready@HH:MI | open@HH:MI
 -- CALLED BY     restaurant_order_ready:
@@ -72,6 +84,12 @@
 --               restaurant_order_adjust_pickup:
 --                 sql       t_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)
 --                 python    utils_common/order_management/restaurant_actions.py: adjust_pickup()
+--               restaurant_order_collected:
+--                 sql       t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql)
+--                 sql       job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql)
+--                 python    utils_common/order_management/restaurant_actions.py: collected()
+--               t_order_collected:
+--                 python    utils_common/order_management/restaurant_actions.py: collected()
 --               t_order_ready:
 --                 python    utils_common/order_management/restaurant_actions.py: ready()
 --               t_order_adjust_pickup:
@@ -106,13 +124,15 @@
 --               tests/channels/telegram/test_receipts.py
 --               tests/sql/test_restaurant_notices_script_sql.py
 --               tests/sql/test_restaurant_ready_adjust_notices_sql.py
+--               tests/sql/test_takeaway_collected_sql.py
 --               tests/utils_common/order_management/test_restaurant_actions.py
 --               tests/watomation/test_on_callback_wa_handler.py
 -- GOTCHAS       The kitchen columns live in delivery/delivery_summary.sql and takeaway/takeaway_summary.sql, and t_sent_messages.dispatch_id in
 --                 telegram/t_sent_messages.sql (Gate 1 decision Q6). Re-running this file does not add them.
---               Not yet done: takeaway adjust-pickup; a takeaway 'completed' writer; group chats (D27); restaurants whose orders use an
+--               Not yet done: takeaway adjust-pickup; group chats (D27); restaurants whose orders use an
 --                 alias prefix (config/params.py _REST_REF_ALIAS_MAP).
 -- SEE ALSO      restaurant_admin/restaurant_order_decision.sql
+--               takeaway/job_takeaway_auto_collected.sql
 --               telegram/t_sent_messages.sql
 --               telegram/t_order_alerts.sql
 --               docs/telegram-layer.md
@@ -414,6 +434,126 @@ $$;
 REVOKE ALL ON FUNCTION public.t_order_adjust_pickup (text, bigint, text, int) FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------
+-- function restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb
+--   Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.
+--   Data: reads food_order; writes takeaway_summary, order_customer_event; calls restaurant_admin_label().
+-- ---------------------------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------------------------
+-- 4b. restaurant_order_collected(order_number, admin_phone, channel): the customer has collected a takeaway
+--     (plans/ordelo-wa-conversation/agent-run-order-events.md P5, owner decision Q16).
+--    p_channel: 'whatsapp' | 'telegram' | 'manual' | 'auto' (takeaway/job_takeaway_auto_collected.sql, p_admin_phone NULL).
+--    Takeaway only: a delivery is completed by its rider. Allowed only while status 'pickup_confirmed' AND ready_at is set;
+--    one conditional UPDATE decides, so the first tap (or the job) wins.
+--    On ok: takeaway_summary.status = 'completed' and, for a web order only, one order_customer_event
+--      (event_key 'collected', event_type 'collected', data {channel}; never a phone) for the page timeline.
+--      A WhatsApp-origin order gets no event: the customer notifier sweep would dispatch it to the restaurant app.
+--      No customer message is sent here: the chat's terminal update comes from the database change signal (P3).
+--    Returns:
+--      {result:'ok', collected_at, collected_by, collected_by_phone, channel}     collected_by NULL for 'auto'
+--      {result:'already_collected', collected_at}                                  collected_at NULL when no event was recorded
+--      {result:'not_ready_state', progress:'not_ready'|'not_in_progress'}         not marked ready yet | not confirmed / declined
+--      {result:'not_found'}
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.restaurant_order_collected (p_order_number text, p_admin_phone text, p_channel text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public
+    AS $$
+DECLARE
+    v_at timestamptz := now();
+    v_status text;
+BEGIN
+    UPDATE
+        public.takeaway_summary
+    SET
+        status = 'completed'
+    WHERE
+        order_number = p_order_number
+        AND status = 'pickup_confirmed'
+        AND ready_at IS NOT NULL;
+    IF FOUND THEN
+        INSERT INTO public.order_customer_event (order_number, event_key, event_type, occurred_at, data)
+        SELECT
+            f.order_number,
+            'collected',
+            'collected',
+            v_at,
+            jsonb_build_object('channel', COALESCE(p_channel, 'manual'))
+        FROM
+            public.food_order f
+        WHERE
+            f.order_number = p_order_number
+            AND f.origin_channel = 'web'
+        ON CONFLICT (order_number, event_key)
+            DO NOTHING;
+        RETURN jsonb_build_object('result', 'ok', 'collected_at', v_at, 'collected_by', CASE WHEN p_admin_phone IS NULL THEN
+                NULL
+            ELSE
+                public.restaurant_admin_label (p_admin_phone)
+            END, 'collected_by_phone', p_admin_phone, 'channel', p_channel);
+    END IF;
+    SELECT
+        status INTO v_status
+    FROM
+        public.takeaway_summary
+    WHERE
+        order_number = p_order_number;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    IF v_status = 'completed' THEN
+        RETURN jsonb_build_object('result', 'already_collected', 'collected_at', (
+                SELECT
+                    min(e.occurred_at)
+                FROM public.order_customer_event e
+                WHERE
+                    e.order_number = p_order_number
+                    AND e.event_type = 'collected'));
+    END IF;
+    RETURN jsonb_build_object('result', 'not_ready_state', 'progress', CASE WHEN v_status = 'pickup_confirmed' THEN
+            'not_ready'
+        ELSE
+            'not_in_progress'
+        END);
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.restaurant_order_collected (text, text, text) FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb
+--   Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().
+--   Data: reads takeaway_summary; calls restaurant_order_collected(), t_order_admin_phone().
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_order_collected (p_bot_key text, p_tuid bigint, p_order_number text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public
+    AS $$
+DECLARE
+    v_rest_ref text;
+    v_phone text;
+BEGIN
+    SELECT
+        rest_ref INTO v_rest_ref
+    FROM
+        public.takeaway_summary
+    WHERE
+        order_number = p_order_number;
+    IF v_rest_ref IS NULL THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    v_phone := public.t_order_admin_phone (p_bot_key, p_tuid, v_rest_ref);
+    IF v_phone IS NULL THEN
+        RETURN jsonb_build_object('result', 'not_authorised');
+    END IF;
+    RETURN public.restaurant_order_collected (p_order_number, v_phone, 'telegram');
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.t_order_collected (text, bigint, text) FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------
 -- function t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text
 --   Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).
 --   Data: reads delivery_dispatch, delivery_inflight, delivery_summary, takeaway_summary.
@@ -488,7 +628,7 @@ REVOKE ALL ON FUNCTION public.t_receipt_status (text, text, integer) FROM PUBLIC
 -- ---------------------------------------------------------------------------------------------
 -- function t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb
 --   Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.
---   Data: reads delivery_dispatch, delivery_inflight, delivery_summary, food_order, order_item, rider_master, t_sent_messages, takeaway_summary; calls restaurant_admin_label(), t_alert_destinations(), t_receipt_status().
+--   Data: reads delivery_dispatch, delivery_inflight, delivery_summary, food_order, order_customer_event, order_item, rider_master, t_sent_messages, takeaway_summary; calls restaurant_admin_label(), t_alert_destinations(), t_receipt_status().
 -- ---------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------
 -- 6. t_receipt_snapshot(bot_key, order_number, order_type, dispatch_id): everything needed to draw ONE receipt.
@@ -497,7 +637,10 @@ REVOKE ALL ON FUNCTION public.t_receipt_status (text, text, integer) FROM PUBLIC
 --      {status, rest_ref, dispatch_id,
 --       facts:{order_number, order_type, rest_name, rest_code, pickup_at, pickup_initial, pickup_adjusted_by:{label,phone}|null,
 --              ready_at, ready_by:{label,phone}|null, rider:{id,name}|null, customer:{address, phone}|null,
---              items:[{qty, name, line_total, mods[]}], small_order_fee, total, notes, pay_at_restaurant, completed_at},
+--              items:[{qty, name, line_total, mods[]}], small_order_fee, total, notes, pay_at_restaurant, completed_at,
+--              accepted_by, accepted_at, accepted_auto, can_collect},
+--    can_collect (P5): takeaway that is pickup_confirmed and ready, so the receipt offers Collected. completed_at for a takeaway is
+--    the 'collected' customer event's time (web orders; NULL for a WhatsApp-origin order).
 --       destinations:[{tcid, tuid, phone, label, reply_to}]}      reply_to = message_id of the newest existing order-card copy in that chat
 --    This is the "DB check before sending" (D24) for receipts.
 -- ---------------------------------------------------------------------------------------------
@@ -527,6 +670,8 @@ DECLARE
     v_acc_at timestamptz;
     v_adj_at timestamptz;
     v_rcs text;
+    v_ta_status text;
+    v_can_collect boolean := FALSE;
 BEGIN
     IF p_order_type = 'delivery' THEN
         SELECT
@@ -600,7 +745,8 @@ BEGIN
             s.ready_by,
             s.restaurant_admin,
             s.restaurant_update_dtts,
-            s.restaurant_confirmation_status INTO v_rest_ref,
+            s.restaurant_confirmation_status,
+            s.status INTO v_rest_ref,
             v_rest_name,
             v_code,
             v_pickup,
@@ -608,7 +754,8 @@ BEGIN
             v_ready_by,
             v_acc_by,
             v_acc_at,
-            v_rcs
+            v_rcs,
+            v_ta_status
         FROM
             public.takeaway_summary s
         WHERE
@@ -616,6 +763,15 @@ BEGIN
         IF NOT FOUND THEN
             RETURN NULL;
         END IF;
+        -- P5: a ready takeaway can be marked Collected; once completed, the collected event's time (web orders) is completed_at
+        v_can_collect := (v_ta_status = 'pickup_confirmed' AND v_ready_at IS NOT NULL);
+        SELECT
+            min(e.occurred_at) INTO v_completed
+        FROM
+            public.order_customer_event e
+        WHERE
+            e.order_number = p_order_number
+            AND e.event_type = 'collected';
     ELSE
         RAISE EXCEPTION 't_receipt_snapshot: bad order type %', p_order_type;
     END IF;
@@ -653,7 +809,7 @@ BEGIN
                 jsonb_build_object('label', public.restaurant_admin_label (v_acc_by), 'phone', v_acc_by)
             END, 'accepted_at', CASE WHEN v_adj_at IS NULL THEN
                 v_acc_at
-            END, 'accepted_auto', COALESCE(v_rcs = 'auto_accept', FALSE)), 'destinations', COALESCE((
+            END, 'accepted_auto', COALESCE(v_rcs = 'auto_accept', FALSE), 'can_collect', v_can_collect), 'destinations', COALESCE((
             SELECT
                 jsonb_agg(jsonb_build_object('tcid', d.tcid, 'tuid', d.tuid, 'phone', d.phone, 'label', d.label, 'reply_to', (
                             SELECT
@@ -1071,6 +1227,10 @@ COMMENT ON FUNCTION public.restaurant_order_adjust_pickup (p_order_number text, 
 COMMENT ON FUNCTION public.t_order_ready (p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) IS 'Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().';
 
 COMMENT ON FUNCTION public.t_order_adjust_pickup (p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) IS 'Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().';
+
+COMMENT ON FUNCTION public.restaurant_order_collected (p_order_number text, p_admin_phone text, p_channel text) IS 'Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.';
+
+COMMENT ON FUNCTION public.t_order_collected (p_bot_key text, p_tuid bigint, p_order_number text) IS 'Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().';
 
 COMMENT ON FUNCTION public.t_receipt_status (p_order_number text, p_order_type text, p_dispatch_id integer) IS 'Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).';
 

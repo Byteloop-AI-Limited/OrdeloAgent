@@ -94,6 +94,9 @@ MIGRATION_FILES = [
     "job_pause_sweep.sql",
     # Rider bot phases R2-R4: thread per dispatch (the thread table itself comes from minimal_schema.sql).
     "rider_threads.sql",
+    # Rider cancel: the race-safe cancel RPC and the reason RPCs (plans/telegram-rider-cancel-job-card-plan.md S1, S3).
+    "dispatch_cancel_before_pickup.sql",
+    "rider_cancel_reason.sql",
     # Rider bot phases R5-R6: shift rule, WhatsApp-only shift question, admin pauses, Telegram location source.
     "rider_shift.sql",
     "enquire_shift_availability.sql",
@@ -113,17 +116,28 @@ MIGRATION_FILES = [
     "order_intake_guard.sql",
     # Operational report: the progress-event table and the test-order rule it reads, then the report itself.
     "order_customer_event.sql",
+    "web_payment_release.sql",  # release evidence read by ordelo_wa_progress_state
     "order_has_test_item.sql",
     "rest_admin_reports.sql",
     "v_admin_orders.sql",
     "ordelo_wa_order.sql",
     "ordelo_wa_sales.sql",
+    # The projection must exist when Postgres validates the chat adapter's SQL body.
+    "order_progress.sql",
     "ordelo_wa_progress.sql",
-    # S1a saved details: the checkout session table it reads, then the profile file.
+    # S1a saved details: the checkout session table it reads, the entry claims its link proof reads
+    # (ordelo_wa_profile_session is LANGUAGE sql, validated at create time), then the profile file.
     "web_session_meta.sql",
+    "ordelo_wa_entry.sql",
     "ordelo_wa_profile.sql",
     "ordelo_wa_hint.sql",
-    "ordelo_wa_entry.sql",
+    "ordelo_wa_consent.sql",
+    "ordelo_wa_threads.sql",
+    "job_terminate_stale_active_threads.sql",
+    "migrations/ordelo_wa_order_event_cleanup.sql",
+    # Agent-run order events: the payment receipt (P2) and the takeaway auto-collected job (P5).
+    "ordelo_wa_receipt.sql",
+    "job_takeaway_auto_collected.sql",
 ]
 
 
@@ -162,11 +176,17 @@ $$;
 # pg_cron, so a stand-in cron.schedule()/cron.unschedule() records the calls in cron.job and does nothing else.
 _PG_CRON_STUB = """
 CREATE SCHEMA IF NOT EXISTS cron;
-CREATE TABLE IF NOT EXISTS cron.job (jobname text PRIMARY KEY, schedule text NOT NULL, command text NOT NULL);
+CREATE TABLE IF NOT EXISTS cron.job (
+    jobname text PRIMARY KEY, schedule text NOT NULL, command text NOT NULL,
+    jobid bigint GENERATED ALWAYS AS IDENTITY, active boolean NOT NULL DEFAULT true
+);
 CREATE OR REPLACE FUNCTION cron.schedule(p_jobname text, p_schedule text, p_command text) RETURNS bigint LANGUAGE sql AS $$
-    INSERT INTO cron.job VALUES (p_jobname, p_schedule, p_command)
+    INSERT INTO cron.job(jobname, schedule, command) VALUES (p_jobname, p_schedule, p_command)
     ON CONFLICT (jobname) DO UPDATE SET schedule = EXCLUDED.schedule, command = EXCLUDED.command
     RETURNING 1::bigint
+$$;
+CREATE OR REPLACE FUNCTION cron.alter_job(p_jobid bigint, active boolean) RETURNS void LANGUAGE sql AS $$
+    UPDATE cron.job j SET active = $2 WHERE j.jobid = p_jobid
 $$;
 CREATE OR REPLACE FUNCTION cron.unschedule(p_jobname text) RETURNS boolean LANGUAGE sql AS $$
     WITH d AS (DELETE FROM cron.job WHERE jobname = p_jobname RETURNING 1) SELECT EXISTS (SELECT 1 FROM d)
@@ -174,8 +194,28 @@ $$;
 """
 
 
+# The order progress change signal (notifications/order_progress.sql, P3) posts with pg_net. The test server has no pg_net,
+# so a stand-in net.http_post() records each call in net.http_calls and returns a request id.
+_PG_NET_STUB = """
+CREATE SCHEMA IF NOT EXISTS net;
+CREATE TABLE IF NOT EXISTS net.http_calls (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, url text NOT NULL, body jsonb, params jsonb, headers jsonb,
+    timeout_milliseconds int, called_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE OR REPLACE FUNCTION net.http_post(
+    url text, body jsonb DEFAULT '{}'::jsonb, params jsonb DEFAULT '{}'::jsonb,
+    headers jsonb DEFAULT '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds int DEFAULT 5000
+) RETURNS bigint LANGUAGE sql AS $$
+    INSERT INTO net.http_calls(url, body, params, headers, timeout_milliseconds)
+    VALUES (url, body, params, headers, timeout_milliseconds) RETURNING id
+$$;
+GRANT USAGE ON SCHEMA net TO service_role;
+"""
+
+
 def migration_sql(name: str) -> str:
-    text = sql_path(name).read_text()
+    path = DATAMODELS / name if name.startswith("migrations/") else sql_path(name)
+    text = path.read_text()
     if _PGCRYPTO_STATEMENT in text:
         text = text.replace(_PGCRYPTO_STATEMENT, "")
     return text
@@ -198,6 +238,8 @@ def sql_env():
         conn.execute(_GEN_RANDOM_BYTES_STUB)
         conn.execute("DROP SCHEMA IF EXISTS cron CASCADE")
         conn.execute(_PG_CRON_STUB)
+        conn.execute("DROP SCHEMA IF EXISTS net CASCADE")
+        conn.execute(_PG_NET_STUB)
         conn.execute((HERE / "minimal_schema.sql").read_text())
         for name in MIGRATION_FILES:
             conn.execute(migration_sql(name))

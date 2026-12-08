@@ -1,0 +1,384 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -7,6 +7,7 @@
+ | Plugin | What it does | Platform |
+ | --- | --- | --- |
+ | [mac-contacts](plugins/mac-contacts/README.md) | Read-only lookup of people, phone numbers, emails and groups in macOS Contacts. | macOS |
++| [pi-rex](plugins/pi-rex/README.md) | Coordinate parallel Pi coding-agent workers in Rex panes. | Rex + Pi |
+ 
+ ## Install
+ 
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,6 +11,12 @@
+       "source": "./plugins/mac-contacts",
+       "description": "Read-only lookup of people, phone numbers, emails and groups in macOS Contacts.",
+       "category": "productivity"
++    },
++    {
++      "name": "pi-rex",
++      "source": "./plugins/pi-rex",
++      "description": "Coordinate parallel Pi coding-agent workers in Rex terminal panes.",
++      "category": "development"
+     }
+   ]
+ }
+diff --git a/plugins/pi-rex/AGENTS.md b/plugins/pi-rex/AGENTS.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/AGENTS.md
+@@ -0,0 +1,3 @@
++# Maintaining pi-rex
++
++Keep the skill provider-neutral and use the installed Rex guide for version-specific commands. Verify Pi flags against upstream CLI docs, preserve per-invocation codemode and model selection, and never embed credentials. Bump the manifest version when behavior changes. See the root AGENTS.md for marketplace checks.
+diff --git a/plugins/pi-rex/README.md b/plugins/pi-rex/README.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/README.md
+@@ -0,0 +1,9 @@
++# Pi Rex Subagents
++
++A conductor skill for launching Pi coding agents in Rex panes, choosing configured models per worker, enabling codemode, monitoring jobs and gathering reports. Supports JSON events, persistent RPC workers, steering, follow-ups, compaction and session forking. The optional RPC pane adapter requires Python 3.
++
++Requires Pi and Rex on the worker host, with working provider configuration. Install using the [marketplace instructions](../../README.md#install).
++
++Example request: "Use pi-rex to run two independent repository reviews in Rex with different configured models, then combine their findings."
++
++No credentials, background daemon, or global settings changes are required.
+diff --git a/plugins/pi-rex/plugin.json b/plugins/pi-rex/plugin.json
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/plugin.json
+@@ -0,0 +1,20 @@
++{
++  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
++  "name": "pi-rex",
++  "version": "0.2.0",
++  "description": "Coordinate parallel Pi coding-agent workers in Rex terminal panes.",
++  "author": {
++    "name": "10hith",
++    "url": "https://github.com/10hith"
++  },
++  "homepage": "https://github.com/10hith/10hith-skills/tree/main/plugins/pi-rex",
++  "repository": "https://github.com/10hith/10hith-skills",
++  "license": "MIT",
++  "keywords": [
++    "pi",
++    "rex",
++    "subagents",
++    "orchestration",
++    "codemode"
++  ]
++}
+diff --git a/plugins/pi-rex/skills/pi-rex/SKILL.md b/plugins/pi-rex/skills/pi-rex/SKILL.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/skills/pi-rex/SKILL.md
+@@ -0,0 +1,51 @@
++---
++name: pi-rex
++description: Delegate work to Pi coding-agent CLI subagents in Rex terminal panes, select configured models per worker, launch parallel tasks with codemode, stream JSON events, control RPC workers, steer, compact, fork or resume sessions, and collect verified reports as a conductor.
++---
++
++# Pi workers in Rex
++
++Act as conductor: decompose the task, launch independent Pi workers, monitor them and integrate their results. Use the user's already configured Pi providers; never change authentication, provider configuration or global defaults for delegation.
++
++## Discover
++
++- Load the Rex skill with `rex __internal skill`; if unavailable, use `rex whoami --json` and command help. Outside Rex, the CLI may not be on PATH; locate the installed binary or ask for the intended Rex session. On macOS the app may bundle it at `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`.
++- Identify the intended session and anchor block, using `$REX_BLOCK` only when verified. For explicit targets inspect the session; never guess from focus.
++- On the worker host, run `pi --help` and `pi --list-models` (or append a search term). Choose exact provider/model IDs from the inventory; use the conductor's requested model per task. Do not silently substitute a model. If no specific model is requested, choose from configured options appropriate to the work.
++- Confirm the worker cwd and project trust requirements. Do not automatically approve untrusted resources or bypass sandbox/approval rules. Pi has the permissions of its host process; a pane is not a sandbox.
++
++## Dispatch
++
++Choose execution mode:
++- Print mode for simple finite assignments.
++- JSON event mode for finite work requiring structured monitoring.
++- RPC mode for persistent workers that need programmatic model changes, steering, queued follow-ups, compaction or state inspection. Use the bundled transport and [RPC recipes](references/rpc.md); never treat raw terminal capture as the RPC protocol.
++- Interactive mode when a human needs the Pi TUI. 
++Use Code Mode on every worker where supported, with `--tools +codemode` (adds to configured tools rather than replacing them). If unsupported, report it and use ordinary tools; do not change global settings.
++
++Example (variables are actual values chosen by the conductor):
++
++```sh
++rex split -b "$anchor" --split=right --focus=false --keep-open --json \
++  --cwd "$workdir" --label "$task_id" -- \
++  pi --model "$provider/$model" --tools +codemode --print -- "$prompt"
++```
++
++Use `rex run` instead of `rex split` for a new tab when many workers would overcrowd a single tab. Save the returned `.block_ids[0]` per worker. Launch all independent jobs without `--wait` before waiting on any; cap concurrency to the user's budget and provider limits. Start dependent tasks only after their prerequisites are validated.
++
++Give each worker an explicit objective, scope, acceptance criteria, files it may touch, relevant project instructions, and report destination. Tell it to use codemode for independent reads/searches, safe parallel tool operations and concise aggregation; sequence dependent operations. No recursive delegation unless requested. Do not expose secrets in prompts, CLI arguments, Rex environment metadata or logs.
++
++For parallel edits, allocate disjoint file ownership or separate approved Git worktrees; prefer read-only parallel research/reviews. Coordinate shared schema, lockfile and migration changes centrally. Do not let workers commit, push, deploy or alter production unless the user authorized that action.
++
++## Session lifecycle
++
++Use distinct session IDs per worker. Resume exact sessions, never the most recent arbitrary session. Fork settled sessions when multiple workers need the same accumulated context; fork worktrees separately if edits overlap. Keep automatic compaction enabled; compact manually only at a safe idle checkpoint when context pressure warrants it, preserving decisions, constraints and unresolved work. See [session and event recipes](references/session-events.md).
++
++## Monitor and collect
++
++Track task ID, model, cwd, block ID, session ID (if used), report path and state. Inspect with `rex capture -b "$block" --trim --unwrap`; use bounded `rex wait --for 10m "$block"` for finite jobs. For RPC workers, wait for the session to settle and confirm state rather than waiting for the pane process to exit. A wait timeout is not proof of exit or failure. Check process/pane state and job evidence before retrying. Do not duplicate active work.
++
++Require a final report with status (done/partial/blocked), conclusions, files and line references, changes, test commands/results, and remaining blockers. Prefer durable per-worker reports and exit-status files for long jobs, rather than relying on terminal scrollback. See [worker recipes](references/workers.md) for logging, resumable sessions and interactive steering.
++
++Read reports, independently inspect changed files and test results, resolve conflicts, run integration checks, and present one consolidated answer. Keep panes available for user inspection unless asked to close them. Interrupt only your own runaway/cancelled jobs using the precise block ID.
++
+diff --git a/plugins/pi-rex/skills/pi-rex/agents/openai.yaml b/plugins/pi-rex/skills/pi-rex/agents/openai.yaml
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/skills/pi-rex/agents/openai.yaml
+@@ -0,0 +1,4 @@
++interface:
++  display_name: "Pi Rex Subagents"
++  short_description: "Run parallel Pi workers in Rex panes"
++  default_prompt: "Use $pi-rex to delegate independent tasks to Pi workers in Rex panes and consolidate their results."
+diff --git a/plugins/pi-rex/skills/pi-rex/references/rpc.md b/plugins/pi-rex/skills/pi-rex/references/rpc.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/skills/pi-rex/references/rpc.md
+@@ -0,0 +1,50 @@
++# RPC workers
++
++Read the [Pi RPC protocol](https://docs.pi.dev/latest/rpc) and [command reference](https://docs.pi.dev/latest/rpc-commands) for version-specific details. RPC is a persistent JSONL stdin/stdout process, not a TUI. Use a separate client/transport per worker. The bundled Python standard-library transport is a minimal local adapter, not a scheduler or an HTTP server.
++
++## Start and address a worker
++
++Use a private parent directory visible to both conductor and Rex worker (same host/shared filesystem). Set run_dir to a unique **nonexistent** child path. Set helper to the absolute path of this skill's scripts/rpc_pane.py on that host.
++
++```sh
++rex split -b "$anchor" --focus=false --keep-open --json \
++  --cwd "$workdir" --label "$task_id" -- \
++  python3 "$helper" run "$run_dir" -- \
++  --model "$provider/$model" --tools +codemode --session-id "$task_id"
++```
++
++Save returned block ID. Wait for run_dir/ready, or inspect exit and stderr.log if startup fails. The ready marker means the adapter started Pi, not that Pi accepted commands; perform a get_state handshake and confirm the returned model and session before submitting work. If the host is remote, place the helper and exchange files on that host using authorized access; do not assume paths are shared.
++
++Send JSON commands as single objects, using stdin or a quoted argument. Each command gets a unique ID if absent; save the printed ID and locate the matching response in events.jsonl. Submit sequentially when commands depend on previous results. The adapter queues files in timestamp order and forwards their bytes to Pi stdin; stdout is preserved unchanged. It does not render Pi's full TUI.
++
++```sh
++python3 "$helper" send "$run_dir" '{"type":"get_state"}'
++python3 "$helper" send "$run_dir" '{"type":"get_available_models"}'
++jq -n --arg task "$prompt" '{type:"prompt",message:$task}' |
++  python3 "$helper" send "$run_dir"
++```
++
++Inspect the event stream with tail or jq; avoid printing raw tool arguments/results unnecessarily. The last line may be incomplete during a write. Use a bounded wait for responses and inspect exit/stderr on failure. A missing response is unknown, not permission to replay a mutating command. On clean shutdown the adapter records exit; if it is killed the marker can be absent.
++
++## Control commands
++
++Send the appropriate objects through the adapter:
++
++| Intent | RPC object (illustrative values) |
++| --- | --- |
++| Inspect state | `{"type":"get_state"}` |
++| Switch model while idle | `{"type":"set_model","provider":"configured-provider","modelId":"configured-model"}` |
++| Change direction mid-run | `{"type":"steer","message":"Prioritize the failing test; keep scope unchanged."}` |
++| Queue next assignment | `{"type":"follow_up","message":"After completion, summarize the tests."}` |
++| Compact while idle | `{"type":"compact","customInstructions":"Retain decisions, constraints, files and unresolved work."}` |
++| Usage/context | `{"type":"get_session_stats"}` |
++| Cancel queued work | `{"type":"clear_queue"}` |
++| Interrupt active work | `{"type":"abort"}` |
++
++Steering arrives at a safe turn boundary; follow-up waits until active work and steering are exhausted. A response acknowledging either queue command does not mean the task ran. Use prompt for an idle worker. For cancellation, clear the queue before abort and verify both responses. Abort alone can leave queued work running.
++
++Check success/error of matching response IDs; prompt acceptance is not task completion. Watch agent_settled, inspect get_state for streaming/compaction/pending messages, and check final assistant output and acceptance tests. Handle extension UI requests explicitly using the documented response schema; do not auto-approve unknown requests. No RPC commands should be supplied as positional prompt arguments.
++
++## Shutdown
++
++After the final assignment has settled and no commands remain outstanding, create run_dir/shutdown (e.g. touch "$run_dir/shutdown"). This closes Pi stdin and waits for orderly exit. Check exit and stderr. Do not reuse a run directory; start a new one and resume the same Pi session ID if needed. Preserve logs until collected, and keep permissions private. The transport has no network listener and no automatic retries.
+diff --git a/plugins/pi-rex/skills/pi-rex/references/session-events.md b/plugins/pi-rex/skills/pi-rex/references/session-events.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/skills/pi-rex/references/session-events.md
+@@ -0,0 +1,35 @@
++# JSON events and sessions
++
++## Finite structured jobs
++
++Open a Rex pane using the worker launch recipe in workers.md; replace its Pi command with:
++```sh
++pi --mode json --model "$provider/$model" --tools +codemode \
++  --session-id "$task_id" -- "$prompt" >"$run_dir/events.jsonl" 2>"$run_dir/stderr.log"
++```
++Retain the exit-status recording wrapper from workers.md. Do not merge stderr into JSONL or rely on pipeline exit status. JSON mode runs a task and exits; use RPC when live control is needed.
++
++Monitor a snapshot (last line may be incomplete while the process is writing):
++```sh
++jq -Rrc 'fromjson? | select(.type == "agent_settled" or .type == "tool_execution_end" or .type == "agent_end") | {type,toolName,isError,aborted,willRetry}' "$run_dir/events.jsonl"
++```
++Retrieve authoritative assistant messages using message_end, not concatenated text deltas. Correlate tool execution with toolCallId. A failed tool call may be recovered later. agent_end alone is not completion; agent_settled is the session-level settlement event on supported versions. Verify final assistant stop reason/error, process exit (for finite jobs), report and acceptance criteria. If installed Pi lacks agent_settled use its documented completion signals; never infer success from silence. Do not log sensitive tool output to shared locations. Reference: [JSON event stream](https://docs.pi.dev/latest/json).
++
++## Fork and resume
++
++Use a settled parent session file or exact ID (prefer absolute file when working across directories). Give each fork a fresh child ID, explicit model, correct cwd and isolated file ownership. Run each with Rex without waiting for the others.
++
++```sh
++rex split -b "$anchor" --focus=false --keep-open --json \
++  --cwd "$child_workdir" --label "$child_id" -- \
++  pi --fork "$parent_session_file" --session-id "$child_id" \
++    --model "$provider/$model" --tools +codemode --print -- "$task"
++```
++
++For RPC, pass the same fork/model/session flags to rpc_pane.py run and send the assignment via prompt. Do not combine --fork with --session, --continue, --resume or --no-session. A fork branches conversation history, not files, subprocesses or external state; explicitly tell the worker what changed in its filesystem and do not replay side effects from inherited context. Avoid inheriting sensitive context into workers with different authorization.
++
++Resume a completed worker with --session-id and its original cwd/session-dir. Confirm model after resumption. Never attach two processes to the same live session ID. Save task status and artifacts separately from Pi conversation state.
++
++## Compaction
++
++Leave automatic compaction active unless a task explicitly requires otherwise. Inspect contextUsage from get_session_stats in RPC. When approaching available context or after a completed stage, checkpoint findings to a report, wait until idle and send compact with preservation instructions. Read the returned summary and confirm it retains acceptance criteria, file paths, test results, decisions, blockers and outstanding steps; reintroduce missing constraints. Compaction consumes model tokens and does not free disk or undo changes. In interactive mode submit /compact with instructions at idle; a finite JSON worker can be resumed interactively or via RPC for manual compaction.
+diff --git a/plugins/pi-rex/skills/pi-rex/references/workers.md b/plugins/pi-rex/skills/pi-rex/references/workers.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/skills/pi-rex/references/workers.md
+@@ -0,0 +1,53 @@
++# Worker recipes
++
++## Model selection and Code Mode
++
++- `pi --model "$provider/$model" --thinking high` selects a model for this invocation. Set thinking only when requested or appropriate, checking supported levels in current help. `--provider "$provider" --model "$model"` is an alternative.
++- Use `--tools +codemode` to retain configured tools; a plain allowlist replaces the defaults. Code Mode runs JavaScript to orchestrate tools, not another model by itself. Encourage batching independent inspections with Promise.allSettled and filtering large tool responses before returning them to the model. Never assume a tool exists: use the tool discovery interface. Avoid concurrent writes to the same file.
++- For a read-only task, restrict tools where appropriate (e.g. read,grep,find,ls,codemode), and account for MCP/custom tools separately. Tool selection is not an OS security boundary.
++
++## Finite jobs with reliable completion
++
++Choose a unique run directory visible on the worker host and conductor, outside the project tree if appropriate, with restrictive permissions. Create each task's prompt file before dispatch. Use a fresh session ID per worker; record it, and keep the same cwd for resumption. The report file can be requested in the prompt, but the captured stdout is independently available.
++
++```sh
++# Set anchor, workdir, task_id, provider, model, run_dir, prompt_file first.
++# run_dir is unique per attempt and already created on the worker host.
++rex split -b "$anchor" --focus=false --keep-open --json \
++  --cwd "$workdir" --label "$task_id" -- sh -c '
++    umask 077
++    pi --model "$1" --tools +codemode --session-id "$2" --print \
++      "@$3" "Complete the assignment in the attached brief." \
++      >"$4/stdout.txt" 2>"$4/stderr.txt"
++    rc=$?
++    printf "%s\n" "$rc" >"$4/exit.tmp"
++    mv "$4/exit.tmp" "$4/exit"
++    cat "$4/stdout.txt"
++    exit "$rc"
++  ' sh "$provider/$model" "$task_id" "$prompt_file" "$run_dir"
++```
++
++Use a unique task_id starting and ending with an alphanumeric character. Redirecting stdout means the pane displays the final output at completion; monitor file growth or choose JSON mode for live events. Use `--mode json` instead of `--print` for machine-readable events; preserve the JSONL untouched and stderr separately. Parse the documented event schema, not terminal text, and check final assistant/API error information as well as the exit status. Missing exit file means completion is unknown (e.g. interruption), not success. A zero exit is not proof the requested task succeeded. On a remote host use authorized Rex file copying or a shared path; don't assume the local filesystem is visible.
++
++For follow-up use the same exact session ID with `--session-id "$task_id"` and the original working directory, selecting the desired model again. Do not use `--continue` in a directory containing concurrent workers, as it chooses the most recent session rather than the intended one. Never open the same live session twice. For disposable tasks use `--no-session` instead and do not promise resumption.
++
++## Interactive workers
++
++```sh
++rex split -b "$anchor" --focus=false --json --cwd "$workdir" \
++  --label "$task_id" -- pi --model "$provider/$model" --tools +codemode
++rex capture -b "$block" --trim
++rex send --submit -b "$block" "$prompt"
++```
++
++Wait for the initial UI and resolve trust prompts only with applicable authorization. For subsequent prompts verify the pane is still in Pi. To change model within a live session, wait for idle, submit `/model` and interact with the picker using Rex capture and send-key, confirming the exact provider/model shown. Do not save a new default. Use `/thinking` similarly if needed. For deterministic model changes prefer a new finite invocation with explicit model and session ID after the previous invocation exits. For structured live control, Pi RPC offers model selection and prompt commands; use a dedicated protocol client and current RPC docs, not terminal keystrokes into JSONL stdin.
++
++In interactive mode require a per-assignment report file or explicit completion response; the process remains running after completion, so rex wait is not the completion signal. Check readiness and report content before sending dependent tasks. To cancel an owned task use Rex's documented interrupt/escape mechanism for the active program and verify cessation; preserve partial results.
++
++## References
++
++- [Pi CLI](https://docs.pi.dev/latest/cli)
++- [Pi Code Mode](https://docs.pi.dev/latest/cli#enable-codemode)
++- [Pi usage reference](https://github.com/K-Dense-AI/scientific-agent-skills/blob/main/skills/pi-agent/references/usage.md)
++- [Rex shell scripting](https://www.superlogical.com/rex/docs/automate/shell-scripting)
++- Installed Rex guide: `rex __internal skill`.
+diff --git a/plugins/pi-rex/skills/pi-rex/scripts/rpc_pane.py b/plugins/pi-rex/skills/pi-rex/scripts/rpc_pane.py
+new file mode 100644
+--- /dev/null
++++ b/plugins/pi-rex/skills/pi-rex/scripts/rpc_pane.py
+@@ -0,0 +1,87 @@
++#!/usr/bin/env python3
++"""Run one Pi RPC process in a pane; exchange JSONL through a private run directory."""
++import argparse
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import time
++import uuid
++
++
++def send(root, command):
++    if not isinstance(command, dict) or not isinstance(command.get("type"), str):
++        raise ValueError("expected a JSON command object with a type")
++    command.setdefault("id", uuid.uuid4().hex)
++    if (root / "exit").exists() or not (root / "ready").exists():
++        raise RuntimeError("worker is not ready or has exited")
++    # Publish one complete command atomically; only the worker consumes inbox.
++    name = f"{time.time_ns():020d}-{uuid.uuid4().hex}"
++    temp = root / "inbox" / (name + ".tmp")
++    temp.write_text(json.dumps(command, ensure_ascii=True) + "\n", encoding="utf-8")
++    temp.rename(temp.with_suffix(".json"))
++    print(command["id"])
++
++
++def run(root, args):
++    os.umask(0o077)
++    root.mkdir(mode=0o700, parents=False, exist_ok=False)
++    (root / "inbox").mkdir()
++    rc = 1
++    child = None
++    try:
++        with (root / "events.jsonl").open("wb", buffering=0) as events, (root / "stderr.log").open("wb", buffering=0) as errors:
++            child = subprocess.Popen(["pi", "--mode", "rpc", *args], stdin=subprocess.PIPE, stdout=events, stderr=errors)
++            (root / "ready").touch()
++            print(f"Pi RPC worker: {root}", flush=True)
++            print("Events are recorded in events.jsonl; commands go through send.", flush=True)
++            while child.poll() is None:
++                for path in sorted((root / "inbox").glob("*.json")):
++                    child.stdin.write(path.read_bytes())
++                    child.stdin.flush()
++                    path.unlink()
++                if (root / "shutdown").exists():
++                    child.stdin.close()
++                    break
++                time.sleep(0.15)
++            rc = child.wait()
++    except KeyboardInterrupt:
++        if child is not None and child.poll() is None:
++            child.terminate()
++            try:
++                rc = child.wait(timeout=15)
++            except subprocess.TimeoutExpired:
++                child.kill()
++                rc = child.wait()
++        else:
++            rc = 130
++    finally:
++        if child is not None and child.poll() is None:
++            child.terminate()
++            try:
++                child.wait(timeout=15)
++            except subprocess.TimeoutExpired:
++                child.kill()
++                child.wait()
++        (root / "exit.tmp").write_text(str(rc) + "\n")
++        (root / "exit.tmp").rename(root / "exit")
++    return rc
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("action", choices=["run", "send"])
++    p.add_argument("directory", type=Path)
++    p.add_argument("args", nargs=argparse.REMAINDER)
++    a = p.parse_args()
++    root = a.directory.resolve()
++    if a.action == "run":
++        return run(root, a.args[1:] if a.args[:1] == ["--"] else a.args)
++    os.umask(0o077)
++    send(root, json.loads(a.args[0] if a.args else sys.stdin.read()))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())

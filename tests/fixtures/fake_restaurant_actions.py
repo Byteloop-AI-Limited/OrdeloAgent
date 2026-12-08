@@ -27,7 +27,7 @@ def _iso(value) -> str:
 
 
 class FakeActionsDb:
-    """In-memory mimic of restaurant_order_ready / restaurant_order_adjust_pickup and their t_ wrappers."""
+    """In-memory mimic of restaurant_order_ready / restaurant_order_adjust_pickup / restaurant_order_collected and their t_ wrappers."""
 
     def __init__(self):
         self.orders: dict[tuple[str, str], dict] = {}
@@ -90,6 +90,25 @@ class FakeActionsDb:
         o.update(initial=o["initial"] or o["pickup"], pickup=target, adjusted_by=phone)
         return {"result": "ok", "pickup_time": target, "by": self._label(phone), "by_phone": phone}
 
+    def _collected(self, a):
+        number, phone = a["p_order_number"], a["p_admin_phone"]
+        o = self.orders.get(("takeaway", number))
+        if o is None:
+            return {"result": "not_found"}
+        if o["status"] == "completed":
+            return {"result": "already_collected", "collected_at": o.get("collected_at")}
+        if o["status"] != "pickup_confirmed":
+            return {"result": "not_ready_state", "progress": "not_in_progress"}
+        if not o["ready_at"]:
+            return {"result": "not_ready_state", "progress": "not_ready"}
+        o.update(status="completed", collected_at="2026-10-15T12:30:00+00:00", collected_channel=a["p_channel"])
+        return {"result": "ok", "collected_at": o["collected_at"], "collected_by": self._label(phone) if phone else None,
+                "collected_by_phone": phone, "channel": a["p_channel"]}
+
+    def _t_collected(self, a):
+        return self._t_wrap({**a, "p_order_type": "takeaway"}, self._collected,
+                            {"p_order_number": a["p_order_number"], "p_channel": "telegram"})
+
     def _t_wrap(self, a, shared, shared_args):
         o = self.orders.get((a.get("p_order_type", "delivery"), a["p_order_number"]))
         if o is None:
@@ -116,7 +135,8 @@ class FakeActionsDb:
         if self.fail_with is not None:
             raise self.fail_with
         fn = {"restaurant_order_ready": self._ready, "restaurant_order_adjust_pickup": self._adjust,
-              "t_order_ready": self._t_ready, "t_order_adjust_pickup": self._t_adjust}[name]
+              "t_order_ready": self._t_ready, "t_order_adjust_pickup": self._t_adjust,
+              "restaurant_order_collected": self._collected, "t_order_collected": self._t_collected}[name]
         data = fn(args or {})
         return type("Q", (), {"execute": lambda self_: _Resp(data)})()
 

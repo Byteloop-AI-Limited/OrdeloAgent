@@ -14,7 +14,7 @@ tests in the same commit.** Do not run SQL for testing on the shared database ot
 
 **Rider on Telegram.** To take the rider side of a fake order in `@ByteloopRidersBot` instead of WhatsApp, run
 `ordelo_datamodels/test_support/test_rider_telegram_jobs.sql` alongside this script (its STAGE 0 and 0b first, then this
-script's STAGE 0-2b, then its STAGE 1-8: offer, Accept, job card, agent chat, codes, missed and expired offers). Offline proof:
+script's STAGE 0-2b, then its STAGE 1-8d: offer, Accept, job card, agent chat, codes, missed and expired offers, cancel and reason). Offline proof:
 `tests/sql/test_rider_telegram_jobs_script_sql.py`. Since R2 STAGE 0 here also closes the rider threads of the fake jobs.
 
 **Breaks, locations and admin pauses (R5-R6).** `ordelo_datamodels/test_support/test_rider_pauses_and_locations.sql` walks `/shift`, `/off`, `/on`, the "ends soon" / "back on" messages, a location shared in Telegram, and the restaurant bot's `/off` / `/on` with the last-admin guard. Its only writes are UPDATEs of `pauses` rows for the owner's phone; proof: `tests/sql/test_rider_pauses_and_locations_script_sql.py`.
@@ -80,7 +80,7 @@ Record the result per stage as: `boundary | action | observed | label | not veri
 Repeat with a Telegram rider and a WhatsApp rider.
 
 1. Before pickup, ask to close the job. The rider gets a confirmation prompt. Typing “yes” leaves the assignment active, as does tapping **No, keep it**.
-2. Ask again and tap **Yes, cancel job**. Verify that recording the reason closes the rider thread and that stage 2b starts a fresh dispatch round.
+2. Ask again and tap **Yes, cancel job**. Verify that the card reads “You cancelled this job” with no buttons, that one new last message asks why with the reason buttons, and that tapping one edits it to “Thanks, noted: …”. Verify the rider thread is closed and that stage 2b starts a fresh dispatch round.
 3. On a new assignment, verify pickup with the restaurant code. Ask to cancel and then ask to close the job. Each request is refused and alerts overwatch once. The thread stays open and the dispatch stays `pickedup` until normal completion using the customer code.
 
 ## Troubleshooting (real failures seen)

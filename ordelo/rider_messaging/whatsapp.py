@@ -11,12 +11,14 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pywa.types import Button, ButtonUrl, Contact
+from pywa.types import Button, ButtonUrl, Contact, Section, SectionList, SectionRow
 
-from .models import JOB_CARD_ACTIONS, ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place
+from .job_card import JobCardView
+from .models import JOB_CARD_ACTIONS, cancel_reason_prompt, ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place
 
 REACTION_OK = "✅"
 REACTION_FAIL = "❌"
+CANCEL_REASON_ACTION = "/riderCancelReason"
 
 
 def missed_offer_text(order_number: str) -> str:
@@ -84,8 +86,10 @@ class WhatsAppRiderMessenger:
             return
         await self.wa.send_reaction(to=self.phone, emoji=REACTION_OK if ok else REACTION_FAIL, message_id=wa_id)
 
-    async def job_card(self, header: str, text: str, dispatch_id: int) -> MsgRef:
-        """Verbatim from agent_app_handlers._send_delivery_instructions (the '/riderLocationRequest' buttons)."""
+    async def job_card(self, view: JobCardView) -> MsgRef:
+        """Verbatim from agent_app_handlers._send_delivery_instructions (the '/riderLocationRequest' buttons). WhatsApp allows
+        three reply buttons, so view.rows are ignored and there is no Cancel here (D6: the entry stays the Decline re-tap)."""
+        dispatch_id = view.dispatch_id
         from utils_common.waba_utils.wa_senders import CallbackButtonData
 
         def data(code: str) -> str:
@@ -101,12 +105,37 @@ class WhatsAppRiderMessenger:
         return _ref(
             await self.wa.send_message(
                 to=self.phone,
-                header=header,
-                text=text,
+                header=view.header,
+                text=view.text,
                 reply_to_message_id=None,
                 buttons=[Button(title=JOB_CARD_ACTIONS[c][0], callback_data=data(c)) for c in ("pk", "dr", "cc")],
             )
         )
+
+    async def update_job_card(self, ref: MsgRef | None, view: JobCardView, *, resend: bool = False) -> MsgRef | None:
+        """WhatsApp cannot edit the card: a no-op for every phase. Returns None (nothing edited)."""
+        return None
+
+    async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef | None:
+        """The reason list as a new message. The callback carries only action, dispatch_id and code; the tap handler takes
+        the rider from the sender."""
+        from utils_common.waba_utils.wa_senders import CallbackButtonData
+
+        rows = [
+            SectionRow(
+                title=r.label[:24],
+                callback_data=CallbackButtonData(action=CANCEL_REASON_ACTION, dispatch_id=dispatch_id, code=r.code).model_dump_json(),
+            )
+            for r in reasons
+        ][:10]
+        if not rows:
+            return None
+        await self.wa.send_message(
+            to=self.phone,
+            text=cancel_reason_prompt(order_number),
+            buttons=SectionList(button_title="Choose a reason", sections=[Section(title="Reasons", rows=rows)]),
+        )
+        return None
 
     async def confirm_cancel(self, dispatch_id: int, token: str, text: str) -> MsgRef:
         from utils_common.waba_utils.wa_senders import CallbackButtonData

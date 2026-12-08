@@ -67,3 +67,14 @@ async def refuse_after_pickup(*, messenger, order_number, dispatch_id, rider_nam
             )
         except Exception:
             logger.exception("Failed to alert overwatch about post-pickup exit")
+
+
+async def report_cancel(*, order_number, dispatch_id, rider_name, rider_phone, alert=None) -> None:
+    """D7d: tell overwatch a rider cancelled BEFORE pickup. Never raises."""
+    try:
+        await (alert or alert_ops)(
+            f'🚫 Rider cancelled BEFORE pickup · order {order_number} · {rider_name} ({mask(rider_phone)}) '
+            f'· dispatch {dispatch_id}. The order is back with other riders.'
+        )
+    except Exception:
+        logger.exception("Failed to alert overwatch about pre-pickup cancel")

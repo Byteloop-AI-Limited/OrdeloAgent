@@ -78,7 +78,7 @@ RUNTIME_WABA_TOKEN = waba_provider_settings.token
 # phone_number_id / waba_id / business_id / event_type on WA_EMBEDDED_SIGNUP, then
 # `code` on FB_AUTH_RESPONSE. Confirm the "Updated TEMP_STORE with WA data: {...}"
 # log line shows the intended business_ref/phone_num before the flow proceeds.
-TEMP_STORE = {"phone_num": "00441689637476", "business_ref": "bnat"}
+TEMP_STORE = {"phone_num": "00447466819876", "business_ref": "ordelo-agg"}
 # %%
 # register_phone_number(phone_number_id="", business_token="")
 

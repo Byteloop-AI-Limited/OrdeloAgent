@@ -6,7 +6,9 @@ LangGraph agent implementation for rider delivery workflow
     . Manages delivery workflow from instructions to completion
     . Handles delivery instructions, confirmation codes, and delivery status
     . Marks dispatch as picked up on restaurant code verification
-    . Supports rider cancellation before pickup to resume dispatching using state rider metadata
+    . Supports rider cancellation before pickup to resume dispatching using state rider metadata; a successful cancel closes
+      the thread at once and the reason is asked with buttons on the job card (no agent step, D5)
+    . Keeps the rider's job card (ordelo/rider_job_card.py) in step: redrawn at pickup, delivery, pickup-time change and cancel
     . Uses LangGraph for state management and LangChain for tool definitions
     . Talks to the rider only through ctx.messenger (a RiderMessenger, ordelo/rider_messaging): the WhatsApp adapter makes
       the same pywa calls as before, the Telegram adapter renders the same text for the rider bot (R3, D45); the channel
@@ -25,13 +27,13 @@ LangGraph agent implementation for rider delivery workflow
     . send_delivery_instructions - Provides delivery instructions
     . request_cancel_confirmation - Guards exits and asks for a button confirmation
     . cancel_delivery_before_pickup - Cancels assigned job pre‑pickup after confirmation
-    . capture_reason_for_cancel_before_pickup - Stores cancel reason
     . verify_restaurant_confirmation_code - Validates restaurant code
     . verify_customer_confirmation_code - Validates customer code
     . request_rider_current_location - Sends the WhatsApp current-location prompt, cued by wa_location_request_id in state
     . terminate_delivery_job - Closes thread (alias)
     . end_delivery - Terminates delivery and tracking
     . agent_node - Main agent processing node
+    . restore_card_node - Redraws the job card after a declined/expired/interrupted cancel confirm (plan 4.5)
     . respond_node - Handles responses to user
     . ContextSchemaData - Dataclass mirror for runtime context
 
@@ -90,7 +92,7 @@ from ordelo.agent_app_handlers import (
     post_rider_event_restaurant_cc,
 )
 from ordelo.agents import rider_threads
-from ordelo import job_exit
+from ordelo import cancel_reasons, job_exit, rider_job_card
 from ordelo.rider_messaging import CANCEL_CONFIRM_TEXT, CANCEL_TAP_RE
 from ordelo.rider_messaging import ContactCard, LinkButton, Place, RiderMessenger
 from ordelo.wa_location import WaLocation
@@ -109,7 +111,6 @@ class AgentState(TypedDict):
     delivery_start_dtts: str
     is_restaurant_confirmation_code_verified: bool
     is_customer_confirmation_code_verified: bool
-    awaiting_cancel_reason: bool
     cancel_confirm_token: str | None
     cancel_confirmed: bool
     latest_wa_msg_id: str
@@ -118,6 +119,7 @@ class AgentState(TypedDict):
     force_wa_location_prompt: bool
     pickup_alert_offset: int
     pickup_alert_phase: str
+    card_note: str | None  # transient: a line restoreCard says only when the card could not be redrawn
 
 
 # %% Static Runtime Context
@@ -258,6 +260,8 @@ async def notify_pickup_time_adjusted(
         ),
         reply_to=reply_to_msg_id,
     )
+    if state.get("dispatch_id") is not None:
+        await rider_job_card.redraw(ctx.messenger, reply_to_msg_id, state["dispatch_id"], rider_name=rider_name)
 
     return Command(
         update={
@@ -827,12 +831,13 @@ async def verify_restaurant_confirmation_code(
         )
 
     delivery_summary: dict = (
-        client_ordelo.table("delivery_summary")
-        .select("rest_confirmation_code", "customer_id", "rest_lat", "rest_lon")
-        .eq("order_number", order_number)
-        .execute()
-        .data[0]
-    )
+        await asyncio.to_thread(
+            lambda: client_ordelo.table("delivery_summary")
+            .select("rest_confirmation_code", "customer_id", "rest_lat", "rest_lon")
+            .eq("order_number", order_number)
+            .execute()
+        )
+    ).data[0]
     correct_restaurant_confirmation_code: int = delivery_summary[
         "rest_confirmation_code"
     ]
@@ -864,14 +869,55 @@ async def verify_restaurant_confirmation_code(
     # Persist pickup before emitting any event or inferred location observation.
     # This makes the delivery state authoritative for every downstream consumer.
     try:
-        wa_logger = await get_wa_logger()
-        await wa_logger.info(f"{order_number} picked up from the restaurant.")
-        client_ordelo.table("delivery_dispatch").update(
-            {
-                "status": "pickedup",
-                "status_update_dtts": datetime.now(timezone.utc).isoformat(),
-            }
-        ).eq("dispatch_id", dispatch_id).execute()
+        # Conditional on 'assigned' (D7a): a cancel that won the race is never overwritten.
+        updated = await asyncio.to_thread(
+            lambda: client_ordelo.table("delivery_dispatch")
+            .update(
+                {
+                    "status": "pickedup",
+                    "status_update_dtts": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+            .eq("dispatch_id", dispatch_id)
+            .eq("status", "assigned")
+            .execute()
+        )
+        if updated.data:
+            wa_logger = await get_wa_logger()
+            await wa_logger.info(f"{order_number} picked up from the restaurant.")
+        else:
+            current = await asyncio.to_thread(
+                lambda: client_ordelo.table("delivery_dispatch")
+                .select("status")
+                .eq("dispatch_id", dispatch_id)
+                .execute()
+            )
+            current_status = current.data[0].get("status") if current.data else None
+            if current_status == "pickedup":
+                # Repeated correct code: idempotent, no second pickup event.
+                if latest_wa_msg_id is not None:
+                    await ctx.messenger.mark(latest_wa_msg_id, ok=True)
+                return Command(
+                    update={
+                        "is_restaurant_confirmation_code_verified": True,
+                        "messages": [
+                            ToolMessage(
+                                "Already picked up. Rider is on the way to the customer.",
+                                tool_call_id=tool_call_id,
+                            )
+                        ],
+                    }
+                )
+            return Command(
+                update={
+                    "messages": [
+                        ToolMessage(
+                            "This job was cancelled and is no longer yours.",
+                            tool_call_id=tool_call_id,
+                        )
+                    ]
+                }
+            )
     except Exception as exc:
         logger.error("Failed to mark dispatch %s as pickedup: %s", dispatch_id, exc)
         return Command(
@@ -910,6 +956,9 @@ async def verify_restaurant_confirmation_code(
     # If correct restaurant confirmation code, send reaction and notify customer.
     if latest_wa_msg_id is not None:
         await ctx.messenger.mark(latest_wa_msg_id, ok=True)
+    await rider_job_card.redraw(
+        ctx.messenger, state.get("reply_to_msg_id"), dispatch_id, rider_name=state.get("rider_name")
+    )
     await post_rider_event_restaurant_cc(order_number, customer_id)
 
     return Command(
@@ -940,7 +989,12 @@ async def _exit_refusal(state, ctx, words):
 
 async def _ask_cancel_confirmation(state, tool_call_id, ctx):
     token = secrets.token_hex(4)
-    await ctx.messenger.confirm_cancel(state["dispatch_id"], token, CANCEL_CONFIRM_TEXT)
+    shown = await rider_job_card.redraw(
+        ctx.messenger, state.get("reply_to_msg_id"), state["dispatch_id"],
+        rider_name=state.get("rider_name"), confirm_token=token,
+    )
+    if shown is None:  # D3/R19 fallback: no card to swap here (or the edit failed)
+        await ctx.messenger.confirm_cancel(state["dispatch_id"], token, CANCEL_CONFIRM_TEXT)
     return Command(update={"cancel_confirm_token": token, "cancel_confirmed": False,
         "messages": [ToolMessage("Confirmation buttons sent.", tool_call_id=tool_call_id),
                      AIMessage("/dontRespond: cancel confirmation sent")]})
@@ -965,6 +1019,13 @@ async def request_cancel_confirmation(
     return Command(update={"messages": [ToolMessage(message, tool_call_id=tool_call_id)]})
 
 
+async def _redraw_card(state, ctx, **kw):
+    """Best-effort redraw of this job's card (never raises)."""
+    return await rider_job_card.redraw(
+        ctx.messenger, state.get("reply_to_msg_id"), state.get("dispatch_id"), rider_name=state.get("rider_name"), **kw
+    )
+
+
 async def cancel_delivery_before_pickup(
     state: Annotated[dict, InjectedState],
     tool_call_id: Annotated[str, InjectedToolCallId],
@@ -979,23 +1040,30 @@ async def cancel_delivery_before_pickup(
 
     Side Effects:
         - Calls dispatch_cancel_before_pickup(p_dispatch_id) RPC to reopen dispatching.
-        - Prompts the rider for a cancellation reason.
+        - On success, in this order: closes the rider thread, refreshes the rider menu, alerts overwatch, tells the rider
+          the job is cancelled (a real message), then redraws the job card as cancelled with the reason buttons.
+        - On every other exit the card is redrawn with its true phase (the confirm step had replaced its buttons).
     """
+    ctx = runtime.context
     verdict = await job_exit.verdict_for(state.get("dispatch_id"))
     if verdict is job_exit.Verdict.REFUSE:
-        await _exit_refusal(state, runtime.context, _last_rider_words(state))
+        await _exit_refusal(state, ctx, _last_rider_words(state))
+        await _redraw_card(state, ctx)
         return Command(update={"cancel_confirmed": False, "cancel_confirm_token": None,
             "messages": [ToolMessage("Refused after pickup; team alerted.", tool_call_id=tool_call_id),
                          AIMessage("/dontRespond: cancel refused after pickup")]})
     if verdict is job_exit.Verdict.UNKNOWN:
+        await _redraw_card(state, ctx)
         return Command(update={"cancel_confirmed": False, "messages": [ToolMessage("Could not check the job. Please try again shortly.", tool_call_id=tool_call_id)]})
     if not state.get("cancel_confirmed"):
+        await _redraw_card(state, ctx)
         return Command(update={"messages": [ToolMessage("Not confirmed. Call request_cancel_confirmation; only a button tap can confirm.", tool_call_id=tool_call_id)]})
     rider_name = state.get("rider_name")
     dispatch_id = state.get("dispatch_id")
     order_number = state.get("order_number")
 
     if dispatch_id is None or order_number is None:
+        await _redraw_card(state, ctx)
         return Command(
             update={
                 "messages": [
@@ -1016,104 +1084,55 @@ async def cancel_delivery_before_pickup(
             verdict = await job_exit.verdict_for(dispatch_id)
             messages = [ToolMessage("The cancellation was not completed. Please try again or contact the team.", tool_call_id=tool_call_id)]
             if verdict is job_exit.Verdict.REFUSE:
-                await _exit_refusal(state, runtime.context, _last_rider_words(state))
+                await _exit_refusal(state, ctx, _last_rider_words(state))
                 messages.append(AIMessage("/dontRespond: cancel refused after pickup"))
+            await _redraw_card(state, ctx)
             return Command(update={"cancel_confirmed": False, "messages": messages})
+
+        # R3 order, each step on its own: a failing step never stops the next one (D5, D7d, D8).
+        try:
+            await _close_own_thread(ctx)
+        except Exception:
+            logger.exception("Could not close the rider thread after cancellation")
 
         from channels.telegram.rider.commands import sync_rider_menu
 
         try:
-            await sync_rider_menu(runtime.context.recipient)
+            await sync_rider_menu(ctx.recipient)
         except Exception:
             logger.exception("Could not refresh rider menu after cancellation")
 
+        try:
+            await job_exit.report_cancel(order_number=order_number, dispatch_id=dispatch_id, rider_name=rider_name,
+                                         rider_phone=ctx.recipient)
+        except Exception:
+            logger.exception("Could not alert overwatch about the cancellation")
+
+        await _redraw_card(state, ctx)  # "You cancelled this job", no buttons; never raises
+
+        # LAST message sent: a new message with the reason buttons, at the bottom of the chat.
+        try:
+            reasons = await cancel_reasons.reasons()
+            await ctx.messenger.ask_cancel_reason(dispatch_id, order_number, reasons)
+        except Exception:
+            logger.exception("Could not ask the rider for the cancel reason")
+
         return Command(
             update={
-                "awaiting_cancel_reason": True,
                 "cancel_confirmed": False,
+                "cancel_confirm_token": None,
                 "messages": [
-                    # ToolMessage(
-                    #     "Asked rider for cancel reason. When they reply, call "
-                    #     "`capture_reason_for_cancel_before_pickup(reason_for_decline=...)`.",
-                    #     tool_call_id=tool_call_id,
-                    # ),
-                    ToolMessage(
-                        f"Ok {rider_name}, No worries. I have cancelled this job for you.\n\n"
-                        "Please tell me the reason you’re cancelling this pickup.",
-                        tool_call_id=tool_call_id,
-                    ),
+                    ToolMessage("Cancelled; order back with other riders; thread closed. The reason question was sent to the rider.", tool_call_id=tool_call_id),
+                    AIMessage("/dontRespond: cancelled"),
                 ],
             }
         )
     except Exception as e:
         error_message = f"Failed to cancel job: {str(e)}"
         logger.error(error_message)
+        await _redraw_card(state, ctx)
         return Command(
             update={"cancel_confirmed": False, "messages": [ToolMessage(error_message, tool_call_id=tool_call_id)]}
-        )
-
-
-# %%
-
-
-async def capture_reason_for_cancel_before_pickup(
-    reason_for_decline: str,
-    state: Annotated[dict, InjectedState],
-    tool_call_id: Annotated[str, InjectedToolCallId],
-    runtime: ToolRuntime[ContextSchema],
-) -> dict:
-    """
-    Captures the rider's reason for cancelling before pickup.
-
-    This tool should be called after `cancel_delivery_before_pickup` has reopened the order.
-    It persists the reason on the delivery_dispatch row for audit/ops, then
-    hands off to stop live tracking.
-
-    Side Effects:
-        - Updates delivery_dispatch.reason_for_decline for the current dispatch.
-        - Instructs the agent to call terminate_delivery_job.
-    """
-    ctx = runtime.context
-
-    dispatch_id = state.get("dispatch_id")
-    order_number = state.get("order_number")
-
-    if dispatch_id is None or order_number is None:
-        return Command(
-            update={
-                "messages": [
-                    ToolMessage(
-                        "No active dispatch found to attach a cancel reason. Call tool `terminate_delivery_job` to close the delivery job.",
-                        tool_call_id=tool_call_id,
-                    )
-                ]
-            }
-        )
-
-    try:
-        ctx.client_ordelo.table("delivery_dispatch").update(
-            {
-                "reason_for_decline": reason_for_decline,
-                "status_update_dtts": datetime.now(timezone.utc).isoformat(),
-            }
-        ).eq("dispatch_id", dispatch_id).execute()
-
-        return Command(
-            update={
-                "awaiting_cancel_reason": False,
-                "messages": [
-                    ToolMessage(
-                        "Cancel reason recorded. Call tool `terminate_delivery_job` to close the delivery job.",
-                        tool_call_id=tool_call_id,
-                    ),
-                ],
-            }
-        )
-    except Exception as e:
-        error_message = f"Failed to record cancel reason: {str(e)}"
-        logger.error(error_message)
-        return Command(
-            update={"messages": [ToolMessage(error_message, tool_call_id=tool_call_id)]}
         )
 
 
@@ -1213,6 +1232,8 @@ async def verify_customer_confirmation_code(
             "dispatch_complete_func", {"p_dispatch_id": dispatch_id}
         ).execute()
 
+        await _redraw_card(state, ctx, now=datetime.now(timezone.utc))  # delivered; never raises
+
         from channels.telegram.rider.commands import sync_rider_menu
 
         await sync_rider_menu(ctx.recipient)
@@ -1294,18 +1315,15 @@ async def terminate_delivery_job(
     state: Annotated[dict, InjectedState],
     tool_call_id: Annotated[str, InjectedToolCallId],
     runtime: ToolRuntime[ContextSchema],
-    reason_for_decline: str | None = None,
 ) -> dict:
     """
     Closes the current delivery job without requiring a tracking action.
 
-    If the agent is currently waiting for a cancel reason (pre-pickup),
-    the provided `reason_for_decline` will be persisted before closing the job.
+    Only for a completed or closable job. A cancelled job is closed by cancel_delivery_before_pickup itself.
     """
     ctx = runtime.context
 
     dispatch_id = state.get("dispatch_id")
-    awaiting_cancel_reason = bool(state.get("awaiting_cancel_reason"))
     reply_to_msg_id = state.get("reply_to_msg_id", None)
     verdict = await job_exit.verdict_for(dispatch_id)
     if verdict is job_exit.Verdict.ASK_CONFIRM:
@@ -1318,17 +1336,6 @@ async def terminate_delivery_job(
     if verdict is job_exit.Verdict.UNKNOWN:
         return Command(update={"messages": [ToolMessage("Could not check the job; not closed. Please try again shortly.", tool_call_id=tool_call_id)]})
 
-    if awaiting_cancel_reason and reason_for_decline and dispatch_id is not None:
-        try:
-            ctx.client_ordelo.table("delivery_dispatch").update(
-                {
-                    "reason_for_decline": reason_for_decline,
-                    "status_update_dtts": datetime.now(timezone.utc).isoformat(),
-                }
-            ).eq("dispatch_id", dispatch_id).execute()
-        except Exception as e:
-            logger.error(f"Failed to record cancel reason: {str(e)}")
-
     # End exactly this run's thread (R2)
     await _close_own_thread(ctx)
 
@@ -1336,7 +1343,6 @@ async def terminate_delivery_job(
 
     return Command(
         update={
-            "awaiting_cancel_reason": False,
             "messages": [
                 ToolMessage(
                     "Delivery job closed.",
@@ -1367,7 +1373,6 @@ _rider_agent_tools = [
     send_customer_contact,
     request_cancel_confirmation,
     cancel_delivery_before_pickup,
-    capture_reason_for_cancel_before_pickup,
     verify_restaurant_confirmation_code,
     verify_customer_confirmation_code,
     terminate_delivery_job,
@@ -1389,8 +1394,11 @@ rider_agent = create_agent_w_sys_prompt_n_tools(
 #     return {"messages": new_messages}
 
 
+EXPIRED_NOTE = "That button has expired. Tell me again if you want to cancel."
+
+
 # %% rider_agent_node
-def agent_node(state: AgentState) -> Command[Literal["toolNode", "respondNode", END]]:
+def agent_node(state: AgentState) -> Command[Literal["toolNode", "respondNode", "restoreCard", END]]:
     if state.get("force_wa_location_prompt") and state.get("wa_location_request_id"):
         tool_call_id = f"wa_location_{uuid4().hex}"
         ai_msg = AIMessage(
@@ -1414,37 +1422,19 @@ def agent_node(state: AgentState) -> Command[Literal["toolNode", "respondNode", 
         token = state.get("cancel_confirm_token")
         if match and last.additional_kwargs.get("cancel_tap") is True:
             if not token or not secrets.compare_digest(match.group("token"), token):
-                return Command(update={"messages": [AIMessage("That button has expired. Tell me again if you want to cancel.")]}, goto="respondNode")
+                return Command(update={"card_note": EXPIRED_NOTE}, goto="restoreCard")
             if match.group("answer") == "no":
                 return Command(update={"cancel_confirm_token": None, "cancel_confirmed": False,
-                    "messages": [AIMessage("Okay, the job stays with you.")]}, goto="respondNode")
+                    "card_note": "Okay, the job stays with you."}, goto="restoreCard")
             ai_msg = AIMessage(content="", tool_calls=[{"name": "cancel_delivery_before_pickup", "args": {}, "id": f"cancel_{uuid4().hex}"}])
             return Command(update={"cancel_confirm_token": None, "cancel_confirmed": True, "messages": [ai_msg]}, goto="toolNode")
-        if token:
+        if last.additional_kwargs.get("cancel_request") is True:
+            # Trusted server code (the Cancel tap, the WhatsApp Decline re-tap): the tool is forced, no LLM (D3, D7c).
             ai_msg = AIMessage(content="", tool_calls=[{"name": "request_cancel_confirmation", "args": {"rider_words": str(last.content)}, "id": f"confirm_{uuid4().hex}"}])
             return Command(update={"messages": [ai_msg]}, goto="toolNode")
-
-    if state.get("awaiting_cancel_reason") and isinstance(
-        state["messages"][-1], ToolMessage
-    ):
-        ai_msg = AIMessage(content=state["messages"][-1].content)
-        return Command(update={"messages": [ai_msg]}, goto="respondNode")
-
-    if state.get("awaiting_cancel_reason") and isinstance(
-        state["messages"][-1], HumanMessage
-    ):
-        tool_call_id = f"terminate_delivery_job_{uuid4().hex}"
-        ai_msg = AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "terminate_delivery_job",
-                    "args": {"reason_for_decline": state["messages"][-1].content},
-                    "id": tool_call_id,
-                }
-            ],
-        )
-        return Command(update={"messages": [ai_msg]}, goto="toolNode")
+        if token:
+            # D7b: typed text while a confirm is pending drops the token, restores the card, and reaches the LLM as usual.
+            return Command(update={"cancel_confirm_token": None, "card_note": None}, goto="restoreCard")
 
     # If tool message replied to user already, end the turn
     if isinstance(state["messages"][-1], AIMessage):
@@ -1489,10 +1479,29 @@ async def respond_node(
     return Command(goto=END, update={"messages": [last_ai_msg]})
 
 
+async def restore_card_node(
+    state: AgentState, runtime: Runtime[ContextSchema]
+) -> Command[Literal["riderAgent", END]]:
+    """Put the job card's true buttons back after a declined, expired or interrupted cancel confirm (plan 4.5).
+
+    A node, not a tool: it leaves no tool call in the LLM history. With a note (No tap, expired tap) the turn ends; the
+    note is said only when no card could be redrawn (WhatsApp). With no note (typed text, D7b) it returns to agent_node,
+    which answers the rider's text as usual."""
+    ctx = runtime.context
+    note = state.get("card_note")
+    shown = await rider_job_card.redraw(
+        ctx.messenger, state.get("reply_to_msg_id"), state.get("dispatch_id"), rider_name=state.get("rider_name")
+    )
+    if note and shown is None:
+        await ctx.messenger.say(note, reply_to=state.get("reply_to_msg_id"))
+    return Command(update={"card_note": None}, goto=END if note else "riderAgent")
+
+
 # %% Construct the graph
 builder = StateGraph(state_schema=AgentState, context_schema=ContextSchema)
 builder.add_node("riderAgent", agent_node)
 builder.add_node("respondNode", respond_node)
+builder.add_node("restoreCard", restore_card_node)
 builder.add_node("toolNode", ToolNode(rider_agent_tools))
 builder.add_edge(START, "riderAgent")
 builder.add_edge("toolNode", "riderAgent")

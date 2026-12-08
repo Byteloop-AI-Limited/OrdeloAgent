@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS public.ordelo_config (
 CREATE TABLE IF NOT EXISTS public.restaurant_master (
     rest_ref  varchar(4) PRIMARY KEY,
     rest_name text NOT NULL,
+    rest_stale_active_threads_minutes integer,
     admins    text[] NOT NULL DEFAULT '{}',
     -- live columns used by the restaurant-dashboard settings RPCs (restaurant_admin/restaurant_settings.sql and siblings)
     auto_accept boolean NOT NULL DEFAULT FALSE,
@@ -105,11 +106,14 @@ CREATE TABLE IF NOT EXISTS public.food_order (
     commission_rate numeric,
     payment_mode text,
     small_order_fee float,
+    service_charge float,      -- payment receipt (notifications/ordelo_wa_receipt.sql); live has these
+    delivery_fee float,
+    final_order_value float,
     payment_status text NOT NULL DEFAULT 'paid',
     recipient   text NOT NULL DEFAULT '447700900001',
     origin_channel text NOT NULL DEFAULT 'whatsapp',
     action text NOT NULL DEFAULT 'delivery',
-    order_dtts timestamptz NOT NULL DEFAULT now()
+    order_dtts timestamptz DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS public.order_item (
     id           serial PRIMARY KEY,
@@ -167,12 +171,40 @@ CREATE TABLE IF NOT EXISTS public.delivery_dispatch (
 CREATE TABLE IF NOT EXISTS public.thread (
     thread_id text PRIMARY KEY,
     agent text,
-    recipient varchar(12),
+    recipient varchar(15),
     is_active boolean,
     retain_thread boolean DEFAULT false,
     dt date DEFAULT current_date,
     dtts timestamp DEFAULT current_timestamp,
     last_access_dtts timestamp DEFAULT current_timestamp
+);
+-- checkpoints: owned by langgraph-checkpoint-postgres (AsyncPostgresSaver.setup()); the columns the SQL reads.
+CREATE TABLE IF NOT EXISTS public.checkpoints (
+    thread_id text NOT NULL,
+    checkpoint_ns text NOT NULL DEFAULT '',
+    checkpoint_id text NOT NULL,
+    parent_checkpoint_id text,
+    type text,
+    checkpoint jsonb NOT NULL DEFAULT '{}',
+    metadata jsonb NOT NULL DEFAULT '{}',
+    PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
+);
+-- delivery_detail: vehicle-type options of a delivery order (shape from ordelo_datamodels/delivery/delivery_detail.sql);
+-- dispatch_cancel_before_pickup() deletes the order's rows.
+CREATE TABLE IF NOT EXISTS public.delivery_detail (
+    order_number character varying(100) NOT NULL,
+    customer_id character varying(12) NOT NULL,
+    vehicle_type character varying(15) NOT NULL,
+    town character varying(255) NOT NULL,
+    rider_payout double precision NOT NULL,
+    distance double precision NOT NULL,
+    status character varying(50) NOT NULL,
+    dispatch_id integer,
+    rider_id character varying(12),
+    dt date NOT NULL DEFAULT CURRENT_DATE,
+    dtts timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT delivery_detail_pkey1 PRIMARY KEY (order_number, vehicle_type),
+    CONSTRAINT delivery_detail_status_check1 CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'assigned'::character varying, 'vehicle_type_timedout'::character varying, 'completed'::character varying])::text[])))
 );
 CREATE TABLE IF NOT EXISTS public.delivery_inflight (
     dispatch_id  integer PRIMARY KEY,

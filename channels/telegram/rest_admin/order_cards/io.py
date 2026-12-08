@@ -24,21 +24,11 @@ from aiogram.types import ReplyParameters
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from loguru import logger
 
+from channels.telegram.replies import is_gone as _is_gone, is_not_modified as _is_not_modified
+
 from .model import View
 
 MAX_RETRY_AFTER_SECS = 30
-_GONE_MARKERS = ("not found", "can't be edited", "can't be deleted", "message_id_invalid", "chat not found")
-
-
-def _is_not_modified(e: TelegramBadRequest) -> bool:
-    return "message is not modified" in str(e).lower()
-
-
-def _is_gone(e: Exception) -> bool:
-    if isinstance(e, TelegramForbiddenError):
-        return True
-    text = str(e).lower()
-    return isinstance(e, TelegramBadRequest) and any(m in text for m in _GONE_MARKERS)
 
 
 class TelegramIO:

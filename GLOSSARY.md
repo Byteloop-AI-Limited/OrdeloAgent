@@ -66,6 +66,10 @@ _Avoid_: all-alerts service
 An instruction to make one order's customer updates available at a particular destination and detail level. It is distinct from the order's origin and from marketing consent.
 _Avoid_: origin channel, opt-in
 
+**Order progress**:
+The single customer-facing status of an order, derived from its order events, together with the times a customer can act on. The order status page shows it when opened; the Ordelo chat is told when it changes. Both show the same value.
+_Avoid_: display status, milestone, chat status
+
 **Order status page**:
 A private customer view of an order's current progress, payment evidence and update history.
 _Avoid_: push message, payment authority
@@ -216,6 +220,14 @@ _Avoid_: customer phone, verified account
 The customer's preparation of one restaurant/mode choice, basket and any required delivery address for placing an order.
 _Avoid_: payment authorization, conversation
 
+**Chat thread**:
+One Ordelo WhatsApp conversation with one customer number, starting with a customer message or order update. An open linked order retains the thread until the 24-hour idle cap. Other threads can close after the configured idle period. Each order update follows the destination phone’s current chat thread.
+_Avoid_: web thread, session, rider thread
+
+**Linked order**:
+An order whose WhatsApp updates were set up from a particular chat thread, by an ordering link that chat sent or an invitation redeemed in it. Only that chat thread hears about the order's events, and only while it is open; an update for a closed chat thread is dropped. Sharing the customer's phone number does not link an order.
+_Avoid_: customer's order (when only the phone number matches)
+
 **Web thread**:
 A correlation identity linking web checkout work with its orders and payments, without representing an agent conversation.
 _Avoid_: running customer conversation
@@ -255,14 +267,17 @@ A delivery with an active assignment, including the leg before the rider picks u
 **Pre-pickup cancellation**:
 Ending an assignment before the rider collects the food. The order can return to dispatch.
 
+**Cancel reason**:
+One fixed code chosen by button on a new message sent after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
+
 **Offer reminder**:
 A repeat prompt to a rider who has yet to answer an offer.
 
 **Job card**:
-The assigned rider's message with pickup details and job actions.
+The assigned rider's message with pickup details and job actions, including Cancel before pickup; redrawn in place on Telegram.
 
 **Rider thread**:
-The rider agent's conversation for an assignment, including any remaining cancellation discussion.
+The rider agent's conversation for an assignment; it closes when the job completes or is cancelled.
 _Avoid_: rider account, checkout session
 
 **Shift**:
@@ -327,7 +342,7 @@ The preparation instruction sent to restaurant staff. For delivery it follows a 
 _Avoid_: payment receipt, order card
 
 **Payment receipt**:
-The customer's record of payment.
+The customer's record of payment: order number, restaurant, collection or delivery, items, fees and total paid. In the Ordelo chat it is the first message for a paid order, and that order's later customer notifications reply to it.
 _Avoid_: kitchen receipt
 
 **Printed receipt**:

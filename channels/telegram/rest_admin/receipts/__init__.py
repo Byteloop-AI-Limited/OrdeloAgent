@@ -1,13 +1,13 @@
 """
 Telegram kitchen receipts: the receipt an admin sees after a rider accepts (or a takeaway is confirmed), its
-Ready / +10 / +20 buttons, and keeping every copy truthful.
+Ready / +10 / +20 buttons (and Collected on a ready takeaway), and keeping every copy truthful.
     . One deep module, shaped like order_cards (D26). Public names: Receipts (send / refresh / tap)
     . model.py   pure Receipt + snapshot + toasts: ALL receipt text and buttons are composed there
     . store.py   ReceiptStore: the RPCs of ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
     . Sending and editing reuse order_cards/io.TelegramIO (error mapping, 10 s limits, retry-after)
     . The database is authoritative and checked before and after every send (D24); the ledger (t_sent_messages,
       kind 'receipt') only remembers where copies live. A new rider's receipt replaces the old one in each chat (D35).
-    . A tap runs restaurant_actions.ready / adjust_pickup (the same rule WhatsApp uses) and then redraws every copy;
+    . A tap runs restaurant_actions.ready / adjust_pickup / collected (the same rule WhatsApp uses) and then redraws every copy;
       a tap on the status badge ('st') only redraws the copies;
       a WhatsApp tap is caught by the 5-second job job_t_receipt_refresh() -> POST /telegram/rest-admin/order-alerts
     . Callers: utils_common/notify/restaurant_notifier.py (send), watomation/routers/telegram_order_alerts.py (refresh),
@@ -120,7 +120,7 @@ class Receipts:
             logger.exception(f"telegram[{self._bot_key}]: refresh of receipt {order.order_number} copy {row.id} failed")
 
     async def tap(self, query: CallbackQuery, action: OrderAction) -> None:
-        """Handle a Ready / +10 / +20 tap: authorise and act in SQL, answer the tap, refresh every copy.
+        """Handle a Ready / +10 / +20 / Collected tap: authorise and act in SQL, answer the tap, refresh every copy.
 
         The actor is the Telegram USER (query.from_user.id), never the chat (D27). Every outcome, including
         not_authorised, is shown by refreshing from the database. Never raises to the user.
@@ -136,6 +136,8 @@ class Receipts:
         try:
             if action.a == "rdy":
                 out = await restaurant_actions.ready(order.order_number, order.order_type, actor)
+            elif action.a == "col":
+                out = await restaurant_actions.collected(order.order_number, actor)
             else:
                 out = await restaurant_actions.adjust_pickup(order.order_number, actor, minutes=action.m)
         except Exception:

@@ -17,6 +17,8 @@ All handlers are defined in `watomation/on_callback_wa_handler.py` and registere
 | Filter | Handler Function | Button Source | Actor |
 |---|---|---|---|
 | `/dispatchResponse` | `dispatch_response()` | `wa_send_delivery_dispatch_request_to_rider()` in `delivery_hooks.py` | Rider |
+| `/riderCancelConfirm` | `rider_cancel_confirm()` | Cancel confirmation message sent by `WhatsAppMessenger.confirm_cancel` | Rider |
+| `/riderCancelReason` | `rider_cancel_reason()` (list reply, `CallbackSelection`) | Reason list sent by `WhatsAppRiderMessenger.ask_cancel_reason` as one new message after a confirmed cancel | Rider |
 | `/riderLocationRequest` | `rider_request_location()` | `_send_delivery_instructions()` in `agent_app_handlers.py` | Rider |
 | `/shiftAvailability` | `handle_shift_availability()` | `enquire_shift_availability()` / `enquire_shift_availability_non_template()` in `wa_senders.py` | Rider |
 | `/adminAvailability` | `handle_admin_availability()` | `enquire_admin_availability()` in `wa_senders.py` | Restaurant Admin |
@@ -43,9 +45,21 @@ Behavior:
    - Missing order -> rider told "This job is no longer available".
 3. Checks `delivery_inflight` for the same `order_number`:
    - **Same rider, not declining their own dispatch** -> rider told "You are already on a job".
-   - **Same rider, declining their own inflight dispatch** -> falls through to cancel logic via `initial_handle_of_rider_response()`. This allows an assigned rider to decline pre-pickup, triggering the cancel flow.
+   - **Same rider, declining their own inflight dispatch** -> falls through to `dispatch_actions.respond_to_offer`, which runs the rider graph with `cancel_request=True` and so forces `request_cancel_confirmation` (no LLM). The rider then confirms with a `/riderCancelConfirm` tap.
    - **Different rider already inflight** -> rider told "this job was picked up by another rider".
-4. Delegates to `initial_handle_of_rider_response()` in `ordelo/agent_app_handlers.py` to record accept/decline on `delivery_dispatch`.
+4. For other taps, delegates to `initial_handle_of_rider_response()` in `ordelo/agent_app_handlers.py` to record accept/decline on `delivery_dispatch`.
+
+### `rider_cancel_confirm` -- Rider Cancel Confirmation (WhatsApp)
+
+- **Filter:** `IS_CANCEL_CONFIRM` -- `filters.contains("/riderCancelConfirm")`
+- **Callback data fields:** `action`, `dispatch_id`, `human_msg`
+- Valid only for the rider's own active dispatch; otherwise the rider is told "This job is expired." A valid tap runs the rider graph as a trusted tap (`cancel_tap=True`); Yes runs `cancel_delivery_before_pickup`.
+
+### `rider_cancel_reason` -- Rider Cancel Reason (WhatsApp list reply)
+
+- **Filter:** `IS_CANCEL_REASON` -- `filters.contains("/riderCancelReason")`, registered as a `CallbackSelectionHandler`
+- **Callback data fields:** `action`, `dispatch_id`, `code` (a key of `ordelo_config.RIDER_CANCEL_REASONS`)
+- The sender is the actor, never the payload. No agent and no thread: `ordelo/cancel_reasons.py` `record()` calls the RPC `rider_cancel_reason_set`. Recorded or already set -> "Thanks, noted."; unknown code -> "Thanks." (nothing stored); not yours / not cancelled / not found -> "This job is expired."
 
 ### `rider_request_location` -- Rider Location Request
 
@@ -194,6 +208,7 @@ Handlers are registered in `wa.add_handlers()` in the following order. PyWA eval
 
 1. `admin_collection_ready` -- `/AdminCollectionReady`
 2. `dispatch_response` -- `/dispatchResponse`
+3. `rider_cancel_confirm` -- `/riderCancelConfirm` and `rider_cancel_reason` -- `/riderCancelReason` (registered after `rider_cancel_confirm` in `fapp_ordelo_agent.py`)
 3. `rider_request_location` -- `/riderLocationRequest`
 4. `handle_shift_availability` -- `/shiftAvailability`
 5. `handle_admin_availability` -- `/adminAvailability`

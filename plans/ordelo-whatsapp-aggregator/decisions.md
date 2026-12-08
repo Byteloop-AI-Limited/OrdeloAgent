@@ -1,6 +1,6 @@
 # Ordelo WhatsApp: handover decision register
 
-Owner decisions for the Ordelo WhatsApp release, oldest first. **The 7 December 2026 sections at the end are current** and govern over anything earlier: plain `?via=wa` shopping link with an entry token (chat-started orders get updates by default), one-Send invitations for other web orders, saved details and order details only after a code sent to the chat, postcode hints, exclusive Ordelo Sales credit, no control gates. The 5–6 December sections are kept as provenance; their identity-proof, J3/J4 and "recommendation" wording is superseded where it conflicts. What was built is summarised in the [README](README.md).
+Owner decisions for the Ordelo WhatsApp release, oldest first. **The 7 and 8 December 2026 sections at the end describe the shipped aggregator baseline** (8 December governs over 7 December) and govern over anything earlier: plain `?via=wa` shopping link with an entry token (chat-started orders get updates by default), one-Send invitations for other web orders, saved details and order details only after a code sent to the chat, postcode hints, exclusive Ordelo Sales credit, no control gates. The 5–6 December sections are kept as provenance; their identity-proof, J3/J4 and "recommendation" wording is superseded where it conflicts. The [baseline README](README.md) summarizes what was built. The [subsequent approved scope and design](../ordelo-wa-conversation/README.md) covers the combined conversation, membership and settlement release.
 
 ## Owner decision — 6 December 2026: plain shopping link, no entry code
 
@@ -49,7 +49,7 @@ This approval applies to the verified originating chat and its associated order.
 
 ## Explicit current brief
 
-A separate Ordelo chat number links customers to the existing town storefront. Town and postcode are optional; pin/address capture may follow. The selected app key is `ORDELO_WA` for the distinct-flow restaurant-agents peer. The operational restaurant retains existing rest_ref, menu/pricing/kitchen/fulfilment; J3 has exclusive Ordelo reporting credit and customer WhatsApp sending. Current payment path, receiving entity and existing cut behavior stay unchanged; F1 reviews economics/reporting consistency without settlement change. Independent web-order status opt-in comes second. [Earlier checkpoint record](README.md#prior-owner-decisions-recorded-by-the-earlier-writer).
+A separate Ordelo chat number links customers to the existing town storefront. Town and postcode are optional; pin/address capture may follow. The selected app key is `ORDELO_WA` for the distinct-flow restaurant-agents peer. The operational restaurant retains existing rest_ref, menu/pricing/kitchen/fulfilment; J3 has exclusive Ordelo reporting credit and customer WhatsApp sending. Current payment path, receiving entity and existing cut behavior stay unchanged; F1 reviews economics/reporting consistency without settlement change. Independent web-order status opt-in comes second. [Earlier checkpoint record](#research-checkpoint-of-5-december).
 
 Business terms: [plan-local glossary](GLOSSARY.md), alongside the canonical OrdeloAgent glossary.
 
@@ -63,16 +63,16 @@ Current evidence: [frontend review](../archive/ordelo-whatsapp-aggregator/fronte
 | D4 | New app in `restaurant-agents/apps/ordelo_agg`. Distinct customer flow with selected app key `ORDELO_WA`. App identity uses its own configuration without a restaurant master row. | [Decision log §4](../ordelo_agg_plan_cc_decision_log.md#4-where-ordelo-agg-agent-lives) |
 | D20 | Web and Ordelo WhatsApp entry share Ordelo page elements and offers; chat supplies entry to web ordering. | [Decision log §25](../ordelo_agg_plan_cc_decision_log.md#25-ordelo-storefront-has-two-entry-channels-2026-09-30) |
 | D24 / D27 | Collect no checkout name/phone; web customer callbacks stay out of restaurant apps. Restaurant staff/kitchen work continues. | [Decision log §30](../ordelo_agg_plan_cc_decision_log.md#30-name-and-phone-on-web-orders-2026-10-01), [§27](../ordelo_agg_plan_cc_decision_log.md#27-relax-web-orders-never-reach-restaurant-apps-2026-10-01) |
-| Seller and priority | Earlier notes say no aggregator restaurant reference; the latest answer selects `ORDELO_WA` for the separate peer. “SFCS retains its sale” is superseded for J3 accounting/reporting: Ordelo alone receives credit; SFCS remains the operational fulfilment reference. Chat → existing storefront comes first; town/postcode optional, pin/address may follow; later web-order opt-in is secondary. | [Checkpoint, prior owner decisions 1–2](README.md#prior-owner-decisions-recorded-by-the-earlier-writer) |
-| Automatic updates | Orders started from Ordelo chat require automatic WhatsApp progress in phase one. *6 Dec:* the shopping link is now a plain town link; the order is linked to the chat after checkout (S2/S3), not by the link. | [Checkpoint, decision 3](README.md#prior-owner-decisions-recorded-by-the-earlier-writer) |
-| Forwarded shopping links | Ben must not inherit Alice's chat association or saved location. Ben's order must not subscribe Alice. *6 Dec:* the link carries nothing of Alice's, so anyone opening it starts a fresh order. | [Checkpoint, decision 4](README.md#prior-owner-decisions-recorded-by-the-earlier-writer) |
-| Effort | Minimise effort; earlier writer records delegated verification choice and selected browser recognition after confirmation. *6 Dec owner decision:* no entry proof at all; verification only at saved-details, private-order and chat-linking steps. | [Checkpoint, decision 5](README.md#prior-owner-decisions-recorded-by-the-earlier-writer) |
+| Seller and priority | Earlier notes say no aggregator restaurant reference; the latest answer selects `ORDELO_WA` for the separate peer. “SFCS retains its sale” is superseded for J3 accounting/reporting: Ordelo alone receives credit; SFCS remains the operational fulfilment reference. Chat → existing storefront comes first; town/postcode optional, pin/address may follow; later web-order opt-in is secondary. | [Checkpoint, prior owner decisions 1–2](#research-checkpoint-of-5-december) |
+| Automatic updates | Orders started from Ordelo chat require automatic WhatsApp progress in phase one. *6 Dec:* the shopping link is now a plain town link; the order is linked to the chat after checkout (S2/S3), not by the link. | [Checkpoint, decision 3](#research-checkpoint-of-5-december) |
+| Forwarded shopping links | Ben must not inherit Alice's chat association or saved location. Ben's order must not subscribe Alice. *6 Dec:* the link carries nothing of Alice's, so anyone opening it starts a fresh order. | [Checkpoint, decision 4](#research-checkpoint-of-5-december) |
+| Effort | Minimise effort; earlier writer records delegated verification choice and selected browser recognition after confirmation. *6 Dec owner decision:* no entry proof at all; verification only at saved-details, private-order and chat-linking steps. | [Checkpoint, decision 5](#research-checkpoint-of-5-december) |
 
 ## Recommendations awaiting owner confirmation
 
 | Topic | Recommended direction / unresolved choice |
 | --- | --- |
-| Web origin + entry | Retain `origin_channel=web`, `storefront=ordelo`; separately enforce accepted exclusive Ordelo J3 credit and customer sender, record entry and bind automatic subscription idempotently at order creation; do not infer sales credit from legacy origin alone. Preserve page subscription. [Checkpoint rationale](README.md#existing-paths-and-design-pressure). |
+| Web origin + entry | Retain `origin_channel=web`, `storefront=ordelo`; separately enforce accepted exclusive Ordelo J3 credit and customer sender, record entry and bind automatic subscription idempotently at order creation; do not infer sales credit from legacy origin alone. Preserve page subscription. [Checkpoint rationale](#research-checkpoint-of-5-december). |
 | Verification at protected steps | *Replaces the entry-proof row (6 Dec).* Choose the ownership check for saved-details recall/changes (S1a) and whether rich J3 updates/answers need one when an order is linked to a chat (S3). No entry code, shopping reference or browser recognition. |
 | Return/conflict mechanics | Recall content and confirm/change behavior are accepted above. Design conflicting browser cookies/new hints, concurrent updates, one-off use, explicit replacement and Forget. Use web eligibility and restart checkout after an approved postcode change. Persistence timing, schema/key choice, expiry and write mechanics remain proposals. Name/email recall or overwrites and exact saved-address field mapping are not separately approved. |
 | J4 invitation mechanics | Sharing and recipient detail are accepted above. Full page grant only may mint (accepted); still open: exact TTL, invitations per order, subscribers per order, retention and completed-order eligibility. Per-invite consumption/reuse is separate from a per-order subscriber cap: a one-use invite, if chosen, would not imply only one subscriber or one invitation per order. No numeric limits or one-destination policy approved. |
@@ -110,7 +110,7 @@ The **phone-row + private-sidecar** model is an alternative, not a rival baselin
 
 Evidence for preflight: [12-character master and documented grants](../../ordelo_datamodels/core/customer_master.sql), [Ordelo read/upsert by ID](../../ordelo_datamodels/customer_master_pymodel.py), [restaurant read/upsert by ID](../../../restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/ordelo_service/datamodels/customer_master_pymodel.py), [customer hooks](../../watomation/routers/customer_hooks.py), [legacy capture](../../watomation/routers/order_hooks.py#L362), [frontend capture proxy](../../../restaurant-frontend/app/api/capture-address/route.ts), [W-key predicate](../../utils_common/order_management/customer_keys.py), [non-W decline recipient](../../watomation/routers/delivery_hooks.py#L1507).
 
-Proposal sources: [checkpoint release sequence](README.md#candidate-release-sequence), [frontend slices](../archive/ordelo-whatsapp-aggregator/frontend-review.md#smallest-implementation-slices-and-acceptance-gates-proposal), [backend consent/redaction](../archive/ordelo-whatsapp-aggregator/backend-review.md#candidate-sequencing-consent-and-redaction), [chat architecture comparison](../archive/ordelo-whatsapp-aggregator/chat-review.md#architecture-and-legacy-plan-comparison). Older [§14.2–14.3 handoff text](../ordelo-agg-plan-cc.md#142-code-message-binding) includes a 24-hour code, forwarded-unused-code binding and catch-up behavior; deliberate sharing with Send, restricted J4 content and full-page-only minting are accepted; the older TTL, use limits and catch-up mechanics are not newly approved.
+Proposal sources: [checkpoint release sequence](#research-checkpoint-of-5-december), [frontend slices](../archive/ordelo-whatsapp-aggregator/frontend-review.md#smallest-implementation-slices-and-acceptance-gates-proposal), [backend consent/redaction](../archive/ordelo-whatsapp-aggregator/backend-review.md#candidate-sequencing-consent-and-redaction), [chat architecture comparison](../archive/ordelo-whatsapp-aggregator/chat-review.md#architecture-and-legacy-plan-comparison). Older [§14.2–14.3 handoff text](../ordelo-agg-plan-cc.md#142-code-message-binding) includes a 24-hour code, forwarded-unused-code binding and catch-up behavior; deliberate sharing with Send, restricted J4 content and full-page-only minting are accepted; the older TTL, use limits and catch-up mechanics are not newly approved.
 
 ## Current evidence and future compatibility
 
@@ -139,7 +139,7 @@ Offline verification: existing relative file targets and Markdown section anchor
 
 ## Owner decision · 7 December 2026 · progress only for the current release
 
-> Superseded later the same day: the owner added saved details (S1a) and order details in the chat (S3), both behind a code sent to the chat. See the sections below.
+> Superseded later the same day: the owner added saved details (S1a) and order details in the chat (S3), both behind a code sent to the chat. See the sections below for that baseline and the [current combined release](../ordelo-wa-conversation/README.md) for its successor.
 
 The owner chose to keep private details on the order page. A single WhatsApp Send from a full-order-page invitation enables progress and timing in that chat. The shop link remains public. Do not add rich order answers, saved-address access or an ownership challenge to this release. See the [implementation handoff](../archive/ordelo-whatsapp-aggregator/implementation-handoff.md) for source, database and rehearsal state.
 
@@ -149,7 +149,7 @@ Collected in one question in the S4 release session ([s4-release-handoff.md](../
 
 | Decision | Answer |
 | --- | --- |
-| Retention (W2) | The recommended defaults: clear `ordelo_wa_subscription.destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire (used ones expire 10 minutes after issue too); keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order` with the order. Implemented as `ordelo_wa_purge()` plus pg_cron `job_ordelo_wa_purge` in `notifications/ordelo_wa_progress.sql`. |
+| Retention (W2) | The recommended defaults: clear `ordelo_wa_subscription.destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire (used ones expire 10 minutes after issue too); keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order` with the order. Implemented as `ordelo_wa_purge()` plus pg_cron `job_ordelo_wa_purge` in `notifications/ordelo_wa_progress.sql`. Since ADR-0029 (7 December 2026) `ordelo_wa_delivery` and its `ordelo_wa_stage_progress` / `ordelo_wa_claim` / `ordelo_wa_finish` RPCs are dropped (`migrations/ordelo_wa_order_event_cleanup.sql`); their replacement `ordelo_wa_order_event` is purged by `ordelo_wa_purge()` after the same 90 days. |
 | Merge path and deploy order (W4) | The owner merges and deploys. The agent records the commit each component runs and verifies each deploy afterwards. |
 | Outside-window template | Not in this release. The limit is documented in [docs/ordelo-wa-operations.md](../../docs/ordelo-wa-operations.md). |
 | Real-device iOS and Android check | The owner does one on their own phone during W6. |
@@ -183,3 +183,18 @@ Mechanism (`ordering/ordelo_wa_entry.sql`, live ~12:25 UTC):
 - Checkout shows "Send order updates to the WhatsApp chat this link came from" (on by default), so someone else can untick it. The order page then shows "Updates are going to your WhatsApp chat" instead of the button.
 
 Residual risk: someone who opens a forwarded link that was never used can claim it. The opt-out and STOP cover that case. Order details (S3) still need the code check.
+
+## Owner decisions · 8 December 2026 · one order at a time, chat-link saved details
+
+Bug that prompted it: a customer reopened an old "Open menu" link while `STRK-ZFTM-29` was in progress and placed `CRDO-YNPY-30`; the first-wins entry claim gave the second order no subscription, so the chat never learned about it.
+
+- **One order in progress per chat** ([ADR-0030](../../../restaurant-agents/docs/adr/0030-ordelo-one-order-in-progress-per-chat.md)). While the chat's current thread is retained (`retain_thread`), its shopping link shows "One order at a time" and checkout start is refused. Decided from the chat agent's state only; fails open.
+- **Every checkout claims the link** during its 24 hours, replacing "the first `?via=wa` checkout claims the entry" above. Each order subscribes the chat.
+- **A claimed link proves the chat for saved details** ([ADR-0031](../../../restaurant-agents/docs/adr/0031-ordelo-claimed-link-proves-chat-for-saved-details.md)): no code on chat-link delivery checkouts; every other delivery checkout gets the code option. Forwarded-link exposure of the saved address is accepted.
+- **The pre-checkout `profile_return` preflight is retired** before going live.
+
+Live SQL and verification: [release report](../../docs/releases/in-progress-block-and-saved-details-2026-12-08.md).
+
+## Research checkpoint of 5 December
+
+The earlier README cited above is preserved in the Bloop import at commit `256ab7a`. To read the original from the workspace root, run `git show 256ab7a:OrdeloAgent/plans/ordelo-whatsapp-aggregator/README.md`. Its sections **Decisions from the owner**, **Existing paths and design pressure** and **Candidate release sequence** contain the cited decisions, rationale and sequence respectively. For the later baseline, see the [aggregator operations guide](../../docs/ordelo-wa-operations.md). The [consolidated roadmap](../ordelo-wa-conversation/README.md) governs the next implementation.

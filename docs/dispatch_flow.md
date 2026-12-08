@@ -208,7 +208,7 @@ When a rider cannot complete pickup **before** restaurant code verification, the
 
 ### Trigger
 
-The rider tells the agent they cannot pick up. The agent calls the `cancel_delivery_before_pickup` tool (in `ordelo/agents/rider_agent.py`).
+The rider taps 🚫 Cancel job (Telegram) or Decline again (WhatsApp), or types cancel. A tap forces `request_cancel_confirmation` without the LLM; after the rider confirms with Yes, the agent calls the `cancel_delivery_before_pickup` tool (in `ordelo/agents/rider_agent.py`).
 
 ### Step‑by‑Step
 
@@ -221,11 +221,9 @@ The rider tells the agent they cannot pick up. The agent calls the `cancel_deliv
    - Reverts `delivery_detail.status = 'unassigned'` and clears `dispatch_id`/`rider_id`.
    - Reverts `delivery_summary.status = 'unassigned'`.
 
-3. **Reason capture** — The tool sets `awaiting_cancel_reason = True` in agent state and asks the rider for a reason. When the rider replies:
-   - `agent_node` detects `awaiting_cancel_reason` and synthesizes a `terminate_delivery_job` tool call with `reason_for_decline` set to the rider's message.
-   - `terminate_delivery_job` persists the reason on `delivery_dispatch.reason_for_decline`.
+3. **Thread closure and notices** — On success the tool closes the rider thread at once, alerts overwatch, redraws the job card as "🚫 You cancelled this job" with no buttons, then sends one new last message "Why did you cancel *ORDER*? Tap one:" with the reason buttons (WhatsApp: a reason list). The rider is not told the job went to other riders. A Telegram reason tap edits that message to "Thanks, noted: <label>" without buttons.
 
-4. **Thread closure** — `terminate_delivery_job` makes the thread inactive via `ThreadHandler.make_threads_inactive()` and sends a stop‑tracking button‑URL to the rider.
+4. **Reason capture (a button, not the agent)** — A reason tap calls `rider_cancel_reason_set` through `ordelo/cancel_reasons.py` and writes the label on `delivery_dispatch.reason_for_decline`. It needs no open thread and may arrive after the rider's next job started. A reason never given stays NULL.
 
 ### Effect on Re‑Dispatch
 

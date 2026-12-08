@@ -10,7 +10,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 
 import asyncio
 import math
-from datetime import datetime, timedelta, time
+from datetime import date, datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 import requests
 from loguru import logger
@@ -60,20 +60,11 @@ def day_intervals(schedule, day):
     return (schedule or {}).get(DAYS[day.weekday()], []), False
 
 
-def opening(schedule, at=None, cutoff=15):
-    """Return (accepting, next_open_iso) for a London weekly service schedule with date overrides.
-
-    Include yesterday's overnight span and the next seven days. Intervals use
-    minute offsets from local midnight; touching windows are merged, and the cutoff
-    removes the end of each continuous window. A date override replaces that date's
-    hours, and yesterday's past-midnight hours never spill into an overridden date
-    (they are cut at midnight); an override's own hours may run past midnight.
-    Malformed intervals raise ValueError; no future window returns None.
-    """
-    local = (at or utcnow()).astimezone(UK)
+def _service_intervals(schedule, first_day, last_day):
+    """Expand and merge service windows over an inclusive range of London dates."""
     intervals = []
-    for offset in range(-1, 8):
-        day = local.date() + timedelta(days=offset)
+    for offset in range((last_day - first_day).days + 1):
+        day = first_day + timedelta(days=offset)
         own, _ = day_intervals(schedule, day)
         _, next_overridden = day_intervals(schedule, day + timedelta(days=1))
         for start, end in own:
@@ -86,16 +77,31 @@ def opening(schedule, at=None, cutoff=15):
             intervals.append(
                 (base + timedelta(minutes=begin), base + timedelta(minutes=finish))
             )
-    # Back-to-back windows (Mon 00:00-24:00 then Tue 00:00-24:00, or a 25:00 close that runs
-    # into the next day's 00:00 opening) are one continuous service. Merge them so the order
-    # cutoff applies only before a real closure, not at every midnight seam.
+
+    # Merge touching windows so the cutoff applies only at a real closure.
     merged = []
     for start, end in sorted(intervals):
         if merged and start <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
             merged.append((start, end))
-    intervals = merged
+    return merged
+
+
+def opening(schedule, at=None, cutoff=15):
+    """Return (accepting, next_open_iso) for a London weekly service schedule with date overrides.
+
+    Include yesterday's overnight span and the next seven days. Intervals use
+    minute offsets from local midnight; touching windows are merged, and the cutoff
+    removes the end of each continuous window. A date override replaces that date's
+    hours, and yesterday's past-midnight hours never spill into an overridden date
+    (they are cut at midnight); an override's own hours may run past midnight.
+    Malformed intervals raise ValueError; no future window returns None.
+    """
+    local = (at or utcnow()).astimezone(UK)
+    intervals = _service_intervals(
+        schedule, local.date() - timedelta(days=1), local.date() + timedelta(days=7)
+    )
     accepting = any(
         start <= local < end - timedelta(minutes=cutoff) for start, end in intervals
     )
@@ -108,6 +114,122 @@ def opening(schedule, at=None, cutoff=15):
         default=None,
     )
     return accepting, nxt.isoformat() if nxt else None
+
+
+def _dated_schedule_is_known(schedule, day):
+    if not isinstance(schedule, dict):
+        return False
+    dates = schedule.get("dates", {})
+    if not isinstance(dates, dict):
+        return False
+    for offset in (-1, 0, 1):
+        key = (day + timedelta(days=offset)).isoformat()
+        if key in dates and not isinstance(dates[key], list):
+            return False
+    return day.isoformat() in dates or any(key in schedule for key in DAYS)
+
+
+def _order_cutoff(row, mode):
+    service = "delivery" if mode == "delivery" else "takeaway"
+    return max(15, int(row.get(f"{service}_order_cutoff_minutes") or 0))
+
+
+def _unambiguous_wall_time(at):
+    """Reject London times inside a clock-change gap or repeated hour."""
+    return at.replace(fold=0).utcoffset() == at.replace(fold=1).utcoffset()
+
+
+async def dated_hours(rest_ref, day: date, *, local_time: time | None = None,
+                      instant: datetime | None = None, mode=None):
+    """Return venue hours and optional live orderability or an ordering forecast.
+
+    Interval endpoints are London wall times with offsets. Clip overnight
+    service to the date for display, without changing the order cutoff.
+    """
+    now = utcnow().astimezone(UK)
+    if not now.date() <= day <= now.date() + timedelta(days=30):
+        raise WebError("date_out_of_range", 400)
+    if local_time is not None and local_time.tzinfo is not None:
+        raise WebError("invalid_local_time", 400)
+    if instant is not None:
+        if local_time is not None or instant.utcoffset() is None or instant.astimezone(UK).date() != day:
+            raise WebError("invalid_local_time", 400)
+    row = await restaurant(rest_ref)
+    schedule = row.get("service_hours_json")
+    result = {"rest_ref": rest_ref, "date": day.isoformat(), "time_zone": UK.key}
+    date_only = local_time is None and instant is None
+    live = day == now.date() and date_only
+    forecast = mode is not None and not live
+    if forecast:
+        result["scheduled_order_state"] = "unknown"
+    if not _dated_schedule_is_known(schedule, day):
+        return {**result, "venue_state": "unknown"}
+    midnight = datetime.combine(day, time(), UK)
+    tomorrow = midnight + timedelta(days=1)
+    at = now if live else (instant.astimezone(UK) if instant is not None else datetime.combine(day, local_time or time(), UK))
+    try:
+        intervals = _service_intervals(schedule, day - timedelta(days=1), day)
+        clipped = [
+            (max(start, midnight), min(end, tomorrow))
+            for start, end in intervals
+            if end > midnight and start < tomorrow
+        ]
+        _, overridden = day_intervals(schedule, day)
+        if date_only and not live:
+            venue_state = "scheduled" if clipped else "closed"
+        elif local_time is not None and not _unambiguous_wall_time(at):
+            venue_state = "unknown"
+        else:
+            at_utc = at.astimezone(timezone.utc)
+            venue_state = "open" if any(
+                start.astimezone(timezone.utc) <= at_utc < end.astimezone(timezone.utc)
+                for start, end in clipped
+            ) else "closed"
+        result.update(
+            local_intervals=[[start.isoformat(), end.isoformat()] for start, end in clipped],
+            schedule_source="override" if overridden else "weekly",
+            venue_state=venue_state,
+        )
+    except (AttributeError, TypeError, ValueError):
+        return {**result, "venue_state": "unknown"}
+
+    if mode is None or venue_state == "unknown":
+        return result
+    if live and await flag_enabled(f"{rest_ref}_WEB_ORDERING_PAUSED"):
+        return {**result, "online_order_state": "paused"}
+    try:
+        cutoff = _order_cutoff(row, mode)
+        accepting, next_open = opening(schedule, at, cutoff)
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        return {**result, "online_order_state": "unknown"} if live else result
+    if live:
+        result["online_order_state"] = "accepting" if accepting else "closed"
+    else:
+        if instant is not None:
+            at_utc = instant.astimezone(timezone.utc)
+            accepting = any(
+                start.astimezone(timezone.utc) <= at_utc
+                < end.astimezone(timezone.utc) - timedelta(minutes=cutoff)
+                for start, end in _service_intervals(schedule, day - timedelta(days=1), day)
+            )
+        elif local_time is not None and accepting and venue_state == "closed":
+            # An overnight boundary at a clock change can make the calendar
+            # and wall-time cutoff disagree. Keep that forecast unknown.
+            return result
+        if date_only:
+            # Day-only queries include a valid overnight window at midnight.
+            if accepting:
+                next_open = midnight.isoformat()
+            accepting = next_open is not None and date.fromisoformat(next_open[:10]) == day
+        if next_open is not None:
+            next_start = datetime.fromisoformat(next_open).replace(tzinfo=UK)
+            if not _unambiguous_wall_time(next_start):
+                if date_only and accepting:
+                    return result
+                next_open = None
+        result["scheduled_order_state"] = "open" if accepting else "closed"
+    result.update(cutoff_minutes=cutoff, next_open_at=next_open)
+    return result
 
 
 async def restaurant(rest_ref):
@@ -136,19 +258,7 @@ async def available(rest_ref, mode, *, new_order=True):
     if new_order and await flag_enabled(f"{rest_ref}_WEB_ORDERING_PAUSED"):
         raise WebError("ordering_paused", 503)
     try:
-        cutoff = (
-            max(
-                15,
-                int(
-                    row.get(
-                        f"{'delivery' if mode == 'delivery' else 'takeaway'}_order_cutoff_minutes"
-                    )
-                    or 0
-                ),
-            )
-            if new_order
-            else 0
-        )
+        cutoff = _order_cutoff(row, mode) if new_order else 0
         accepting, next_open = opening(row.get("service_hours_json"), cutoff=cutoff)
     except (ValueError, TypeError, KeyError):
         raise WebError("availability_unavailable", 503) from None

@@ -73,8 +73,3 @@ async def test_send_dropoff_location_no_order_number():
 async def test_send_customer_contact_no_order_number():
     r = await rider_agent.send_customer_contact(_state(order_number=None), "tc1", _runtime())
     assert r is not None
-
-
-async def test_capture_reason_for_cancel_before_pickup_no_dispatch():
-    r = await rider_agent.capture_reason_for_cancel_before_pickup("reason", _state(dispatch_id=None), "tc1", _runtime())
-    assert r is not None

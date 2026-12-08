@@ -13,12 +13,12 @@
 --                 order_notification_subscription  who should hear about an order (channel, destination, detail level)
 --                 order_customer_event             what happened (one row per order x event_key, deterministic keys)
 --                 notification_outbox              one delivery attempt record per event x subscription (claim before I/O)
---                 Web orders get a 'web_page' subscription with no destination (the page reads events directly);
+--                 Web orders get a 'web_page' subscription with no destination (the page reads them through order_progress());
 --                 WhatsApp customers get 'whatsapp_restaurant'. All three cascade-delete with the food_order.
 -- LIFECYCLE     append-only; the unique (order_number, event_key) makes writers idempotent.
 -- CALLED BY     order_customer_event:
 --                 python    utils_common/notify/customer_notifier.py: _claim(), _record(), publish(), sweep_pending()
---                 python    utils_common/web_ordering/customer_order_view.py: get_view()
+--                 sql       order_progress() (notifications/order_progress.sql; the page reads it through get_view())
 --                 python    utils_common/web_ordering/lifecycle.py: release()
 -- PYTHON MODEL  none
 -- SECURITY      order_customer_event: RLS OFF; Supabase default grants (anon and authenticated can read and write)

@@ -18,6 +18,7 @@ WhatsApp callback button handler for delivery dispatch responses
   Functions/Classes:
     . dispatch_response - Processes rider responses to delivery dispatch assignments (rules: ordelo.dispatch_actions, D48)
     . handle_sim_order_response - Replies to either simulated dispatch button with a Telegram rider join link
+    . rider_cancel_reason - Records the reason picked from the cancel list (rules: ordelo.cancel_reasons; sender is the actor)
     . rider_request_location - Handles rider requests for location information
     . handle_shift_availability - Handles rider shift availability responses (rules: ordelo.rider_shift, R5: "Yes" from a
       rider whose status is not 'active' is refused; the other texts are unchanged)
@@ -44,14 +45,14 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 # %%
 import asyncio
 from pywa_async import WhatsApp, filters
-from pywa_async.types import CallbackButton, URLButton
+from pywa_async.types import Button, CallbackButton, URLButton
 from config import logger
 from pywa.types import Message
 import json
 
 # project modules
 from channels.telegram import rider_invites
-from ordelo import dispatch_actions, rider_shift
+from ordelo import cancel_reasons, dispatch_actions, rider_shift
 from ordelo.agents.agent_runner import run_rider_agent_w_custom_msg
 from ordelo.delivery_progress import (
     GATE_REPLIES,
@@ -181,6 +182,32 @@ async def rider_cancel_confirm(wa: WhatsApp, msg: Message):
         await wa.send_message(to=msg.sender, text="This job is expired.")
         return
     await run_rider_agent_w_custom_msg(recipient=msg.sender, human_msg=data["human_msg"], thread_id=thread.thread_id, cancel_tap=True)
+
+
+IS_CANCEL_REASON = filters.contains("/riderCancelReason", ignore_case=False)
+REASON_THANKS = "Thanks, noted."
+REASON_EXPIRED = "This job is expired."
+REASON_RETRY = "Thanks."
+
+
+async def rider_cancel_reason(wa: WhatsApp, msg: Message):
+    """The rider's pick from the cancel-reason list (WhatsApp twin of Telegram rr1; D5, D6). The sender is the actor, never
+    the payload. No agent and no thread: ordelo.cancel_reasons.record() runs the RPC. A direct acknowledgement is the
+    minimum, since WhatsApp cannot redraw a card."""
+    try:
+        data = json.loads(msg.data)
+        out = await cancel_reasons.record(int(data["dispatch_id"]), msg.sender, str(data["code"]))
+    except Exception:
+        logger.exception("rider_cancel_reason failed")
+        await wa.send_message(to=msg.sender, text="Sorry, something went wrong. Please try again.")
+        return
+    if out.result in (cancel_reasons.RECORDED, cancel_reasons.ALREADY_SET):
+        text = REASON_THANKS
+    elif out.result == cancel_reasons.UNKNOWN_CODE:
+        text = REASON_RETRY
+    else:  # not_yours, not_cancelled, not_found
+        text = REASON_EXPIRED
+    await wa.send_message(to=msg.sender, text=text)
 
 
 IS_SHIFT_AVAILABILITY = filters.contains("/shiftAvailability", ignore_case=False)
@@ -492,6 +519,22 @@ async def admin_adjust_pickup_time(
 
 
 IS_ADMIN_TAKEAWAY_READY = filters.contains("/AdminTakeawayReady", ignore_case=False)
+IS_ADMIN_TAKEAWAY_COLLECTED = filters.contains("/AdminTakeawayCollected", ignore_case=False)
+
+
+async def admin_takeaway_collected(wa: WhatsApp, callback: CallbackButton[CallbackButtonData]):
+    """Complete a ready takeaway using the same atomic action as Telegram."""
+    try:
+        data = CallbackButtonData(**json.loads(callback.data))
+        if not data.order_number:
+            await callback.reply("Missing order number in callback. Please retry.")
+            return
+        out = await restaurant_actions.collected(data.order_number, WhatsAppActor(callback.sender))
+    except Exception:
+        logger.exception("Takeaway collection tap failed")
+        await callback.reply("Could not mark the order collected. Please retry.")
+        return
+    await callback.reply(restaurant_actions.collected_reply_text(out))
 
 
 async def admin_takeaway_ready(
@@ -531,10 +574,18 @@ async def admin_takeaway_ready(
         )
         await callback.reply("Failed to notify customer. Please retry.")
         return
-    if out.result == "ok":
-        if out.follow_up_failed:  # Ready is recorded (a retry would only say "already ready"), so say what to do instead
-            await callback.reply("Marked ready, but the customer notification failed. Please contact the customer.")
+    if out.result in ("ok", "already_ready"):
+        if out.result == "already_ready":
+            message = restaurant_actions.ready_reply_text(out)
+        elif out.follow_up_failed:  # Ready is recorded (a retry would only say "already ready"), so say what to do instead
+            message = "Marked ready, but the customer notification failed. Please contact the customer."
         else:
-            await callback.reply("Customer notification request sent.")
+            message = "Customer notification request sent."
+        await callback.reply(
+            message,
+            buttons=Button(title="Collected", callback_data=CallbackButtonData(
+                action="/AdminTakeawayCollected", order_number=order_number,
+            ).model_dump_json()),
+        )
         return
     await callback.reply(text=restaurant_actions.ready_reply_text(out))
