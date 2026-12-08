@@ -268,7 +268,7 @@ A delivery with an active assignment, including the leg before the rider picks u
 Ending an assignment before the rider collects the food. The order can return to dispatch.
 
 **Cancel reason**:
-One fixed code chosen by button after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
+One fixed code chosen by button on a new message sent after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
 
 **Offer reminder**:
 A repeat prompt to a rider who has yet to answer an offer.

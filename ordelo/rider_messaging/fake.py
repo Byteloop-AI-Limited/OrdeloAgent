@@ -51,6 +51,9 @@ class RecordingRiderMessenger:
             return None
         return MsgRef(f"fake:{next(self._ids)}") if resend or ref is None else ref
 
+    async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef:
+        return self._record("ask_cancel_reason", dispatch_id=dispatch_id, order_number=order_number, reasons=list(reasons))
+
     async def confirm_cancel(self, dispatch_id, token, text) -> MsgRef:
         return self._record("confirm_cancel", dispatch_id=dispatch_id, token=token, text=text)
 

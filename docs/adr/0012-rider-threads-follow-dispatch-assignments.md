@@ -185,6 +185,6 @@ Decided with the owner on 22 October 2026 (D46, D47).
 
 ## Amendment 2 - 8 December 2026 (a cancel closes the thread at once)
 
-A successful `dispatch_cancel_before_pickup` closes the thread at once. The reason is captured by `rider_cancel_reason_set`, so a reason tap needs no open thread and may arrive after the rider's next job started. A reason never given stays NULL (the "not given (next job started)" stamp only applies to threads `rider_thread_open` closes itself).
+A successful `dispatch_cancel_before_pickup` closes the thread at once. The reason is asked in one new message sent after the cancel and captured by `rider_cancel_reason_set`, so a reason tap needs no open thread and may arrive after the rider's next job started. A reason never given stays NULL (the "not given (next job started)" stamp only applies to threads `rider_thread_open` closes itself).
 
 Correction to Amendment 1 ("The scheduled stale close also closes a rider thread whose cancel reason is still missing"): not live. `job_close_thread()` has no pg_cron job and no Python caller, and `jobTerminateStaleActiveThreadsNew` cannot select `ORDELO-*` threads. After this amendment no rider thread waits for a reason.

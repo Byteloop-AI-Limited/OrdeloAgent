@@ -49,12 +49,12 @@ def test_assigned_text_is_byte_identical_to_todays_instructions():
 @pytest.mark.parametrize("status, extra, phase, status_line, rows", [
     ("assigned", {}, "assigned", None, [["Pickup Location", "Dropoff Location"], ["Contact Customer"], ["🚫 Cancel job"]]),
     ("pickedup", {}, "picked_up", "*📦 Picked up", [["Dropoff Location", "Contact Customer"]]),
-    ("declined", {}, "cancelled", "*🚫 You cancelled this job*", [["Vehicle problem"], ["Too far / wrong area"], ["Something else"]]),
+    ("declined", {}, "cancelled", "*🚫 You cancelled this job*", []),
     ("declined", {"reason_for_decline": "Too far"}, "reason_given", "*🚫 You cancelled · Too far*", []),
     ("completed", {}, "delivered", "*✅ Delivered", []),
 ])
 def test_buttons_per_phase(status, extra, phase, status_line, rows):
-    view = job_card_view(details(dispatch_status=status, **extra), reasons=REASONS, now=datetime(2026, 7, 9, 13, 0, tzinfo=timezone.utc))
+    view = job_card_view(details(dispatch_status=status, **extra), now=datetime(2026, 7, 9, 13, 0, tzinfo=timezone.utc))
     assert view.phase == phase and titles(view) == rows
     if status_line:
         assert view.text.startswith(status_line)
@@ -99,11 +99,10 @@ def test_status_at_is_naive_utc_shown_in_uk_time_in_bst():
     assert "Picked up 1:30 PM" in july.text and "Picked up 12:30 PM" in jan.text and "Picked up 1:30 PM" in aware.text
 
 
-def test_cancelled_lists_reasons_in_config_order():
-    view = job_card_view(details(dispatch_status="declined"), reasons=REASONS)
-    assert [(b.action, b.value) for row in view.rows for b in row] == [("rr", "vehicle"), ("rr", "far"), ("rr", "other")]
-    assert "Why? Tap one:" in view.text
-    assert job_card_view(details(dispatch_status="declined")).rows == ()
+def test_cancelled_card_has_no_buttons_and_no_reason_prompt():
+    view = job_card_view(details(dispatch_status="declined"))
+    assert view.rows == () and view.text.startswith("*🚫 You cancelled this job*\n\n")
+    assert "Why" not in view.text and "Tap one" not in view.text
 
 
 def test_reason_given_shows_the_stored_text():

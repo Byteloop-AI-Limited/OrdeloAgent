@@ -74,6 +74,17 @@ def redraws(monkeypatch):
     return rec
 
 
+REASONS = [SimpleNamespace(code="vehicle", label="Vehicle problem"), SimpleNamespace(code="far", label="Too far / wrong area")]
+
+
+@pytest.fixture(autouse=True)
+def cancel_reason_list(monkeypatch):
+    async def reasons():
+        return REASONS
+
+    monkeypatch.setattr(rider_agent.cancel_reasons, "reasons", reasons)
+
+
 def _summary_row(**overrides):
     row = {
         "order_number": "ELAS-ABCD-1",
@@ -387,7 +398,7 @@ def test_legacy_start_tracking_helper_is_not_exposed_to_the_rider_agent() -> Non
 
 
 async def test_cancel_delivery_before_pickup_closes_thread_alerts_says_and_shows_reasons(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp, redraws) -> None:
-    """R3 order: close the thread, menu, overwatch alert, real D8 text, then the card as cancelled with resend."""
+    """R3 order: close the thread, menu, overwatch alert, the card redrawn, then ONE new reason message LAST."""
     order = []
 
     async def verdict(_):
@@ -425,9 +436,11 @@ async def test_cancel_delivery_before_pickup_closes_thread_alerts_says_and_shows
     )
 
     assert order == ["close", "menu", ("alert", 10, "RIDER01"), "card"]
-    assert fake_async_wa.sent[-1].kwargs["text"] == "Job cancelled, it has gone to other riders."
-    assert "Ok Bas" not in fake_async_wa.sent[-1].kwargs["text"]
-    assert redraws.calls[-1][2]["resend"] is True
+    last = fake_async_wa.sent[-1].kwargs
+    assert last["text"] == "Why did you cancel *ELAS-ABCD-1*? Tap one:"
+    assert [r.title for r in last["buttons"].sections[0].rows] == ["Vehicle problem", "Too far / wrong area"]
+    assert not any("gone to other riders" in str(c.kwargs.get("text")) for c in fake_async_wa.sent)
+    assert "resend" not in redraws.calls[-1][2] or redraws.calls[-1][2]["resend"] is False
     assert result.update["cancel_confirmed"] is False and result.update["cancel_confirm_token"] is None
     assert "awaiting_cancel_reason" not in result.update
     assert isinstance(result.update["messages"][-1], AIMessage) and result.update["messages"][-1].content.startswith("/dontRespond")
@@ -450,8 +463,8 @@ async def test_cancel_steps_are_independent(monkeypatch, patch_supabase_client, 
     patch_supabase_client.register_rpc("dispatch_cancel_before_pickup", FakeSupabaseResponse(data="cancelled dispatch 10 for order X"))
     result = await rider_agent.cancel_delivery_before_pickup(
         {"dispatch_id": 10, "order_number": "X", "cancel_confirmed": True}, "t", _runtime(client=patch_supabase_client, wa=fake_async_wa))
-    assert fake_async_wa.sent[-1].kwargs["text"] == "Job cancelled, it has gone to other riders."
-    assert redraws.calls and redraws.calls[-1][2]["resend"] is True
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Why did you cancel *X*? Tap one:"
+    assert redraws.calls
     assert result.update["messages"][-1].content == "/dontRespond: cancelled"
 
 

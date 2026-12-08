@@ -354,7 +354,7 @@ A restaurant admin cannot pause alerts if no other admin of that restaurant woul
 
 **Cancel confirmation**: Before pickup, a rider must tap a channel button before cancellation; the callback carries a token and is marked as a trusted tap in the agent input. On Telegram the Yes/No buttons replace the job card's buttons; typed text while they show drops the confirmation and restores the card.
 
-**Cancel reason**: One fixed code chosen by button after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
+**Cancel reason**: One fixed code chosen by button on a new message sent after a pre-pickup cancel (`RIDER_CANCEL_REASONS`); the label is stored; never free text; optional; NULL until given.
 
 **Post-pickup refusal**: The agent refuses rider requests to cancel or close after pickup and alerts overwatch for each attempt. Database concurrency still needs a lock to guarantee this during simultaneous pickup and cancellation.
 

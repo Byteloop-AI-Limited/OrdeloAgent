@@ -13,6 +13,8 @@ Decline again on the original offer, because WhatsApp cannot edit messages and t
 Sources (scratchpad, not in the repo): decisions.md (owner, final), rulings.md (coordinator, binding), section-A/B/C, review-A/B/C,
 report-A/B/B2/C. This file is the single reconciled plan. Where the sections disagreed, the rulings (R1-R22) decide.
 
+> **Change 2026-12-08 after live test.** The reason buttons on the original card were out of sight (the card is scrolled far up). Owner decision: do not tell the rider the job has gone to other riders. After a confirmed cancel the card is redrawn to "🚫 You cancelled this job" with NO buttons, and ONE new last message (`RiderMessenger.ask_cancel_reason`) asks "Why did you cancel *ORDER*? Tap one:" with the reason buttons (WhatsApp: the list). A reason tap edits that message to "Thanks, noted: <label>" without buttons (Telegram); an expired tap strips them. `CANCELLED_TEXT` and the `reasons` parameter of `job_card_view` / `redraw` are removed. Where this plan says otherwise (D8, D6, §3.3 cancelled row, §4.3, §5.4), this note wins.
+
 ## 1. Decisions
 
 | # | Decision | Decided by |
@@ -27,7 +29,7 @@ report-A/B/B2/C. This file is the single reconciled plan. Where the sections dis
 | D7b | Typed text while a confirm is pending: drop the pending token, restore the card's normal keyboard, and route the text to the agent as usual (a pickup code still works). | owner |
 | D7c | A WhatsApp Decline re-tap forces the `request_cancel_confirmation` tool call, with no system_msg hint to the LLM. | owner |
 | D7d | Overwatch alert (`channels/telegram/ops_alerts.alert_ops`) on every pre-pickup cancel, and a reason follow-up line when a reason is recorded. | owner |
-| D8 | Texts: after a cancel "Job cancelled, it has gone to other riders." (never "Delivery job completed ✅"); after a reason "Thanks, noted." | owner |
+| D8 | Texts: after a cancel see Change 2026-12-08 below (originally "Job cancelled, it has gone to other riders."; never "Delivery job completed ✅"); after a reason "Thanks, noted." | owner |
 | D9 | Design: two new deep modules. The job card is a pure view behind one port method. Cancel reasons are an SQL RPC file plus one Python wrapper module. | owner |
 | D10 | Deliverable: this file. | owner |
 | Default | Reason list: vehicle "Vehicle problem", far "Too far / wrong area", personal "Personal emergency", restaurant "Restaurant delay", other "Something else". | owner (D4) |

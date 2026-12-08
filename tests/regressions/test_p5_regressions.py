@@ -137,6 +137,9 @@ async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_con
         alerts.append(kw)
     monkeypatch.setattr(rider_agent.job_exit, "verdict_for", verdict)
     monkeypatch.setattr(rider_agent.job_exit, "report_cancel", report)
+    async def reasons():
+        return [SimpleNamespace(code="far", label="Too far")]
+    monkeypatch.setattr(rider_agent.cancel_reasons, "reasons", reasons)
     monkeypatch.setattr(rider_agent.rider_job_card, "redraw", quiet)
     monkeypatch.setattr(rider_agent, "_close_own_thread", close)
     patch_supabase_client.register_rpc("dispatch_cancel_before_pickup", FakeSupabaseResponse(data="cancelled dispatch 10 for order ELAS-ABCD-1"))
@@ -152,7 +155,7 @@ async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_con
     )
 
     # D8: the text carries no rider name; the thread is closed at once; the alert still names the rider from state.
-    assert fake_async_wa.sent[-1].kwargs["text"] == "Job cancelled, it has gone to other riders."
+    assert fake_async_wa.sent[-1].kwargs["text"] == "Why did you cancel *ELAS-ABCD-1*? Tap one:"
     assert closed == ["ORDELO-dispatch-10"]
     assert alerts[0]["rider_name"] == "Bas"
     assert "awaiting_cancel_reason" not in result.update

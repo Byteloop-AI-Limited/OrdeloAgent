@@ -301,22 +301,28 @@ async def test_tg_update_job_card_retry_after_returns_none(tg):
     assert await m.update_job_card(tg_ref(111, 77), _card("picked_up"), resend=True) is None
 
 
-async def test_wa_update_job_card_sends_the_list_only_on_cancel_with_resend(wa):
+def _reasons(*pairs):
+    return [type("R", (), {"code": c, "label": l})() for c, l in pairs]
+
+
+async def test_wa_update_job_card_never_sends(wa):
+    m = WhatsAppRiderMessenger(wa, PHONE)
+    cancelled = job_card_view(_details(dispatch_status="declined"), "cancelled")
+    for view in [cancelled] + [_card(p) for p in ("assigned", "picked_up", "reason_given", "delivered")]:
+        assert await m.update_job_card("wamid.X", view) is None
+        assert await m.update_job_card("wamid.X", view, resend=True) is None
+    wa.send_message.assert_not_awaited()
+
+
+async def test_wa_ask_cancel_reason_sends_the_list(wa):
     from pywa.types import SectionList
 
     m = WhatsAppRiderMessenger(wa, PHONE)
-    reasons = [type("R", (), {"code": c, "label": l})() for c, l in
-               (("vehicle", "Vehicle problem"), ("far", "Too far / wrong area"), ("restaurant_delay_long_code", "Restaurant delay"))]
-    cancelled = job_card_view(_details(dispatch_status="declined"), "cancelled", reasons=reasons)
-    # every other phase, and cancelled without resend, send nothing
-    for phase in ("assigned", "picked_up", "reason_given", "delivered"):
-        assert await m.update_job_card("wamid.X", _card(phase), resend=True) is None
-    assert await m.update_job_card("wamid.X", cancelled) is None
-    wa.send_message.assert_not_awaited()
-    assert await m.update_job_card("wamid.X", cancelled, resend=True) is None
+    reasons = _reasons(("vehicle", "Vehicle problem"), ("far", "Too far / wrong area"), ("restaurant_delay_long_code", "Restaurant delay"))
+    assert await m.ask_cancel_reason(84217, "ELAS-CEKT-22", reasons) is None
     wa.send_message.assert_awaited_once()
     kw = wa.send_message.await_args.kwargs
-    assert kw["to"] == PHONE and kw["text"] == "Why did you cancel? (optional)"
+    assert kw["to"] == PHONE and kw["text"] == "Why did you cancel *ELAS-CEKT-22*? Tap one:"
     sl = kw["buttons"]
     assert isinstance(sl, SectionList) and sl.button_title == "Choose a reason"
     rows = sl.sections[0].rows
@@ -328,11 +334,35 @@ async def test_wa_update_job_card_sends_the_list_only_on_cancel_with_resend(wa):
 
 async def test_wa_reason_list_is_capped_at_ten_rows_and_24_char_titles(wa):
     m = WhatsAppRiderMessenger(wa, PHONE)
-    reasons = [type("R", (), {"code": f"c{i}", "label": "L" * 40})() for i in range(12)]
-    view = job_card_view(_details(dispatch_status="declined"), "cancelled", reasons=reasons)
-    await m.update_job_card(None, view, resend=True)
-    rows = wa.send_message.await_args.kwargs["buttons"].sections[0].rows
+    await m.ask_cancel_reason(84217, None, _reasons(*[(f"c{i}", "L" * 40) for i in range(12)]))
+    kw = wa.send_message.await_args.kwargs
+    assert kw["text"] == "Why did you cancel this job? Tap one:"
+    rows = kw["buttons"].sections[0].rows
     assert len(rows) == 10 and all(len(r.title) <= 24 for r in rows)
+
+
+async def test_tg_ask_cancel_reason_sends_a_new_message_with_five_buttons(tg):
+    m, session = tg
+    reasons = _reasons(("vehicle", "Vehicle problem"), ("far", "Too far"), ("personal", "Personal"), ("restaurant", "Restaurant"), ("other", "Other"))
+    ref = await m.ask_cancel_reason(84217, "ELAS-CEKT-22", reasons)
+    sent = session.calls[-1]
+    assert sent.text == "Why did you cancel <b>ELAS-CEKT-22</b>? Tap one:"
+    datas = [b.callback_data for row in sent.reply_markup.inline_keyboard for b in row]
+    assert datas == [f"rr1:84217:{c}" for c in ("vehicle", "far", "personal", "restaurant", "other")]
+    assert ref == tg_ref(111, ref and parse_tg_ref(ref)[1])
+
+
+async def test_tg_ask_cancel_reason_leaves_out_a_button_over_64_bytes(tg):
+    m, session = tg
+    await m.ask_cancel_reason(84217, None, _reasons(("ok", "Fine"), ("z" * 60, "Too long")))
+    datas = [b.callback_data for row in session.calls[-1].reply_markup.inline_keyboard for b in row]
+    assert datas == ["rr1:84217:ok"]
+
+
+async def test_fake_records_ask_cancel_reason():
+    fake = RecordingRiderMessenger()
+    await fake.ask_cancel_reason(10, "X-1", [])
+    assert fake.calls[-1] == ("ask_cancel_reason", {"dispatch_id": 10, "order_number": "X-1", "reasons": []})
 
 
 async def test_fake_records_job_card_calls():

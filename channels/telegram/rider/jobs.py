@@ -28,17 +28,17 @@ from aiogram.types import CallbackQuery, Message, Update
 from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
-from ordelo import cancel_reasons, dispatch_actions, rider_job_card
+from ordelo import cancel_reasons, dispatch_actions
 from ordelo.agents import rider_threads
 from ordelo.rider_messaging import JOB_CARD_ACTIONS, dispatch_channel, tg_ref
 from ordelo.rider_messaging.formatting import wa_to_html
-from ordelo.rider_messaging.models import CANCEL_REQUEST_TEXT, REASON_THANKS, wrong_channel_text
+from ordelo.rider_messaging.models import CANCEL_REQUEST_TEXT, REASON_THANKS, reason_noted_text, wrong_channel_text
 from ordelo.rider_messaging.telegram import TelegramRiderMessenger
 
 from .. import rider_links
 from ..callbacks import RiderCancelConfirm, RiderCancelReason, RiderJobAction, RiderOffer
 from ..inbox import process_once
-from ..replies import answer_quietly
+from ..replies import answer_quietly, is_gone, is_not_modified
 
 NOT_LINKED = "Please send /start first to link your rider account."
 NOT_YOURS = "This offer isn't for you."
@@ -244,14 +244,31 @@ async def _handle_cancel_reason(query: CallbackQuery, callback_data: RiderCancel
         return
     if out.result in (cancel_reasons.NOT_CANCELLED, cancel_reasons.NOT_FOUND):
         await answer_quietly(query, EXPIRED)
+        await _strip_quietly(query)
         return
-    toast = {cancel_reasons.RECORDED: REASON_THANKS, cancel_reasons.ALREADY_SET: ALREADY_NOTED}.get(out.result, CHOOSE_AGAIN)
+    if out.result not in (cancel_reasons.RECORDED, cancel_reasons.ALREADY_SET):
+        await answer_quietly(query, CHOOSE_AGAIN)  # unknown code: leave the buttons
+        return
+    toast = REASON_THANKS if out.result == cancel_reasons.RECORDED else ALREADY_NOTED
     await answer_quietly(query, toast)
-    if isinstance(query.message, Message):
-        chat_id = query.message.chat.id
-        await rider_job_card.redraw(
-            TelegramRiderMessenger(query.bot, chat_id), tg_ref(chat_id, query.message.message_id), callback_data.d
-        )
+    label = out.label or _tapped_label(query, callback_data)
+    if isinstance(query.message, Message) and label:
+        try:
+            await query.message.edit_text(wa_to_html(reason_noted_text(label)), reply_markup=None)
+        except Exception as e:  # noqa: BLE001 - the reason is already stored; the edit is cosmetic
+            if not (is_not_modified(e) or is_gone(e)):
+                logger.exception("telegram[rider]: could not edit the reason message")
+
+
+def _tapped_label(query: CallbackQuery, callback_data: RiderCancelReason) -> str | None:
+    """The text of the button the rider tapped (fallback when the RPC returned no label)."""
+    markup = getattr(query.message, "reply_markup", None)
+    packed = callback_data.pack()
+    for row in getattr(markup, "inline_keyboard", None) or []:
+        for b in row:
+            if b.callback_data == packed:
+                return b.text
+    return None
 
 
 # ---- /job ----------------------------------------------------------------------------------------------------------

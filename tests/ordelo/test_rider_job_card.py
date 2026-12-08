@@ -81,13 +81,11 @@ async def test_confirm_only_while_assigned(db):
     assert fake.calls[-1][1]["view"].phase == "picked_up"
 
 
-async def test_redraw_passes_reasons_and_show_cancel(db):
-    from types import SimpleNamespace
-
+async def test_redraw_cancelled_card_has_no_buttons_and_show_cancel_works(db):
     fake = RecordingRiderMessenger()
     db(status="declined")
-    await rider_job_card.redraw(fake, "fake:9", 10, reasons=[SimpleNamespace(code="far", label="Too far")])
-    assert [b.value for row in fake.calls[-1][1]["view"].rows for b in row] == ["far"]
+    await rider_job_card.redraw(fake, "fake:9", 10)
+    assert fake.calls[-1][1]["view"].phase == "cancelled" and fake.calls[-1][1]["view"].rows == ()
     db(status="assigned")
     await rider_job_card.redraw(fake, "fake:9", 10, show_cancel=True)
     assert fake.calls[-1][1]["view"].rows[-1][0].action == "cx"

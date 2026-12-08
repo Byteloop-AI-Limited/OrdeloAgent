@@ -17,7 +17,7 @@ from aiogram.types import Update
 
 from channels.telegram.bots import build_rider_dispatcher
 from channels.telegram.callbacks import RiderCancelReason, RiderJobAction, RiderOffer, fits_callback_limit
-from channels.telegram.keyboards import rider_job_card_markup, rider_offer_kb
+from channels.telegram.keyboards import rider_cancel_reason_kb, rider_job_card_markup, rider_offer_kb
 from channels.telegram.rider import jobs
 from config.tgram_setting import TgramBotSettings
 from ordelo import dispatch_actions
@@ -143,7 +143,7 @@ def test_offer_and_job_card_callbacks_fit_64_bytes():
     datas += _data(rider_job_card_markup(view))
     datas += _data(rider_job_card_markup(job_card_view(_card_details(dispatch_id=big), "confirm", token="a1b2c3d4")))
     reasons = [SimpleNamespace(code="a" * 16, label="Long code")]
-    datas += _data(rider_job_card_markup(job_card_view(_card_details(dispatch_id=big, dispatch_status="declined"), reasons=reasons)))
+    datas += _data(rider_cancel_reason_kb(big, reasons))
     assert len(datas) == 5 + 1 + 2 + 1 and all(1 <= len(d.encode()) <= 64 for d in datas)
     assert fits_callback_limit(RiderJobAction(d=big, a="cx")) and fits_callback_limit(RiderOffer(d=big, a="d"))
     assert fits_callback_limit(RiderCancelReason(d=big, c="a" * 16))
@@ -153,9 +153,6 @@ def test_offer_and_job_card_callbacks_fit_64_bytes():
 
 
 def test_job_card_markup_per_phase():
-    from types import SimpleNamespace
-
-    reasons = [SimpleNamespace(code="vehicle", label="Vehicle problem"), SimpleNamespace(code="far", label="Too far")]
     assigned = rider_job_card_markup(job_card_view(_card_details(), "assigned", show_cancel=False))
     assert [[b.callback_data for b in row] for row in assigned.inline_keyboard] == [["rj1:1:pk", "rj1:1:dr"], ["rj1:1:cc"]]
     default = rider_job_card_markup(job_card_view(_card_details(), "assigned"))  # Cancel is on by default since S5
@@ -168,19 +165,30 @@ def test_job_card_markup_per_phase():
     assert (yes.callback_data, no.callback_data) == ("rc1:1:12345678:y", "rc1:1:12345678:n")
     assert (yes.style, no.style) == ("danger", "success")
     assert _data(rider_job_card_markup(job_card_view(_card_details(dispatch_status="pickedup")))) == ["rj1:1:dr", "rj1:1:cc"]
-    cancelled = rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined"), reasons=reasons))
-    assert [[b.callback_data for b in row] for row in cancelled.inline_keyboard] == [["rr1:1:vehicle"], ["rr1:1:far"]]
-    assert [b.text for row in cancelled.inline_keyboard for b in row] == ["Vehicle problem", "Too far"]
+    assert rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined"))) is None  # cancelled: no buttons
     assert rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined", reason_for_decline="Too far"))) is None
     assert rider_job_card_markup(job_card_view(_card_details(dispatch_status="completed"))) is None
 
 
-def test_job_card_markup_leaves_out_a_button_that_cannot_travel():
+def test_cancel_reason_kb_one_button_per_row_with_rr1_data():
     from types import SimpleNamespace
 
-    bad = [SimpleNamespace(code="x:y", label="Bad"), SimpleNamespace(code="ok", label="Fine")]
-    markup = rider_job_card_markup(job_card_view(_card_details(dispatch_status="declined"), reasons=bad))
-    assert _data(markup) == ["rr1:1:ok"]
+    reasons = [SimpleNamespace(code=c, label=l) for c, l in (("vehicle", "Vehicle problem"), ("far", "Too far / wrong area"),
+               ("restaurant", "Restaurant delay"), ("personal", "Personal"), ("other", "Something else"))]
+    kb = rider_cancel_reason_kb(1, reasons)
+    assert len(kb.inline_keyboard) == 5 and all(len(row) == 1 for row in kb.inline_keyboard)
+    assert _data(kb) == ["rr1:1:vehicle", "rr1:1:far", "rr1:1:restaurant", "rr1:1:personal", "rr1:1:other"]
+    assert kb.inline_keyboard[0][0].text == "Vehicle problem"
+    assert rider_cancel_reason_kb(1, []) is None
+
+
+def test_cancel_reason_kb_leaves_out_a_button_that_cannot_travel():
+    from types import SimpleNamespace
+
+    bad = [SimpleNamespace(code="x:y", label="Bad"), SimpleNamespace(code="ok", label="Fine"),
+           SimpleNamespace(code="z" * 60, label="Too long")]
+    assert _data(rider_cancel_reason_kb(1, bad)) == ["rr1:1:ok"]
+    assert all(len(d.encode()) <= 64 for d in _data(rider_cancel_reason_kb(2_147_483_647, bad)))
 
 
 # ---- offer taps ----------------------------------------------------------------------------------------------------
@@ -434,18 +442,6 @@ async def test_cancel_job_tap_on_a_closed_job_strips_buttons_and_says_expired(re
 
 
 @pytest.fixture
-def card(monkeypatch):
-    """rider_job_card.redraw recorder for the reason tap."""
-    calls = []
-
-    async def fake_redraw(messenger, ref, dispatch_id, **kw):
-        calls.append((ref, dispatch_id, kw))
-
-    monkeypatch.setattr(jobs.rider_job_card, "redraw", fake_redraw)
-    return calls
-
-
-@pytest.fixture
 def reasons_db(monkeypatch):
     alerts = []
 
@@ -458,38 +454,39 @@ def reasons_db(monkeypatch):
     return db
 
 
-async def test_reason_tap_records_once_and_redraws(recording_bot, linked, reasons_db, card):
+async def test_reason_tap_records_once_and_edits_the_tapped_message(recording_bot, linked, reasons_db):
     bot, session = recording_bot
     reasons_db.add(7, rider_id=PHONE)
     await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack(), update_id=501))
     assert reasons_db.reason_of(7) == "Vehicle problem"
     assert session.answers == [("Thanks, noted.", False)]
-    assert len(card) == 1 and card[0][1] == 7 and card[0][0].startswith("tg:")
+    assert session.edited_texts == ["Thanks, noted: Vehicle problem"]
+    assert session.edits[-1].reply_markup is None
     assert len(reasons_db.alerts) == 1  # D7d follow-up on RECORDED
     await feed(bot, callback_update(RiderCancelReason(d=7, c="far").pack(), update_id=502))  # a second tap: first reason wins
     assert reasons_db.reason_of(7) == "Vehicle problem"
     assert session.answers[-1] == ("Already noted.", False)
-    assert len(card) == 2 and len(reasons_db.alerts) == 1
+    assert session.edited_texts[-1] == "Thanks, noted: Vehicle problem" and len(reasons_db.alerts) == 1
 
 
-async def test_reason_tap_by_another_rider_is_refused(recording_bot, rider_db, reasons_db, card):
+async def test_reason_tap_by_another_rider_is_refused(recording_bot, rider_db, reasons_db):
     bot, session = recording_bot
     rider_db.add("447700900999", tuid=111, tcid=111)
     reasons_db.add(7, rider_id=PHONE)
     await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
     assert session.answers == [(jobs.NOT_YOURS, True)]
-    assert reasons_db.reason_of(7) is None and card == []
+    assert reasons_db.reason_of(7) is None
 
 
-async def test_reason_tap_unlinked(recording_bot, rider_db, reasons_db, card):
+async def test_reason_tap_unlinked(recording_bot, rider_db, reasons_db):
     bot, session = recording_bot
     reasons_db.add(7, rider_id=PHONE)
     await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
     assert session.answers == [(jobs.NOT_LINKED, True)]
-    assert reasons_db.rpc_names == [] and card == []
+    assert reasons_db.rpc_names == []
 
 
-async def test_reason_tap_redelivery_runs_once(recording_bot, linked, reasons_db, card, inbox_db):
+async def test_reason_tap_redelivery_runs_once(recording_bot, linked, reasons_db, inbox_db):
     bot, _ = recording_bot
     reasons_db.add(7, rider_id=PHONE)
     payload = callback_update(RiderCancelReason(d=7, c="vehicle").pack(), update_id=503)
@@ -499,26 +496,29 @@ async def test_reason_tap_redelivery_runs_once(recording_bot, linked, reasons_db
     assert inbox_db.status_of(503, "rider") == "done"
 
 
-@pytest.mark.parametrize("setup, code, toast, alert, redrawn", [
-    ({}, "vehicle", "Thanks, noted.", False, True),
-    ({"reason": "Too far"}, "vehicle", "Already noted.", False, True),
-    ({"rider_id": "447700900999"}, "vehicle", jobs.NOT_YOURS, True, False),
-    ({"status": "assigned"}, "vehicle", jobs.EXPIRED, False, False),
-    ({}, "nope", "Please choose again.", False, True),
-    (None, "vehicle", jobs.EXPIRED, False, False),  # not found
+@pytest.mark.parametrize("setup, code, toast, alert, edited, stripped", [
+    ({}, "vehicle", "Thanks, noted.", False, "Thanks, noted: Vehicle problem", False),
+    ({"reason": "Too far"}, "vehicle", "Already noted.", False, "Thanks, noted: Too far", False),
+    ({"rider_id": "447700900999"}, "vehicle", jobs.NOT_YOURS, True, None, False),
+    ({"status": "assigned"}, "vehicle", jobs.EXPIRED, False, None, True),
+    ({}, "nope", "Please choose again.", False, None, False),
+    (None, "vehicle", jobs.EXPIRED, False, None, True),  # not found
 ])
-async def test_reason_tap_maps_every_outcome(recording_bot, linked, reasons_db, card, setup, code, toast, alert, redrawn):
+async def test_reason_tap_maps_every_outcome(recording_bot, linked, reasons_db, setup, code, toast, alert, edited, stripped):
     bot, session = recording_bot
     if setup is not None:
         reasons_db.add(7, **{"rider_id": PHONE, **setup})
     await feed(bot, callback_update(RiderCancelReason(d=7, c=code).pack()))
+    from aiogram.methods import EditMessageReplyMarkup
+
     assert session.answers == [(toast, alert)]
-    assert bool(card) is redrawn
+    assert session.edited_texts == ([edited] if edited else [])
+    assert any(isinstance(c, EditMessageReplyMarkup) for c in session.calls) is stripped
 
 
-async def test_reason_tap_rpc_failure_is_trouble(recording_bot, linked, reasons_db, card):
+async def test_reason_tap_rpc_failure_is_trouble(recording_bot, linked, reasons_db):
     bot, session = recording_bot
     reasons_db.add(7, rider_id=PHONE)
     reasons_db.fail_record = True
     await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
-    assert session.answers == [(jobs.TROUBLE, True)] and card == []
+    assert session.answers == [(jobs.TROUBLE, True)]

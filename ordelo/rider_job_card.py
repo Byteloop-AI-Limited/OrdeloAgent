@@ -22,12 +22,11 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import Any, Sequence
+from typing import Any
 
 from loguru import logger
 
-from ordelo import cancel_reasons
-from ordelo.rider_messaging.job_card import JobCardDetails, JobCardPhase, ReasonLike, job_card_view, phase_of
+from ordelo.rider_messaging.job_card import JobCardDetails, JobCardPhase, job_card_view, phase_of
 from ordelo.rider_messaging.models import MsgRef
 from ordelo.rider_messaging.port import RiderMessenger
 from utils_common.tz_utils import parse_db_iso
@@ -97,24 +96,18 @@ async def redraw(
     confirm_token: str | None = None,
     resend: bool = False,
     now: datetime | None = None,
-    reasons: Sequence[ReasonLike] | None = None,
     show_cancel: bool = True,
 ) -> MsgRef | None:
     """Show the card's true phase. Returns the ref of the message now showing it, or None (unknown dispatch, channel cannot
     show it here, or any failure: logged, never raised). confirm_token shows the in-card confirm only while 'assigned'.
-    reasons (the cancel buttons) default to ordelo.cancel_reasons.reasons() (read only for the cancelled phase); show_cancel
-    adds the Cancel button to the assigned card."""
+    show_cancel adds the Cancel button to the assigned card."""
     try:
         details = await load_details(dispatch_id, rider_name=rider_name)
         if details is None:
             logger.warning(f"job card: dispatch {dispatch_id} not found; nothing to redraw")
             return None
         phase: JobCardPhase = "confirm" if confirm_token and details.dispatch_status == "assigned" else phase_of(details)
-        if reasons is None:
-            reasons = await cancel_reasons.reasons() if phase == "cancelled" else ()
-        view = job_card_view(
-            details, phase, token=confirm_token, reasons=reasons, now=now, show_cancel=show_cancel
-        )
+        view = job_card_view(details, phase, token=confirm_token, now=now, show_cancel=show_cancel)
         return await messenger.update_job_card(ref, view, resend=resend)
     except Exception as e:  # noqa: BLE001 - a card must never block the caller
         logger.error(f"job card: redraw of dispatch {dispatch_id} failed: {type(e).__name__}: {e}")

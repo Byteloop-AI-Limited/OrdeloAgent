@@ -113,6 +113,20 @@ def rider_job_card_markup(view: "JobCardView") -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def rider_cancel_reason_kb(dispatch_id: int, reasons) -> InlineKeyboardMarkup | None:
+    """One RiderCancelReason button per row, one per reason (code + label). A button whose data exceeds 64 bytes is left
+    out and logged. No buttons -> None."""
+    rows: list[list[InlineKeyboardButton]] = []
+    for r in reasons:
+        try:
+            packed = RiderCancelReason(d=dispatch_id, c=r.code).pack()
+        except ValueError:
+            logger.warning(f"telegram[rider]: cancel reason {r.code!r} does not fit callback data; left out")
+            continue
+        rows.append([InlineKeyboardButton(text=r.label, callback_data=packed)])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
 def rider_cancel_confirm_kb(dispatch_id: int, token: str) -> InlineKeyboardMarkup:
     from ordelo.rider_messaging.models import CANCEL_YES_TITLE, CANCEL_NO_TITLE
 

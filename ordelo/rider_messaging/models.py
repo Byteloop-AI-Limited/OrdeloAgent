@@ -31,8 +31,20 @@ JOB_CARD_ACTIONS: dict[str, tuple[str, str]] = {
 JOB_CARD_CANCEL_TITLE = "🚫 Cancel job"
 CANCEL_CONFIRM_LINE = "Cancel this job? It will go to other riders."
 CANCEL_REQUEST_TEXT = "I want to cancel this job."
-CANCELLED_TEXT = "Job cancelled, it has gone to other riders."
 REASON_THANKS = "Thanks, noted."
+
+
+def cancel_reason_prompt(order_number: str | None) -> str:
+    """The one new message sent after a confirmed cancel; the reason buttons sit on it (WhatsApp style, *bold*)."""
+    if order_number:
+        return f"Why did you cancel *{order_number}*? Tap one:"
+    return "Why did you cancel this job? Tap one:"
+
+
+def reason_noted_text(label: str) -> str:
+    """What the reason message becomes once a reason is recorded."""
+    return f"Thanks, noted: {label}"
+
 
 CANCEL_YES_TITLE = "Yes, cancel job"
 CANCEL_NO_TITLE = "No, keep it"

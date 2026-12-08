@@ -15,9 +15,9 @@ Design (ADR 0011, Amendment 3 (D45)):
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol, Sequence, runtime_checkable
 
-from .job_card import JobCardView
+from .job_card import JobCardView, ReasonLike
 from .models import Channel, ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place
 
 
@@ -62,6 +62,13 @@ class RiderMessenger(Protocol):
     async def update_job_card(self, ref: MsgRef | None, view: JobCardView, *, resend: bool = False) -> MsgRef | None:
         """Show this phase of the job card. Returns the ref of the message now showing it, or None when this channel
         cannot show it here (the caller decides the fallback)."""
+        ...
+
+    async def ask_cancel_reason(
+        self, dispatch_id: int, order_number: str | None, reasons: Sequence[ReasonLike]
+    ) -> MsgRef | None:
+        """Send ONE NEW message asking why the rider cancelled, with one button per reason (at the bottom of the chat, not
+        on the old job card)."""
         ...
 
     async def confirm_cancel(self, dispatch_id: int, token: str, text: str) -> MsgRef:

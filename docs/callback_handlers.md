@@ -18,7 +18,7 @@ All handlers are defined in `watomation/on_callback_wa_handler.py` and registere
 |---|---|---|---|
 | `/dispatchResponse` | `dispatch_response()` | `wa_send_delivery_dispatch_request_to_rider()` in `delivery_hooks.py` | Rider |
 | `/riderCancelConfirm` | `rider_cancel_confirm()` | Cancel confirmation message sent by `WhatsAppMessenger.confirm_cancel` | Rider |
-| `/riderCancelReason` | `rider_cancel_reason()` (list reply, `CallbackSelection`) | Reason list sent by `WhatsAppMessenger.update_job_card` for phase cancelled with `resend=True` | Rider |
+| `/riderCancelReason` | `rider_cancel_reason()` (list reply, `CallbackSelection`) | Reason list sent by `WhatsAppRiderMessenger.ask_cancel_reason` as one new message after a confirmed cancel | Rider |
 | `/riderLocationRequest` | `rider_request_location()` | `_send_delivery_instructions()` in `agent_app_handlers.py` | Rider |
 | `/shiftAvailability` | `handle_shift_availability()` | `enquire_shift_availability()` / `enquire_shift_availability_non_template()` in `wa_senders.py` | Rider |
 | `/adminAvailability` | `handle_admin_availability()` | `enquire_admin_availability()` in `wa_senders.py` | Restaurant Admin |

@@ -25,12 +25,13 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramFor
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji, ReplyParameters
 from loguru import logger
 
-from channels.telegram.keyboards import location_request_kb, rider_cancel_confirm_kb, rider_job_card_markup, rider_offer_kb
+from channels.telegram.keyboards import location_request_kb, rider_cancel_confirm_kb, rider_cancel_reason_kb, rider_job_card_markup, rider_offer_kb
 
 from channels.telegram.replies import is_not_modified
 
 from .formatting import wa_to_html
 from .job_card import JobCardView
+from .models import cancel_reason_prompt
 from .models import ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place, parse_tg_ref, tg_ref
 
 REACTION_OK = "👍"
@@ -130,6 +131,12 @@ class TelegramRiderMessenger:
         except TelegramAPIError as e:
             logger.warning(f"telegram[rider]: job card {ref} edit failed: {e}")
             return None
+
+    async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef | None:
+        sent = await self.bot.send_message(
+            self.tcid, wa_to_html(cancel_reason_prompt(order_number)), reply_markup=rider_cancel_reason_kb(dispatch_id, reasons)
+        )
+        return tg_ref(self.tcid, sent.message_id)
 
     async def confirm_cancel(self, dispatch_id: int, token: str, text: str) -> MsgRef:
         sent = await self.bot.send_message(self.tcid, wa_to_html(text), reply_markup=rider_cancel_confirm_kb(dispatch_id, token))

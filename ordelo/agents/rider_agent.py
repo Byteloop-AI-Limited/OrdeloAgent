@@ -92,9 +92,8 @@ from ordelo.agent_app_handlers import (
     post_rider_event_restaurant_cc,
 )
 from ordelo.agents import rider_threads
-from ordelo import job_exit, rider_job_card
+from ordelo import cancel_reasons, job_exit, rider_job_card
 from ordelo.rider_messaging import CANCEL_CONFIRM_TEXT, CANCEL_TAP_RE
-from ordelo.rider_messaging.models import CANCELLED_TEXT
 from ordelo.rider_messaging import ContactCard, LinkButton, Place, RiderMessenger
 from ordelo.wa_location import WaLocation
 from ordelo_datamodels.wa_location_pymodels import RestaurantConfirmationObservation
@@ -1109,19 +1108,21 @@ async def cancel_delivery_before_pickup(
         except Exception:
             logger.exception("Could not alert overwatch about the cancellation")
 
-        try:
-            await ctx.messenger.say(CANCELLED_TEXT, reply_to=state.get("reply_to_msg_id"))
-        except Exception:
-            logger.exception("Could not tell the rider the job is cancelled")
+        await _redraw_card(state, ctx)  # "You cancelled this job", no buttons; never raises
 
-        await _redraw_card(state, ctx, resend=True)  # never raises
+        # LAST message sent: a new message with the reason buttons, at the bottom of the chat.
+        try:
+            reasons = await cancel_reasons.reasons()
+            await ctx.messenger.ask_cancel_reason(dispatch_id, order_number, reasons)
+        except Exception:
+            logger.exception("Could not ask the rider for the cancel reason")
 
         return Command(
             update={
                 "cancel_confirmed": False,
                 "cancel_confirm_token": None,
                 "messages": [
-                    ToolMessage("Cancelled; order back with other riders; thread closed.", tool_call_id=tool_call_id),
+                    ToolMessage("Cancelled; order back with other riders; thread closed. The reason question was sent to the rider.", tool_call_id=tool_call_id),
                     AIMessage("/dontRespond: cancelled"),
                 ],
             }

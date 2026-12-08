@@ -221,7 +221,7 @@ The rider taps 🚫 Cancel job (Telegram) or Decline again (WhatsApp), or types 
    - Reverts `delivery_detail.status = 'unassigned'` and clears `dispatch_id`/`rider_id`.
    - Reverts `delivery_summary.status = 'unassigned'`.
 
-3. **Thread closure and notices** — On success the tool closes the rider thread at once, alerts overwatch, says "Job cancelled, it has gone to other riders." and redraws the job card as cancelled with reason buttons (WhatsApp: a reason list).
+3. **Thread closure and notices** — On success the tool closes the rider thread at once, alerts overwatch, redraws the job card as "🚫 You cancelled this job" with no buttons, then sends one new last message "Why did you cancel *ORDER*? Tap one:" with the reason buttons (WhatsApp: a reason list). The rider is not told the job went to other riders. A Telegram reason tap edits that message to "Thanks, noted: <label>" without buttons.
 
 4. **Reason capture (a button, not the agent)** — A reason tap calls `rider_cancel_reason_set` through `ordelo/cancel_reasons.py` and writes the label on `delivery_dispatch.reason_for_decline`. It needs no open thread and may arrive after the rider's next job started. A reason never given stays NULL.
 

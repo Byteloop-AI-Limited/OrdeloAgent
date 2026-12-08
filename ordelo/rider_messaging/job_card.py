@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Literal, Protocol, Sequence
+from typing import Any, Literal, Protocol
 
 from utils_common.tz_utils import fmt_uk_time
 
@@ -139,7 +139,6 @@ def job_card_view(
     phase: JobCardPhase | None = None,
     *,
     token: str | None = None,
-    reasons: Sequence[ReasonLike] = (),
     now: datetime | None = None,
     show_cancel: bool = True,
 ) -> JobCardView:
@@ -165,8 +164,7 @@ def job_card_view(
         text = f"{status}\n\n{_details_block(d)}"
         rows = ((_btn("dr"), _btn("cc")),)
     elif phase == "cancelled":
-        text = f"*🚫 You cancelled this job*\nWhy? Tap one:\n\n{_details_block(d)}"
-        rows = tuple((JobCardButton("rr", r.label, r.code),) for r in reasons)
+        text = f"*🚫 You cancelled this job*\n\n{_details_block(d)}"  # no buttons: the reason is asked in a new message
     elif phase == "reason_given":
         reason = (d.reason_for_decline or "").replace("*", "").strip()
         text = f"*🚫 You cancelled · {reason}*\n\n{_details_block(d)}"

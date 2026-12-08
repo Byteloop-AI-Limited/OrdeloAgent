@@ -14,12 +14,11 @@ from typing import Any
 from pywa.types import Button, ButtonUrl, Contact, Section, SectionList, SectionRow
 
 from .job_card import JobCardView
-from .models import JOB_CARD_ACTIONS, ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place
+from .models import JOB_CARD_ACTIONS, cancel_reason_prompt, ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason, Place
 
 REACTION_OK = "✅"
 REACTION_FAIL = "❌"
 CANCEL_REASON_ACTION = "/riderCancelReason"
-CANCEL_REASON_PROMPT = "Why did you cancel? (optional)"
 
 
 def missed_offer_text(order_number: str) -> str:
@@ -114,27 +113,26 @@ class WhatsAppRiderMessenger:
         )
 
     async def update_job_card(self, ref: MsgRef | None, view: JobCardView, *, resend: bool = False) -> MsgRef | None:
-        """WhatsApp cannot edit the card, so every phase is a no-op except one: phase cancelled with resend=True sends the
-        reason list (D6, plan 5.6). The rows come from the view (kind 'rr', value = code); the callback carries only
-        action, dispatch_id and code, and the tap handler takes the rider from the sender. Returns None (nothing edited)."""
-        if view.phase != "cancelled" or not resend:
-            return None
+        """WhatsApp cannot edit the card: a no-op for every phase. Returns None (nothing edited)."""
+        return None
+
+    async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef | None:
+        """The reason list as a new message. The callback carries only action, dispatch_id and code; the tap handler takes
+        the rider from the sender."""
         from utils_common.waba_utils.wa_senders import CallbackButtonData
 
         rows = [
             SectionRow(
-                title=b.title[:24],
-                callback_data=CallbackButtonData(action=CANCEL_REASON_ACTION, dispatch_id=view.dispatch_id, code=b.value).model_dump_json(),
+                title=r.label[:24],
+                callback_data=CallbackButtonData(action=CANCEL_REASON_ACTION, dispatch_id=dispatch_id, code=r.code).model_dump_json(),
             )
-            for row in view.rows
-            for b in row
-            if b.action == "rr"
+            for r in reasons
         ][:10]
         if not rows:
             return None
         await self.wa.send_message(
             to=self.phone,
-            text=CANCEL_REASON_PROMPT,
+            text=cancel_reason_prompt(order_number),
             buttons=SectionList(button_title="Choose a reason", sections=[Section(title="Reasons", rows=rows)]),
         )
         return None

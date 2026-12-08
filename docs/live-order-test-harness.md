@@ -80,7 +80,7 @@ Record the result per stage as: `boundary | action | observed | label | not veri
 Repeat with a Telegram rider and a WhatsApp rider.
 
 1. Before pickup, ask to close the job. The rider gets a confirmation prompt. Typing “yes” leaves the assignment active, as does tapping **No, keep it**.
-2. Ask again and tap **Yes, cancel job**. Verify that recording the reason closes the rider thread and that stage 2b starts a fresh dispatch round.
+2. Ask again and tap **Yes, cancel job**. Verify that the card reads “You cancelled this job” with no buttons, that one new last message asks why with the reason buttons, and that tapping one edits it to “Thanks, noted: …”. Verify the rider thread is closed and that stage 2b starts a fresh dispatch round.
 3. On a new assignment, verify pickup with the restaurant code. Ask to cancel and then ask to close the job. Each request is refused and alerts overwatch once. The thread stays open and the dispatch stays `pickedup` until normal completion using the customer code.
 
 ## Troubleshooting (real failures seen)

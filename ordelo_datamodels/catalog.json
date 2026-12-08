@@ -12745,7 +12745,7 @@
    "cron": [],
    "folder": "test_support",
    "header_lines": 0,
-   "lines": 157,
+   "lines": 158,
    "objects": [],
    "path": "test_support/test_rider_telegram_jobs.sql",
    "role": "script",

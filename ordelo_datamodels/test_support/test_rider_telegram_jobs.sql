@@ -110,8 +110,9 @@ SELECT order_number, status FROM public.delivery_summary WHERE order_number LIKE
 -- Accept a fresh offer (STAGE 2). The job card shows Pickup / Dropoff / Contact / "🚫 Cancel job".
 --   A: tap Cancel -> the keyboard becomes Yes / No ("Cancel this job? It will go to other riders."). Tap No -> buttons are back,
 --      the dispatch is still 'assigned', no new message, the thread stays open.
---   B: tap Cancel, then Yes -> the message "Job cancelled, it has gone to other riders."; the card reads "🚫 You cancelled this job"
---      with 5 reason buttons; tap one -> toast "Thanks, noted." and the card reads "🚫 You cancelled · <label>" with no buttons.
+--   B: tap Cancel, then Yes -> the card reads "🚫 You cancelled this job" with no buttons, and ONE new last message asks
+--      "Why did you cancel <order>? Tap one:" with 5 reason buttons; tap one -> toast "Thanks, noted." and that message
+--      becomes "Thanks, noted: <label>" with no buttons.
 -- Read only: run it after each tap. The reason is NULL until you tap one (NULL means "not given").
 SELECT dispatch_id, status, reason_for_decline, status_update_dtts FROM public.delivery_dispatch
  WHERE order_number LIKE 'STRK-TEST-%' AND rider_id = '447448440754' ORDER BY dispatch_id DESC LIMIT 1;
