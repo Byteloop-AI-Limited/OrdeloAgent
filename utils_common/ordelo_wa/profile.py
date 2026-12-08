@@ -1,10 +1,14 @@
-"""Saved details (S1a) for delivery checkouts that started from the Ordelo WhatsApp link (?via=wa).
+"""Saved details (S1a) for every delivery checkout; a claimed chat link proves the chat (ADR 0031).
+
+A checkout that claimed an Ordelo WhatsApp link (ordering/ordelo_wa_entry.sql ordelo_wa_entry_checkout) gets the
+chat's saved address with no code (read() answers proof "link"); any other delivery checkout proves the chat
+with the WhatsApp code check (proof "code"; "not_verified" until then).
 
 SQL owns every rule (ordelo_datamodels/ordering/ordelo_wa_profile.sql):
-    available()  -> ordelo_wa_profile_enabled       a live ?via=wa delivery checkout (no switch)
+    available()  -> ordelo_wa_profile_enabled       any live delivery checkout (no switch)
     start()      -> ordelo_wa_profile_check_start   returns the wa.me link; only the token's hash is stored
     verify()     -> ordelo_wa_profile_check_verify  the 6-digit code the peer sent to the chat
-    read()       -> ordelo_wa_profile_read
+    read()       -> ordelo_wa_profile_read          every result carries "proof": "link" | "code"
     remember()   -> ordelo_wa_profile_remember      saves the checkout's validated address draft
     forget()     -> ordelo_wa_profile_forget
 The peer claims the check and sends the code (restaurant-agents apps/ordelo_agg progress.py ->

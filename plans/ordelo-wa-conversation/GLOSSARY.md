@@ -12,6 +12,9 @@ The existing [Ordelo chat glossary](../ordelo-whatsapp-aggregator/GLOSSARY.md) d
 
 **Retained thread.** An Ordelo chat thread the stale-thread job keeps open because its `retain_thread` flag is set: at least one order linked to it is not yet delivered, collected or cancelled, and the sender has not sent STOP. The same rule as the restaurant agents (owner, 8 Dec 2026; replaces the A6 subscription and ordering-link rules). The idle cap overrides it.
 
+**Chat with an order in progress.** A phone number whose current Ordelo chat thread is a retained thread. It is decided only from the chat's own state, never from order rows, so it agrees with what the chat itself treats as in progress (owner, 8 Dec 2026). A shopping link sent to such a chat cannot start a new order.
+_Avoid_: active order, open order (those describe order rows)
+
 **Idle period.** Minutes without activity after which a thread that is not retained can close: `ordelo_config` `ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES`, default 10. The peer then asks the marketing question (when due) or closes it.
 
 **Idle cap.** 24 hours without activity. The thread closes even if it is retained, silently: no inactivity notice and no marketing question, because the customer is not expecting a message and WhatsApp's 24-hour window has passed.

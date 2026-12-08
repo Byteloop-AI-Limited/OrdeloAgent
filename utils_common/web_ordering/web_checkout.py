@@ -34,6 +34,7 @@ from utils_common.payment_ms.payment import (
     generate_takeaway_manual_payment_url,
 )
 from utils_common.payment_ms.return_urls import web_return_urls
+from utils_common.ordelo_wa import entry as entry_status
 from . import availability, order_access
 from .common import (
     MAX_ORDER_LINES,
@@ -118,6 +119,11 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
     backend's authority for the postcode-sector gate in address(). It must sit
     in the stated district (postcode_mismatch). A missing or malformed postcode
     is stored as NULL, which makes address() fail closed; collection stores NULL.
+
+    One order at a time per chat (ADR 0030): a ?via=wa checkout with a chat link's entry asks the peer first
+    (utils_common/ordelo_wa/entry.py) and, while that chat has an order in progress, raises 409
+    order_in_progress with the order number and the chat's wa.me link before any session is created.
+    The check fails open, so a slow or absent peer lets the customer through.
     """
     await availability.available(rest_ref, mode)
     if town_slug != RESTAURANTS[rest_ref]["town"]:
@@ -125,6 +131,11 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
     postcode = normalise_postcode(postcode) if mode == "delivery" else None
     if postcode and district and postcode.split()[0] != district.upper().replace(" ", ""):
         raise WebError("postcode_mismatch")
+    if basket and entry:
+        busy = await entry_status.status(entry)
+        if busy.result == "in_progress":
+            logger.info("web_checkout start refused=order_in_progress")
+            raise WebError("order_in_progress", 409, order_number=busy.order_number, whatsapp_url=busy.whatsapp_url)
     thread = await one("SELECT * FROM public.create_thread(%s,%s)", ("WEB", None))
     cust_id = new_web_customer_key()
     expiry = utcnow() + timedelta(hours=2)
@@ -153,7 +164,11 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
 
 
 async def _claim_entry(entry, thread_id):
-    """A ?via=wa checkout claims the chat link's entry: the first checkout wins (ordering/ordelo_wa_entry.sql)."""
+    """A ?via=wa checkout claims the chat link's entry (ordering/ordelo_wa_entry.sql ordelo_wa_entry_claim).
+
+    Every checkout that carries the token during the link's 24 hours claims it (D5: no first-wins), so each of
+    its orders subscribes the chat and the claim proves the chat for saved details (ordelo_wa_profile.sql).
+    """
     try:
         row = await one("SELECT public.ordelo_wa_entry_claim(%s,%s) AS claimed",
                         (hashlib.sha256(entry.encode()).digest(), thread_id))

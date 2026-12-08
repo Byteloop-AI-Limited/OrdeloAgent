@@ -17,7 +17,8 @@ exclude_list = ['447919202938', '447448440754', '447446933210'];
 
 -- delete from thread where recipient='447448440754';
 -- 447427558868 - investigate threads for this rider.
-
+select * from delivery_inflight;
+select public.dispatch_complete_func('1522');
 select * from delivery_option where order_number like 'ELAS-DDJV-22%' order by id desc;
 select * from delivery_dispatch where order_number like 'ELAS-XBKV-20%' ;
 select * from delivery_summary where order_number like 'SFCS-%' order by dtts desc limit 1;
@@ -517,3 +518,4 @@ select * from restaurant_master where rest_ref='STRK';
 select count(*) from t_inbox limit 10;
 select * from t_inbox order by received_at desc limit 10;
 select * from t_inbox_claim;
+SELECT restaurant_order_collected('STRK-RRAQ-31', NULL, 'manual');

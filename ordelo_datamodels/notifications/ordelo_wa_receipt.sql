@@ -3,7 +3,8 @@
 -- Ordelo WhatsApp payment receipt: at most one receipt per paid web order, claimed by the order-event ticket or the
 -- invitation redeem, whichever comes first.
 -- =============================================================================================
--- LIVE CHECK    New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). NOT yet applied live.
+-- LIVE CHECK    New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table
+--                 join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.
 -- OBJECTS       table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an
 --                                                 invitation), kind 'full' | 'summary', claimed_at. One row = sent once.
 --               fn     ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and
@@ -27,7 +28,7 @@
 --                 ordelo_wa_receipt_take itself and returns the payload under 'receipt'.
 --               Both entries INSERT ... ON CONFLICT (order_number) DO NOTHING: the first wins, the other gets nothing.
 --               Kind (owner Q17, OA ADR 0016 / RA ADR 0027 amendments of 8 Dec 2026): 'full' when the binding came
---                 from the chat's own ordering link (a claimed ordelo_wa_entry for the order's checkout thread and
+--                 from the chat's own ordering link (an ordelo_wa_entry_checkout claim of the order's checkout thread, ADR-0030, and
 --                 the same destination) or from a redeemed invitation of an order whose page grant (not
 --                 chat-issued) is 'full' or 'recovered'; otherwise 'summary'.
 -- LIFECYCLE     receipt: absent -> claimed (once, never updated); deleted only with its food_order.
@@ -105,7 +106,8 @@ BEGIN
                 1
             FROM
                 ordelo_wa_entry e
-                JOIN web_order_request r ON r.thread_id = e.claimed_thread_id
+                JOIN ordelo_wa_entry_checkout c ON c.token_hash = e.token_hash
+                JOIN web_order_request r ON r.thread_id = c.thread_id
             WHERE
                 r.order_number = s.order_number
                 AND e.destination = s.destination)

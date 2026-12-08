@@ -145,6 +145,22 @@ def direct_binding(db, destination=CHAT):
 def entry(db, destination):
     db.execute("""INSERT INTO ordelo_wa_entry(token_hash, destination, expires_at, claimed_thread_id, claimed_at)
                   VALUES (%s, %s, now() + interval '1 day', 'WEB-R1', now())""", (sha256(b"entry").digest(), destination))
+    db.execute("INSERT INTO ordelo_wa_entry_checkout(thread_id, token_hash) VALUES ('WEB-R1', %s)",
+               (sha256(b"entry").digest(),))
+
+
+def test_a_later_checkout_of_the_same_link_is_full(receipt_db):
+    """ADR-0030: every checkout claims the link, so a re-claim's order also gets the full receipt."""
+    receipt_db.execute("UPDATE food_order SET action='takeaway' WHERE order_number=%s", (ORDER,))
+    receipt_db.execute("""INSERT INTO ordelo_wa_entry(token_hash, destination, expires_at, claimed_thread_id, claimed_at)
+                          VALUES (%s, %s, now() + interval '1 day', 'WEB-FIRST', now())""",
+                       (sha256(b"entry").digest(), CHAT))
+    receipt_db.execute("INSERT INTO ordelo_wa_entry_checkout(thread_id, token_hash) VALUES ('WEB-R1', %s)",
+                       (sha256(b"entry").digest(),))
+    direct_binding(receipt_db)
+    pay(receipt_db)
+    got = call(receipt_db, "receipt_claim", claimed_ticket(receipt_db))
+    assert got["result"] == "claimed" and got["kind"] == "full"
 
 
 @pytest.mark.parametrize("entry_destination, kind", [(CHAT, "full"), ("447700900002", "summary"), (None, "summary")])

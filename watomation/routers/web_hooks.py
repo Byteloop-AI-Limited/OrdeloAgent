@@ -27,7 +27,7 @@ from utils_common.web_ordering import (
     web_checkout,
     customer_order_view,
 )
-from utils_common.ordelo_wa import hint, profile, progress
+from utils_common.ordelo_wa import entry as entry_status, hint, profile, progress
 from utils_common.payment_ms.return_urls import order_link, storefront_base
 from utils_common.web_ordering.common import WebError, query, RESTAURANTS, iso
 
@@ -75,7 +75,8 @@ class Session(BaseModel):
     visitor_id: str = Field(min_length=1, max_length=80)
     postcode_district: str | None = Field(default=None, max_length=5)
     postcode: str | None = Field(default=None, max_length=10)
-    # The Ordelo chat link's entry token (ordering/ordelo_wa_entry.sql); only ?via=wa checkouts use it.
+    # The Ordelo chat link's entry token (ordering/ordelo_wa_entry.sql). Only ?via=wa checkouts claim it; the
+    # in-progress check (utils_common/ordelo_wa/entry.py) also runs on link open via /entry/status, with no basket.
     entry: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
@@ -227,6 +228,17 @@ async def postcode_hint(body: HintRequest):
     return JSONResponse({"postcode": await hint.read(body.token)}, headers=PRIVATE)
 
 
+class EntryStatusRequest(BaseModel):
+    entry: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+# One order at a time per chat (ADR 0030): the storefront asks when a chat link opens (utils_common/ordelo_wa/entry.py).
+# Always 200: clear, or in_progress with the order number and the chat's wa.me link; the peer failing reads as clear.
+@router.post("/entry/status")
+async def entry_status_check(body: EntryStatusRequest):
+    return JSONResponse((await entry_status.status(body.entry)).as_dict(), headers=PRIVATE)
+
+
 class ProfileRequest(BaseModel):
     thread_id: str = Field(min_length=1, max_length=150)
     cust_id: str = Field(min_length=1, max_length=30)
@@ -235,6 +247,7 @@ class ProfileRequest(BaseModel):
 
 
 # S1a saved details (utils_common/ordelo_wa/profile.py; rules in ordering/ordelo_wa_profile.sql).
+# status passes read()'s "proof" through: "link" (a claimed chat link, no code) or "code" (the WhatsApp code check).
 @router.post("/profile/status")
 async def profile_status(body: ProfileRequest):
     if not await profile.available(body.thread_id, body.cust_id):

@@ -42,7 +42,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from config import waba_business_settings, pg_settings, client_ordelo
 from channels.telegram.bots import close_registry, default_registry
-from watomation.routers import pause_hooks, peer_profile_hooks, rider_offer_alerts, sweep_hooks, telegram_order_alerts, telegram_webhook, web_hooks
+from watomation.routers import pause_hooks, rider_offer_alerts, sweep_hooks, telegram_order_alerts, telegram_webhook, web_hooks
 from utils_common.web_ordering.common import WebError
 from utils_common.ordelo_wa.keys import ORDELO_WA_APP_KEY, is_peer_namespace
 from ordelo.agents.rider_agent import builder
@@ -171,7 +171,6 @@ app.include_router(order_hooks.router, prefix="/order-hooks")
 app.include_router(payment_hooks.router, prefix="/payment-hooks")
 app.include_router(wa_location_hooks.router)
 app.include_router(web_hooks.router, prefix="/web")
-app.include_router(peer_profile_hooks.browser)
 app.include_router(telegram_webhook.router)
 app.include_router(telegram_order_alerts.router)
 app.include_router(rider_offer_alerts.router)

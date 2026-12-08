@@ -7,11 +7,11 @@ The conversation with Ordelo's own WhatsApp number (app key `ORDELO_WA`), distin
 _Avoid_: restaurant chat, aggregator agent
 
 **Shopping link**:
-A link from the Ordelo chat to the storefront town page, marked as a WhatsApp entry. Anyone opening it, including someone it was forwarded to, starts their own fresh order. It remembers which chat it was sent to, never who opens it, and gives no saved details or access to existing orders.
+A link from the Ordelo chat to the storefront town page, marked as a WhatsApp entry. Anyone opening it, including someone it was forwarded to, starts their own fresh order. It remembers which chat it was sent to, never who opens it. A checkout started from it fills in the saved delivery address of the chat it was sent to (owner, 8 Dec 2026), but it gives no access to existing orders. While that chat has an order in progress, it cannot start a new order.
 _Avoid_: order-update invitation, private order-page link
 
 **Chat-started order**:
-An order placed from a shopping link. It is credited to Ordelo, and by default its updates go to the Ordelo chat that originally received the link. The buyer can untick that at checkout. The first eligible checkout claims the link. Each distinct order created on that checkout can receive its own subscription subject to the checkout choice and binding checks.
+An order placed from a shopping link. It is credited to Ordelo, and by default its updates go to the Ordelo chat that originally received the link. The buyer can untick that at checkout. Every eligible checkout started from the link during its 24-hour life claims it, including a reopened link (owner, 8 Dec 2026; replaces "the first eligible checkout claims the link"). Each distinct order created on that checkout can receive its own subscription subject to the checkout choice and binding checks.
 _Avoid_: WhatsApp order (that means a restaurant-chat order)
 
 **Linked chat**:
@@ -45,7 +45,7 @@ _Avoid_: progress update
 A postcode the customer typed or pinned in the Ordelo chat, pre-filled on the storefront for them to confirm. It is a suggestion, not a confirmed location, and is never saved.
 
 **Saved delivery address**:
-An address the customer explicitly chose to remember for future Ordelo orders, together with the last confirmed town and postcode. It is released to a checkout only after a chat code check and only when its postcode matches the checkout's. Using a different address once does not replace it; Replace and Forget are explicit. It is separate from restaurant customer records and past orders.
+An address the customer explicitly chose to remember for future Ordelo orders, together with the last confirmed town and postcode. It is released only when its postcode matches the checkout's, and only to a checkout that either claimed a shopping link sent to that chat or passed a chat code check (owner, 8 Dec 2026: anyone holding a forwarded shopping link can see it, an accepted risk). Using a different address once does not replace it; Replace and Forget are explicit. It is separate from restaurant customer records and past orders.
 _Avoid_: customer master, profile import
 
 **Fulfilment restaurant**:

@@ -122,12 +122,12 @@ MIGRATION_FILES = [
     # The projection must exist when Postgres validates the chat adapter's SQL body.
     "order_progress.sql",
     "ordelo_wa_progress.sql",
-    # S1a saved details: the checkout session table it reads, then the profile file.
+    # S1a saved details: the checkout session table it reads, the entry claims its link proof reads
+    # (ordelo_wa_profile_session is LANGUAGE sql, validated at create time), then the profile file.
     "web_session_meta.sql",
-    "ordelo_wa_profile.sql",
-    "ordelo_wa_profile_return.sql",
-    "ordelo_wa_hint.sql",
     "ordelo_wa_entry.sql",
+    "ordelo_wa_profile.sql",
+    "ordelo_wa_hint.sql",
     "ordelo_wa_consent.sql",
     "ordelo_wa_threads.sql",
     "job_terminate_stale_active_threads.sql",
