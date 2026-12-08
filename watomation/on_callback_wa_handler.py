@@ -44,7 +44,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 # %%
 import asyncio
 from pywa_async import WhatsApp, filters
-from pywa_async.types import CallbackButton, URLButton
+from pywa_async.types import Button, CallbackButton, URLButton
 from config import logger
 from pywa.types import Message
 import json
@@ -492,6 +492,22 @@ async def admin_adjust_pickup_time(
 
 
 IS_ADMIN_TAKEAWAY_READY = filters.contains("/AdminTakeawayReady", ignore_case=False)
+IS_ADMIN_TAKEAWAY_COLLECTED = filters.contains("/AdminTakeawayCollected", ignore_case=False)
+
+
+async def admin_takeaway_collected(wa: WhatsApp, callback: CallbackButton[CallbackButtonData]):
+    """Complete a ready takeaway using the same atomic action as Telegram."""
+    try:
+        data = CallbackButtonData(**json.loads(callback.data))
+        if not data.order_number:
+            await callback.reply("Missing order number in callback. Please retry.")
+            return
+        out = await restaurant_actions.collected(data.order_number, WhatsAppActor(callback.sender))
+    except Exception:
+        logger.exception("Takeaway collection tap failed")
+        await callback.reply("Could not mark the order collected. Please retry.")
+        return
+    await callback.reply(restaurant_actions.collected_reply_text(out))
 
 
 async def admin_takeaway_ready(
@@ -531,10 +547,18 @@ async def admin_takeaway_ready(
         )
         await callback.reply("Failed to notify customer. Please retry.")
         return
-    if out.result == "ok":
-        if out.follow_up_failed:  # Ready is recorded (a retry would only say "already ready"), so say what to do instead
-            await callback.reply("Marked ready, but the customer notification failed. Please contact the customer.")
+    if out.result in ("ok", "already_ready"):
+        if out.result == "already_ready":
+            message = restaurant_actions.ready_reply_text(out)
+        elif out.follow_up_failed:  # Ready is recorded (a retry would only say "already ready"), so say what to do instead
+            message = "Marked ready, but the customer notification failed. Please contact the customer."
         else:
-            await callback.reply("Customer notification request sent.")
+            message = "Customer notification request sent."
+        await callback.reply(
+            message,
+            buttons=Button(title="Collected", callback_data=CallbackButtonData(
+                action="/AdminTakeawayCollected", order_number=order_number,
+            ).model_dump_json()),
+        )
         return
     await callback.reply(text=restaurant_actions.ready_reply_text(out))

@@ -1,5 +1,5 @@
 """
-Kitchen actions after an order is accepted: Ready and adjust pickup (shared by WhatsApp and Telegram).
+Kitchen actions after an order is accepted: Ready, adjust pickup and takeaway Collected (shared by WhatsApp and Telegram).
     . Thin async wrapper over the database functions (RPCs). The rule lives in SQL so that the first Ready per
       dispatch wins atomically, whichever channel (WhatsApp, Telegram, manual SQL) it comes from.
     . RPCs are DEFINED in: ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
@@ -11,6 +11,11 @@ Kitchen actions after an order is accepted: Ready and adjust pickup (shared by W
         adjust_pickup(ref, WhatsAppActor)  -> restaurant_order_adjust_pickup(p_order_number, p_target, p_admin_phone, p_channel)
         adjust_pickup(ref, TelegramActor)  -> t_order_adjust_pickup(p_bot_key, p_tuid, p_order_number, p_minutes)
                                               ok | unchanged | not_ready_state | not_found (| not_authorised, Telegram only)
+        collected(ref, WhatsAppActor)      -> restaurant_order_collected(p_order_number, p_admin_phone, p_channel)
+        collected(ref, TelegramActor)      -> t_order_collected(p_bot_key, p_tuid, p_order_number)
+                                              ok | already_collected | not_ready_state | not_found (| not_authorised, Telegram only)
+                                              Takeaway only. No follow-up message: the chat update comes from the database change
+                                              signal (P3) and the Telegram copies from job_t_receipt_refresh (status ready@ -> done).
     . ONLY on 'ok' does ready() run the follow-up, identically for both channels:
         delivery -> the rider agent is told `notify_food_ready_for_pickup` (the text the WhatsApp handler always sent)
         takeaway -> customer event 'ready_for_collection' through customer_notifier.publish (as the handler always did)
@@ -24,7 +29,7 @@ Kitchen actions after an order is accepted: Ready and adjust pickup (shared by W
     . Authorisation stays with callers for WhatsApp (the sender is an admin by construction); the Telegram wrappers
       authorise in SQL (claimed invite + phone in restaurant_master.admins)
     . Called by: watomation/on_callback_wa_handler.py (admin_collection_ready, admin_takeaway_ready,
-      admin_adjust_pickup_time) and channels/telegram/rest_admin/receipts/__init__.py (Receipts.tap)
+      admin_takeaway_collected, admin_adjust_pickup_time) and channels/telegram/rest_admin/receipts/__init__.py (Receipts.tap)
     . Overview and cross-reference table: docs/telegram-layer.md
   Classes/Functions:
     . WhatsAppActor
@@ -32,12 +37,16 @@ Kitchen actions after an order is accepted: Ready and adjust pickup (shared by W
     . ActionOutcome
     . ready
     . adjust_pickup
+    . collected
     . not_done_reply_text
     . ready_reply_text
+    . collected_reply_text
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
+  . restaurant_order_collected (function, ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql): calls (name passed to a helper)
   . restaurant_order_adjust_pickup (function, ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql): calls (name passed to a helper)
   . restaurant_order_ready (function, ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql): calls (name passed to a helper)
+  . t_order_collected (function, ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql): calls (name passed to a helper)
   . t_order_adjust_pickup (function, ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql): calls (name passed to a helper)
   . t_order_ready (function, ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql): calls (name passed to a helper)
 (end of database objects)
@@ -59,6 +68,7 @@ _ORDER_TYPES = frozenset({"delivery", "takeaway"})
 
 READY_RESULTS = frozenset({"ok", "already_ready", "not_ready_state", "not_found", "not_authorised"})
 ADJUST_RESULTS = frozenset({"ok", "unchanged", "not_ready_state", "not_found", "not_authorised"})
+COLLECTED_RESULTS = frozenset({"ok", "already_collected", "not_ready_state", "not_found", "not_authorised"})
 ADJUST_MINUTES = frozenset({10, 20})
 
 
@@ -78,11 +88,11 @@ Actor = WhatsAppActor | TelegramActor
 
 @dataclass(frozen=True)
 class ActionOutcome:
-    result: Literal["ok", "already_ready", "unchanged", "not_ready_state", "not_found", "not_authorised"]
+    result: Literal["ok", "already_ready", "already_collected", "unchanged", "not_ready_state", "not_found", "not_authorised"]
     by_label: str | None = None          # "Ada" / "…0754" (D19): who marked it ready / adjusted
     by_phone: str | None = None
     pickup_time: str | None = None       # ISO string, adjust results
-    progress: str | None = None          # 'not_in_progress' | 'picked_up' when not_ready_state
+    progress: str | None = None          # 'not_in_progress' | 'picked_up' (| 'not_ready', collected) when not_ready_state
     follow_up_failed: bool = False       # 'ok' in SQL but the rider / customer message raised (logged)
 
 
@@ -188,6 +198,19 @@ async def adjust_pickup(
     )
 
 
+async def collected(order_number: str, actor: Actor) -> ActionOutcome:
+    """Mark a ready takeaway collected (status 'completed'). The first tap wins; nothing is sent from here."""
+    if isinstance(actor, WhatsAppActor):
+        rpc_name = "restaurant_order_collected"
+        args = {"p_order_number": order_number, "p_admin_phone": actor.phone, "p_channel": "whatsapp"}
+    else:
+        rpc_name = "t_order_collected"
+        args = {"p_bot_key": actor.bot_key, "p_tuid": actor.tuid, "p_order_number": order_number}
+    data = _checked(await _rpc(rpc_name, args), rpc_name, COLLECTED_RESULTS)
+    return ActionOutcome(result=data["result"], by_label=data.get("collected_by"), by_phone=data.get("collected_by_phone"),
+                         progress=data.get("progress"))
+
+
 def not_done_reply_text(out: ActionOutcome) -> str:
     """The WhatsApp wording when an action did not run. These are the strings ordelo.delivery_progress.GATE_REPLIES
     always gave, so admins see the same words: no rider on the job (or no such order), food already collected, or a
@@ -209,4 +232,17 @@ def ready_reply_text(out: ActionOutcome) -> str | None:
         return None
     if out.result == "already_ready":
         return f"Already marked ready by {out.by_label}" if out.by_label else "Already marked ready"
+    return not_done_reply_text(out)
+
+
+def collected_reply_text(out: ActionOutcome) -> str:
+    """The WhatsApp reply for a Collected tap."""
+    if out.result == "ok":
+        return "Marked collected. Order complete."
+    if out.result == "already_collected":
+        return "Already marked collected."
+    if out.result == "not_ready_state" and out.progress == "not_ready":
+        return "Mark the order ready first."
+    if out.result in ("not_ready_state", "not_found"):
+        return "This order is no longer in progress."
     return not_done_reply_text(out)

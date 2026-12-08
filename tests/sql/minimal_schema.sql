@@ -106,6 +106,9 @@ CREATE TABLE IF NOT EXISTS public.food_order (
     commission_rate numeric,
     payment_mode text,
     small_order_fee float,
+    service_charge float,      -- payment receipt (notifications/ordelo_wa_receipt.sql); live has these
+    delivery_fee float,
+    final_order_value float,
     payment_status text NOT NULL DEFAULT 'paid',
     recipient   text NOT NULL DEFAULT '447700900001',
     origin_channel text NOT NULL DEFAULT 'whatsapp',

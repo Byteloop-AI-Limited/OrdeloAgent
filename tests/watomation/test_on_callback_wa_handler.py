@@ -61,8 +61,9 @@ class _FakeCallback:
         self.sender = sender
         self.replies = []
 
-    async def reply(self, text: str):
+    async def reply(self, text: str, **kwargs):
         self.replies.append(text)
+        self.buttons = kwargs.get("buttons")
 
 
 def _progress(state: DeliveryProgress, row: dict | None = None):
@@ -634,6 +635,7 @@ async def test_admin_takeaway_ready_validates_and_posts_webhook(monkeypatch, inl
 
     assert route.called
     assert callback.replies[-1] == "Customer notification request sent."
+    assert json.loads(callback.buttons.callback_data)["action"] == "/AdminTakeawayCollected"
 
 
 async def test_admin_takeaway_ready_second_tap_replies_already_ready(actions_db, monkeypatch) -> None:
@@ -654,6 +656,21 @@ async def test_admin_takeaway_ready_second_tap_replies_already_ready(actions_db,
     assert first.replies == ["Customer notification request sent."]
     assert second.replies == ["Already marked ready by Ada"]
     assert published == ["ELAS-ABCD-1"]   # the customer is told once
+
+
+async def test_takeaway_collected_button_checks_state_and_repeats(actions_db, monkeypatch):
+    actions_db.add("ELAS-ABCD-1", "takeaway", rider=None)
+    data = json.dumps({"action": "/AdminTakeawayCollected", "order_number": "ELAS-ABCD-1"})
+    before = _FakeCallback(data=data)
+    await handler.admin_takeaway_collected(None, before)
+    assert before.replies == ["Mark the order ready first."]
+    actions_db.orders[("takeaway", "ELAS-ABCD-1")]["ready_at"] = "2026-10-15T12:01:00+00:00"
+    first, repeat = _FakeCallback(data=data), _FakeCallback(data=data)
+    await handler.admin_takeaway_collected(None, first)
+    await handler.admin_takeaway_collected(None, repeat)
+    assert first.replies == ["Marked collected. Order complete."]
+    assert repeat.replies == ["Already marked collected."]
+    assert actions_db.orders[("takeaway", "ELAS-ABCD-1")]["status"] == "completed"
 
 
 async def test_rider_cancel_confirmation_checks_actor_and_active_thread(monkeypatch, fake_async_wa):

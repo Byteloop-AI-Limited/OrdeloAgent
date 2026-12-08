@@ -19,6 +19,7 @@ import pytest
 from .conftest import (
     _GEN_RANDOM_BYTES_STUB,
     _PG_CRON_STUB,
+    _PG_NET_STUB,
     DATAMODELS,
     HERE,
     MIGRATION_FILES,
@@ -63,6 +64,7 @@ def mig():
     conn.execute("SET TIME ZONE 'UTC'")
     conn.execute(_GEN_RANDOM_BYTES_STUB)
     conn.execute(_PG_CRON_STUB)
+    conn.execute(_PG_NET_STUB)
     conn.execute((HERE / "minimal_schema.sql").read_text())
     for name in MIGRATION_FILES:
         if name not in NEW_IN_R5_R6 | {"rider_offer_alert.sql", "job_rider_offer_alerts.sql"}:

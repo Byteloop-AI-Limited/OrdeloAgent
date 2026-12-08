@@ -12,6 +12,8 @@ pg_cron wakes it every minute (job_customer_outbox_sweep -> POST /customer-hooks
 watomation/routers/sweep_hooks.py). There is no in-process loop (ADR 0019).
 Since R3.1 (D35) the notifier is always on for every restaurant; there is no
 rollout flag or pilot list and no legacy direct restaurant-app call.
+publish never wakes the Ordelo chat peer (ADR 0020): the order_progress_changed
+constraint triggers do, at commit (notifications/order_progress.sql).
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . food_order (table, restaurant-agents): reads (SQL)
@@ -306,15 +308,9 @@ async def publish(order_number: str, event: CustomerOrderEvent) -> None:
             type(exc).__name__,
         )
 
-
-    # The peer reads the current authoritative state. The scheduled sweep
-    # also catches state changes whose first publisher never runs.
-    try:
-        from utils_common.ordelo_wa.progress import wake_pending
-
-        await wake_pending(order_number)
-    except Exception as exc:
-        logger.warning("ordelo wa: progress wake failed order={} error_type={}", order_number, type(exc).__name__)
+    # The Ordelo chat is not woken here: the database change signal
+    # (ordelo_datamodels/notifications/order_progress.sql, ADR 0020) wakes it
+    # at commit, and the minute outbox sweep recovers anything missed.
 
 
 async def sweep_pending() -> int:

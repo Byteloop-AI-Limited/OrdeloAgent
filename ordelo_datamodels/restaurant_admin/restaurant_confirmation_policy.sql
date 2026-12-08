@@ -19,7 +19,7 @@
 -- LIFECYCLE     none (stateless; reads configuration)
 -- CALLED BY     restaurant_confirmation_policy:
 --                 sql       process_restaurant_confirmation() (restaurant_admin/process_restaurant_confirmation.sql)
---                 python    utils_common/web_ordering/customer_order_view.py: get_view()
+--                 sql       order_progress() (notifications/order_progress.sql; the page reads it through get_view())
 -- PYTHON MODEL  none
 -- SECURITY      restaurant_confirmation_policy(): executable by PUBLIC (default), like the other config readers (parse_alert_offsets).
 --               It returns two settings only, no secrets.

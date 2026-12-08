@@ -1,4 +1,13 @@
-"""R3 negative-path, access, payment-state and WhatsApp coexistence contracts."""
+"""R3 negative-path, access, payment-state and WhatsApp coexistence contracts.
+    . The page view is an adapter over SQL order_progress(): _view_projection fakes that one call; the
+      projection rules themselves are tested in tests/sql/test_order_progress_sql.py.
+    . Detail-level gating stays proven here: status_only redaction, recovered vs full, the handover-code
+      guard, restaurant contact, support and page_path, and a missing projection is not_found.
+  Key helpers/tests
+    . _view_projection, _view_one, _confirmation_view_fakes
+    . test_status_only_view_redacts_before_return, test_view_copies_only_page_keys_and_adds_contact,
+      test_view_without_a_projection_is_not_found, test_handover_code_needs_the_current_assignment
+"""
 
 from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
@@ -273,65 +282,6 @@ def test_all_accepted_lines_retained_and_limit_enforced():
         web_checkout.OrderInput(**body)
 
 
-@pytest.mark.parametrize(
-    "events,state",
-    [
-        ([], "authorised"),
-        ([{"event_type": "payment_captured", "data": {}}], "captured"),
-        (
-            [
-                {
-                    "event_type": "no_rider_found",
-                    "data": {"payload": {"payment_cancelled": False}},
-                }
-            ],
-            "release_pending",
-        ),
-        (
-            [
-                {
-                    "event_type": "no_rider_found",
-                    "data": {"payload": {"payment_cancelled": True}},
-                }
-            ],
-            "released",
-        ),
-    ],
-)
-def test_payment_display_does_not_trust_stale_order_column(events, state):
-    food = FOOD | {"payment_status": "requires_capture"}
-    assert customer_order_view.derive(food, {}, {}, events, at=NOW)[1] == state
-
-
-def test_waiting_payment_window_is_35_minutes():
-    assert (
-        customer_order_view.derive(FOOD, {}, {}, [], at=NOW + timedelta(minutes=34))[0]
-        == "confirming_payment"
-    )
-    assert (
-        customer_order_view.derive(FOOD, {}, {}, [], at=NOW + timedelta(minutes=36))[0]
-        == "payment_not_completed"
-    )
-
-
-@pytest.mark.parametrize(
-    ("event_types", "minutes", "expected"),
-    [
-        ([], 0, "awaiting_payment"),
-        (["payment_handoff_started"], 0, "payment_in_progress"),
-        ([], 35, "payment_not_completed"),
-        (["payment_handoff_started", "payment_authorised"], 1, "waiting_for_restaurant"),
-    ],
-)
-def test_web_payment_progress_uses_payment_handoff_evidence(event_types, minutes, expected):
-    food = FOOD | {"origin_channel": "web"}
-    events = [{"event_type": event_type} for event_type in event_types]
-    status, *_ = customer_order_view.derive(
-        food, {}, {}, events, at=NOW + timedelta(minutes=minutes)
-    )
-    assert status == expected
-
-
 async def test_status_only_grant_cannot_resume_quote(monkeypatch):
     verify = AsyncMock(return_value={"detail_level": "status_only"})
     lookup = AsyncMock()
@@ -438,6 +388,31 @@ async def test_emergency_pause_stops_new_web_orders(monkeypatch, feature_flags):
     assert await availability.available("ELAS", "collection", new_order=False) == row
 
 
+def _view_projection(fake):
+    """Supply a SQL projection to page adapter tests; SQL behavior has its own tests."""
+    async def one(sql, params=()):
+        if 'public.order_progress' not in sql:
+            return await fake(sql, params)
+        food = await fake("FROM food_order WHERE origin_channel IN ('web','whatsapp')", params)
+        summary = await fake('FROM ' + ('delivery_summary' if food['action'] == 'delivery' else 'takeaway_summary'), params) or {}
+        dispatch = await fake('FROM delivery_dispatch', params) or {}
+        policy = await fake('restaurant_confirmation_policy', params) or {}
+        confirmation = summary.get('restaurant_confirmation_status')
+        status = ('on_its_way' if dispatch.get('status') == 'pickedup' else
+                  'rider_assigned' if dispatch.get('status') == 'assigned' else
+                  'preparing' if confirmation == 'restaurant_accept' else 'waiting_for_restaurant')
+        value = {'order_number': params[0], 'origin_channel': food['origin_channel'],
+                 'mode': 'delivery' if food['action'] == 'delivery' else 'collection',
+                 'display_status': status, 'payment': {'state': 'authorised', 'captured': False},
+                 'last_event_id': 0, 'updated_at': NOW.isoformat(), 'placed_at': NOW.isoformat(), 'timeline': []}
+        if summary.get('pickup_time'):
+            value['pickup_time'] = {'at': summary['pickup_time'].isoformat(), 'is_estimate': True, 'updated': False}
+        if status == 'waiting_for_restaurant' and confirmation == 'restaurant_unconfirmed' and summary.get('dtts') and policy.get('timeout_action') == 'decline':
+            value['confirmation'] = {'deadline_at': (summary['dtts'] + timedelta(minutes=float(policy['timeout_minutes']))).isoformat(), 'on_timeout': 'decline'}
+        return {'progress': value}
+    return one
+
+
 async def test_status_only_view_redacts_before_return(monkeypatch):
     async def one(sql, params=()):
         if "FROM food_order" in sql:
@@ -453,7 +428,7 @@ async def test_status_only_view_redacts_before_return(monkeypatch):
             return {"customer_address": "private", "cust_confirmation_code": 22}
         return None
 
-    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(one))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1", "status_only")
     assert not {"delivery", "items", "charges", "notes"} & view.keys()
@@ -472,7 +447,7 @@ def _confirmation_view_fakes(monkeypatch, summary, policy):
         return None
 
     event = {"id": 1, "event_type": "payment_authorised", "occurred_at": NOW, "data": {}}
-    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(one))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(side_effect=lambda sql, params=(): [] if "order_item" in sql else [event]))
 
 
@@ -483,7 +458,7 @@ async def test_view_has_absolute_confirmation_deadline_for_decline_policy(monkey
     _confirmation_view_fakes(monkeypatch, summary, {"timeout_minutes": 2, "timeout_action": "decline"})
     view = await customer_order_view.get_view("ELAS-ABCD-1", detail)
     assert view["display_status"] == "waiting_for_restaurant"
-    assert view["confirmation"] == {"deadline_at": customer_order_view.iso(placed + timedelta(minutes=2)), "on_timeout": "decline"}
+    assert view["confirmation"] == {"deadline_at": (placed + timedelta(minutes=2)).isoformat(), "on_timeout": "decline"}
     # The ETag covers the whole view, so the deadline must not move between two reads.
     again = await customer_order_view.get_view("ELAS-ABCD-1", detail)
     assert again["confirmation"] == view["confirmation"]
@@ -609,13 +584,6 @@ async def test_pricing_quotes_an_empty_basket_without_a_fee(monkeypatch):
     assert option["minimum_order_value"] == 12.0
     assert "delivery_fee" not in option
     assert payloads[0]["total_food_value"] == 0.0
-
-
-def test_confirmed_release_survives_missing_event():
-    status, state, _, _ = customer_order_view.derive(
-        FOOD, {}, {}, [], release={"completed_at": NOW}, at=NOW
-    )
-    assert (status, state) == ("cancelled", "released")
 
 
 async def test_late_guard_never_interferes_with_whatsapp(monkeypatch, feature_flags):
@@ -1158,7 +1126,7 @@ def _view_one(origin, action="delivery"):
 
 
 async def test_whatsapp_delivery_view(monkeypatch):
-    monkeypatch.setattr(customer_order_view, "one", _view_one("whatsapp"))
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(_view_one("whatsapp")))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1")
     assert view["origin_channel"] == "whatsapp"
@@ -1168,14 +1136,47 @@ async def test_whatsapp_delivery_view(monkeypatch):
 
 
 async def test_whatsapp_takeaway_view_reads_takeaway_summary(monkeypatch):
-    monkeypatch.setattr(customer_order_view, "one", _view_one("whatsapp", "takeaway"))
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(_view_one("whatsapp", "takeaway")))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1")
     assert view["mode"] == "collection" and "pickup_time" in view
 
 
+async def test_view_copies_only_page_keys_and_adds_contact(monkeypatch):
+    """The adapter copies the page keys of order_progress and adds contact, support and page_path in Python."""
+    fake = _view_projection(_view_one("web"))
+
+    async def one(sql, params=()):
+        row = await fake(sql, params)
+        if "public.order_progress" in sql:
+            row["progress"] |= {"milestone": {"state": "preparing"}, "timing": {"placed_at": NOW.isoformat()}}
+        return row
+
+    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
+    view = await customer_order_view.get_view("ELAS-ABCD-1", "status_only")
+    assert "milestone" not in view and "timing" not in view
+    assert view["detail_level"] == "status_only"
+    assert view["page_path"] == f"/town/{RESTAURANTS['ELAS']['town']}/orders/ELAS-ABCD-1"
+    assert view["restaurant"]["phone"] == RESTAURANTS["ELAS"]["phone"]
+    assert view["support"]["call_restaurant"] == "tel:" + RESTAURANTS["ELAS"]["phone"]
+
+
+async def test_view_without_a_projection_is_not_found(monkeypatch):
+    fake = _view_one("web")
+
+    async def one(sql, params=()):
+        return {"progress": None} if "public.order_progress" in sql else await fake(sql, params)
+
+    monkeypatch.setattr(customer_order_view, "one", one)
+    monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
+    with pytest.raises(WebError) as error:
+        await customer_order_view.get_view("ELAS-ABCD-1")
+    assert error.value.status == 404
+
+
 async def test_web_view_still_has_no_whatsapp_support(monkeypatch):
-    monkeypatch.setattr(customer_order_view, "one", _view_one("web"))
+    monkeypatch.setattr(customer_order_view, "one", _view_projection(_view_one("web")))
     monkeypatch.setattr(customer_order_view, "query", AsyncMock(return_value=[]))
     view = await customer_order_view.get_view("ELAS-ABCD-1")
     assert view["origin_channel"] == "web"
@@ -1203,7 +1204,7 @@ async def test_lookup_detail_levels_are_redacted_server_side(monkeypatch, detail
     async def query(sql, params=()):
         return [{'product_name': 'Meal', 'quantity': 1, 'price': 10}] if 'order_item' in sql else []
 
-    monkeypatch.setattr(customer_order_view, 'one', one)
+    monkeypatch.setattr(customer_order_view, 'one', _view_projection(one))
     monkeypatch.setattr(customer_order_view, 'query', query)
     view = await customer_order_view.get_view('ELAS-ABCD-1', detail)
     assert view['display_status'] == 'rider_assigned'
@@ -1270,7 +1271,7 @@ async def test_handover_code_needs_the_current_assignment(monkeypatch, summary_s
     async def query(sql, params=()):
         return []
 
-    monkeypatch.setattr(customer_order_view, 'one', one)
+    monkeypatch.setattr(customer_order_view, 'one', _view_projection(one))
     monkeypatch.setattr(customer_order_view, 'query', query)
     view = await customer_order_view.get_view('ELAS-ABCD-1', 'full')
     assert view['display_status'] in ('rider_assigned', 'on_its_way')

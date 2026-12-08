@@ -57,7 +57,8 @@
 --               tests/test_sql_returning_star.py
 --               tests/utils_common/web_ordering/test_web_contract.py
 --               tests/watomation/routers/test_takeaway_hooks.py
--- GOTCHAS       Nothing sets status 'completed' for takeaway yet (restaurant_admin/restaurant_ready_adjust_notices.sql NOT YET DONE).
+-- GOTCHAS       status 'completed' is set only by restaurant_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql:
+--                 kitchen Collected on Telegram / WhatsApp) and its fallback takeaway/job_takeaway_auto_collected.sql (web, 2 h after ready_at).
 --               Webhook triggers swallow errors (RAISE WARNING); check debug_log when a prompt is missing.
 -- SEE ALSO      takeaway/init_takeaway.sql
 --               restaurant_admin/restaurant_order_decision.sql

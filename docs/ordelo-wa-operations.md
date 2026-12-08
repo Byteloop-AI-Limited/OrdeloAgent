@@ -29,8 +29,76 @@ The procedure paused or quiesced the affected workers and checked that the peer 
 The backend's `wake_pending` stages order events and posts each ticket to the peer's `/order-event-wake`
 (`X-Ordelo-Event`). Versions ascend per order across subscriptions, and a superseding ticket carries every
 unclaimed customer event. The claim resolves the current destination thread, returns the current milestone,
-and compares it with `ordelo_wa_subscription.sent_state` to set `update_due`. Proof claims resolve the thread
+and compares it with `ordelo_wa_subscription.sent_state` to set `update_due`. A claimed result also carries
+`town` (the storefront slug from the order's checkout session, or null), from which the peer builds the order-page
+URL `{storefront}/town/{town}/orders/{order}`. Proof claims resolve the thread
 after their eligibility checks and before consuming the secret or grant. Event rows are kept for 90 days.
+
+## Order progress change signal (P3, ADR 0020; NOT yet applied live)
+
+[`notifications/order_progress.sql`](../ordelo_datamodels/notifications/order_progress.sql) adds
+`order_progress_changed()` and deferred constraint triggers named `order_progress_changed_insert` /
+`order_progress_changed_update` on `order_customer_event` (insert), `food_order` (`payment_status`),
+`delivery_summary` (`status`, `restaurant_confirmation_status`, `pickup_time`, `redispatch_dtts`), `takeaway_summary`
+(`status`, `restaurant_confirmation_status`, `pickup_time`, `ready_at`), `delivery_dispatch` (insert, `status`) and
+`web_payment_release` (insert, `completed_at`). At commit, for a web order with a live chat binding, it calls
+`ordelo_wa_stage_order_events(order)` and queues one `net.http_post` (pg_net) per pending ticket to
+`{ORDELO_WA_APP_URL}/order-event-wake` with `X-Ordelo-Event`. pg_net sends after commit; a rollback sends nothing.
+
+- **It never blocks or rolls back the write.** The function runs with `lock_timeout = 200ms` (function-scoped) and
+  catches every error as `WARNING order_progress_changed skipped table=<t> sqlstate=<code>` (no phone, URL or error
+  text). Skipped work is recovered by the minute sweep.
+- **URL check.** `ORDELO_WA_APP_URL` is trimmed and its trailing `/` removed, then must be a plain `https://host`
+  (as `utils_common/ordelo_wa/app_url.py`). Otherwise nothing is staged or posted; the sweep recovers once it is fixed.
+- **Python `publish()` no longer wakes the peer.** `wake_pending` runs only from the minute sweep
+  (`job_customer_outbox_sweep` -> `/customer-hooks/outbox-sweep`), which stays as recovery.
+- **Apply order (owner approval):** (1) pg_net smoke test: one `SELECT net.http_post('https://<test peer>/healthz')`
+  then check `net._http_response` for that id; (2) apply `order_progress.sql` (whole file, one transaction);
+  (3) deploy the backend without the publish wake. Until (3) both paths wake; the peer's claim makes duplicates harmless.
+- **Live check:** accept a STRK TEST3100 web order with a linked chat: the update arrives within seconds, and
+  `SELECT status_code FROM net._http_response ORDER BY id DESC LIMIT 5` shows 204.
+
+**Disable the signal (rollback, no deploy).** Wake-ups fall back to the minute sweep (updates up to about a minute
+late). Re-enable with the same statements using `ENABLE TRIGGER`; re-applying the file also re-creates them enabled.
+
+```sql
+ALTER TABLE public.order_customer_event DISABLE TRIGGER order_progress_changed_insert;
+ALTER TABLE public.food_order DISABLE TRIGGER order_progress_changed_update;
+ALTER TABLE public.delivery_summary DISABLE TRIGGER order_progress_changed_update;
+ALTER TABLE public.takeaway_summary DISABLE TRIGGER order_progress_changed_update;
+ALTER TABLE public.delivery_dispatch DISABLE TRIGGER order_progress_changed_insert;
+ALTER TABLE public.delivery_dispatch DISABLE TRIGGER order_progress_changed_update;
+ALTER TABLE public.web_payment_release DISABLE TRIGGER order_progress_changed_insert;
+ALTER TABLE public.web_payment_release DISABLE TRIGGER order_progress_changed_update;
+```
+
+To remove it entirely: `DROP TRIGGER IF EXISTS ... ON ...` for the same eight, then
+`DROP FUNCTION IF EXISTS public.order_progress_changed();`. Each `ALTER TABLE` takes a brief
+`SHARE ROW EXCLUSIVE` lock on that table; run with `SET LOCAL lock_timeout = '3s'` in one transaction.
+
+## Order progress projection cutover (P4, ADR 0020; NOT yet applied live)
+
+`order_progress(order_number, at)` in
+[`notifications/order_progress.sql`](../ordelo_datamodels/notifications/order_progress.sql) is the one progress
+projection. The order page (`customer_order_view.get_view()`) copies its page keys; the chat reads
+`order_progress(n)->'milestone'` through `ordelo_wa_progress_state` and `timing` through `ordelo_wa_status`.
+`milestone` is the pre-P4 `ordelo_wa_progress_state` body unchanged, so live chats must not re-send (plan invariant 8).
+
+- **Apply order (owner approval):** (1) apply `order_progress.sql` (whole file); the old `ordelo_wa_progress_state`
+  is still live; (2) run the **cutover guard** SELECT from the operator SQL at the end of that file: it lists every
+  active binding whose old milestone text differs from the new one and must return **0 rows**; (3) apply
+  `notifications/ordelo_wa_progress.sql` (the adapter and `ordelo_wa_status` timing); (4) deploy the backend whose
+  `get_view()` calls `order_progress`. Step (4) needs (1): the old backend keeps working after (1)-(3).
+- **If the guard returns rows:** stop. Either fix the projection, or rewrite `staged_state` and `sent_state` of those
+  bindings to the new milestone in the same transaction as step (3) (pattern:
+  `migrations/ordelo_wa_progress_milestones_post.sql`), so the next stage sees no change.
+- **Live check:** for STRK-BDUB-25 and a fresh TEST3100 order, the page `display_status` and the chat milestone agree at
+  every step; a refunded order reads "refunded" on both.
+
+**Rollback.** Backend first: redeploy the previous backend (its Python derivation reads the tables directly). Chat:
+re-apply `ordelo_wa_progress_state` and `ordelo_wa_status` from the previous commit's `ordelo_wa_progress.sql`
+(the milestone text is identical, so nothing re-sends). `order_progress` can stay (unused) or be dropped with
+`DROP FUNCTION IF EXISTS public.order_progress(text, timestamptz);` only after both no longer call it.
 
 ## 1. Worker inventory and fencing
 
@@ -43,7 +111,7 @@ Every process that can publish, stage, claim or sweep progress work, checked on 
 | Other pg_cron jobs (23 listed in `cron.job`) | live SQL | No job body references `ordelo_wa_*` | No | Unaffected |
 | `fly_idle_suspend` (every 15 minutes) | live SQL | n/a | n/a | Only touches apps in `fly_config` (`bnat-agent`, `sfcs-agent`). `ordelo-wa-agent` is **not** in it, so it is never suspended by this job |
 | OrdeloAgent backend, local uvicorn on 3100 (`rider-agent-test.ordelo.app`, the current `ORDELO_APP_URL`) | `feature/ordelo-wa-agg` `f44c833` | Grant: yes (direct pool as `postgres`, the owner). Code: `ordelo_wa_progress_enabled`, `_issue_invitation`, `_stage_order_events` (`wake_pending`) only | Grant: yes. Code: no | Keeps issuing invitations and staging order events; its wake-ups fail quietly while the peer is stopped or its RPCs are revoked |
-| OrdeloAgent customer notifier (same process) | same | `sweep_pending` reads `notification_outbox` and `order_notification_subscription` only; it never reads `ordelo_wa_order_event`, which records only `order_customer_event` ids. After each published customer event, `publish` also calls `wake_pending(order_number)` (a second, per-order publisher: on 7 December the rider-assigned message went out 6 s after the rider's Accept, before the minute sweep) | No | Publishing continues; wake-ups fail quietly |
+| OrdeloAgent customer notifier (same process) | same | `sweep_pending` reads `notification_outbox` and `order_notification_subscription` only; it never reads `ordelo_wa_order_event`, which records only `order_customer_event` ids. After each published customer event, `publish` also calls `wake_pending(order_number)` (a second, per-order publisher: on 7 December the rider-assigned message went out 6 s after the rider's Accept, before the minute sweep; removed in P3, the database signal now wakes the peer) | No | Publishing continues; wake-ups fail quietly |
 | OrdeloAgent backend, AWS App Runner (`rider-agent.ordelo.app`) | Pre-feature image: its `/openapi.json` has no `/whatsapp-progress` route (66 paths, against 67 locally) | Grant: yes (same credentials). Code: none | Grant: yes. Code: no | Not reached while `ORDELO_APP_URL` is the test host. If `ORDELO_APP_URL` points at it before it is redeployed, progress is **silently not staged** and attributed checkouts write **no credit row**. Nothing breaks, but deploy the backend before or with the frontend |
 | Ordelo peer, Fly `ordelo-wa-agent` (`lhr`) | Release v1 only, image `deployment-01M97SBT48B0NZ04TSAJ5NBEXM`, owner-deployed 08:19 UTC from a working tree later committed as `1301fb2` (09:21); `1698b56` changes only a notebook. The image has no commit label, so this match is believed, not verified | Through RPCs (`service_role`): `_redeem_invitation`, `_status`, `_stop`, `_dual_stop`, `_profile_check_claim`, `_order_event_claim`, `_order_event_finish`, `_rich_claim`, `_private_link_claim`, `_handover_claim`, `_entry_create`, `_hint_create`. Thread and consent functions over its owner-role pool (`runner.py`). Table reads: no | **Yes, and the only caller in code** | With the emergency revoke its RPC calls fail: no order-event sends, redemptions or codes. STOP still works (`ordelo_wa_stop`, `ordelo_wa_dual_stop`) |
 | Ordelo peer, local on 3101 (`rest-agent-test.ordelo.app`, the current `ORDELO_WA_APP_URL`) | `feature/ordelo-wa-agg` `1698b56` | Same as Fly | Yes (same code) | Same as Fly |
@@ -83,8 +151,8 @@ Check a run: `SELECT status, return_message, start_time FROM cron.job_run_detail
 | Lever | Stops | Keeps |
 | --- | --- | --- |
 | **Emergency SQL (owner approval)**: revoke the peer's RPCs (below) | Every order-event claim and send, invitation redemption, order-status answer, saved-details code and order-details code, link or summary (S3), immediately, with no deploy | Order pages, kitchen, dispatch, payment; Sales credit; staged order events (they stay `pending`); STOP; the conversation itself |
-| Point the Ordelo number's Meta webhook away (owner) | Everything inbound: conversation turns, redemptions, STOP, saved-details codes | Order-event updates for chats already linked (the backend still wakes the peer) |
-| Stop the peer: `fly scale count 0 -a ordelo-wa-agent` | Everything the peer does, in and out, including stale-thread closes | The backend's wake-ups and the stale-thread job's posts fail quietly; order events stay `pending` |
+| Point the Ordelo number's Meta webhook away (owner) | Everything inbound: conversation turns, redemptions, STOP, saved-details codes | Order-event updates for chats already linked (the database signal and the minute sweep still wake the peer) |
+| Stop the peer: `fly scale count 0 -a ordelo-wa-agent` | Everything the peer does, in and out, including stale-thread closes | The signal's and the sweep's wake-ups and the stale-thread job's posts fail quietly; order events stay `pending` |
 | Roll back or hide the frontend buttons (deploy) | New invitations and new saved-details checks | Chats already linked |
 
 ```sql
@@ -170,6 +238,7 @@ Deploy order (plan): SQL, then the backend and its sweep, then the peer, then th
 | Conversation threads: `ordelo_wa_thread_for_turn`, `ordelo_wa_thread_current`, `ordelo_wa_thread_close`, unique index `thread_ordelo_wa_active_recipient_uq` (one active `ORDELO_WA` row per chat) | `agent_threads/ordelo_wa_threads.sql` (applied 7 Dec 2026); `thread.recipient` widened to `varchar(15)` by restaurant-agents `thread_management/thread_recipient_width.sql` | peer `apps/ordelo_agg/src/ordelo_wa_agent/runner.py` (`GraphRunner` and its thread database, owner-role pool; the LangGraph checkpoint uses `AsyncPostgresSaver` on the same pool) | `tests/sql/test_ordelo_wa_threads_sql.py`; peer `apps/ordelo_agg/tests/test_conversation.py` |
 | Marketing consent and dual STOP: table `ordelo_wa_marketing_consent`; `ordelo_wa_dual_stop` (service_role), `ordelo_wa_consent_due/_issue/_sent/_choose` (owner only) | `notifications/ordelo_wa_consent.sql` (applied 7 Dec 2026) | peer graph `confirm_stop` Yes path (`graph.py`: `ordelo_wa_dual_stop` for bare STOP, else `ordelo_wa_stop`); `runner.py` (`ordelo_wa_consent_due/_issue/_sent/_choose`); `consent.py` (the `capture_marketing_consent` card and its callback) | `tests/sql/test_ordelo_wa_consent_sql.py`; peer `tests/test_consent.py` |
 | Stale chat threads: `job_terminate_stale_active_threads_new` (cron `jobTerminateStaleActiveThreadsNew`) | `agent_threads/job_terminate_stale_active_threads.sql` (ADR-0029 cutover applied 7 Dec 2026 22:4x UTC) | peer `POST /thread-hooks/ORDELO_WA/terminate-stale-active-threads` (202; the agent calls `capture_marketing_consent` or `terminate_conversation`). The job and peer use `ordelo_wa_stale_minutes()` (default 10). The latest root checkpoint's `retain_thread` keeps an open order's thread active. The 24-hour cap overrides that flag and closes silently, including when consent is due. At a normal idle close, the peer sends the inactivity notice only if the thread has a customer message. | `tests/sql/test_ordelo_wa_stale_threads_sql.py`, `tests/ordelo_datamodels/test_stale_thread_job_sql.py` |
+| Order progress (P4, ADR 0020): `order_progress(text, timestamptz)` (service_role); signal `order_progress_changed()` + triggers `order_progress_changed_insert/_update` | `notifications/order_progress.sql` (not yet applied) | backend `utils_common/web_ordering/customer_order_view.py::get_view`; SQL `ordelo_wa_progress_state`, `ordelo_wa_status`; the triggers | `tests/sql/test_order_progress_sql.py` (incl. cutover guard), `tests/sql/test_order_progress_signal_sql.py`, `tests/utils_common/web_ordering/test_web_contract.py` |
 | Dropped at the cutover: `ordelo_wa_delivery`, `ordelo_wa_stage_progress`, `ordelo_wa_claim`, `ordelo_wa_finish`, `ordelo_wa_idle_threads`, `ordelo_wa_thread_held`, `ordelo_wa_idle_claim` | `migrations/ordelo_wa_order_event_cleanup.sql` (history) | none | `tests/sql/test_ordelo_wa_stale_threads_sql.py` |
 
 
@@ -184,7 +253,7 @@ The peer (`restaurant-agents/apps/ordelo_agg/src/ordelo_wa_agent/`) follows the 
 - **Action tools** (send, then end the turn): `send_welcome_message` composes the welcome and a factual first answer when needed. `send_menu_link` sends the validated town or postcode picker and registers checkout attribution when available. `send_options` can offer **Open menu** or **Check status**. `send_order_finder` opens existing website verification. `confirm_stop`, `capture_marketing_consent` and `terminate_conversation` handle lifecycle choices. The location card can use `ordelo_config.ORDELO_WA_MENU_IMAGE_URL`. There is no welcome during a model outage.
 - **One-use tokens.** `ORDELO-INV-`, `ORDELO-ME-` and `ORDELO-RETURN-` messages go to a redeem node out of band; the thread records only "[one-use Ordelo token]". Invitation redemption passes the sender to `ordelo_wa_redeem_invitation`.
 - **STOP.** STOP or a soft stop gets a Yes/No card (one-use hashed tokens in `pending_stop`, 24 h). Yes runs `ordelo_wa_dual_stop` for bare STOP (marketing and order updates) or `ordelo_wa_stop` (updates only). During a model outage the graph still sends the card. Untapped, updates continue with a reminder line, and an unanswered card keeps the thread open.
-- **Order events.** `Progress.order_event` claims the ticket, runs the graph `persist_only` on the claim's chat thread with an authoritative system message, updates `linked_orders` and `retain_thread` (a version at or below the stored one changes nothing), sends the update text with **Check status** and **Stop updates** buttons when `update_due`, finishes the ticket, then tries `ordelo_wa_handover_claim` for rider assigned or on its way. One app lock serialises order-event handling.
+- **Order events.** `Progress.order_event` claims the ticket, runs the graph `persist_only` on the claim's chat thread with an authoritative system message, updates `linked_orders` and `retain_thread` (a version at or below the stored one changes nothing), stores the order-page URL `{storefront}/town/{town}/orders/{order}` in `order_pages` once the claim's `town` is a valid slug and the order is past `awaiting_payment`, sends the update text ending "Reply STOP to stop updates." when `update_due` (as a link card with one **Track order** button when the URL is known, else plain text; no reply buttons since 8 Dec 2026), finishes the ticket, then tries `ordelo_wa_handover_claim` for rider assigned or on its way. One app lock serialises order-event handling.
 - **Order details.** Codes, the private **Open order page** link and the handover code are written into the claim's chat thread state with `state_update_dict` and sent by a graph node. The claim resolves the subscription destination to a current thread.
 - **Stale threads.** Section 9. The peer answers 202 `{job_run_id, received_count, queued_count}`; The peer closes directly at the 24-hour idle cap. For normal idle candidates the graph calls `capture_marketing_consent` when due, or `terminate_conversation`.
 - **Routes.** `/healthz`, `/identity`, `/web-chat`, `POST /order-event-wake` (`X-Ordelo-Event`, 204, background), `POST /details-wake` (`X-Ordelo-Details`), `POST /thread-hooks/ORDELO_WA/terminate-stale-active-threads`. `/progress-wake` and `/conversation-idle-wake` are gone.

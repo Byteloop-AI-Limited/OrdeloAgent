@@ -8,7 +8,7 @@ Key Functions:
   - test_payment_and_reservation_templates_use_pywa_param_objects
   - test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_context
   - test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic
-  - test_admin_takeaway_ready_records_failed_restaurant_notice
+  - test_admin_takeaway_ready_records_failed_restaurant_notice (P5: the Ready reply carries a Collected button)
   - test_location_customer_enter_records_webhook_http_error
   - test_restaurant_confirmation_flow_returns_error_for_invalid_payload
 """
@@ -76,9 +76,11 @@ class _FakeCallback:
         self.data = data
         self.sender = sender
         self.replies = []
+        self.buttons = []
 
-    async def reply(self, text: str):
+    async def reply(self, text: str, buttons=None):
         self.replies.append(text)
+        self.buttons.append(buttons)
 
 
 async def test_payment_and_reservation_templates_use_pywa_param_objects(fake_async_wa: FakeAsyncWhatsApp) -> None:
@@ -169,7 +171,9 @@ async def test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic(
 
 @respx.mock
 async def test_admin_takeaway_ready_records_failed_restaurant_notice(monkeypatch, inline_notifier, actions_db) -> None:
-    """Since R3.1 the notifier records a failed restaurant-app notice (no retry); the admin's tap is acknowledged."""
+    """Since R3.1 the notifier records a failed restaurant-app notice (no retry); the admin's tap is acknowledged.
+
+    Since P5 (collection completion) the Ready acknowledgement also offers the Collected button."""
     actions_db.add("ELAS-ABCD-1", "takeaway", rider=None, recipient="4474")   # Ready is now decided in SQL (restaurant_actions)
     async def _webhook(rest_ref, webhook_type):
         return "https://rest.example.com/takeaway-ready"
@@ -185,6 +189,10 @@ async def test_admin_takeaway_ready_records_failed_restaurant_notice(monkeypatch
     await on_callback_wa_handler.admin_takeaway_ready(FakeAsyncWhatsApp(), callback)
 
     assert callback.replies == ["Customer notification request sent."]
+    (button,) = callback.buttons
+    assert button.title == "Collected"
+    assert json.loads(button.callback_data) == {**json.loads(button.callback_data), "action": "/AdminTakeawayCollected",
+                                                "order_number": "ELAS-ABCD-1"}
     assert [status for _, status, _ in inline_notifier.finished] == ["failed"]
 
 

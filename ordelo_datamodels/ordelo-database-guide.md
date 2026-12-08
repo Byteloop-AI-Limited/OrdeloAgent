@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**161 SQL files · 352 objects** 255 functions · 75 tables · 13 triggers · 9 views · 27 cron jobs
+**164 SQL files · 362 objects** 262 functions · 76 tables · 15 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -14,11 +14,11 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
 | [`ordering/`](ordering/) | Ordering and web checkout | 19 | 54 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
-| [`notifications/`](notifications/) | Customer notifications | 6 | 40 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
+| [`notifications/`](notifications/) | Customer notifications | 8 | 47 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 12 | 24 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
-| [`takeaway/`](takeaway/) | Takeaway (collection) | 2 | 7 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 11 | 59 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 11 | 61 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 9 | 41 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
@@ -278,11 +278,11 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_progress_enabled` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_progress_state` | function | pickup, collection, rider (current dispatch), rider_changed, reason, payment. |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_issue_invitation` | function |  |
-| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_redeem_invitation` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_redeem_invitation` | function | order adds 'receipt' (ordelo_wa_receipt_take payload, once per order). |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_stop` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_status` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_stage_order_events` | function |  |
-| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_order_event_claim` | function |  |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_order_event_claim` | function | claimed carries 'town' (storefront slug from web_session_meta, or null). |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_order_event_finish` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_offer` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_start` | function | true = private link and handover code (false: summary only). |
@@ -294,8 +294,15 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_full_grant_id` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_expire_chat_grants` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_purge` | function |  |
+| [`ordelo_wa_receipt.sql`](notifications/ordelo_wa_receipt.sql) | `ordelo_wa_receipt` | table | invitation), kind 'full' \| 'summary', claimed_at. One row = sent once. |
+| [`ordelo_wa_receipt.sql`](notifications/ordelo_wa_receipt.sql) | `ordelo_wa_receipt_take` | function | build the payload, or NULL when unpaid or already claimed. |
+| [`ordelo_wa_receipt.sql`](notifications/ordelo_wa_receipt.sql) | `ordelo_wa_receipt_claim` | function | already_sent \| not_paid \| dropped \| missing. |
 | [`order_customer_event.sql`](notifications/order_customer_event.sql) | `order_customer_event` | table | One progress fact per order and event_key (e.g. 'payment_authorised', 'rider_assigned:<dispatch_id>'), with a safe data payload. |
 | [`order_notification_subscription.sql`](notifications/order_notification_subscription.sql) | `order_notification_subscription` | table | Subscription of a destination to an order's events. channel: whatsapp_restaurant \| whatsapp_agg \| web_page; detail_level: full \| status_only. |
+| [`order_progress.sql`](notifications/order_progress.sql) | `order_progress` | function | (page, 13 values), payment, cancel_reason, pickup_time, confirmation, timeline, timing, and milestone (the chat state; never depends on p_at). |
+| [`order_progress.sql`](notifications/order_progress.sql) | `order_progress_changed` | function | a live chat binding, and POST each one to the peer with pg_net. |
+| [`order_progress.sql`](notifications/order_progress.sql) | `order_progress_changed_insert` | trigger | delivery_dispatch and web_payment_release. |
+| [`order_progress.sql`](notifications/order_progress.sql) | `order_progress_changed_update` | trigger | delivery_summary (status, restaurant_confirmation_status, pickup_time, redispatch_dtts), takeaway_summary (status, restaurant_confirmation_status, pickup_time, ready_at), delivery_dispatch (status) and web_payment_release (completed_at). |
 
 ### Delivery orders (`delivery/`)
 
@@ -348,6 +355,7 @@ Admin dashboard reads and platform helpers.
 | File | Object | Kind | What it does |
 |---|---|---|---|
 | [`init_takeaway.sql`](takeaway/init_takeaway.sql) | `init_takeaway` | function | Create the takeaway_summary row for an order and return it. |
+| [`job_takeaway_auto_collected.sql`](takeaway/job_takeaway_auto_collected.sql) | `job_takeaway_auto_collected` | function | Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many. cron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected() |
 | [`takeaway_summary.sql`](takeaway/takeaway_summary.sql) | `takeaway_summary` | table | The takeaway order as the restaurant sees it: customer, restaurant decision, pickup time and Ready state. |
 | [`takeaway_summary.sql`](takeaway/takeaway_summary.sql) | `takeaway_restaurant_updates_whook` | function | Trigger function: POST the order, restaurant, food_order and items to /takeaway-hooks/restaurant-confirmation-request (errors logged, never raised). |
 | [`takeaway_summary.sql`](takeaway/takeaway_summary.sql) | `trigger_takeaway_restaurant_updates` | trigger | AFTER INSERT OR UPDATE OF restaurant_confirmation_status (unconfirmed, accept, decline, timedout, auto_decline). |
@@ -387,8 +395,10 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `t_order_set_pickup` | function | Telegram pickup button: authorise, then restaurant_order_set_pickup() with pickup = order time + p_minutes. |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `restaurant_order_ready` | function | Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway). |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `restaurant_order_adjust_pickup` | function | Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing. |
+| [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `restaurant_order_collected` | function | Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once. |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `t_order_ready` | function | Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready(). |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `t_order_adjust_pickup` | function | Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup(). |
+| [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `t_order_collected` | function | Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected(). |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `t_receipt_status` | function | Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled). |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `t_receipt_snapshot` | function | Return everything needed to draw one receipt, plus its destinations and reply targets, in one read. |
 | [`restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) | `t_receipt_sent` | function | Record a sent receipt copy and take OLDER receipt copies in that chat for deletion (D35). |
@@ -684,6 +694,7 @@ Live schedule and state were read from `cron.job` on 2026-12-07 (GMT). The SQL s
 | `job_rider_pickup_alert` | * * * * * | active | * * * * * | `select job_rider_pickup_alerts();` | Seed, resolve, POST and mark rider pickup/delivery reminder checkpoints; returns true when it sent something. | [`dispatch/job_rider_pickup_alerts.sql`](dispatch/job_rider_pickup_alerts.sql) |
 | `job_t_order_alerts` | 5 seconds | active | — | `SELECT public.job_t_order_alerts()` | Every 5 seconds: seed, cancel, find due reminders and stale cards, POST them, and mark them on success. | [`telegram/t_order_alerts.sql`](telegram/t_order_alerts.sql) |
 | `job_t_receipt_refresh` | 6 seconds | active | 5 seconds | `SELECT public.job_t_receipt_refresh()` | POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due. | [`restaurant_admin/restaurant_ready_adjust_notices.sql`](restaurant_admin/restaurant_ready_adjust_notices.sql) |
+| `job_takeaway_auto_collected` | — | — | */5 * * * * | `SELECT public.job_takeaway_auto_collected()` | Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many. cron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected() | [`takeaway/job_takeaway_auto_collected.sql`](takeaway/job_takeaway_auto_collected.sql) |
 | `job_terminate_stale_active_threads` | */3 * * * * | inactive | */3 * * * * | `SELECT public.job_terminate_stale_active_threads()` | Inactive shim that posts to OrdeloAgent. | [`agent_threads/job_terminate_stale_active_threads.sql`](agent_threads/job_terminate_stale_active_threads.sql) |
 | `job_web_lifecycle_sweep` | * * * * * | active | * * * * * | `SELECT public.job_web_lifecycle_sweep()` | POST /web-hooks/lifecycle-sweep every run; true when the app answered 2xx. | [`ordering/job_web_lifecycle_sweep.sql`](ordering/job_web_lifecycle_sweep.sql) |
 | `job_web_price_audit` | 5 * * * * | active | 5 * * * * | `SELECT public.job_web_price_audit()` | POST /web-hooks/price-audit unless today's London web_monitor_run row exists; true when skipped or 2xx. | [`ordering/job_web_price_audit.sql`](ordering/job_web_price_audit.sql) |

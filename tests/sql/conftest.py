@@ -119,6 +119,8 @@ MIGRATION_FILES = [
     "v_admin_orders.sql",
     "ordelo_wa_order.sql",
     "ordelo_wa_sales.sql",
+    # The projection must exist when Postgres validates the chat adapter's SQL body.
+    "order_progress.sql",
     "ordelo_wa_progress.sql",
     # S1a saved details: the checkout session table it reads, then the profile file.
     "web_session_meta.sql",
@@ -130,6 +132,9 @@ MIGRATION_FILES = [
     "ordelo_wa_threads.sql",
     "job_terminate_stale_active_threads.sql",
     "migrations/ordelo_wa_order_event_cleanup.sql",
+    # Agent-run order events: the payment receipt (P2) and the takeaway auto-collected job (P5).
+    "ordelo_wa_receipt.sql",
+    "job_takeaway_auto_collected.sql",
 ]
 
 
@@ -186,6 +191,25 @@ $$;
 """
 
 
+# The order progress change signal (notifications/order_progress.sql, P3) posts with pg_net. The test server has no pg_net,
+# so a stand-in net.http_post() records each call in net.http_calls and returns a request id.
+_PG_NET_STUB = """
+CREATE SCHEMA IF NOT EXISTS net;
+CREATE TABLE IF NOT EXISTS net.http_calls (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, url text NOT NULL, body jsonb, params jsonb, headers jsonb,
+    timeout_milliseconds int, called_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE OR REPLACE FUNCTION net.http_post(
+    url text, body jsonb DEFAULT '{}'::jsonb, params jsonb DEFAULT '{}'::jsonb,
+    headers jsonb DEFAULT '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds int DEFAULT 5000
+) RETURNS bigint LANGUAGE sql AS $$
+    INSERT INTO net.http_calls(url, body, params, headers, timeout_milliseconds)
+    VALUES (url, body, params, headers, timeout_milliseconds) RETURNING id
+$$;
+GRANT USAGE ON SCHEMA net TO service_role;
+"""
+
+
 def migration_sql(name: str) -> str:
     path = DATAMODELS / name if name.startswith("migrations/") else sql_path(name)
     text = path.read_text()
@@ -211,6 +235,8 @@ def sql_env():
         conn.execute(_GEN_RANDOM_BYTES_STUB)
         conn.execute("DROP SCHEMA IF EXISTS cron CASCADE")
         conn.execute(_PG_CRON_STUB)
+        conn.execute("DROP SCHEMA IF EXISTS net CASCADE")
+        conn.execute(_PG_NET_STUB)
         conn.execute((HERE / "minimal_schema.sql").read_text())
         for name in MIGRATION_FILES:
             conn.execute(migration_sql(name))

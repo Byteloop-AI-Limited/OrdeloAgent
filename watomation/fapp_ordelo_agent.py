@@ -93,6 +93,7 @@ from watomation.on_callback_wa_handler import (
     handle_admin_availability,
     admin_collection_ready,
     admin_takeaway_ready,
+    admin_takeaway_collected,
     admin_adjust_pickup_time,
     restaurant_order_accept_decline_handler,
     handle_pickup_time_selection,
@@ -107,6 +108,7 @@ from watomation.on_callback_wa_handler import (
     IS_ADMIN_COLLECTION_READY,
     IS_ADMIN_ADJUST_PICKUP_TIME,
     IS_ADMIN_TAKEAWAY_READY,
+    IS_ADMIN_TAKEAWAY_COLLECTED,
 )
 from watomation.on_wa_location_handler import handle_wa_location_message
 from watomation.on_flow_request_wa_handler import (
@@ -222,6 +224,10 @@ wa.add_handlers(
     handlers.CallbackButtonHandler(
         callback=admin_takeaway_ready,
         filters=IS_ADMIN_TAKEAWAY_READY,
+    ),
+    handlers.CallbackButtonHandler(
+        callback=admin_takeaway_collected,
+        filters=IS_ADMIN_TAKEAWAY_COLLECTED,
     ),
     handlers.MessageHandler(
         callback=enquire_shift_availability_non_template, filters=SHIFT_UPDATE

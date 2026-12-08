@@ -444,6 +444,8 @@ Status: derived from the SQL; not yet confirmed live with an auto-accept restaur
 
 ## Change log
 
+- 2026-12-08. Ready takeaway receipts offer Collected; Telegram taps use the shared atomic collection RPC and refresh receipt copies. A five-minute SQL job completes eligible web takeaways after two hours. [Receipt](../channels/telegram/rest_admin/receipts/) · [RPC](../ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql) · [Job](../ordelo_datamodels/takeaway/job_takeaway_auto_collected.sql). Local verification only; rollout and live checks remain pending.
+
 - 2026-12-06. Updated pickup reminders: riders at 7 and 2 minutes before pickup; restaurant admins at 10, 5 and 2 minutes before. The shared pickup-alert cron runs every minute. After-pickup offsets and message wording are unchanged; existing seeded deliveries retain their reminders. [SQL defaults](../ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql) · [Guarded rollout and rollback](../notebooks/db_queries/pickup_alert_timing_2026_12_06.sql)
 
 - 2026-11-24. Delivery and collection timeout hooks share the effective pickup default used by the dashboard. The delivery hook guards against replay before sending the notice. The separate storefront policy rollout sets two-minute timeout auto-decline for CRDO, CRMS and STRK and keeps the first-decision-wins behaviour for admin taps. [Pickup time logic](pickup_time_logic.md) · [Rollout SQL](../notebooks/db_queries/restaurant_queries/web_storefront_confirmation_policy.sql)

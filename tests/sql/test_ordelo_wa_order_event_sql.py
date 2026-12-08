@@ -185,3 +185,23 @@ def test_outbound_allocator_reuses_thread_without_touching_it(order):  # noqa: F
                            "WHERE sender=%s", (CHAT,)).fetchone()
     assert prompt == (consent["generation"], True)
     assert call(order, "thread_for_destination", "invalid") is None
+
+
+def test_claim_carries_the_checkout_town_slug(order):  # noqa: F811
+    order.execute("INSERT INTO thread(thread_id, agent) VALUES ('WEB-TOWN-47', 'WEB')")
+    order.execute("""INSERT INTO web_session_meta(thread_id,visitor_id,cust_id,rest_ref,mode,town_slug)
+                     VALUES ('WEB-TOWN-47','v','C-TOWN-47','STRK','delivery','orpington')""")
+    order.execute("INSERT INTO web_order_request(idempotency_key,thread_id,body_hash,order_number) "
+                  "VALUES ('town-47','WEB-TOWN-47','hash',%s)", (ORDER,))
+    bind(order)
+    record(order, "paid")
+    claim = call(order, "order_event_claim", stage(order)[0])
+    assert claim["result"] == "claimed" and claim["town"] == "orpington"
+    assert "town" not in claim["milestone"]
+
+
+def test_claim_town_is_null_without_a_checkout_session(order):  # noqa: F811
+    bind(order)
+    record(order, "paid")
+    claim = call(order, "order_event_claim", stage(order)[0])
+    assert claim["result"] == "claimed" and "town" in claim and claim["town"] is None

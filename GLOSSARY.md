@@ -66,6 +66,10 @@ _Avoid_: all-alerts service
 An instruction to make one order's customer updates available at a particular destination and detail level. It is distinct from the order's origin and from marketing consent.
 _Avoid_: origin channel, opt-in
 
+**Order progress**:
+The single customer-facing status of an order, derived from its order events, together with the times a customer can act on. The order status page shows it when opened; the Ordelo chat is told when it changes. Both show the same value.
+_Avoid_: display status, milestone, chat status
+
 **Order status page**:
 A private customer view of an order's current progress, payment evidence and update history.
 _Avoid_: push message, payment authority
@@ -335,7 +339,7 @@ The preparation instruction sent to restaurant staff. For delivery it follows a 
 _Avoid_: payment receipt, order card
 
 **Payment receipt**:
-The customer's record of payment.
+The customer's record of payment: order number, restaurant, collection or delivery, items, fees and total paid. In the Ordelo chat it is the first message for a paid order, and that order's later customer notifications reply to it.
 _Avoid_: kitchen receipt
 
 **Printed receipt**:

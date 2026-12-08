@@ -19,6 +19,9 @@ in the same transaction. The same wake ticket then lets the peer mint the chat's
 for the current assignment (ordelo_wa_handover_claim, also tried after each order-event claim). "verified" means
 the proof committed; whether WhatsApp accepted the messages is a separate, peer-side result.
 Wakeups pass a random order-event ticket; customer data stays in the peer's service-role RPC.
+wake_pending is for the minute sweep only (watomation/routers/sweep_hooks.py customer_outbox_sweep): the
+database change signal (ordelo_datamodels/notifications/order_progress.sql, order_progress_changed, ADR 0020)
+stages and wakes at commit, and customer_notifier.publish no longer calls it.
 """
 
 import hashlib

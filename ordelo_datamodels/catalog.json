@@ -123,7 +123,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "function": "ordelo_wa_purge",
    "job": "job_ordelo_wa_purge",
-   "line": 1373,
+   "line": 1266,
    "schedule": "40 3 * * *"
   },
   {
@@ -177,8 +177,17 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "function": "job_t_receipt_refresh",
    "job": "job_t_receipt_refresh",
-   "line": 1057,
+   "line": 1213,
    "schedule": "5 seconds"
+  },
+  {
+   "active": true,
+   "command": "SELECT public.job_takeaway_auto_collected()",
+   "file": "takeaway/job_takeaway_auto_collected.sql",
+   "function": "job_takeaway_auto_collected",
+   "job": "job_takeaway_auto_collected",
+   "line": 82,
+   "schedule": "*/5 * * * *"
   },
   {
    "active": false,
@@ -392,7 +401,7 @@
     "file_schedule": "40 3 * * *",
     "function": "ordelo_wa_purge",
     "job": "job_ordelo_wa_purge",
-    "line": 1373,
+    "line": 1266,
     "live_active": true,
     "live_schedule": "40 3 * * *",
     "purpose": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only order-event queue, retention."
@@ -476,10 +485,22 @@
     "file_schedule": "5 seconds",
     "function": "job_t_receipt_refresh",
     "job": "job_t_receipt_refresh",
-    "line": 1057,
+    "line": 1213,
     "live_active": true,
     "live_schedule": "6 seconds",
     "purpose": "POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due."
+   },
+   {
+    "command": "SELECT public.job_takeaway_auto_collected()",
+    "file": "takeaway/job_takeaway_auto_collected.sql",
+    "file_active": true,
+    "file_schedule": "*/5 * * * *",
+    "function": "job_takeaway_auto_collected",
+    "job": "job_takeaway_auto_collected",
+    "line": 82,
+    "live_active": null,
+    "live_schedule": null,
+    "purpose": "Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many. cron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected()"
    },
    {
     "command": "SELECT public.job_terminate_stale_active_threads()",
@@ -6336,13 +6357,13 @@
      "file": "notifications/ordelo_wa_progress.sql",
      "function": "ordelo_wa_purge",
      "job": "job_ordelo_wa_purge",
-     "line": 1373,
+     "line": 1266,
      "schedule": "40 3 * * *"
     }
    ],
    "folder": "notifications",
-   "header_lines": 97,
-   "lines": 1388,
+   "header_lines": 111,
+   "lines": 1281,
    "objects": [
     {
      "description": "",
@@ -6420,7 +6441,7 @@
      "description": "pickup, collection, rider (current dispatch), rider_changed, reason, payment.",
      "kind": "function",
      "name": "ordelo_wa_progress_state",
-     "signature": "ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,"
+     "signature": "ordelo_wa_progress_state(text) -> jsonb       order_progress(n)->'milestone' (P4 adapter): state,"
     },
     {
      "description": "",
@@ -6429,10 +6450,10 @@
      "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
     },
     {
-     "description": "",
+     "description": "order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).",
      "kind": "function",
      "name": "ordelo_wa_redeem_invitation",
-     "signature": "ordelo_wa_redeem_invitation(text, text, text) -> jsonb"
+     "signature": "ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid"
     },
     {
      "description": "",
@@ -6453,10 +6474,10 @@
      "signature": "ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets."
     },
     {
-     "description": "",
+     "description": "claimed carries 'town' (storefront slug from web_session_meta, or null).",
      "kind": "function",
      "name": "ordelo_wa_order_event_claim",
-     "signature": "ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing."
+     "signature": "ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;"
     },
     {
      "description": "",
@@ -6529,7 +6550,10 @@
    "path_line": "ordelo_datamodels/notifications/ordelo_wa_progress.sql",
    "requires": [
     "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,",
-    "takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron."
+    "takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,",
+    "ordering/web_session_meta.sql and web_order_request (claim 'town'),",
+    "notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),",
+    "notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first)."
    ],
    "role": "definition",
    "section_order": [
@@ -6548,19 +6572,19 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "OrdeloAgent utils_common/ordelo_wa/progress.py: available() -> ordelo_wa_progress_enabled;\n  invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_order_events\n  (from watomation/routers/sweep_hooks.py customer_outbox_sweep).\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.status() -> ordelo_wa_status;\n  Progress.order_event() -> ordelo_wa_order_event_claim, ordelo_wa_order_event_finish.\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/graph.py: redeem() -> ordelo_wa_redeem_invitation.\nS3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->\n  ordelo_wa_rich_start, details_verify() -> ordelo_wa_rich_verify; restaurant-agents progress.py\n  Progress.details(ticket) -> ordelo_wa_rich_claim (POST /details-wake), then\n  ordelo_wa_private_link_claim and Progress._handover() -> ordelo_wa_handover_claim (also\n  after an order event for an assigned rider or a delivery on its way).\nutils_common/web_ordering/order_access.py verify() reads source_grant_id (chat_issued).\nordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.",
+    "CALLED BY": "OrdeloAgent utils_common/ordelo_wa/progress.py: available() -> ordelo_wa_progress_enabled;\n  invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_order_events\n  (from watomation/routers/sweep_hooks.py customer_outbox_sweep).\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.status() -> ordelo_wa_status;\n  Progress.order_event() -> ordelo_wa_order_event_claim, ordelo_wa_order_event_finish\n  (reads claim[\"town\"] to store the order-page URL {storefront}/town/{town}/orders/{order} in state).\nrestaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/graph.py: redeem() -> ordelo_wa_redeem_invitation;\n  its 'receipt' key: RA ordelo_wa_agent progress.py / graph.py redeem (P2-PEER, pending).\nS3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->\n  ordelo_wa_rich_start, details_verify() -> ordelo_wa_rich_verify; restaurant-agents progress.py\n  Progress.details(ticket) -> ordelo_wa_rich_claim (POST /details-wake), then\n  ordelo_wa_private_link_claim and Progress._handover() -> ordelo_wa_handover_claim (also\n  after an order event for an assigned rider or a delivery on its way).\nutils_common/web_ordering/order_access.py verify() reads source_grant_id (chat_issued).\nordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.",
     "GOTCHAS": "Ambiguous provider attempts are never repeated. Customer event occurred_at is sent as created_at.\n  Details/proof claims return NULL for an unlinked or inactive chat without recording a send.\n  A purged destination is NULL; stop, status and claim never match it.\n  One active chat per order and 10-minute invitations (owner, 7 Dec); restaurant WhatsApp orders are excluded.\n  The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.",
     "HOW IT FITS": "Credited (?via=wa) orders and ordinary web orders (S5) follow the same path;\n  opting in never writes ordelo_wa_order, so Sales credit is unchanged.\nOrder page -> invite() issues an invitation; the chat's one Send -> peer redeem_invitation binds the chat.\n  job_customer_outbox_sweep -> /customer-hooks/outbox-sweep -> wake_pending() POSTs /order-event-wake.\n  Pending replacements carry events forward. The latest ticket claims the current milestone and\n  determines whether a WhatsApp update is due. The peer updates the graph and finishes the ticket.\nEach sending claim resolves the destination via ordelo_wa_thread_for_destination; the legacy\nchat_thread_id fields and the invitation RPC argument are pending cleanup.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,\n  DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).",
     "LIFECYCLE": "invitation: issued -> redeemed | expired -> purged after 7 days.\nsubscription: active -> stopped | expired -> destination cleared after 30 days (row kept).\nmilestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |\n  looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->\n  collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |\n  refund_pending | released | refunded, paid orders only). An unpaid draft stays silent.\norder event: pending -> superseded | dropped | attempted -> accepted | unconfirmed; purged after 90 days.\nrich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked\n  (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).\nprivate proof: verified -> link sent (once) -> handover code sent per current dispatch (assigned or picked\n  up, summary 'assigned', delivery only); deleted with the chat number. Chat-issued grant: expires at the\n  earlier of the source grant and the binding, or at once on STOP, replacement or purge.",
-    "LIVE CHECK": "Progress, retention and rich details matched live on 7 Dec 2026. ADR-0029 queue and chat links:\n  SQL applied live 7 Dec 2026 22:4x UTC (ADR-0029 cutover), with migrations/ordelo_wa_order_event_cleanup.sql.",
-    "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_order_event   versioned milestones and customer events for an explicit chat thread.\nalter  ordelo_wa_subscription.event_version, sent_state; legacy chat_thread_id columns remain nullable.\ntable  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).\ntable  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.\ntable  ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover\n                               code (source grant, link sent, dispatch whose code was released).\nalter  ordelo_wa_rich_check.page_grant_id (the full grant that started the check).\nalter  order_access_grant.source_grant_id, subscription_id (lineage of a chat-issued full grant).\ntrig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nalter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).\nfn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).\nfn     ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,\n                               pickup, collection, rider (current dispatch), rider_changed, reason, payment.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details.\nfn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.\nfn     ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing.\nfn     ordelo_wa_order_event_finish(uuid, boolean) -> void\nfn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.\nfn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;\n                               true = private link and handover code (false: summary only).\nfn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.\nfn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.\nfn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.\nfn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.\nfn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).\nfn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.\nfn     ordelo_wa_expire_chat_grants() -> trigger       internal.\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
+    "LIVE CHECK": "Progress, retention and rich details matched live on 7 Dec 2026. ADR-0029 queue and chat links:\n  SQL applied live 7 Dec 2026 22:4x UTC (ADR-0029 cutover), with migrations/ordelo_wa_order_event_cleanup.sql.\n8 Dec 2026: ordelo_wa_order_event_claim 'town' key applied live.\n8 Dec 2026 (P2): ordelo_wa_redeem_invitation 'receipt' key in the repo, NOT yet applied live; apply\n  notifications/ordelo_wa_receipt.sql first (redeem calls ordelo_wa_receipt_take).\n8 Dec 2026 (P4): ordelo_wa_progress_state and ordelo_wa_status read order_progress(); NOT yet applied\n  live. Apply notifications/order_progress.sql first and run its cutover guard (0 rows).",
+    "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_order_event   versioned milestones and customer events for an explicit chat thread.\nalter  ordelo_wa_subscription.event_version, sent_state; legacy chat_thread_id columns remain nullable.\ntable  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).\ntable  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.\ntable  ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover\n                               code (source grant, link sent, dispatch whose code was released).\nalter  ordelo_wa_rich_check.page_grant_id (the full grant that started the check).\nalter  order_access_grant.source_grant_id, subscription_id (lineage of a chat-issued full grant).\ntrig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nalter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).\nfn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).\nfn     ordelo_wa_progress_state(text) -> jsonb       order_progress(n)->'milestone' (P4 adapter): state,\n                               pickup, collection, rider (current dispatch), rider_changed, reason, payment.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid\n                               order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details.\nfn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.\nfn     ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;\n                               claimed carries 'town' (storefront slug from web_session_meta, or null).\nfn     ordelo_wa_order_event_finish(uuid, boolean) -> void\nfn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.\nfn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;\n                               true = private link and handover code (false: summary only).\nfn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.\nfn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.\nfn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.\nfn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.\nfn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).\nfn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.\nfn     ordelo_wa_expire_chat_grants() -> trigger       internal.\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron.",
+    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,\n  ordering/web_session_meta.sql and web_order_request (claim 'town'),\n  notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),\n  notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first).",
     "SECURITY": "RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and\n  destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.\n  ordelo_wa_purge: no role but the owner (pg_cron). The random order-event ticket is an operation-specific claim.",
     "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md",
     "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after\n  stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),\n  and deletes order-event rows older than 90 days. It never touches ordelo_wa_order (Sales credit).",
-    "TESTS": "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,\n  private link and handover code,\n  no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)\ntests/sql/test_ordelo_wa_order_event_sql.py, tests/utils_common/ordelo_wa/test_progress_wake.py,\n  tests/watomation/routers/test_sweep_hooks.py"
+    "TESTS": "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,\n  private link and handover code,\n  no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)\ntests/sql/test_ordelo_wa_receipt_sql.py (redeem 'receipt' key, once-only with the ticket claim)\ntests/sql/test_order_progress_sql.py (milestone byte-identical to the pre-P4 body, cutover guard)\ntests/sql/test_ordelo_wa_order_event_sql.py (incl. the claim's town slug), tests/utils_common/ordelo_wa/test_progress_wake.py,\n  tests/watomation/routers/test_sweep_hooks.py"
    },
    "see_also": [
     "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;",
@@ -6570,10 +6594,88 @@
     "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,",
     "private link and handover code,",
     "no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)",
-    "tests/sql/test_ordelo_wa_order_event_sql.py, tests/utils_common/ordelo_wa/test_progress_wake.py,",
+    "tests/sql/test_ordelo_wa_receipt_sql.py (redeem 'receipt' key, once-only with the ticket claim)",
+    "tests/sql/test_order_progress_sql.py (milestone byte-identical to the pre-P4 body, cutover guard)",
+    "tests/sql/test_ordelo_wa_order_event_sql.py (incl. the claim's town slug), tests/utils_common/ordelo_wa/test_progress_wake.py,",
     "tests/watomation/routers/test_sweep_hooks.py"
    ],
    "title": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only order-event queue, retention."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "notifications",
+   "header_lines": 56,
+   "lines": 236,
+   "objects": [
+    {
+     "description": "invitation), kind 'full' | 'summary', claimed_at. One row = sent once.",
+     "kind": "table",
+     "name": "ordelo_wa_receipt",
+     "signature": "ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an"
+    },
+    {
+     "description": "build the payload, or NULL when unpaid or already claimed.",
+     "kind": "function",
+     "name": "ordelo_wa_receipt_take",
+     "signature": "ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and"
+    },
+    {
+     "description": "already_sent | not_paid | dropped | missing.",
+     "kind": "function",
+     "name": "ordelo_wa_receipt_claim",
+     "signature": "ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |"
+    }
+   ],
+   "path": "notifications/ordelo_wa_receipt.sql",
+   "path_line": "ordelo_datamodels/notifications/ordelo_wa_receipt.sql",
+   "requires": [
+    "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription, ordelo_wa_order_event,",
+    "ordelo_wa_invitation, ordelo_wa_progress_enabled, ordelo_wa_progress_state), food_order (with",
+    "final_order_value, service_charge, delivery_fee, small_order_fee), order_item (modifications),",
+    "restaurant_master, order_access_grant, order_customer_event, ordering/ordelo_wa_entry.sql,",
+    "ordering/web_order_request.sql."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.order_event() ->\n  ordelo_wa_receipt_claim (P2-PEER, pending); graph.py redeem() -> ordelo_wa_redeem_invitation's\n  'receipt' key (P2-PEER, pending).\nsql  notifications/ordelo_wa_progress.sql ordelo_wa_redeem_invitation -> ordelo_wa_receipt_take.\nNo OrdeloAgent Python caller.",
+    "GOTCHAS": "Payload shape (keys): order_number, restaurant, mode ('delivery' | 'collection'), kind, state\n  (ordelo_wa_progress_state), authorised_at (first payment_authorised event, or NULL), town (checkout\n  storefront slug from web_session_meta, as on the event claim, or NULL; for the Track order URL); kind 'full'\n  adds items [{product_name, quantity, price (unit), modifications (array)}], service_charge,\n  delivery_fee, small_order_fee, final_order_value (the held amount). No discount is stored.\n'Paid' is ordelo_wa_progress_state's rule: payment_status IS DISTINCT FROM 'requires_payment'.\nordelo_wa_issue_invitation accepts only a full grant today, so every invitation receipt is 'full';\n  the invitation does not record its grant, so allowing other grants needs a column there first.\nA paid order already cancelled when the ticket claims still returns 'claimed'; 'state' says so.",
+    "HOW IT FITS": "Payment authorised -> staged order-event ticket -> peer ordelo_wa_order_event_claim -> peer\n  ordelo_wa_receipt_claim(ticket) -> payment receipt sent directly (no model), then the event run.\nInvitation redeemed after payment -> ordelo_wa_redeem_invitation stages no ticket, so it calls\n  ordelo_wa_receipt_take itself and returns the payload under 'receipt'.\nBoth entries INSERT ... ON CONFLICT (order_number) DO NOTHING: the first wins, the other gets nothing.\nKind (owner Q17, OA ADR 0016 / RA ADR 0027 amendments of 8 Dec 2026): 'full' when the binding came\n  from the chat's own ordering link (a claimed ordelo_wa_entry for the order's checkout thread and\n  the same destination) or from a redeemed invitation of an order whose page grant (not\n  chat-issued) is 'full' or 'recovered'; otherwise 'summary'.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE).\n  Apply BEFORE the ordelo_wa_progress.sql that makes ordelo_wa_redeem_invitation call\n  ordelo_wa_receipt_take (plpgsql resolves it only at run time, so the reverse order fails every\n  paid-order redeem until this file is applied). Order: this file, then the P2-PEER code, then\n  ordelo_wa_progress.sql. An older peer ignores 'receipt', so redeem would use up the once-only row.",
+    "LIFECYCLE": "receipt: absent -> claimed (once, never updated); deleted only with its food_order.",
+    "LIVE CHECK": "New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). NOT yet applied live.",
+    "OBJECTS": "table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an\n                                  invitation), kind 'full' | 'summary', claimed_at. One row = sent once.\nfn     ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and\n                                  build the payload, or NULL when unpaid or already claimed.\nfn     ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |\n                                  already_sent | not_paid | dropped | missing.",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription, ordelo_wa_order_event,\n  ordelo_wa_invitation, ordelo_wa_progress_enabled, ordelo_wa_progress_state), food_order (with\n  final_order_value, service_charge, delivery_fee, small_order_fee), order_item (modifications),\n  restaurant_master, order_access_grant, order_customer_event, ordering/ordelo_wa_entry.sql,\n  ordering/web_order_request.sql.",
+    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role.\n  ordelo_wa_receipt_claim: service_role only (SECURITY DEFINER). ordelo_wa_receipt_take: no role but\n  the owner. The payload never carries the address, notes, recipient, handover code or an /o/ link.",
+    "SEE ALSO": "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; docs/ordelo-wa-operations.md;\n  docs/adr/0016-orders-are-found-by-postcode-and-unlocked-by-house.md",
+    "SIDE EFFECTS": "none (no pg_cron job; rows live and die with their food_order).",
+    "TESTS": "tests/sql/test_ordelo_wa_receipt_sql.py (every result, full vs summary, privacy, once-only across\n  ticket and redeem, unpaid redeem); tests/sql/test_ordelo_wa_sql.py (grant fence)."
+   },
+   "see_also": [
+    "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; docs/ordelo-wa-operations.md;",
+    "docs/adr/0016-orders-are-found-by-postcode-and-unlocked-by-house.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_receipt_sql.py (every result, full vs summary, privacy, once-only across",
+    "ticket and redeem, unpaid redeem); tests/sql/test_ordelo_wa_sql.py (grant fence)."
+   ],
+   "title": "Ordelo WhatsApp payment receipt: at most one receipt per paid web order, claimed by the order-event ticket or the invitation redeem, whichever comes first."
   },
   {
    "called_by": {
@@ -6583,8 +6685,8 @@
       "via": "python"
      },
      {
-      "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
-      "via": "python"
+      "text": "order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
+      "via": "sql"
      },
      {
       "text": "utils_common/web_ordering/lifecycle.py: release()",
@@ -6626,9 +6728,9 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "order_customer_event:\n  python    utils_common/notify/customer_notifier.py: _claim(), _record(), publish(), sweep_pending()\n  python    utils_common/web_ordering/customer_order_view.py: get_view()\n  python    utils_common/web_ordering/lifecycle.py: release()",
+    "CALLED BY": "order_customer_event:\n  python    utils_common/notify/customer_notifier.py: _claim(), _record(), publish(), sweep_pending()\n  sql       order_progress() (notifications/order_progress.sql; the page reads it through get_view())\n  python    utils_common/web_ordering/lifecycle.py: release()",
     "GOTCHAS": "none",
-    "HOW IT FITS": "Customer progress notifications (R1b; utils_common/notify/customer_notifier.py, docs/alerts-and-notifications.md):\n  order_notification_subscription  who should hear about an order (channel, destination, detail level)\n  order_customer_event             what happened (one row per order x event_key, deterministic keys)\n  notification_outbox              one delivery attempt record per event x subscription (claim before I/O)\n  Web orders get a 'web_page' subscription with no destination (the page reads events directly);\n  WhatsApp customers get 'whatsapp_restaurant'. All three cascade-delete with the food_order.",
+    "HOW IT FITS": "Customer progress notifications (R1b; utils_common/notify/customer_notifier.py, docs/alerts-and-notifications.md):\n  order_notification_subscription  who should hear about an order (channel, destination, detail level)\n  order_customer_event             what happened (one row per order x event_key, deterministic keys)\n  notification_outbox              one delivery attempt record per event x subscription (claim before I/O)\n  Web orders get a 'web_page' subscription with no destination (the page reads them through order_progress());\n  WhatsApp customers get 'whatsapp_restaurant'. All three cascade-delete with the food_order.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "append-only; the unique (order_number, event_key) makes writers idempotent.",
     "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
@@ -6718,6 +6820,109 @@
     "tests/utils_common/test_customer_notifier.py"
    ],
    "title": "Who is subscribed to an order's progress updates, on which channel and at which detail level."
+  },
+  {
+   "called_by": {
+    "order_progress": [
+     {
+      "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
+      "via": "python"
+     },
+     {
+      "text": "ordelo_wa_progress_state(), ordelo_wa_status() (notifications/ordelo_wa_progress.sql)",
+      "via": "sql"
+     }
+    ],
+    "order_progress_changed": [
+     {
+      "text": "order_progress_changed_insert, order_progress_changed_update (this file); no RPC caller. Rollback: ALTER TABLE ... DISABLE TRIGGER order_progress_changed_{insert,update} (operations runbook).",
+      "via": "trigger"
+     }
+    ]
+   },
+   "cron": [],
+   "folder": "notifications",
+   "header_lines": 79,
+   "lines": 433,
+   "objects": [
+    {
+     "description": "(page, 13 values), payment, cancel_reason, pickup_time, confirmation, timeline, timing, and milestone (the chat state; never depends on p_at).",
+     "kind": "function",
+     "name": "order_progress",
+     "signature": "order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status"
+    },
+    {
+     "description": "a live chat binding, and POST each one to the peer with pg_net.",
+     "kind": "function",
+     "name": "order_progress_changed",
+     "signature": "order_progress_changed() -> trigger   at commit: stage the chat ticket(s) for a web order with"
+    },
+    {
+     "description": "delivery_dispatch and web_payment_release.",
+     "kind": "trigger",
+     "name": "order_progress_changed_insert",
+     "signature": "order_progress_changed_insert   AFTER INSERT, deferred, on order_customer_event,"
+    },
+    {
+     "description": "delivery_summary (status, restaurant_confirmation_status, pickup_time, redispatch_dtts), takeaway_summary (status, restaurant_confirmation_status, pickup_time, ready_at), delivery_dispatch (status) and web_payment_release (completed_at).",
+     "kind": "trigger",
+     "name": "order_progress_changed_update",
+     "signature": "order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),"
+    }
+   ],
+   "path": "notifications/order_progress.sql",
+   "path_line": "ordelo_datamodels/notifications/order_progress.sql",
+   "requires": [
+    "food_order (origin_channel, payment_status), order_customer_event, delivery_summary, takeaway_summary,",
+    "delivery_dispatch, ordering/web_payment_release.sql, restaurant_admin/restaurant_confirmation_policy.sql,",
+    "ordelo_config ('ORDELO_WA_APP_URL'), extension pg_net (net.http_post; 0.14.0 on live).",
+    "At run time only (plpgsql): notifications/ordelo_wa_progress.sql (ordelo_wa_subscription,",
+    "ordelo_wa_stage_order_events)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "order_progress:\n  python    utils_common/web_ordering/customer_order_view.py: get_view()\n  sql       ordelo_wa_progress_state(), ordelo_wa_status() (notifications/ordelo_wa_progress.sql)\norder_progress_changed:\n  trigger   order_progress_changed_insert, order_progress_changed_update (this file); no RPC caller.\nRollback: ALTER TABLE ... DISABLE TRIGGER order_progress_changed_{insert,update} (operations runbook).",
+    "GOTCHAS": "milestone is the pre-P4 ordelo_wa_progress_state body verbatim (invariant 8): change it only with a\n  staged_state/sent_state rewrite in the same migration, or live chats re-send.\ndisplay_status maps 'accepted' (no pickup time yet) to looking_for_rider / preparing: the page has\n  13 values and no 'accepted'. Columns come first (Q14); events only for capture and release.\nDeferred: the signal runs at COMMIT, so it sees the committed facts; inside a force-rolled-back test\n  transaction use SET CONSTRAINTS ALL IMMEDIATE.\nNever blocks or rolls back the write: lock_timeout 200ms (function SET, restored on exit, so other\n  commit-time triggers keep their own timeout) and EXCEPTION WHEN OTHERS -> RAISE WARNING. A lock\n  timeout leaves nothing staged; the sweep recovers within a minute.\nThe URL must match the Python resolver (utils_common/ordelo_wa/app_url.py): trimmed, trailing '/'\n  removed, plain https host, no userinfo, path, query or fragment. Otherwise nothing is staged and\n  nothing is posted (the sweep recovers once the config is fixed).\nordelo_wa_stage_order_events returns every pending ticket for the order, so a commit touching two\n  watched rows of one order can post the same ticket twice; the peer's claim makes that harmless.\nExisting triggers keep the synchronous http_post until they are next edited (docs/to-do.md).",
+    "HOW IT FITS": "Page: GET order view -> customer_order_view.get_view() -> order_progress(n) (page keys only) plus the\n  Python detail-level parts (contact, support, page_path, recovered/full block, handover-code guard).\nChat: ordelo_wa_progress_state(n) = order_progress(n)->'milestone'; ordelo_wa_status reads 'timing'.\nSignal: kitchen, rider, payment or customer-event write -> deferred constraint trigger -> at COMMIT\n  order_progress_changed() -> ordelo_wa_stage_order_events(order) (compares the milestone with\n  staged_state; an unchanged order stages nothing) -> net.http_post per pending ticket -> peer\n  /order-event-wake -> Progress.order_event (claim, version guard, send, finish).\nThe pg_cron minute sweep (job_customer_outbox_sweep -> customer_outbox_sweep -> wake_pending) stays\n  as recovery only. ADR 0020. The order page stays pull and needs no signal.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (CREATE OR REPLACE, DROP TRIGGER IF\n  EXISTS then CREATE CONSTRAINT TRIGGER). Smoke-test pg_net first (docs/ordelo-wa-operations.md).\n  Cutover order: this file -> cutover guard SELECT (expect 0 rows) -> notifications/ordelo_wa_progress.sql.",
+    "LIFECYCLE": "none (stateless projection and signal; the ticket lifecycle is in notifications/ordelo_wa_progress.sql).",
+    "LIVE CHECK": "New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P3, P4). NOT yet applied live.\n  Apply this file BEFORE notifications/ordelo_wa_progress.sql (its ordelo_wa_progress_state adapter\n  calls order_progress), and run the cutover guard at the end of this file in between (0 rows).",
+    "OBJECTS": "fn     order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status\n                                 (page, 13 values), payment, cancel_reason, pickup_time, confirmation,\n                                 timeline, timing, and milestone (the chat state; never depends on p_at).\nfn     order_progress_changed() -> trigger   at commit: stage the chat ticket(s) for a web order with\n                                 a live chat binding, and POST each one to the peer with pg_net.\ntrg    order_progress_changed_insert   AFTER INSERT, deferred, on order_customer_event,\n                                 delivery_dispatch and web_payment_release.\ntrg    order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),\n                                 delivery_summary (status, restaurant_confirmation_status, pickup_time,\n                                 redispatch_dtts), takeaway_summary (status,\n                                 restaurant_confirmation_status, pickup_time, ready_at), delivery_dispatch\n                                 (status) and web_payment_release (completed_at).",
+    "PYTHON MODEL": "none (get_view() copies the page keys into its dict DTO).",
+    "REQUIRES": "food_order (origin_channel, payment_status), order_customer_event, delivery_summary, takeaway_summary,\n  delivery_dispatch, ordering/web_payment_release.sql, restaurant_admin/restaurant_confirmation_policy.sql,\n  ordelo_config ('ORDELO_WA_APP_URL'), extension pg_net (net.http_post; 0.14.0 on live).\nAt run time only (plpgsql): notifications/ordelo_wa_progress.sql (ordelo_wa_subscription,\n  ordelo_wa_stage_order_events).",
+    "SECURITY": "order_progress: SECURITY DEFINER, STABLE, search_path pinned; EXECUTE for service_role only (revoked\n  from PUBLIC, anon, authenticated). Output carries no address, notes, contact or handover code.\norder_progress_changed: SECURITY DEFINER (writes the revoked ordelo_wa_* queue and calls pg_net),\n  search_path pinned, lock_timeout 200ms; EXECUTE revoked from PUBLIC, anon, authenticated and\n  service_role (triggers only). Warnings carry the table name and SQLSTATE only: never a phone, URL\n  or error text.",
+    "SEE ALSO": "docs/adr/0020-order-progress-is-one-projection-woken-by-a-database-signal.md,\n  notifications/ordelo_wa_progress.sql, notifications/job_customer_outbox_sweep.sql,\n  docs/ordelo-wa-operations.md",
+    "SIDE EFFECTS": "order_progress: none (STABLE read). The signal: every committed change to a watched column of a web\n  order with a live chat binding stages an ordelo_wa_order_event ticket and queues one pg_net POST per\n  pending ticket to {ORDELO_WA_APP_URL}/order-event-wake (header X-Ordelo-Event). pg_net sends only\n  after commit; a rolled-back write queues nothing. No pg_cron job.",
+    "TESTS": "tests/sql/test_order_progress_sql.py (13 display statuses, union vocabulary, columns first, milestone\n  independent of p_at, timing, privacy, permissions, cutover guard byte identity);\n  tests/sql/test_order_progress_signal_sql.py (stages one ticket and posts once at commit, rollback,\n  lock timeout, non-web, no binding, bad URL); tests/utils_common/web_ordering/test_web_contract.py\n  (page adapter and detail-level gating); tests/utils_common/test_customer_notifier.py (no wake)."
+   },
+   "see_also": [
+    "docs/adr/0020-order-progress-is-one-projection-woken-by-a-database-signal.md,",
+    "notifications/ordelo_wa_progress.sql, notifications/job_customer_outbox_sweep.sql,",
+    "docs/ordelo-wa-operations.md"
+   ],
+   "tests": [
+    "tests/sql/test_order_progress_sql.py (13 display statuses, union vocabulary, columns first, milestone",
+    "independent of p_at, timing, privacy, permissions, cutover guard byte identity);",
+    "tests/sql/test_order_progress_signal_sql.py (stages one ticket and posts once at commit, rollback,",
+    "lock timeout, non-web, no binding, bad URL); tests/utils_common/web_ordering/test_web_contract.py",
+    "(page adapter and detail-level gating); tests/utils_common/test_customer_notifier.py (no wake)."
+   ],
+   "title": "Order progress: one projection for the order page and the Ordelo chat (P4), and the database change signal that wakes the chat at commit (P3)."
   },
   {
    "called_by": {
@@ -8038,8 +8243,8 @@
    "called_by": {
     "web_payment_release": [
      {
-      "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
-      "via": "python"
+      "text": "order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
+      "via": "sql"
      },
      {
       "text": "utils_common/web_ordering/lifecycle.py: queue_release(), reject_late(), release(), sweep()",
@@ -8081,7 +8286,7 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "web_payment_release:\n  python    utils_common/web_ordering/customer_order_view.py: get_view()\n  python    utils_common/web_ordering/lifecycle.py: queue_release(), reject_late(), release(), sweep()",
+    "CALLED BY": "web_payment_release:\n  sql       order_progress() (notifications/order_progress.sql; the page reads it through get_view())\n  python    utils_common/web_ordering/lifecycle.py: queue_release(), reject_late(), release(), sweep()",
     "GOTCHAS": "Captured from live on 2026-10-16; first created by migrations/ordelo_agg_r3.sql (history).",
     "HOW IT FITS": "Web checkout (restaurant-frontend -> OrdeloAgent /web routes, utils_common/web_ordering/*):\n  start   -> thread (agent 'WEB') + web_session_meta (the editable checkout draft, 2 h)\n  create  -> web_order_request (idempotency: same key + body returns the same order) -> food_order\n  page    -> order_access_grant (hash of the secret in the order-tracking link)\n  payment -> payment_event; a cancelled/late payment is retried through web_payment_release\n  limits  -> web_rate_limit (hourly session-create counter); daily audit -> web_monitor_run\n  All six tables are server-only (RLS on, anon/authenticated revoked) and reached with client_ordelo_service.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
@@ -9503,8 +9708,8 @@
       "via": "sql"
      },
      {
-      "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
-      "via": "python"
+      "text": "order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
+      "via": "sql"
      }
     ]
    },
@@ -9542,7 +9747,7 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "restaurant_confirmation_policy:\n  sql       process_restaurant_confirmation() (restaurant_admin/process_restaurant_confirmation.sql)\n  python    utils_common/web_ordering/customer_order_view.py: get_view()",
+    "CALLED BY": "restaurant_confirmation_policy:\n  sql       process_restaurant_confirmation() (restaurant_admin/process_restaurant_confirmation.sql)\n  sql       order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
     "GOTCHAS": "There is deliberately NO global action key: a global 'decline' would silently flip every WhatsApp restaurant.\nA non-numeric timeout value raises (same as the job did before this function existed).",
     "HOW IT FITS": "Restaurant confirmation (see docs/pickup_time_logic.md, \"Three confirmation modes\"):\n  auto_accept (restaurant_master) decides whether anyone is ASKED.\n  This function decides what SILENCE means for restaurants that are asked:\n    timeout_action 'accept'  -> process_restaurant_confirmation() marks 'restaurant_timedout'; Python auto-accepts\n    timeout_action 'decline' -> a never-answered order becomes 'auto_decline' + status 'declined'\n  Two callers read it so the deadline the customer sees is the deadline that is enforced:\n    process_restaurant_confirmation() (cron, every 10 s) and the web order view (customer countdown).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
@@ -9785,6 +9990,20 @@
       "via": "python"
      }
     ],
+    "restaurant_order_collected": [
+     {
+      "text": "t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql)",
+      "via": "sql"
+     },
+     {
+      "text": "job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql)",
+      "via": "sql"
+     },
+     {
+      "text": "utils_common/order_management/restaurant_actions.py: collected()",
+      "via": "python"
+     }
+    ],
     "restaurant_order_ready": [
      {
       "text": "t_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)",
@@ -9810,6 +10029,12 @@
     "t_order_adjust_pickup": [
      {
       "text": "utils_common/order_management/restaurant_actions.py: adjust_pickup()",
+      "via": "python"
+     }
+    ],
+    "t_order_collected": [
+     {
+      "text": "utils_common/order_management/restaurant_actions.py: collected()",
       "via": "python"
      }
     ],
@@ -9869,13 +10094,13 @@
      "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
      "function": "job_t_receipt_refresh",
      "job": "job_t_receipt_refresh",
-     "line": 1057,
+     "line": 1213,
      "schedule": "5 seconds"
     }
    ],
    "folder": "restaurant_admin",
-   "header_lines": 120,
-   "lines": 1099,
+   "header_lines": 140,
+   "lines": 1259,
    "objects": [
     {
      "description": "Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).",
@@ -9890,6 +10115,12 @@
      "signature": "restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb"
     },
     {
+     "description": "Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.",
+     "kind": "function",
+     "name": "restaurant_order_collected",
+     "signature": "restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb"
+    },
+    {
      "description": "Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().",
      "kind": "function",
      "name": "t_order_ready",
@@ -9900,6 +10131,12 @@
      "kind": "function",
      "name": "t_order_adjust_pickup",
      "signature": "t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb"
+    },
+    {
+     "description": "Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().",
+     "kind": "function",
+     "name": "t_order_collected",
+     "signature": "t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb"
     },
     {
      "description": "Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).",
@@ -9954,6 +10191,7 @@
    "path_line": "ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql",
    "requires": [
     "dispatch/delivery_dispatch.sql",
+    "notifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)",
     "dispatch/delivery_inflight.sql",
     "delivery/delivery_summary.sql",
     "takeaway/takeaway_summary.sql",
@@ -9977,22 +10215,23 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "restaurant_order_ready:\n  sql       t_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: ready()\nrestaurant_order_adjust_pickup:\n  sql       t_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nt_order_ready:\n  python    utils_common/order_management/restaurant_actions.py: ready()\nt_order_adjust_pickup:\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nt_receipt_status:\n  sql       t_receipt_sent() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipt_snapshot() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_stale() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipt_snapshot:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.snapshot()\nt_receipt_sent:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.receipt_sent()\nt_receipts_stale:\n  sql       job_t_receipt_refresh() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_take() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipts_take:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.take_for_refresh()\nt_notice_targets:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.targets()\nt_notice_sent:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.notice_sent()\njob_t_receipt_refresh:\n  cron      'job_t_receipt_refresh' 5 seconds\n  python    watomation/routers/telegram_order_alerts.py (module-level SQL)",
-    "GOTCHAS": "The kitchen columns live in delivery/delivery_summary.sql and takeaway/takeaway_summary.sql, and t_sent_messages.dispatch_id in\n  telegram/t_sent_messages.sql (Gate 1 decision Q6). Re-running this file does not add them.\nNot yet done: takeaway adjust-pickup; a takeaway 'completed' writer; group chats (D27); restaurants whose orders use an\n  alias prefix (config/params.py _REST_REF_ALIAS_MAP).",
-    "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
+    "CALLED BY": "restaurant_order_ready:\n  sql       t_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: ready()\nrestaurant_order_adjust_pickup:\n  sql       t_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nrestaurant_order_collected:\n  sql       t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql)\n  python    utils_common/order_management/restaurant_actions.py: collected()\nt_order_collected:\n  python    utils_common/order_management/restaurant_actions.py: collected()\nt_order_ready:\n  python    utils_common/order_management/restaurant_actions.py: ready()\nt_order_adjust_pickup:\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nt_receipt_status:\n  sql       t_receipt_sent() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipt_snapshot() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_stale() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipt_snapshot:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.snapshot()\nt_receipt_sent:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.receipt_sent()\nt_receipts_stale:\n  sql       job_t_receipt_refresh() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_take() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipts_take:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.take_for_refresh()\nt_notice_targets:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.targets()\nt_notice_sent:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.notice_sent()\njob_t_receipt_refresh:\n  cron      'job_t_receipt_refresh' 5 seconds\n  python    watomation/routers/telegram_order_alerts.py (module-level SQL)",
+    "GOTCHAS": "The kitchen columns live in delivery/delivery_summary.sql and takeaway/takeaway_summary.sql, and t_sent_messages.dispatch_id in\n  telegram/t_sent_messages.sql (Gate 1 decision Q6). Re-running this file does not add them.\nNot yet done: takeaway adjust-pickup; group chats (D27); restaurants whose orders use an\n  alias prefix (config/params.py _REST_REF_ALIAS_MAP).",
+    "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'\n           customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still\n           ready 2 h after ready_at (channel 'auto').\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_ready:          ok | already_ready | not_ready_state | not_found\n  restaurant_order_adjust_pickup:  ok | unchanged | not_ready_state | not_found\n  t_order_ready / t_order_adjust_pickup: the same, plus not_authorised (checked right after not_found)\nReceipt status keys (must match channels/telegram/rest_admin/receipts/model.py ReceiptStatus):\n  delivery: gone | done | picked_up | ready@HH:MI | open@HH:MI | rider_cancelled ; takeaway: gone | done | ready@HH:MI | open@HH:MI",
-    "LIVE CHECK": "2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
-    "OBJECTS": "fn     restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb\n    Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).\nfn     restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing.\nfn     t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb\n    Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().\nfn     t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb\n    Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().\nfn     t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text\n    Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).\nfn     t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb\n    Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.\nfn     t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb\n    Record a sent receipt copy and take OLDER receipt copies in that chat for deletion (D35).\nfn     t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)\n    List receipt copies whose status key no longer matches the database (read-only).\nfn     t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb\n    Claim one order's stale receipt copies for one refresh pass (state 'taken').\nfn     t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)\n    Return the destinations and reply target for a plain notice to a restaurant's Telegram admins (D36).\nfn     t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void\n    Write an audit row for a sent notice, closed at once (nothing to edit or delete later).\nfn     job_t_receipt_refresh() -> boolean\n    POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_ready:          ok | already_ready | not_ready_state | not_found\n  restaurant_order_adjust_pickup:  ok | unchanged | not_ready_state | not_found\n  restaurant_order_collected:      ok | already_collected | not_ready_state (progress not_ready | not_in_progress) | not_found\n  t_order_ready / t_order_adjust_pickup / t_order_collected: the same, plus not_authorised (checked right after not_found)\nReceipt status keys (must match channels/telegram/rest_admin/receipts/model.py ReceiptStatus):\n  delivery: gone | done | picked_up | ready@HH:MI | open@HH:MI | rider_cancelled ; takeaway: gone | done | ready@HH:MI | open@HH:MI",
+    "LIVE CHECK": "2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and\nt_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
+    "OBJECTS": "fn     restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb\n    Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).\nfn     restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing.\nfn     restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb\n    Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.\nfn     t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb\n    Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().\nfn     t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb\n    Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().\nfn     t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb\n    Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().\nfn     t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text\n    Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).\nfn     t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb\n    Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.\nfn     t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb\n    Record a sent receipt copy and take OLDER receipt copies in that chat for deletion (D35).\nfn     t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)\n    List receipt copies whose status key no longer matches the database (read-only).\nfn     t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb\n    Claim one order's stale receipt copies for one refresh pass (state 'taken').\nfn     t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)\n    Return the destinations and reply target for a plain notice to a restaurant's Telegram admins (D36).\nfn     t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void\n    Write an audit row for a sent notice, closed at once (nothing to edit or delete later).\nfn     job_t_receipt_refresh() -> boolean\n    POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "dispatch/delivery_dispatch.sql\ndispatch/delivery_inflight.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\ntelegram/t_order_alerts.sql\ntelegram/t_sent_messages.sql",
+    "REQUIRES": "dispatch/delivery_dispatch.sql\nnotifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)\ndispatch/delivery_inflight.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\ntelegram/t_order_alerts.sql\ntelegram/t_sent_messages.sql",
     "SECURITY": "Every function is revoked from PUBLIC/anon/authenticated: only the service key can call them.\nConcurrency: one conditional UPDATE decides each tap; receipt copies are claimed in SQL (state 'taken', FOR UPDATE SKIP LOCKED);\n  a claim not finished within 30 s is offered again; a newer receipt only deletes OLDER ones (id <).",
-    "SEE ALSO": "restaurant_admin/restaurant_order_decision.sql\ntelegram/t_sent_messages.sql\ntelegram/t_order_alerts.sql\ndocs/telegram-layer.md\ndocs/live-order-test-harness.md",
+    "SEE ALSO": "restaurant_admin/restaurant_order_decision.sql\ntakeaway/job_takeaway_auto_collected.sql\ntelegram/t_sent_messages.sql\ntelegram/t_order_alerts.sql\ndocs/telegram-layer.md\ndocs/live-order-test-harness.md",
     "SIDE EFFECTS": "none when applied (functions + cron). The cron job POSTs stale receipts to /telegram/rest-admin/order-alerts every 5 s.",
-    "TESTS": "tests/sql/test_restaurant_ready_adjust_notices_sql.py (loads this file into a throwaway Postgres)\ntests/sql/test_admin_pauses_sql.py\ntests/channels/telegram/test_notices.py\ntests/channels/telegram/test_receipts.py\ntests/sql/test_restaurant_notices_script_sql.py\ntests/sql/test_restaurant_ready_adjust_notices_sql.py\ntests/utils_common/order_management/test_restaurant_actions.py\ntests/watomation/test_on_callback_wa_handler.py"
+    "TESTS": "tests/sql/test_restaurant_ready_adjust_notices_sql.py (loads this file into a throwaway Postgres)\ntests/sql/test_admin_pauses_sql.py\ntests/channels/telegram/test_notices.py\ntests/channels/telegram/test_receipts.py\ntests/sql/test_restaurant_notices_script_sql.py\ntests/sql/test_restaurant_ready_adjust_notices_sql.py\ntests/sql/test_takeaway_collected_sql.py\ntests/utils_common/order_management/test_restaurant_actions.py\ntests/watomation/test_on_callback_wa_handler.py"
    },
    "see_also": [
     "restaurant_admin/restaurant_order_decision.sql",
+    "takeaway/job_takeaway_auto_collected.sql",
     "telegram/t_sent_messages.sql",
     "telegram/t_order_alerts.sql",
     "docs/telegram-layer.md",
@@ -10005,10 +10244,11 @@
     "tests/channels/telegram/test_receipts.py",
     "tests/sql/test_restaurant_notices_script_sql.py",
     "tests/sql/test_restaurant_ready_adjust_notices_sql.py",
+    "tests/sql/test_takeaway_collected_sql.py",
     "tests/utils_common/order_management/test_restaurant_actions.py",
     "tests/watomation/test_on_callback_wa_handler.py"
    ],
-   "title": "Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup), Telegram kitchen receipts and plain notices."
+   "title": "Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices."
   },
   {
    "called_by": {
@@ -10803,6 +11043,87 @@
   },
   {
    "called_by": {
+    "job_takeaway_auto_collected": [
+     {
+      "text": "'job_takeaway_auto_collected' */5 * * * *",
+      "via": "cron"
+     }
+    ]
+   },
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.job_takeaway_auto_collected()",
+     "file": "takeaway/job_takeaway_auto_collected.sql",
+     "function": "job_takeaway_auto_collected",
+     "job": "job_takeaway_auto_collected",
+     "line": 82,
+     "schedule": "*/5 * * * *"
+    }
+   ],
+   "folder": "takeaway",
+   "header_lines": 37,
+   "lines": 106,
+   "objects": [
+    {
+     "description": "Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many. cron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected()",
+     "kind": "function",
+     "name": "job_takeaway_auto_collected",
+     "signature": "job_takeaway_auto_collected() -> integer"
+    }
+   ],
+   "path": "takeaway/job_takeaway_auto_collected.sql",
+   "path_line": "ordelo_datamodels/takeaway/job_takeaway_auto_collected.sql",
+   "requires": [
+    "takeaway/takeaway_summary.sql",
+    "restaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected)",
+    "notifications/order_customer_event.sql",
+    "restaurant-agents: food_order (origin_channel)",
+    "pg_cron"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "job_takeaway_auto_collected:\n  cron      'job_takeaway_auto_collected' */5 * * * *",
+    "GOTCHAS": "The 2-hour delay and the 200-order batch are constants in the function (no ordelo_config key).",
+    "HOW IT FITS": "Collection completion (P5): the kitchen taps Collected on the Telegram receipt or WhatsApp (restaurant_order_collected).\n  When nobody taps, this job is the fallback: a WEB takeaway (food_order.origin_channel = 'web') whose status is\n  still 'pickup_confirmed' 2 hours after ready_at is completed with channel 'auto' and no admin.\n  The order progress change signal (notifications/order_progress.sql) then gives the chat its terminal update,\n  and job_t_receipt_refresh() redraws the Telegram receipts (status key ready@ -> done).\n  WhatsApp-origin takeaways are left alone (no web page or chat follows them).",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE / cron.schedule() updates a job of the same name.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
+    "LIFECYCLE": "takeaway_summary.status: pickup_confirmed (ready_at set, >= 2 h ago) -> completed",
+    "LIVE CHECK": "NEW 2026-12-08 (plans/ordelo-wa-conversation/agent-run-order-events.md P5, owner decision Q16): not applied live yet.\nApply restaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected) first.",
+    "OBJECTS": "fn     job_takeaway_auto_collected() -> integer\n    Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many.\ncron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected()",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "takeaway/takeaway_summary.sql\nrestaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected)\nnotifications/order_customer_event.sql\nrestaurant-agents: food_order (origin_channel)\npg_cron",
+    "SECURITY": "Revoked from PUBLIC/anon/authenticated: only pg_cron (postgres) and the service key can run it.\nConcurrency: candidate rows are locked FOR UPDATE SKIP LOCKED; restaurant_order_collected's conditional UPDATE\n  decides each order, so a kitchen tap racing the job is told 'already_collected' (or wins).",
+    "SEE ALSO": "restaurant_admin/restaurant_ready_adjust_notices.sql\ntakeaway/takeaway_summary.sql\ndocs/adr/0019-scheduled-work-is-owned-by-pg-cron.md",
+    "SIDE EFFECTS": "Applying registers the cron job. Each run may complete takeaway orders (status 'completed') and record their\n'collected' customer event. It makes no HTTP call (ADR 0019: SQL-only work stays in SQL).",
+    "TESTS": "tests/sql/test_takeaway_collected_sql.py"
+   },
+   "see_also": [
+    "restaurant_admin/restaurant_ready_adjust_notices.sql",
+    "takeaway/takeaway_summary.sql",
+    "docs/adr/0019-scheduled-work-is-owned-by-pg-cron.md"
+   ],
+   "tests": [
+    "tests/sql/test_takeaway_collected_sql.py"
+   ],
+   "title": "Every 5 minutes: mark web takeaways that are still ready 2 hours after ready_at as collected (channel 'auto')."
+  },
+  {
+   "called_by": {
     "takeaway_pickup_time_whook": [
      {
       "text": "trigger_takeaway_pickup_time_insert on takeaway_summary",
@@ -10848,8 +11169,8 @@
    },
    "cron": [],
    "folder": "takeaway",
-   "header_lines": 66,
-   "lines": 388,
+   "header_lines": 67,
+   "lines": 389,
    "objects": [
     {
      "description": "The takeaway order as the restaurant sees it: customer, restaurant decision, pickup time and Ready state.",
@@ -10909,7 +11230,7 @@
    ],
    "sections": {
     "CALLED BY": "takeaway_summary:\n  sql       init_takeaway(), job_payment_init_reconciler(), job_t_order_alerts()\n            process_restaurant_confirmation(), restaurant_order_decide(), restaurant_order_ready()\n            restaurant_order_set_pickup(), t_order_card_row(), t_order_decide(), t_order_ready()\n            t_order_set_pickup(), t_receipt_snapshot(), t_receipt_status()\n            test_reset_takeaway_order(), v_admin_orders\n  python    utils_common/order_management/restaurant_actions.py (module-level SQL)\n  python    utils_common/order_management/restaurant_decision.py (module-level SQL)\n  python    utils_common/web_ordering/customer_order_view.py: get_view()\n  python    watomation/routers/takeaway_hooks.py: TakeawaySummaryData(), _handle_restaurant_decline(), _handle_restaurant_timedout(), _post_pickup_time_event(), pickup_time_updated_hook()\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/order_management/takeaway_pymodels.py\ntakeaway_restaurant_updates_whook:\n  trigger   trigger_takeaway_restaurant_updates on takeaway_summary\ntakeaway_pickup_time_whook:\n  trigger   trigger_takeaway_pickup_time_insert on takeaway_summary\n  trigger   trigger_takeaway_pickup_time_set on takeaway_summary",
-    "GOTCHAS": "Nothing sets status 'completed' for takeaway yet (restaurant_admin/restaurant_ready_adjust_notices.sql NOT YET DONE).\nWebhook triggers swallow errors (RAISE WARNING); check debug_log when a prompt is missing.",
+    "GOTCHAS": "status 'completed' is set only by restaurant_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql:\n  kitchen Collected on Telegram / WhatsApp) and its fallback takeaway/job_takeaway_auto_collected.sql (web, 2 h after ready_at).\nWebhook triggers swallow errors (RAISE WARNING); check debug_log when a prompt is missing.",
     "HOW IT FITS": "Takeaway (collection) order journey (takeaway_summary.status):\n  1 create   /takeaway-hooks/init-takeaway-order -> init_takeaway(): 'restaurant_unconfirmed', or 'pickup_confirmed' with a\n             pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_takeaway_restaurant_updates -> POST /takeaway-hooks/restaurant-confirmation-request -> admins asked.\n             restaurant_order_decide() / restaurant_order_set_pickup() record the decision and pickup time\n             ('pickup_confirmed'); process_restaurant_confirmation() (cron 10 s) times out unanswered orders.\n  3 notify   pickup_time first set (or set at insert) -> trigger_takeaway_pickup_time_set / _insert ->\n             POST /takeaway-hooks/pickup-time-updated -> customer told when to collect.\n  4 ready    restaurant_order_ready() (WhatsApp or Telegram Ready) sets ready_at / ready_by; customer told.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "status: restaurant_unconfirmed -> pickup_confirmed -> completed ; restaurant_unconfirmed -> declined\nrestaurant_confirmation_status: restaurant_unconfirmed -> restaurant_accept | restaurant_decline | restaurant_timedout | auto_decline | auto_accept",
@@ -13989,9 +14310,24 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 998,
+   "line": 1154,
    "role": "definition",
    "signature": "job_t_receipt_refresh() -> boolean"
+  },
+  "job_takeaway_auto_collected": {
+   "called_by": [
+    {
+     "text": "'job_takeaway_auto_collected' */5 * * * *",
+     "via": "cron"
+    }
+   ],
+   "description": "Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many. cron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected()",
+   "file": "takeaway/job_takeaway_auto_collected.sql",
+   "folder": "takeaway",
+   "kind": "function",
+   "line": 44,
+   "role": "definition",
+   "signature": "job_takeaway_auto_collected() -> integer"
   },
   "job_terminate_stale_active_threads": {
    "called_by": [],
@@ -14379,7 +14715,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1302,
+   "line": 1195,
    "role": "definition",
    "signature": "ordelo_wa_expire_chat_grants() -> trigger       internal."
   },
@@ -14389,7 +14725,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 877,
+   "line": 770,
    "role": "definition",
    "signature": "ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only)."
   },
@@ -14399,7 +14735,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 858,
+   "line": 751,
    "role": "definition",
    "signature": "ordelo_wa_full_grant_id(text, bytea) -> bigint  internal."
   },
@@ -14409,7 +14745,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1200,
+   "line": 1093,
    "role": "definition",
    "signature": "ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch."
   },
@@ -14459,7 +14795,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 98,
+   "line": 112,
    "role": "definition",
    "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
   },
@@ -14469,7 +14805,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 418,
+   "line": 309,
    "role": "definition",
    "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
   },
@@ -14499,19 +14835,19 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 181,
+   "line": 195,
    "role": "definition",
    "signature": "ordelo_wa_order_event   versioned milestones and customer events for an explicit chat thread."
   },
   "ordelo_wa_order_event_claim": {
    "called_by": [],
-   "description": "",
+   "description": "claimed carries 'town' (storefront slug from web_session_meta, or null).",
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 738,
+   "line": 622,
    "role": "definition",
-   "signature": "ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing."
+   "signature": "ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;"
   },
   "ordelo_wa_order_event_finish": {
    "called_by": [],
@@ -14519,7 +14855,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 837,
+   "line": 730,
    "role": "definition",
    "signature": "ordelo_wa_order_event_finish(uuid, boolean) -> void"
   },
@@ -14529,7 +14865,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 247,
+   "line": 261,
    "role": "definition",
    "signature": "ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover"
   },
@@ -14539,7 +14875,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1130,
+   "line": 1023,
    "role": "definition",
    "signature": "ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once."
   },
@@ -14659,7 +14995,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 273,
+   "line": 287,
    "role": "definition",
    "signature": "ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec)."
   },
@@ -14679,9 +15015,9 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 290,
+   "line": 304,
    "role": "definition",
-   "signature": "ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,"
+   "signature": "ordelo_wa_progress_state(text) -> jsonb       order_progress(n)->'milestone' (P4 adapter): state,"
   },
   "ordelo_wa_purge": {
    "called_by": [],
@@ -14689,19 +15025,49 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1330,
+   "line": 1223,
    "role": "definition",
    "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
   },
+  "ordelo_wa_receipt": {
+   "called_by": [],
+   "description": "invitation), kind 'full' | 'summary', claimed_at. One row = sent once.",
+   "file": "notifications/ordelo_wa_receipt.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 57,
+   "role": "definition",
+   "signature": "ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an"
+  },
+  "ordelo_wa_receipt_claim": {
+   "called_by": [],
+   "description": "already_sent | not_paid | dropped | missing.",
+   "file": "notifications/ordelo_wa_receipt.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 176,
+   "role": "definition",
+   "signature": "ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |"
+  },
+  "ordelo_wa_receipt_take": {
+   "called_by": [],
+   "description": "build the payload, or NULL when unpaid or already claimed.",
+   "file": "notifications/ordelo_wa_receipt.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 73,
+   "role": "definition",
+   "signature": "ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and"
+  },
   "ordelo_wa_redeem_invitation": {
    "called_by": [],
-   "description": "",
+   "description": "order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).",
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 463,
+   "line": 354,
    "role": "definition",
-   "signature": "ordelo_wa_redeem_invitation(text, text, text) -> jsonb"
+   "signature": "ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid"
   },
   "ordelo_wa_return": {
    "called_by": [],
@@ -14799,7 +15165,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 220,
+   "line": 234,
    "role": "definition",
    "signature": "ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot."
   },
@@ -14809,7 +15175,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 206,
+   "line": 220,
    "role": "definition",
    "signature": "ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash)."
   },
@@ -14819,7 +15185,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 965,
+   "line": 858,
    "role": "definition",
    "signature": "ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary."
   },
@@ -14829,7 +15195,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 890,
+   "line": 783,
    "role": "definition",
    "signature": "ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet."
   },
@@ -14839,7 +15205,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 923,
+   "line": 816,
    "role": "definition",
    "signature": "ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;"
   },
@@ -14849,7 +15215,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1054,
+   "line": 947,
    "role": "definition",
    "signature": "ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof."
   },
@@ -14859,7 +15225,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 614,
+   "line": 498,
    "role": "definition",
    "signature": "ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets."
   },
@@ -14879,7 +15245,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 550,
+   "line": 457,
    "role": "definition",
    "signature": "ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details."
   },
@@ -14889,7 +15255,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 532,
+   "line": 439,
    "role": "definition",
    "signature": "ordelo_wa_stop(text) -> void"
   },
@@ -14899,7 +15265,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 105,
+   "line": 119,
    "role": "definition",
    "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
   },
@@ -14965,8 +15331,8 @@
      "via": "python"
     },
     {
-     "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
-     "via": "python"
+     "text": "order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
+     "via": "sql"
     },
     {
      "text": "utils_common/web_ordering/lifecycle.py: release()",
@@ -15069,6 +15435,60 @@
    "line": 35,
    "role": "definition",
    "signature": "order_notification_subscription"
+  },
+  "order_progress": {
+   "called_by": [
+    {
+     "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
+     "via": "python"
+    },
+    {
+     "text": "ordelo_wa_progress_state(), ordelo_wa_status() (notifications/ordelo_wa_progress.sql)",
+     "via": "sql"
+    }
+   ],
+   "description": "(page, 13 values), payment, cancel_reason, pickup_time, confirmation, timeline, timing, and milestone (the chat state; never depends on p_at).",
+   "file": "notifications/order_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 94,
+   "role": "definition",
+   "signature": "order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status"
+  },
+  "order_progress_changed": {
+   "called_by": [
+    {
+     "text": "order_progress_changed_insert, order_progress_changed_update (this file); no RPC caller. Rollback: ALTER TABLE ... DISABLE TRIGGER order_progress_changed_{insert,update} (operations runbook).",
+     "via": "trigger"
+    }
+   ],
+   "description": "a live chat binding, and POST each one to the peer with pg_net.",
+   "file": "notifications/order_progress.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 284,
+   "role": "definition",
+   "signature": "order_progress_changed() -> trigger   at commit: stage the chat ticket(s) for a web order with"
+  },
+  "order_progress_changed_insert": {
+   "called_by": [],
+   "description": "delivery_dispatch and web_payment_release.",
+   "file": "notifications/order_progress.sql",
+   "folder": "notifications",
+   "kind": "trigger",
+   "line": 347,
+   "role": "definition",
+   "signature": "order_progress_changed_insert   AFTER INSERT, deferred, on order_customer_event,"
+  },
+  "order_progress_changed_update": {
+   "called_by": [],
+   "description": "delivery_summary (status, restaurant_confirmation_status, pickup_time, redispatch_dtts), takeaway_summary (status, restaurant_confirmation_status, pickup_time, ready_at), delivery_dispatch (status) and web_payment_release (completed_at).",
+   "file": "notifications/order_progress.sql",
+   "folder": "notifications",
+   "kind": "trigger",
+   "line": 354,
+   "role": "definition",
+   "signature": "order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),"
   },
   "overwatch_view": {
    "called_by": [
@@ -15611,8 +16031,8 @@
      "via": "sql"
     },
     {
-     "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
-     "via": "python"
+     "text": "order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
+     "via": "sql"
     }
    ],
    "description": "Return (timeout_minutes, timeout_action) for one restaurant; timeout_action is 'accept' or 'decline'.",
@@ -15766,9 +16186,32 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 267,
+   "line": 287,
    "role": "definition",
    "signature": "restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb"
+  },
+  "restaurant_order_collected": {
+   "called_by": [
+    {
+     "text": "t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql)",
+     "via": "sql"
+    },
+    {
+     "text": "job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql)",
+     "via": "sql"
+    },
+    {
+     "text": "utils_common/order_management/restaurant_actions.py: collected()",
+     "via": "python"
+    }
+   ],
+   "description": "Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.",
+   "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 457,
+   "role": "definition",
+   "signature": "restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb"
   },
   "restaurant_order_decide": {
    "called_by": [
@@ -15808,7 +16251,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 139,
+   "line": 159,
    "role": "definition",
    "signature": "restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -16731,7 +17174,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 968,
+   "line": 1124,
    "role": "definition",
    "signature": "t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void"
   },
@@ -16746,7 +17189,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 917,
+   "line": 1073,
    "role": "definition",
    "signature": "t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)"
   },
@@ -16761,7 +17204,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 379,
+   "line": 399,
    "role": "definition",
    "signature": "t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb"
   },
@@ -16975,6 +17418,21 @@
    "role": "definition",
    "signature": "t_order_cards_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb"
   },
+  "t_order_collected": {
+   "called_by": [
+    {
+     "text": "utils_common/order_management/restaurant_actions.py: collected()",
+     "via": "python"
+    }
+   ],
+   "description": "Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().",
+   "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 528,
+   "role": "definition",
+   "signature": "t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb"
+  },
   "t_order_decide": {
    "called_by": [
     {
@@ -17009,7 +17467,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 334,
+   "line": 354,
    "role": "definition",
    "signature": "t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb"
   },
@@ -17047,7 +17505,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 690,
+   "line": 846,
    "role": "definition",
    "signature": "t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb"
   },
@@ -17062,7 +17520,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 504,
+   "line": 647,
    "role": "definition",
    "signature": "t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb"
   },
@@ -17085,7 +17543,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 427,
+   "line": 567,
    "role": "definition",
    "signature": "t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text"
   },
@@ -17104,7 +17562,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 779,
+   "line": 935,
    "role": "definition",
    "signature": "t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)"
   },
@@ -17119,7 +17577,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 839,
+   "line": 995,
    "role": "definition",
    "signature": "t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb"
   },
@@ -17345,7 +17803,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "function",
-   "line": 257,
+   "line": 258,
    "role": "definition",
    "signature": "takeaway_pickup_time_whook() -> trigger"
   },
@@ -17360,7 +17818,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "function",
-   "line": 113,
+   "line": 114,
    "role": "definition",
    "signature": "takeaway_restaurant_updates_whook() -> trigger"
   },
@@ -17395,7 +17853,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "table",
-   "line": 72,
+   "line": 73,
    "role": "definition",
    "signature": "takeaway_summary"
   },
@@ -17525,7 +17983,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "trigger",
-   "line": 365,
+   "line": 366,
    "role": "definition",
    "signature": "trigger_takeaway_pickup_time_insert on takeaway_summary -> takeaway_pickup_time_whook()"
   },
@@ -17535,7 +17993,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "trigger",
-   "line": 351,
+   "line": 352,
    "role": "definition",
    "signature": "trigger_takeaway_pickup_time_set on takeaway_summary -> takeaway_pickup_time_whook()"
   },
@@ -17545,7 +18003,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "trigger",
-   "line": 245,
+   "line": 246,
    "role": "definition",
    "signature": "trigger_takeaway_restaurant_updates on takeaway_summary -> takeaway_restaurant_updates_whook()"
   },
@@ -17794,8 +18252,8 @@
   "web_payment_release": {
    "called_by": [
     {
-     "text": "utils_common/web_ordering/customer_order_view.py: get_view()",
-     "via": "python"
+     "text": "order_progress() (notifications/order_progress.sql; the page reads it through get_view())",
+     "via": "sql"
     },
     {
      "text": "utils_common/web_ordering/lifecycle.py: queue_release(), reject_late(), release(), sweep()",

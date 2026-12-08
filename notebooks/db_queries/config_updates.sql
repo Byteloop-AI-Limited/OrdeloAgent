@@ -454,3 +454,8 @@ update ordelo_config set config_value = '0,15,30,35' where config_key = 'STRK_TG
 
 select * from ordelo_config where config_key like 'STRK%';
 
+INSERT INTO ordelo_config (config_key, config_value, description)
+VALUES ('ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES', '10', 'Idle minutes before an ORDELO_WA chat thread is closed by the stale-thread job (if no order or link keeps it open)') ON CONFLICT (config_key) DO
+UPDATE
+SET config_value = EXCLUDED.config_value,
+    description = EXCLUDED.description;

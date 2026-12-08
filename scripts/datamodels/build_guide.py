@@ -6,6 +6,9 @@
 The output is deterministic (no timestamps), so tests/test_datamodels_standard.py can compare it with the committed files.
 Inputs: the SQL files (headers + text), ordelo_datamodels/guide_content.json (capabilities and flows, hand-written),
 ordelo_datamodels/external_objects.json (objects owned elsewhere). Never edit the generated files by hand.
+    . object_line finds an object's CREATE line (CREATE CONSTRAINT TRIGGER counts as a trigger).
+  Functions
+    . load_inputs, object_line, cron_function, cron_inventory (and the md/html renderers below)
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ def load_inputs() -> tuple[dict, dict, dict]:
 
 def object_line(name: str, kind: str, text: str, header_len: int) -> int | None:
     """1-based line of the object's CREATE statement (or None)."""
-    word = {"table": "TABLE", "function": "(?:FUNCTION|PROCEDURE)", "trigger": "TRIGGER", "view": "(?:MATERIALIZED\\s+)?VIEW"}.get(kind)
+    word = {"table": "TABLE", "function": "(?:FUNCTION|PROCEDURE)", "trigger": "(?:CONSTRAINT\\s+)?TRIGGER", "view": "(?:MATERIALIZED\\s+)?VIEW"}.get(kind)
     if not word:
         return None
     pat = re.compile(rf'^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?{word}\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?"?{re.escape(name)}"?\b', re.I)

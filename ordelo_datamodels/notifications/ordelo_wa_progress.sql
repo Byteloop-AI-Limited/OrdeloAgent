@@ -4,6 +4,11 @@
 -- =============================================================================================
 -- LIVE CHECK    Progress, retention and rich details matched live on 7 Dec 2026. ADR-0029 queue and chat links:
 --                 SQL applied live 7 Dec 2026 22:4x UTC (ADR-0029 cutover), with migrations/ordelo_wa_order_event_cleanup.sql.
+--               8 Dec 2026: ordelo_wa_order_event_claim 'town' key applied live.
+--               8 Dec 2026 (P2): ordelo_wa_redeem_invitation 'receipt' key in the repo, NOT yet applied live; apply
+--                 notifications/ordelo_wa_receipt.sql first (redeem calls ordelo_wa_receipt_take).
+--               8 Dec 2026 (P4): ordelo_wa_progress_state and ordelo_wa_status read order_progress(); NOT yet applied
+--                 live. Apply notifications/order_progress.sql first and run its cutover guard (0 rows).
 -- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
 --               table  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.
 --               table  ordelo_wa_order_event   versioned milestones and customer events for an explicit chat thread.
@@ -18,14 +23,16 @@
 --               alter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).
 --               alter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).
 --               fn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).
---               fn     ordelo_wa_progress_state(text) -> jsonb       latest milestone from committed order facts: state,
+--               fn     ordelo_wa_progress_state(text) -> jsonb       order_progress(n)->'milestone' (P4 adapter): state,
 --                                              pickup, collection, rider (current dispatch), rider_changed, reason, payment.
 --               fn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean
---               fn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb
+--               fn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid
+--                                              order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).
 --               fn     ordelo_wa_stop(text) -> void
 --               fn     ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details.
 --               fn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.
---               fn     ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing.
+--               fn     ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;
+--                                              claimed carries 'town' (storefront slug from web_session_meta, or null).
 --               fn     ordelo_wa_order_event_finish(uuid, boolean) -> void
 --               fn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.
 --               fn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;
@@ -39,7 +46,10 @@
 --               fn     ordelo_wa_expire_chat_grants() -> trigger       internal.
 --               fn     ordelo_wa_purge() -> jsonb                       retention, daily.
 -- REQUIRES      ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,
---                 takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron.
+--                 takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,
+--                 ordering/web_session_meta.sql and web_order_request (claim 'town'),
+--                 notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),
+--                 notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
 --                 DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).
 -- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after
@@ -69,8 +79,10 @@
 --                 invite() -> ordelo_wa_issue_invitation; wake_pending() -> ordelo_wa_stage_order_events
 --                 (from watomation/routers/sweep_hooks.py customer_outbox_sweep).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.status() -> ordelo_wa_status;
---                 Progress.order_event() -> ordelo_wa_order_event_claim, ordelo_wa_order_event_finish.
---               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/graph.py: redeem() -> ordelo_wa_redeem_invitation.
+--                 Progress.order_event() -> ordelo_wa_order_event_claim, ordelo_wa_order_event_finish
+--                 (reads claim["town"] to store the order-page URL {storefront}/town/{town}/orders/{order} in state).
+--               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/graph.py: redeem() -> ordelo_wa_redeem_invitation;
+--                 its 'receipt' key: RA ordelo_wa_agent progress.py / graph.py redeem (P2-PEER, pending).
 --               S3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->
 --                 ordelo_wa_rich_start, details_verify() -> ordelo_wa_rich_verify; restaurant-agents progress.py
 --                 Progress.details(ticket) -> ordelo_wa_rich_claim (POST /details-wake), then
@@ -85,7 +97,9 @@
 -- TESTS         tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,
 --                 private link and handover code,
 --                 no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)
---               tests/sql/test_ordelo_wa_order_event_sql.py, tests/utils_common/ordelo_wa/test_progress_wake.py,
+--               tests/sql/test_ordelo_wa_receipt_sql.py (redeem 'receipt' key, once-only with the ticket claim)
+--               tests/sql/test_order_progress_sql.py (milestone byte-identical to the pre-P4 body, cutover guard)
+--               tests/sql/test_ordelo_wa_order_event_sql.py (incl. the claim's town slug), tests/utils_common/ordelo_wa/test_progress_wake.py,
 --                 tests/watomation/routers/test_sweep_hooks.py
 -- GOTCHAS       Ambiguous provider attempts are never repeated. Customer event occurred_at is sent as created_at.
 --                 Details/proof claims return NULL for an unlinked or inactive chat without recording a send.
@@ -288,131 +302,8 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_progress_enabled (p_order_number tex
 $$;
 
 CREATE OR REPLACE FUNCTION public.ordelo_wa_progress_state (p_order_number text)
-    RETURNS jsonb
-    LANGUAGE sql
-    STABLE
-    SET search_path = public
-    AS $$
-    -- Latest accurate customer milestone from committed facts only (plans/ordelo-wa-conversation/order-updates.md).
-    -- Release needs a completed release job or release evidence, never the cancel attempt; capture needs its event.
-    -- 'rider' (current dispatch) makes a reassignment a new snapshot even when the gap was never staged.
-    WITH facts AS (
-        SELECT
-            f.action,
-            f.payment_status IS DISTINCT FROM 'requires_payment' AS authorised,
-            d.status AS d_status,
-            t.status AS t_status,
-            t.ready_at,
-            coalesce(d.restaurant_confirmation_status, t.restaurant_confirmation_status) AS confirmation,
-            coalesce(d.pickup_time, t.pickup_time) AS pickup,
-            d.redispatch_dtts IS NOT NULL AS redispatched,
-            dd.dispatch_id,
-            dd.status AS dd_status,
-            r.order_number IS NOT NULL AS release_job,
-            (r.completed_at IS NOT NULL
-                OR ev.released) AS released,
-            coalesce(ev.captured, FALSE) AS captured,
-            coalesce(ev.no_rider, FALSE) AS no_rider_event,
-            coalesce(ev.declined, FALSE) AS declined_event
-        FROM
-            food_order f
-        LEFT JOIN delivery_summary d USING (order_number)
-        LEFT JOIN takeaway_summary t USING (order_number)
-        LEFT JOIN web_payment_release r USING (order_number)
-        LEFT JOIN LATERAL (
-            SELECT
-                dispatch_id, status
-            FROM
-                delivery_dispatch
-            WHERE
-                order_number = f.order_number
-                AND status IN ('assigned', 'pickedup', 'completed')
-            ORDER BY
-                dispatch_id DESC
-            LIMIT 1) dd ON TRUE
-        LEFT JOIN LATERAL (
-            SELECT
-                bool_or(e.event_type = 'payment_released'
-                        OR e.data -> 'payload' ->> 'payment_cancelled' = 'true') AS released,
-            bool_or(e.event_type = 'payment_captured') AS captured,
-            bool_or(e.event_type = 'no_rider_found') AS no_rider,
-            bool_or(e.event_type = 'restaurant_declined') AS declined
-        FROM
-            order_customer_event e
-    WHERE
-        e.order_number = f.order_number
-        AND e.event_type IN ('payment_released', 'payment_captured', 'no_rider_found', 'restaurant_declined')) ev ON TRUE
-    WHERE
-        f.order_number = p_order_number
-),
-current_state AS (
-    SELECT
-        *,
-        CASE WHEN coalesce(d_status, t_status) IN ('declined', 'timedout', 'cancelled')
-            OR (authorised
-                AND (release_job
-                    OR no_rider_event
-                    OR declined_event)) THEN
-            'cancelled'
-        WHEN d_status = 'completed' THEN
-            'delivered'
-        WHEN t_status = 'completed' THEN
-            'collected'
-        WHEN dd_status = 'pickedup' THEN
-            'on_its_way'
-        WHEN dd_status = 'assigned'
-            OR d_status = 'assigned' THEN
-            'rider_assigned'
-        WHEN ready_at IS NOT NULL THEN
-            'ready_for_collection'
-        WHEN pickup IS NOT NULL
-            AND action = 'delivery' THEN
-            'looking_for_rider'
-        WHEN pickup IS NOT NULL THEN
-            'preparing'
-        WHEN confirmation IN ('restaurant_accept', 'auto_accept', 'restaurant_pickuptime_adjusted') THEN
-            'accepted'
-        WHEN authorised THEN
-            'waiting_for_restaurant'
-        ELSE
-            'awaiting_payment'
-        END AS state
-    FROM
-        facts
-)
-SELECT
-    jsonb_strip_nulls (jsonb_build_object('state', state, 'pickup', CASE WHEN state IN ('preparing', 'looking_for_rider', 'rider_assigned') THEN
-                to_char(pickup AT TIME ZONE 'Europe/London', 'HH24:MI')
-            END, 'collection', action = 'takeaway', 'rider', CASE WHEN state = 'rider_assigned' THEN
-                dispatch_id
-            END, 'rider_changed', CASE WHEN state IN ('looking_for_rider', 'rider_assigned')
-                AND redispatched THEN
-                TRUE
-            END, 'reason', CASE WHEN state = 'cancelled' THEN
-                CASE WHEN d_status = 'timedout'
-                    OR no_rider_event THEN
-                    'no_rider'
-                WHEN confirmation = 'auto_decline' THEN
-                    'not_answered'
-                WHEN coalesce(d_status, t_status) = 'declined'
-    OR declined_event THEN
-                    'restaurant_declined'
-            END
-            END, 'payment', CASE WHEN state = 'cancelled'
-                AND authorised THEN
-                CASE WHEN released
-                    AND captured THEN
-                    'refunded'
-                WHEN released THEN
-                    'released'
-                WHEN captured THEN
-                    'refund_pending'
-                ELSE
-                    'release_pending'
-            END
-            END))
-FROM
-    current_state;
+    RETURNS jsonb LANGUAGE sql STABLE SET search_path = public AS $$
+    SELECT public.order_progress(p_order_number)->'milestone';
 $$;
 
 CREATE OR REPLACE FUNCTION public.ordelo_wa_issue_invitation (p_order_number text, p_page_hash bytea, p_invite_hash bytea)
@@ -469,6 +360,8 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_redeem_invitation (p_invite_hash tex
 DECLARE
     target text;
     SNAPSHOT jsonb;
+    binding_id uuid;
+    receipt jsonb;
 BEGIN
     IF p_sender IS NULL OR p_sender !~ '^[1-9][0-9]{6,14}$' OR p_invite_hash IS NULL OR p_invite_hash !~ '^[a-f0-9]{64}$' THEN
         RETURN NULL;
@@ -525,7 +418,21 @@ WHERE
     IF NOT FOUND THEN
         RETURN NULL;
     END IF;
-    RETURN SNAPSHOT || jsonb_build_object('order_number', target);
+    -- P2 invitation entry: a paid order gets its payment receipt here (no ticket is staged for this snapshot). Same
+    -- once-only ordelo_wa_receipt row as ordelo_wa_receipt_claim; 'receipt' is absent when unpaid or already sent.
+    SELECT
+        id INTO binding_id
+    FROM
+        ordelo_wa_subscription
+    WHERE
+        order_number = target
+        AND stopped_at IS NULL;
+    receipt := ordelo_wa_receipt_take (binding_id, NULL);
+    RETURN SNAPSHOT || jsonb_build_object('order_number', target) || CASE WHEN receipt IS NULL THEN
+        '{}'::jsonb
+    ELSE
+        jsonb_build_object('receipt', receipt)
+    END;
 END;
 $$;
 
@@ -580,32 +487,9 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_numbe
         scoped s
     JOIN food_order f USING (order_number)
     LEFT JOIN ordelo_wa_rich r ON r.subscription_id = s.id
-    LEFT JOIN delivery_summary d ON d.order_number = s.order_number AND f.action = 'delivery'
-    LEFT JOIN takeaway_summary t ON t.order_number = s.order_number AND f.action = 'takeaway'
-    CROSS JOIN LATERAL (SELECT ordelo_wa_progress_state (s.order_number) AS state) m
-    CROSS JOIN LATERAL (
-        SELECT
-            min(e.occurred_at) FILTER (WHERE e.event_type = 'payment_authorised') AS authorised_at,
-            min(e.occurred_at) FILTER (WHERE e.event_type = 'payment_captured') AS captured_at,
-            min(e.occurred_at) FILTER (WHERE e.event_type = 'delivered') AS delivered_at,
-            min(e.occurred_at) FILTER (WHERE e.event_type = 'collected') AS collected_at
-        FROM
-            order_customer_event e
-        WHERE
-            e.order_number = s.order_number
-            AND e.event_type IN ('payment_authorised', 'payment_captured', 'delivered', 'collected')
-    ) ev
-    CROSS JOIN LATERAL (
-        SELECT jsonb_strip_nulls(jsonb_build_object(
-            'placed_at', f.order_dtts,
-            'pickup_at', coalesce(d.pickup_time, t.pickup_time),
-            'ready_at', t.ready_at,
-            'payment_authorised_at', ev.authorised_at,
-            'payment_captured_at', ev.captured_at,
-            'delivered_at', CASE WHEN f.action = 'delivery' AND m.state ->> 'state' = 'delivered' THEN ev.delivered_at END,
-            'collected_at', CASE WHEN f.action = 'takeaway' AND m.state ->> 'state' = 'collected' THEN ev.collected_at END
-        )) AS facts
-    ) timing;
+    CROSS JOIN LATERAL (SELECT public.order_progress(s.order_number) AS progress) p
+    CROSS JOIN LATERAL (SELECT p.progress->'milestone' AS state) m
+    CROSS JOIN LATERAL (SELECT p.progress->'timing' AS facts) timing;
 $$;
 
 COMMENT ON FUNCTION public.ordelo_wa_status (text, text) IS 'Return sender-scoped progress, optional timing and unlocked details without changing event milestones.';
@@ -829,7 +713,16 @@ BEGIN
     WHERE
         id = p_ticket;
 
-    RETURN jsonb_build_object('result', 'claimed', 'ticket', p_ticket, 'subscription_id', binding.id, 'order_number', binding.order_number, 'version', candidate.version, 'milestone', SNAPSHOT, 'events', candidate.events, 'update_due', due, 'destination', binding.destination) || routing;
+    -- 'town': the storefront town slug from the order's checkout session (web_session_meta.town_slug, checked against
+    -- RESTAURANTS at checkout), for the order-page URL /town/{town}/orders/{order}; JSON null without a session row.
+    RETURN jsonb_build_object('result', 'claimed', 'ticket', p_ticket, 'subscription_id', binding.id, 'order_number', binding.order_number, 'version', candidate.version, 'milestone', SNAPSHOT, 'events', candidate.events, 'update_due', due, 'destination', binding.destination, 'town', (
+            SELECT
+                m.town_slug
+            FROM
+                web_order_request r
+                JOIN web_session_meta m USING (thread_id)
+            WHERE
+                r.order_number = binding.order_number)) || routing;
 END;
 $$;
 

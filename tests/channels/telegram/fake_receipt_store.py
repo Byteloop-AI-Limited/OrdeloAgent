@@ -42,7 +42,7 @@ class FakeReceiptStore:
         o = self.db.orders.get((kind, number))
         if o is None or number in self.declined:
             return "gone"
-        if number in self.completed:
+        if number in self.completed or o.get("status") == "completed":
             return "done"
         hm = hhmi(o["pickup"])
         if kind == "takeaway":
@@ -67,7 +67,9 @@ class FakeReceiptStore:
             "items": [{"qty": 2, "name": "Chicken Shawarma", "line_total": 17.0, "mods": ["extra garlic sauce"]},
                       {"qty": 1, "name": "Fries", "line_total": 3.5, "mods": []}],
             "small_order_fee": 1.0, "total": 21.5, "notes": "Please ring the bell twice",
-            "pay_at_restaurant": False, "completed_at": None,
+            "pay_at_restaurant": False, "completed_at": o.get("collected_at"),
+            # mirrors t_receipt_snapshot facts.can_collect (P5)
+            "can_collect": order.order_type == "takeaway" and o.get("status") == "pickup_confirmed" and bool(o["ready_at"]),
         }
 
     # ---- ReceiptStore interface
