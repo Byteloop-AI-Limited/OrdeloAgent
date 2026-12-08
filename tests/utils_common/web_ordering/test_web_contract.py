@@ -1,6 +1,6 @@
 """R3 negative-path, access, payment-state and WhatsApp coexistence contracts."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
@@ -102,6 +102,116 @@ def test_cutoff_does_not_apply_at_a_midnight_seam():
 def test_overnight_close_running_into_next_day_opening_is_continuous():
     hours = {"fri": [["18:00", "25:00"]], "sat": [["01:00", "23:00"]]}
     assert availability.opening(hours, datetime(2026, 10, 3, 0, 50, tzinfo=availability.UK), 15)[0]
+
+
+@pytest.mark.asyncio
+async def test_dated_hours_distinguishes_override_closure_unknown_and_overnight(monkeypatch):
+    now = datetime(2026, 10, 2, 23, 50, tzinfo=availability.UK)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {"service_hours_json": {"fri": [["20:00", "26:00"]], "sat": [["12:00", "14:00"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    paused = AsyncMock(return_value=False)
+    monkeypatch.setattr(availability, "flag_enabled", paused)
+    saturday = (now + timedelta(days=1)).date()
+
+    scheduled = await availability.dated_hours("STRK", saturday, mode="delivery")
+    assert scheduled["local_intervals"] == [
+        ["2026-10-03T00:00:00+01:00", "2026-10-03T02:00:00+01:00"],
+        ["2026-10-03T12:00:00+01:00", "2026-10-03T14:00:00+01:00"],
+    ]
+    assert "online_order_state" not in scheduled
+    assert scheduled["scheduled_order_state"] == "open"
+    assert scheduled["next_open_at"] == "2026-10-03T00:00:00+01:00"
+    paused.assert_not_awaited()
+    current = await availability.dated_hours("STRK", now.date(), mode="delivery")
+    assert current["online_order_state"] == "accepting"
+    assert current["cutoff_minutes"] == 15
+    assert current["next_open_at"] == "2026-10-03T12:00:00+01:00"
+    assert "scheduled_order_state" not in current
+
+    row["service_hours_json"]["dates"] = {saturday.isoformat(): []}
+    override = await availability.dated_hours("STRK", saturday)
+    assert (override["venue_state"], override["schedule_source"], override["local_intervals"]) == (
+        "closed", "override", [],
+    )
+    assert "scheduled_order_state" not in override
+    overridden = await availability.dated_hours("STRK", saturday, local_time=time(0, 30), mode="collection")
+    assert overridden["scheduled_order_state"] == "closed"
+    assert overridden["next_open_at"] == "2026-10-09T20:00:00+01:00"
+    row["service_hours_json"]["dates"][saturday.isoformat()] = None
+    unknown = await availability.dated_hours("STRK", saturday, mode="delivery")
+    assert unknown["venue_state"] == unknown["scheduled_order_state"] == "unknown"
+    assert "next_open_at" not in unknown
+
+
+async def test_exact_hours_forecast_uses_mode_cutoff_independently_of_live_pause(monkeypatch):
+    now = datetime(2026, 10, 2, 23, 40, tzinfo=availability.UK)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {
+        "service_hours_json": {"fri": [["20:00", "25:00"]], "sat": [["12:00", "14:00"]]},
+        "delivery_order_cutoff_minutes": 45,
+        "takeaway_order_cutoff_minutes": 10,
+    }
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    paused = AsyncMock(return_value=True)
+    monkeypatch.setattr(availability, "flag_enabled", paused)
+    tomorrow = now.date() + timedelta(days=1)
+
+    for mode, state, cutoff in (("delivery", "closed", 45), ("collection", "open", 15)):
+        result = await availability.dated_hours("STRK", tomorrow, local_time=time(0, 15), mode=mode)
+        assert result["venue_state"] == "open"
+        assert result["scheduled_order_state"] == state
+        assert result["cutoff_minutes"] == cutoff
+        assert result["next_open_at"] == "2026-10-03T12:00:00+01:00"
+        assert "online_order_state" not in result
+
+    same_day = await availability.dated_hours("STRK", now.date(), local_time=time(23, 55), mode="delivery")
+    assert same_day["scheduled_order_state"] == "open"
+    paused.assert_not_awaited()
+
+    live = await availability.dated_hours("STRK", now.date(), mode="collection")
+    assert live["online_order_state"] == "paused"
+    assert not {"scheduled_order_state", "cutoff_minutes", "next_open_at"} & live.keys()
+    paused.assert_awaited_once_with("STRK_WEB_ORDERING_PAUSED")
+
+
+async def test_date_only_forecast_skips_service_windows_consumed_by_cutoff(monkeypatch):
+    monkeypatch.setattr(availability, "utcnow", lambda: NOW)
+    row = {"service_hours_json": {"sat": [["12:00", "12:15"]], "sun": [["12:00", "14:00"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    saturday = NOW.date() + timedelta(days=1)
+    result = await availability.dated_hours("STRK", saturday, mode="collection")
+    assert result["venue_state"] == "scheduled"
+    assert result["scheduled_order_state"] == "closed"
+    assert result["next_open_at"] == "2026-10-04T12:00:00+01:00"
+
+
+@pytest.mark.parametrize("day", ["2026-03-29", "2026-10-25"])
+async def test_dated_hours_reports_clock_change_wall_times_as_unknown(monkeypatch, day):
+    day = datetime.fromisoformat(day).date()
+    monkeypatch.setattr(availability, "utcnow", lambda: datetime.combine(day, time(), timezone.utc))
+    row = {"service_hours_json": {"sun": [["00:00", "04:00"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+
+    for fold in (0, 1):
+        result = await availability.dated_hours("STRK", day, local_time=time(1, 30, fold=fold), mode="delivery")
+        assert result["venue_state"] == result["scheduled_order_state"] == "unknown"
+        assert not {"cutoff_minutes", "next_open_at", "online_order_state"} & result.keys()
+
+    result = await availability.dated_hours("STRK", day, local_time=time(2, 30), mode="delivery")
+    assert result["venue_state"] == result["scheduled_order_state"] == "open"
+
+
+async def test_date_only_forecast_does_not_claim_a_window_in_the_spring_gap(monkeypatch):
+    now = datetime(2026, 3, 28, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {"service_hours_json": {"sun": [["01:00", "01:30"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+
+    sunday = now.date() + timedelta(days=1)
+    result = await availability.dated_hours("STRK", sunday, mode="collection")
+    assert result["scheduled_order_state"] == "unknown"
+    assert "next_open_at" not in result
 
 
 @pytest.mark.parametrize("token", ["", "short", "a" * 42, "a" * 44, "!" * 43])
@@ -1165,3 +1275,18 @@ async def test_handover_code_needs_the_current_assignment(monkeypatch, summary_s
     view = await customer_order_view.get_view('ELAS-ABCD-1', 'full')
     assert view['display_status'] in ('rider_assigned', 'on_its_way')
     assert ('customer_code' in view.get('delivery', {})) is has_code
+
+
+async def test_dated_hours_uses_the_instant_for_both_occurrences_of_repeated_hour(monkeypatch):
+    now = datetime(2026, 10, 25, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(availability, "utcnow", lambda: now)
+    row = {"service_hours_json": {"sun": [["00:00", "01:45"]]}}
+    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
+    first = await availability.dated_hours(
+        "STRK", now.date(), instant=now.replace(minute=15), mode="collection"
+    )
+    second = await availability.dated_hours(
+        "STRK", now.date(), instant=now.replace(hour=1, minute=15), mode="collection"
+    )
+    assert (first["venue_state"], first["scheduled_order_state"]) == ("open", "open")
+    assert (second["venue_state"], second["scheduled_order_state"]) == ("closed", "closed")

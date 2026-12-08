@@ -62,12 +62,13 @@ def is_web_tab(t):
 
 
 def find_window(win=None):
-    found = [w["id"] for w in ad("list-windows", "--app", "Google Chrome")
-             if any(is_web_tab(t) for t in tabs(w["id"]))]
     if win:  # the order page's link opens WhatsApp Web in a new tab of the run's own window
-        if win not in found:
+        # Only the named window is probed: another Chrome window may not be exposed through accessibility.
+        if not any(is_web_tab(t) for t in tabs(win)):
             die(f"{win} has no WhatsApp tab")
         return win
+    found = [w["id"] for w in ad("list-windows", "--app", "Google Chrome")
+             if any(is_web_tab(t) for t in tabs(w["id"]))]
     if len(found) != 1:
         die(f"expected one Chrome window with a WhatsApp tab, found {len(found)}; pass --win")
     return found[0]
@@ -105,15 +106,39 @@ def read(win, chat, tail):
         print(mask(s)[:220])
 
 
+def _squash(s):
+    return " ".join((s or "").split())
+
+
+def sent_already(ns, text, last=6):
+    """The text is among the chat's last few messages (above the "Contact info" footer)."""
+    texts = [_squash(n.get("name") or n.get("value")) for n in ns
+             if n.get("role") == "statictext" and (n.get("name") or n.get("value"))]
+    end = texts.index("Contact info") if "Contact info" in texts else len(texts)
+    return _squash(text) in texts[max(0, end - last):end]
+
+
 def say(win, chat, text):
-    # Chromium's contenteditable box ignores synthetic typing; --headed types real keystrokes.
+    # Chromium's contenteditable box ignores synthetic typing; --headed types real keystrokes. Live (7 Dec 2026) the
+    # headed type can submit the message itself (the trailing Enter), so the box may already be empty afterwards.
     ad("type", "--headed", box(nodes(win), chat)["ref_id"], text)
-    time.sleep(1)
-    ns = nodes(win)
-    send = [n["ref_id"] for n in ns if n.get("role") == "button" and n.get("name") == "Send"]
-    if (box(ns, chat).get("value") or "").strip() != text or len(send) != 1:
-        die("the text is not in the box; nothing was sent")
-    ad("click", send[0])
+    for _ in range(4):
+        time.sleep(1)
+        ns = nodes(win)
+        boxes = [n for n in ns if n.get("role") == "textfield" and n.get("name") == f"Type a message to {chat}"]
+        value = _squash(boxes[0].get("value")) if len(boxes) == 1 else ""
+        if value == _squash(text):
+            send = [n["ref_id"] for n in ns if n.get("role") == "button" and n.get("name") == "Send"]
+            if len(send) != 1:
+                die("the text is in the box but there is no single Send button; nothing was sent")
+            ad("click", send[0])
+            return
+        if not value and sent_already(ns, text):
+            print("(sent while typing)")
+            return
+        if value and not _squash(text).startswith(value):  # a prefix may still be arriving
+            die("the box holds other text; nothing was sent")
+    die("the text is neither in the box nor among the last messages; check the chat by hand before retrying")
 
 
 def send_invite(win, chat):

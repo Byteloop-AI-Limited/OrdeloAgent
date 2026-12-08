@@ -216,6 +216,14 @@ _Avoid_: customer phone, verified account
 The customer's preparation of one restaurant/mode choice, basket and any required delivery address for placing an order.
 _Avoid_: payment authorization, conversation
 
+**Chat thread**:
+One Ordelo WhatsApp conversation with one customer number, starting with a customer message or order update. An open linked order retains the thread until the 24-hour idle cap. Other threads can close after the configured idle period. Each order update follows the destination phone’s current chat thread.
+_Avoid_: web thread, session, rider thread
+
+**Linked order**:
+An order whose WhatsApp updates were set up from a particular chat thread, by an ordering link that chat sent or an invitation redeemed in it. Only that chat thread hears about the order's events, and only while it is open; an update for a closed chat thread is dropped. Sharing the customer's phone number does not link an order.
+_Avoid_: customer's order (when only the phone number matches)
+
 **Web thread**:
 A correlation identity linking web checkout work with its orders and payments, without representing an agent conversation.
 _Avoid_: running customer conversation

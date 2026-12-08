@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS public.ordelo_config (
 CREATE TABLE IF NOT EXISTS public.restaurant_master (
     rest_ref  varchar(4) PRIMARY KEY,
     rest_name text NOT NULL,
+    rest_stale_active_threads_minutes integer,
     admins    text[] NOT NULL DEFAULT '{}',
     -- live columns used by the restaurant-dashboard settings RPCs (restaurant_admin/restaurant_settings.sql and siblings)
     auto_accept boolean NOT NULL DEFAULT FALSE,
@@ -109,7 +110,7 @@ CREATE TABLE IF NOT EXISTS public.food_order (
     recipient   text NOT NULL DEFAULT '447700900001',
     origin_channel text NOT NULL DEFAULT 'whatsapp',
     action text NOT NULL DEFAULT 'delivery',
-    order_dtts timestamptz NOT NULL DEFAULT now()
+    order_dtts timestamptz DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS public.order_item (
     id           serial PRIMARY KEY,

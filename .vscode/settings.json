@@ -38,4 +38,5 @@
         "statusBar.inactiveBackground": "#f9e79f"
     },
     "peacock.color": "#F9E79F",
+    "windsurfPyright.disableLanguageServices": true,
 }

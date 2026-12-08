@@ -10,11 +10,19 @@ The existing [Ordelo chat glossary](../ordelo-whatsapp-aggregator/GLOSSARY.md) d
 
 **Marketing consent.** A customer's explicit choice about receiving promotional WhatsApp messages from Ordelo. It applies to that brand independently of any individual order.
 
-**Retained thread.** A conversation kept open while it owns an active order flow. Once its final hold is released, it can close after the idle period.
+**Retained thread.** An Ordelo chat thread the stale-thread job keeps open because its `retain_thread` flag is set: at least one order linked to it is not yet delivered, collected or cancelled, and the sender has not sent STOP. The same rule as the restaurant agents (owner, 8 Dec 2026; replaces the A6 subscription and ordering-link rules). The idle cap overrides it.
 
-**Idle period.** The time a released conversation must remain without customer activity before Ordelo begins closing it. An eligible customer can receive the marketing question as part of that close.
+**Idle period.** Minutes without activity after which a thread that is not retained can close: `ordelo_config` `ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES`, default 10. The peer then asks the marketing question (when due) or closes it.
 
-**Bare STOP.** The immediate, confirmation-free command that suppresses Ordelo marketing and ends the sender’s current Ordelo order-progress subscriptions in the same transaction. A marketing-card No affects marketing only. [Consent and STOP](marketing-consent.md#capture-and-opt-out-plan)
+**Idle cap.** 24 hours without activity. The thread closes even if it is retained, silently: no inactivity notice and no marketing question, because the customer is not expecting a message and WhatsApp's 24-hour window has passed.
+
+**Customer's current chat thread.** The one active Ordelo chat thread for a phone number. Order updates, order details, private order links and handover codes for an order go to its destination phone's current chat thread, which is started if none is open (owner, 8 Dec 2026; replaces "the chat thread saved on the subscription").
+
+**Order-only thread.** A chat thread started by an order update, in which the customer has not written. It starts with the order instead of a greeting and closes without the inactivity notice.
+
+**Inactivity notice.** The fixed message sent when an idle thread the customer wrote in is closed: "We're ending this chat due to inactivity. Send us a message any time to start again."
+
+**Bare STOP.** The message `STOP` on its own. Since ADR-0029 (D6) it gets a Yes/No card; Yes suppresses Ordelo marketing and ends the sender's current Ordelo order-progress subscriptions in one transaction (`ordelo_wa_dual_stop`). Softer requests ("stop updates") get a card that stops order updates only. A marketing-card No affects marketing only. [Consent and STOP](marketing-consent.md#capture-and-opt-out-plan)
 
 **Member.** A shopper with an optional Ordelo account. In the approved future offering, members sign in by email code and can keep a private history of eligible orders they explicitly claim.
 

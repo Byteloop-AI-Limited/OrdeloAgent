@@ -14,6 +14,7 @@ import hashlib
 import os
 import re
 import secrets
+from datetime import date, datetime, time
 from typing import Literal
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse, Response
@@ -333,3 +334,20 @@ async def collection_availability(body: CollectionEligibility):
     return JSONResponse(
         await availability.eligibility("", "collection", refs), headers=PRIVATE
     )
+
+
+class DatedHours(BaseModel):
+    rest_ref: str = Field(pattern=r"^[A-Z0-9]{4}$")
+    local_date: date
+    local_time: time | None = None
+    instant: datetime | None = None
+    mode: Literal["delivery", "collection"] | None = None
+
+
+@router.post("/opening-hours")
+async def opening_hours(body: DatedHours):
+    """Project a single allowlisted branch's public London service schedule."""
+    result = await availability.dated_hours(
+        body.rest_ref, body.local_date, local_time=body.local_time, instant=body.instant, mode=body.mode
+    )
+    return JSONResponse(result, headers=PRIVATE)

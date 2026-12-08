@@ -1,6 +1,7 @@
 """S1a saved details: code-checked recall, per-chat limits, versioned Remember/Forget (ordering/ordelo_wa_profile.sql)."""
 
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
@@ -171,6 +172,34 @@ def test_checkout_limit_and_grants(db_tx):
     for role in ("anon", "authenticated"):
         assert not priv("function", role, "ordelo_wa_profile_read(text,text)", "EXECUTE")
     assert priv("function", "service_role", "ordelo_wa_profile_check_claim(text,text,text)", "EXECUTE")
+
+
+def test_town_read_is_service_only_and_leaves_profile_and_proof_intact(db_tx):
+    db_tx.execute(
+        """INSERT INTO ordelo_wa_profile(destination, town_slug, postcode, address, last_used_at)
+           VALUES (%s, 'orpington', %s, '{"street": "An Address"}', now() - interval '11 months')""",
+        (CHAT, POSTCODE),
+    )
+    db_tx.execute("INSERT INTO ordelo_wa_profile(destination) VALUES (%s)", (OTHER,))
+    profiles = "SELECT to_jsonb(p) FROM ordelo_wa_profile p ORDER BY destination"
+    before = db_tx.execute(profiles).fetchall()
+    sql = Path(__file__).resolve().parents[2] / "ordelo_datamodels/ordering/ordelo_wa_profile.sql"
+    for _ in range(2):
+        db_tx.execute(sql.read_text())
+        for role in ("public", "anon", "authenticated"):
+            assert not db_tx.execute(
+                "SELECT has_function_privilege(%s, 'ordelo_wa_profile_town(text)', 'EXECUTE')", (role,),
+            ).fetchone()[0]
+        db_tx.execute("SET LOCAL ROLE service_role")
+        assert fn(db_tx, "town", CHAT) == "orpington"
+        assert fn(db_tx, "town", OTHER) is None
+        assert fn(db_tx, "town", "447700900003") is None
+        assert fn(db_tx, "town", "+447700900001") is None
+        assert fn(db_tx, "town", None) is None
+        assert fn(db_tx, "read", THREAD, CUST) == {"result": "not_verified"}
+        db_tx.execute("RESET ROLE")
+        assert db_tx.execute(profiles).fetchall() == before
+        assert db_tx.execute("SELECT count(*) FROM ordelo_wa_profile_check").fetchone() == (0,)
 
 
 def test_purge(db_tx):

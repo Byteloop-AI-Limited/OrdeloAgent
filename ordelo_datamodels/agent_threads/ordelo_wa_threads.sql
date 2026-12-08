@@ -2,30 +2,29 @@
 -- ordelo_datamodels/agent_threads/ordelo_wa_threads.sql
 -- Ordelo WhatsApp peer (ORDELO_WA) conversation threads: one active thread per chat, allocated atomically.
 -- =============================================================================================
--- LIVE CHECK    New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Applied to live 7 Dec 2026.
+-- LIVE CHECK    New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Original allocator applied 7 Dec 2026.
+--               Destination resolution applied and verified live 8 Dec 2026.
 -- OBJECTS       index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.
 --               fn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb
 --                   Resume the chat's active peer thread or create one; optionally mark the turn as activity.
+--               fn     ordelo_wa_thread_for_destination(p_recipient text) -> jsonb
+--                   Resolve the current thread for an outbound claim without touching it.
 --               fn     ordelo_wa_thread_current(p_recipient text) -> jsonb
 --                   The chat's active peer thread under the same lock, without creating or touching anything.
 --               fn     ordelo_wa_thread_close(p_thread_id text) -> jsonb
 --                   Close exactly this peer thread (never another agent's row, never every thread of the phone).
--- REQUIRES      notifications/ordelo_wa_consent.sql (a touching turn supersedes a pending marketing prompt).
+--               fn     ordelo_wa_stale_minutes() -> integer
+--                   Idle minutes before a peer thread is stale: ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES
+--                   (integer 1-1440), else 10.
+-- REQUIRES      ordelo_config (ordelo_wa_stale_minutes); notifications/ordelo_wa_consent.sql (a touching turn supersedes a pending marketing prompt).
 --               restaurant-agents: public.thread, with recipient varchar(15)
 --                 (restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (CREATE ... IF NOT EXISTS / OR REPLACE).
 --               The index build takes a brief SHARE lock on thread: apply with SET LOCAL lock_timeout = '3s'.
 -- SIDE EFFECTS  none when applied (index and functions only; no row is written).
--- HOW IT FITS   WhatsApp "hi" -> peer InboundHandler sends the Ordelo menu card at once and, independently,
---                 ordelo_wa_agent.conversation.ConversationStore.record_menu() -> ordelo_wa_thread_for_turn in a short
---                 transaction on the peer's own pool connection, then writes the deterministic menu event to the
---                 LangGraph checkpoint on that same connection and commits.
---               Free text -> ConversationStore.read() (resume + snapshot) -> model outside any transaction ->
---                 ConversationStore.followup() re-locks (ordelo_wa_thread_current), rechecks the exact thread and the
---                 latest root checkpoint, and only then writes the screened exchange; otherwise the answer is dropped.
---               Thread ids are 'ORDELO_WA-<lowercase uuid>' (utils_common/ordelo_wa/keys.py format_peer_thread_id).
---               Legacy jobs and rider SQL fence this namespace out (job_close_thread, job_terminate_stale_active_
---               threads_new, rider_thread_describe/touch/close).
+-- HOW IT FITS   Inbound turns allocate and touch via the peer GraphRunner. Order sends resolve the
+--               subscription's destination with the same allocator and lock, without touching an existing thread.
+--               The peer writes the LangGraph checkpoint after allocation.
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 ordelo_wa_thread_for_turn: created | resumed (+ thread_id) | invalid (recipient not 7-15 digits)
 --                                            | malformed (an active ORDELO_WA row with a non-canonical id: fail closed)
@@ -33,13 +32,17 @@
 --                 ordelo_wa_thread_close:    closed | not_active (+ thread_id)
 --               created -> active (each qualifying inbound turn touches last_access_dtts) -> closed. A closed thread is
 --                 never reopened: the next turn creates a new one.
--- CALLED BY     ordelo_wa_thread_for_turn, ordelo_wa_thread_current, ordelo_wa_thread_close:
---                 restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py: ConversationStore
---                 (_allocate(), _current(), close()), over the peer's psycopg pool (PgSetting.get_pool).
--- PYTHON MODEL  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/conversation.py (Turn)
--- SECURITY      Both functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the
+-- CALLED BY     ordelo_wa_thread_for_destination: the four sending claims in notifications/ordelo_wa_progress.sql.
+--               ordelo_wa_thread_for_turn, ordelo_wa_thread_current, ordelo_wa_thread_close:
+--                 restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py: ThreadDatabase
+--                 (allocate(), current(), close()), over the peer's psycopg pool (PgSetting.get_pool).
+--               ordelo_wa_stale_minutes: agent_threads/job_terminate_stale_active_threads.sql (which threads to post)
+--                 and restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py ThreadDatabase.stale()
+--                 (the peer's re-check before closing), so both always use the same timeout.
+-- PYTHON MODEL  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py (ThreadDatabase)
+-- SECURITY      All functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the
 --                 peer's direct DSN executes them. No REST exposure.
--- TESTS         tests/sql/test_ordelo_wa_threads_sql.py
+-- TESTS         tests/sql/test_ordelo_wa_threads_sql.py; tests/sql/test_ordelo_wa_order_event_sql.py
 --               restaurant-agents apps/ordelo_agg/tests/test_conversation.py
 -- GOTCHAS       The recipient is the exact 7-15 digit WhatsApp id, stored as text; no country or length rule beyond that.
 --               The allocator never adopts or mutates a row of another agent or a NULL agent.
@@ -119,6 +122,23 @@ BEGIN
 END;
 $$;
 
+-- Resolve the destination for an outbound claim without recording customer activity.
+-- A NULL result means the allocator rejected the destination or its active thread.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_thread_for_destination (p_recipient text)
+    RETURNS jsonb
+    LANGUAGE sql
+    SET search_path = public
+    AS $$
+    SELECT jsonb_build_object('chat_thread_id', allocation ->> 'thread_id',
+        'thread_started', allocation ->> 'result' = 'created')
+    FROM public.ordelo_wa_thread_for_turn(p_recipient, FALSE) AS allocation
+    WHERE allocation ->> 'result' IN ('created', 'resumed');
+$$;
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_thread_for_destination (text) FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.ordelo_wa_thread_for_destination (text) IS 'Resolve or start the current destination thread for a progress claim without touching customer activity.';
+
 -- ---------------------------------------------------------------------------------------------
 -- function ordelo_wa_thread_current(p_recipient text) -> jsonb
 --   Under the chat's advisory lock: 'active' + thread_id, or 'none'. Never creates, reopens or touches a row.
@@ -189,3 +209,24 @@ COMMENT ON FUNCTION public.ordelo_wa_thread_for_turn (p_recipient text, p_touch 
 COMMENT ON FUNCTION public.ordelo_wa_thread_current (p_recipient text) IS 'The chat''s active ORDELO_WA thread, read under the allocator lock; never writes.';
 
 COMMENT ON FUNCTION public.ordelo_wa_thread_close (p_thread_id text) IS 'Close exactly this ORDELO_WA thread.';
+
+CREATE OR REPLACE FUNCTION public.ordelo_wa_stale_minutes ()
+    RETURNS integer
+    LANGUAGE sql
+    STABLE
+    SET search_path = public
+    AS $$
+    SELECT
+        coalesce((
+            SELECT
+                btrim(config_value)::integer
+            FROM ordelo_config
+            WHERE
+                config_key = 'ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES'
+                AND btrim(config_value) ~ '^[0-9]{1,4}$'
+                AND btrim(config_value)::integer BETWEEN 1 AND 1440), 10);
+$$;
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_stale_minutes () FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.ordelo_wa_stale_minutes () IS 'ORDELO_WA idle minutes: ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES (1-1440), else 10.';

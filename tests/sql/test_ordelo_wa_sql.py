@@ -1,5 +1,6 @@
 """Progress authority, worker isolation and sales credit against the installed SQL."""
 
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 
 ORDER = "STRK-TEST-47"
 CHAT = "447700900001"
+CHAT_THREAD = "ORDELO_WA-00000000-0000-0000-0000-000000000047"
 PAGE = sha256(b"page").digest()
 INVITE = sha256(b"invite").digest()
 
@@ -33,9 +35,17 @@ def call(db, fn, *args):
     return db.execute(f"SELECT ordelo_wa_{fn}({placeholders})", args).fetchone()[0]
 
 
+def chat_thread(db, thread_id=CHAT_THREAD, recipient=CHAT):
+    db.execute("INSERT INTO thread(thread_id, agent, recipient, is_active) VALUES (%s, 'ORDELO_WA', %s, true) "
+               "ON CONFLICT (thread_id) DO NOTHING", (thread_id, recipient))
+    return thread_id
+
+
 def bind(db):
     assert call(db, "issue_invitation", ORDER, PAGE, INVITE)
-    assert call(db, "redeem_invitation", INVITE.hex(), CHAT)["state"] == "awaiting_payment"
+    claimed = call(db, "redeem_invitation", INVITE.hex(), CHAT, chat_thread(db))
+    assert "chat_thread_id" not in claimed
+    return claimed
 
 
 def test_one_use_grant_and_chat_scope(order):
@@ -45,10 +55,101 @@ def test_one_use_grant_and_chat_scope(order):
     bind(order)
     assert call(order, "redeem_invitation", INVITE.hex(), "447700900002") is None
     assert call(order, "status", "447700900002", ORDER) == []
-    assert set(call(order, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection"}
+    assert set(call(order, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing"}
     assert call(order, "status", CHAT, "STRK-NONE-47") == []
+    order.execute("UPDATE ordelo_wa_subscription SET expires_at = now()")
+    assert call(order, "status", CHAT, None) == []
+    order.execute("UPDATE ordelo_wa_subscription SET expires_at = now() + interval '1 hour'")
     call(order, "stop", CHAT)
     assert call(order, "status", CHAT, ORDER) == []
+
+
+def test_status_without_timestamps_retains_legacy_shape(order):
+    bind(order)
+    order.execute("UPDATE food_order SET order_dtts = NULL WHERE order_number = %s", (ORDER,))
+    assert call(order, "status", CHAT, ORDER) == [
+        {"order_number": ORDER, "state": "awaiting_payment", "collection": False},
+    ]
+
+
+def status_times(status):
+    return {key: datetime.fromisoformat(value) for key, value in status["timing"].items()}
+
+
+def record_customer_event(db, event_type, instant, key=None):
+    db.execute(
+        """INSERT INTO order_customer_event(order_number, event_key, event_type, occurred_at)
+           VALUES (%s, %s, %s, %s)""",
+        (ORDER, key or event_type, event_type, instant),
+    )
+
+
+def test_delivery_timing_uses_committed_events_and_current_dispatch(order):
+    bind(order)
+    order.execute("SET LOCAL TIME ZONE 'America/New_York'")
+    placed, authorised, captured, pickup, delivered = (
+        "2026-12-08T00:38:00Z", "2026-12-08T00:39:00Z", "2026-12-08T00:40:00Z",
+        "2026-12-08T01:08:00Z", "2026-12-08T00:43:00Z",
+    )
+    order.execute("UPDATE food_order SET order_dtts = %s WHERE order_number = %s", (placed, ORDER))
+    instant = datetime.fromisoformat
+    assert status_times(call(order, "status", CHAT, ORDER)[0]) == {"placed_at": instant(placed)}
+    dispatch = assign(order, "pickedup")
+    order.execute("UPDATE delivery_summary SET pickup_time = %s WHERE order_number = %s", (pickup, ORDER))
+    assert status_times(call(order, "status", CHAT, ORDER)[0]) == {
+        "placed_at": instant(placed), "pickup_at": instant(pickup),
+    }
+    record_customer_event(order, "payment_authorised", authorised)
+    record_customer_event(order, "payment_captured", pickup, "duplicate_capture")
+    record_customer_event(order, "payment_captured", captured)
+    record_customer_event(order, "rider_assigned", captured)
+    record_customer_event(order, "food_collected", captured)
+    record_customer_event(order, "collected", delivered)
+    status, = call(order, "status", CHAT, ORDER)
+    assert status["state"] == "on_its_way"
+    expected = {"placed_at": instant(placed), "pickup_at": instant(pickup),
+                "payment_authorised_at": instant(authorised), "payment_captured_at": instant(captured)}
+    assert status_times(status) == expected
+
+    order.execute("UPDATE delivery_dispatch SET status = 'declined' WHERE dispatch_id = %s", (dispatch,))
+    order.execute("""UPDATE delivery_summary SET status = 'unassigned', redispatch_dtts = now()
+                     WHERE order_number = %s""", (ORDER,))
+    status, = call(order, "status", CHAT, None)
+    assert status["state"] == "looking_for_rider" and status["rider_changed"] is True
+    assert status_times(status) == expected
+
+    order.execute("UPDATE delivery_summary SET status = 'completed' WHERE order_number = %s", (ORDER,))
+    status, = call(order, "status", CHAT, ORDER)
+    assert status["state"] == "delivered"
+    assert status_times(status) == expected
+    record_customer_event(order, "delivered", delivered)
+    assert status_times(call(order, "status", CHAT, ORDER)[0]) == expected | {"delivered_at": instant(delivered)}
+    order.execute("UPDATE delivery_summary SET status = 'declined' WHERE order_number = %s", (ORDER,))
+    status, = call(order, "status", CHAT, ORDER)
+    assert status["state"] == "cancelled"
+    assert status_times(status) == expected
+
+
+def test_collection_timing_uses_takeaway_ready_and_confirmed_collection(order):
+    bind(order)
+    pickup, ready, collected = "2026-10-25T01:30:00Z", "2026-10-25T00:30:00Z", "2026-10-25T01:35:00Z"
+    order.execute("UPDATE food_order SET action = 'takeaway' WHERE order_number = %s", (ORDER,))
+    order.execute("INSERT INTO takeaway_summary(order_number, pickup_time, ready_at) VALUES (%s, %s, %s)",
+                  (ORDER, pickup, ready))
+    record_customer_event(order, "ready_for_collection", pickup)
+    record_customer_event(order, "delivered", collected)
+    status, = call(order, "status", CHAT, ORDER)
+    assert status["state"] == "ready_for_collection" and status["collection"] is True
+    assert set(status["timing"]) == {"placed_at", "pickup_at", "ready_at"}
+    assert status_times(status)["pickup_at"] == datetime.fromisoformat(pickup)
+    assert status_times(status)["ready_at"] == datetime.fromisoformat(ready)
+    record_customer_event(order, "collected", collected)
+    assert "collected_at" not in call(order, "status", CHAT, ORDER)[0]["timing"]
+    order.execute("UPDATE takeaway_summary SET status = 'completed' WHERE order_number = %s", (ORDER,))
+    status, = call(order, "status", CHAT, ORDER)
+    assert status["state"] == "collected"
+    assert status_times(status)["collected_at"] == datetime.fromisoformat(collected)
+    assert "delivered_at" not in status["timing"]
 
 
 def test_committed_state_repair_only_sends_current_progress(order):
@@ -56,29 +157,29 @@ def test_committed_state_repair_only_sends_current_progress(order):
     order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
     # Simulate process loss after authorisation; no customer event exists.
     assert not order.execute("SELECT 1 FROM order_customer_event WHERE order_number=%s", (ORDER,)).fetchone()
-    first = call(order, "stage_progress", ORDER)
-    claim = call(order, "claim", first)
-    assert claim["state"] == "waiting_for_restaurant"
-    assert call(order, "claim", first) is None
-    call(order, "finish", first, True)
+    first = call(order, "stage_order_events", ORDER)
+    claim = call(order, "order_event_claim", first)
+    assert claim["milestone"]["state"] == "waiting_for_restaurant"
+    assert call(order, "order_event_claim", first) == {"result": "missing"}
+    call(order, "order_event_finish", first, True)
     order.execute("INSERT INTO delivery_summary(order_number,pickup_time) VALUES (%s,'2026-12-07 18:10+00')", (ORDER,))
-    old = call(order, "stage_progress", ORDER)
+    old = call(order, "stage_order_events", ORDER)
     order.execute("UPDATE delivery_summary SET pickup_time='2026-12-07 18:30+00' WHERE order_number=%s", (ORDER,))
-    sent = call(order, "claim", old)  # the order moved on before the claim: the newest milestone, on this ticket
-    assert sent["state"] == "looking_for_rider" and sent["pickup"] == "18:30"
-    call(order, "finish", old, True)
-    assert order.execute("SELECT ordelo_wa_stage_progress(%s)", (ORDER,)).fetchall() == []  # nothing left to send
+    sent = call(order, "order_event_claim", old)  # the order moved on before the claim: the newest milestone, on this ticket
+    assert sent["milestone"]["state"] == "looking_for_rider" and sent["milestone"]["pickup"] == "18:30"
+    call(order, "order_event_finish", old, True)
+    assert order.execute("SELECT ordelo_wa_stage_order_events(%s)", (ORDER,)).fetchall() == []  # nothing left to send
     assert "notification_outbox" not in order.execute(
-        "SELECT string_agg(conname, ' ') FROM pg_constraint WHERE conrelid='ordelo_wa_delivery'::regclass"
+        "SELECT string_agg(conname, ' ') FROM pg_constraint WHERE conrelid='ordelo_wa_order_event'::regclass"
     ).fetchone()[0]
 
 
 def test_stop_prevents_delivery(order):
     bind(order)
     order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
-    ticket = call(order, "stage_progress", ORDER)
+    ticket = call(order, "stage_order_events", ORDER)
     call(order, "stop", CHAT)
-    assert call(order, "claim", ticket) is None
+    assert call(order, "order_event_claim", ticket) == {"result": "dropped"}
 
 
 def test_sales_credit_preserves_fulfilment_and_cut(order):
@@ -86,23 +187,23 @@ def test_sales_credit_preserves_fulfilment_and_cut(order):
     assert order.execute("SELECT count,gross,your_cut FROM v_admin_orders_daily WHERE rest_ref='STRK'").fetchone() == (1, 20, 12)
     assert order.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone() == (0, 0, 12)
     assert order.execute("SELECT count,gross FROM v_ordelo_wa_sales_daily").fetchone() == (1, 20)
-    assert not order.execute("SELECT has_function_privilege('anon','ordelo_wa_redeem_invitation(text,text)','EXECUTE')").fetchone()[0]
+    assert not order.execute("SELECT has_function_privilege('anon','ordelo_wa_redeem_invitation(text,text,text)','EXECUTE')").fetchone()[0]
 
 
 PROGRESS_SQL = Path(__file__).resolve().parents[2] / "ordelo_datamodels" / "notifications" / "ordelo_wa_progress.sql"
-PEER_RPCS = ["issue_invitation(text,bytea,bytea)", "redeem_invitation(text,text)", "stop(text)", "status(text,text)",
-             "stage_progress(text)", "claim(uuid)", "finish(uuid,boolean)", "progress_enabled(text)"]
+PEER_RPCS = ["issue_invitation(text,bytea,bytea)", "redeem_invitation(text,text,text)", "stop(text)", "status(text,text)",
+             "stage_order_events(text)", "order_event_claim(uuid)", "order_event_finish(uuid,boolean)", "progress_enabled(text)"]
 
 
 def test_worker_fence_grants(order):
     # conftest grants service_role every table after loading; re-apply the idempotent file so its own grants decide.
     order.execute(PROGRESS_SQL.read_text())
     priv = lambda kind, role, obj, p: order.execute(f"SELECT has_{kind}_privilege(%s,%s,%s)", (role, obj, p)).fetchone()[0]  # noqa: E731
-    for table in ("ordelo_wa_invitation", "ordelo_wa_subscription", "ordelo_wa_delivery", "ordelo_wa_rich", "ordelo_wa_rich_check"):
+    for table in ("ordelo_wa_invitation", "ordelo_wa_subscription", "ordelo_wa_order_event", "ordelo_wa_rich", "ordelo_wa_rich_check"):
         for role in ("anon", "authenticated", "service_role"):
             assert not priv("table", role, table, "SELECT"), (role, table)  # queue and destination are RPC-only
     for fn in PEER_RPCS + ["progress_state(text)"]:
-        for role in ("anon", "authenticated"):
+        for role in ("public", "anon", "authenticated"):
             assert not priv("function", role, f"ordelo_wa_{fn}", "EXECUTE"), (role, fn)
     for fn in PEER_RPCS:
         assert priv("function", "service_role", f"ordelo_wa_{fn}", "EXECUTE"), fn
@@ -111,14 +212,17 @@ def test_worker_fence_grants(order):
 def test_retention_purges_only_due_rows(order):
     bind(order)
     order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
-    call(order, "stage_progress", ORDER)
+    call(order, "stage_order_events", ORDER)
     active = order.execute("SELECT id FROM ordelo_wa_subscription WHERE stopped_at IS NULL").fetchone()[0]
     # A second, long-stopped subscription on the same order with an old delivery row; the live one stays untouched.
     old = order.execute("""
         INSERT INTO ordelo_wa_subscription(order_number,destination,expires_at,stopped_at)
         VALUES (%s,'447700900003',now()-interval '40 days',now()-interval '31 days') RETURNING id""", (ORDER,)).fetchone()[0]
-    order.execute("INSERT INTO ordelo_wa_delivery(subscription_id,progress,created_at,outcome) "
-                  "VALUES (%s,'{}',now()-interval '91 days','accepted'), (%s,'{}',now()-interval '89 days','accepted')", (old, old))
+    order.execute("""INSERT INTO ordelo_wa_order_event
+                    (subscription_id, order_number, chat_thread_id, version, milestone, events, created_at, outcome)
+                    VALUES (%s,%s,%s,2,'{}','[]',now()-interval '91 days','accepted'),
+                           (%s,%s,%s,3,'{}','[]',now()-interval '89 days','accepted')""",
+                  (old, ORDER, CHAT_THREAD, old, ORDER, CHAT_THREAD))
     assert order.execute("SELECT ordelo_wa_purge()").fetchone()[0] == {
         "destinations_cleared": 1, "invitations_deleted": 0, "deliveries_deleted": 1, "details_deleted": 0}
     order.execute("UPDATE ordelo_wa_invitation SET expires_at=now()-interval '8 days'")
@@ -128,7 +232,7 @@ def test_retention_purges_only_due_rows(order):
         "destinations_cleared": 0, "invitations_deleted": 0, "deliveries_deleted": 0, "details_deleted": 0}
     assert order.execute("SELECT destination FROM ordelo_wa_subscription WHERE id=%s", (active,)).fetchone()[0] == CHAT
     assert order.execute("SELECT destination FROM ordelo_wa_subscription WHERE id=%s", (old,)).fetchone()[0] is None
-    assert order.execute("SELECT count(*) FROM ordelo_wa_delivery WHERE subscription_id=%s", (active,)).fetchone()[0] == 1
+    assert order.execute("SELECT count(*) FROM ordelo_wa_order_event WHERE subscription_id=%s", (active,)).fetchone()[0] == 1
     assert call(order, "status", CHAT, ORDER)[0]["order_number"] == ORDER  # the live chat still works
     assert order.execute("SELECT count(*) FROM ordelo_wa_order").fetchone()[0] == 1
     assert order.execute("SELECT schedule FROM cron.job WHERE jobname='job_ordelo_wa_purge'").fetchone()[0] == "40 3 * * *"
@@ -200,12 +304,18 @@ def test_plain_order_progress_never_writes_credit(plain):
     before = plain.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone()
     wa_before = plain.execute("SELECT count(*) FROM v_ordelo_wa_sales_daily").fetchone()[0]
     assert call(plain, "issue_invitation", PLAIN, PLAIN_PAGE, INVITE)
-    assert call(plain, "redeem_invitation", INVITE.hex(), CHAT)["order_number"] == PLAIN
+    assert not call(plain, "progress_linked", PLAIN)
+    assert not plain.execute("SELECT 1 FROM ordelo_wa_subscription WHERE order_number=%s", (PLAIN,)).fetchone()
+    assert call(plain, "redeem_invitation", INVITE.hex(), CHAT, chat_thread(plain))["order_number"] == PLAIN
+    assert call(plain, "progress_linked", PLAIN)
+    assert plain.execute(
+        "SELECT chat_thread_id FROM ordelo_wa_subscription WHERE order_number=%s", (PLAIN,),
+    ).fetchone() == (None,)
     plain.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (PLAIN,))
-    ticket = call(plain, "stage_progress", PLAIN)
-    assert call(plain, "claim", ticket)["state"] == "waiting_for_restaurant"
-    call(plain, "finish", ticket, True)
-    assert set(call(plain, "status", CHAT, PLAIN)[0]) == {"order_number", "state", "collection"}
+    ticket = call(plain, "stage_order_events", PLAIN)
+    assert call(plain, "order_event_claim", ticket)["milestone"]["state"] == "waiting_for_restaurant"
+    call(plain, "order_event_finish", ticket, True)
+    assert set(call(plain, "status", CHAT, PLAIN)[0]) == {"order_number", "state", "collection", "timing"}
     assert not plain.execute("SELECT 1 FROM ordelo_wa_order WHERE order_number=%s", (PLAIN,)).fetchone()
     assert plain.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone() == before
     assert plain.execute("SELECT count(*) FROM v_ordelo_wa_sales_daily").fetchone()[0] == wa_before
@@ -217,13 +327,18 @@ def test_upgrade_from_live_s4_shape_is_idempotent(order):
     fk = """SELECT conrelid::regclass::text, confrelid::regclass::text, convalidated FROM pg_constraint
             WHERE contype='f' AND conrelid IN ('ordelo_wa_invitation'::regclass,'ordelo_wa_subscription'::regclass)
             ORDER BY 1"""
-    order.execute("DROP TABLE ordelo_wa_delivery, ordelo_wa_subscription, ordelo_wa_invitation CASCADE")
+    order.execute("DROP TABLE ordelo_wa_order_event, ordelo_wa_subscription, ordelo_wa_invitation CASCADE")
+    order.execute("DROP FUNCTION IF EXISTS ordelo_wa_redeem_invitation(text,text,text)")
     order.execute(S4_PROGRESS_SQL.read_text())
     assert {r[1] for r in order.execute(fk).fetchall()} == {"ordelo_wa_order"}
     _mode(order, "ORDELO_WA_PROGRESS_MODE", "test")  # the S4 functions still read the switch
-    bind(order)
+    assert call(order, "issue_invitation", ORDER, PAGE, INVITE)
+    assert call(order, "redeem_invitation", INVITE.hex(), CHAT)
+    cleanup = PROGRESS_SQL.parents[1] / "migrations/ordelo_wa_order_event_cleanup.sql"
     for _ in range(2):  # the second apply must change nothing
         order.execute(PROGRESS_SQL.read_text())
+        order.execute(cleanup.read_text())
+        assert order.execute("SELECT to_regclass('public.ordelo_wa_delivery')").fetchone()[0] is None
         assert order.execute(fk).fetchall() == [("ordelo_wa_invitation", "food_order", True),
                                                ("ordelo_wa_subscription", "food_order", True)]
     assert order.execute("SELECT is_nullable FROM information_schema.columns WHERE table_name='ordelo_wa_subscription' "
@@ -245,7 +360,7 @@ def rich(db, fn, *args):
 def code_sent(db, code="123456", private=True):
     ticket = rich(db, "start", ORDER, PAGE, private)
     claimed = rich(db, "claim", ticket, sha256(code.encode()).hexdigest())
-    assert claimed == {"kind": "code", "destination": CHAT, "order_number": ORDER}
+    assert claimed == {"kind": "code", "destination": CHAT, "order_number": ORDER, "chat_thread_id": CHAT_THREAD, "thread_started": False}
     return ticket
 
 
@@ -257,7 +372,7 @@ def test_rich_unlock_lifecycle(order):
     assert rich(order, "start", ORDER, sha256(b"other page").digest()) is None   # needs the full page grant
     ticket = code_sent(order)
     assert rich(order, "claim", ticket, sha256(b"999999").hexdigest()) is None   # a check is claimed once
-    assert set(call(order, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection"}  # no details yet
+    assert "details" not in call(order, "status", CHAT, ORDER)[0]
     assert rich(order, "verify", ORDER, PAGE, sha256(b"000000").digest(), Jsonb(DETAILS)) == {
         "result": "wrong_code", "attempts_left": 4}
     verified = rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))
@@ -265,7 +380,7 @@ def test_rich_unlock_lifecycle(order):
     assert call(order, "status", CHAT, ORDER)[0]["details"] == DETAILS
     assert not rich(order, "offer", ORDER)
     summary = rich(order, "claim", ticket, None)                 # the one-time summary for the chat
-    assert summary == {"kind": "summary", "destination": CHAT, "order_number": ORDER, "details": DETAILS}
+    assert summary == {"kind": "summary", "destination": CHAT, "order_number": ORDER, "chat_thread_id": CHAT_THREAD, "thread_started": False, "details": DETAILS}
     assert rich(order, "claim", ticket, None) is None
     call(order, "stop", CHAT)
     assert call(order, "status", CHAT, ORDER) == []
@@ -322,7 +437,7 @@ def chat_grant(db, token=b"chat-token"):
 def test_private_link_is_minted_once_and_dies_with_the_binding(order):
     ticket = proved(order)
     assert not rich(order, "offer", ORDER)                       # proof recorded
-    assert link_claim(order, ticket) == {"kind": "link", "destination": CHAT, "order_number": ORDER}
+    assert link_claim(order, ticket) == {"kind": "link", "destination": CHAT, "order_number": ORDER, "chat_thread_id": CHAT_THREAD, "thread_started": False}
     assert chat_grant(order) == ("full", True, True, True)
     assert order.execute("SELECT g.expires_at <= s.expires_at FROM order_access_grant g JOIN ordelo_wa_subscription s "
                          "ON s.id = g.subscription_id").fetchone()[0]
@@ -386,7 +501,7 @@ def test_handover_code_proof_before_assignment_then_once_per_dispatch(order):
     order.execute("INSERT INTO delivery_dispatch(order_number, rider_id, status) VALUES (%s, 'R8', 'unassigned')",
                   (ORDER,))
     out = handover(order, ticket)
-    assert out == {"kind": "handover", "destination": CHAT, "order_number": ORDER, "code": "57"}
+    assert out == {"kind": "handover", "destination": CHAT, "order_number": ORDER, "chat_thread_id": CHAT_THREAD, "thread_started": False, "code": "57"}
     assert handover(order, ticket) is None                       # verify path and assignment wake converge
     # redispatch: the old dispatch is cancelled before pickup and a new rider is assigned
     order.execute("UPDATE delivery_summary SET status='unassigned' WHERE order_number=%s", (ORDER,))
@@ -405,8 +520,9 @@ def test_handover_code_proof_before_assignment_then_once_per_dispatch(order):
 def test_handover_code_after_assignment_via_the_progress_ticket(order):
     bind(order)
     assign(order, "pickedup")
-    delivery = order.execute("INSERT INTO ordelo_wa_delivery(subscription_id, progress, outcome) "
-                             "SELECT id, '{}', 'accepted' FROM ordelo_wa_subscription RETURNING id").fetchone()[0]
+    delivery = call(order, "stage_order_events", ORDER)
+    assert call(order, "order_event_claim", delivery)["result"] == "claimed"
+    call(order, "order_event_finish", delivery, True)
     assert handover(order, delivery) is None                     # no proof yet: ordinary progress only
     from psycopg.types.json import Jsonb
     ticket = code_sent(order)

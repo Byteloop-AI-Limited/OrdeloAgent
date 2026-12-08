@@ -149,7 +149,7 @@ Collected in one question in the S4 release session ([s4-release-handoff.md](../
 
 | Decision | Answer |
 | --- | --- |
-| Retention (W2) | The recommended defaults: clear `ordelo_wa_subscription.destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire (used ones expire 10 minutes after issue too); keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order` with the order. Implemented as `ordelo_wa_purge()` plus pg_cron `job_ordelo_wa_purge` in `notifications/ordelo_wa_progress.sql`. |
+| Retention (W2) | The recommended defaults: clear `ordelo_wa_subscription.destination` 30 days after `stopped_at` or `expires_at`; delete invitations 7 days after they expire (used ones expire 10 minutes after issue too); keep `ordelo_wa_delivery` for 90 days; keep `ordelo_wa_order` with the order. Implemented as `ordelo_wa_purge()` plus pg_cron `job_ordelo_wa_purge` in `notifications/ordelo_wa_progress.sql`. Since ADR-0029 (7 December 2026) `ordelo_wa_delivery` and its `ordelo_wa_stage_progress` / `ordelo_wa_claim` / `ordelo_wa_finish` RPCs are dropped (`migrations/ordelo_wa_order_event_cleanup.sql`); their replacement `ordelo_wa_order_event` is purged by `ordelo_wa_purge()` after the same 90 days. |
 | Merge path and deploy order (W4) | The owner merges and deploys. The agent records the commit each component runs and verifies each deploy afterwards. |
 | Outside-window template | Not in this release. The limit is documented in [docs/ordelo-wa-operations.md](../../docs/ordelo-wa-operations.md). |
 | Real-device iOS and Android check | The owner does one on their own phone during W6. |

@@ -123,11 +123,13 @@ MIGRATION_FILES = [
     # S1a saved details: the checkout session table it reads, then the profile file.
     "web_session_meta.sql",
     "ordelo_wa_profile.sql",
+    "ordelo_wa_profile_return.sql",
     "ordelo_wa_hint.sql",
     "ordelo_wa_entry.sql",
     "ordelo_wa_consent.sql",
     "ordelo_wa_threads.sql",
-    "ordelo_wa_idle.sql",
+    "job_terminate_stale_active_threads.sql",
+    "migrations/ordelo_wa_order_event_cleanup.sql",
 ]
 
 
@@ -166,11 +168,17 @@ $$;
 # pg_cron, so a stand-in cron.schedule()/cron.unschedule() records the calls in cron.job and does nothing else.
 _PG_CRON_STUB = """
 CREATE SCHEMA IF NOT EXISTS cron;
-CREATE TABLE IF NOT EXISTS cron.job (jobname text PRIMARY KEY, schedule text NOT NULL, command text NOT NULL);
+CREATE TABLE IF NOT EXISTS cron.job (
+    jobname text PRIMARY KEY, schedule text NOT NULL, command text NOT NULL,
+    jobid bigint GENERATED ALWAYS AS IDENTITY, active boolean NOT NULL DEFAULT true
+);
 CREATE OR REPLACE FUNCTION cron.schedule(p_jobname text, p_schedule text, p_command text) RETURNS bigint LANGUAGE sql AS $$
-    INSERT INTO cron.job VALUES (p_jobname, p_schedule, p_command)
+    INSERT INTO cron.job(jobname, schedule, command) VALUES (p_jobname, p_schedule, p_command)
     ON CONFLICT (jobname) DO UPDATE SET schedule = EXCLUDED.schedule, command = EXCLUDED.command
     RETURNING 1::bigint
+$$;
+CREATE OR REPLACE FUNCTION cron.alter_job(p_jobid bigint, active boolean) RETURNS void LANGUAGE sql AS $$
+    UPDATE cron.job j SET active = $2 WHERE j.jobid = p_jobid
 $$;
 CREATE OR REPLACE FUNCTION cron.unschedule(p_jobname text) RETURNS boolean LANGUAGE sql AS $$
     WITH d AS (DELETE FROM cron.job WHERE jobname = p_jobname RETURNING 1) SELECT EXISTS (SELECT 1 FROM d)
@@ -179,7 +187,8 @@ $$;
 
 
 def migration_sql(name: str) -> str:
-    text = sql_path(name).read_text()
+    path = DATAMODELS / name if name.startswith("migrations/") else sql_path(name)
+    text = path.read_text()
     if _PGCRYPTO_STATEMENT in text:
         text = text.replace(_PGCRYPTO_STATEMENT, "")
     return text

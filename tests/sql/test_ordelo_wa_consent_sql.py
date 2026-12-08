@@ -55,11 +55,11 @@ def issue(db, tid, sender=CHAT, yes=YES, no=NO, ttl=60):
 def test_dual_stop_suppresses_marketing_and_stops_progress_atomically(order):  # noqa: F811
     bind(order)
     order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
-    ticket = fn(order, "ordelo_wa_stage_progress", ORDER)
+    ticket = fn(order, "ordelo_wa_stage_order_events", ORDER)
     tid = thread(order)
     assert issue(order, tid)["result"] == "issued"
     assert fn(order, "ordelo_wa_dual_stop", CHAT) == {"result": "stopped", "subscriptions": 1}
-    assert fn(order, "ordelo_wa_claim", ticket) is None
+    assert fn(order, "ordelo_wa_order_event_claim", ticket) == {"result": "dropped"}
     assert row(order) == (None, False, True, False)
     assert fn(order, "ordelo_wa_consent_due", CHAT) == {"result": "suppressed"}
     assert active(order, tid) is True  # STOP never closes or creates a conversation

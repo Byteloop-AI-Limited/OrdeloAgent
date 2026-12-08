@@ -214,7 +214,7 @@ def address_display(value):
     return ", ".join(filter(None, (value.get(key) for key in keys)))
 
 
-async def address(thread_id, cust_id, value):
+async def address(thread_id, cust_id, value, *, save=None):
     """Validate and save a delivery address on the checkout session (ADR 0008).
 
     Enforce field bounds and street/town; a house number or name is optional
@@ -292,10 +292,13 @@ async def address(thread_id, cust_id, value):
         "pin_precision": located["precision"],
         "display": display,
     }
-    await query(
-        "UPDATE web_session_meta SET address=%s WHERE thread_id=%s AND cust_id=%s",
-        (Jsonb(snapshot), thread_id, cust_id),
-    )
+    if save is None:
+        await query(
+            "UPDATE web_session_meta SET address=%s WHERE thread_id=%s AND cust_id=%s",
+            (Jsonb(snapshot), thread_id, cust_id),
+        )
+    else:
+        await save(snapshot)
     return {"ok": True}
 
 

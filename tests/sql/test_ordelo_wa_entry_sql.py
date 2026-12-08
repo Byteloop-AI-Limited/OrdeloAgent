@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.sql.test_ordelo_wa_sql import CHAT_THREAD, chat_thread
+
 CHAT = "447700900001"
 ORDER, THREAD = "STRK-TEST-60", "WEB-E1"
 
@@ -31,11 +33,12 @@ def fn(db, name, *args):
     return db.execute(f"SELECT ordelo_wa_{name}({', '.join(['%s'] * len(args))})", args).fetchone()[0]
 
 
-def create(db, token="tok", chat=CHAT):
-    return fn(db, "entry_create", sha256(token.encode()).hexdigest(), chat)
+def create(db, token="tok", chat=CHAT, chat_id=CHAT_THREAD):
+    return fn(db, "entry_create", sha256(token.encode()).hexdigest(), chat, chat_id)
 
 
 def test_first_via_wa_checkout_claims_and_order_is_subscribed_silently(db_tx):
+    chat_thread(db_tx)
     assert create(db_tx)
     assert not create(db_tx)                                   # a token is never re-pointed
     assert not fn(db_tx, "entry_claim", h("tok"), "WEB-PLAIN")  # only ?via=wa checkouts
@@ -44,15 +47,17 @@ def test_first_via_wa_checkout_claims_and_order_is_subscribed_silently(db_tx):
     assert not fn(db_tx, "progress_linked", ORDER)
     assert fn(db_tx, "entry_subscribe", ORDER, THREAD)
     assert fn(db_tx, "progress_linked", ORDER)
-    dest, staged = db_tx.execute("SELECT destination, staged_state->>'state' FROM ordelo_wa_subscription").fetchone()
-    assert (dest, staged) == (CHAT, "awaiting_payment")
-    stage = "SELECT ordelo_wa_stage_progress(%s)"
+    assert db_tx.execute("SELECT claimed_thread_id, chat_thread_id FROM ordelo_wa_entry").fetchone() == (
+        THREAD, None)
+    assert db_tx.execute("SELECT destination, staged_state->>'state', chat_thread_id FROM ordelo_wa_subscription"
+                         ).fetchone() == (CHAT, "awaiting_payment", None)
+    stage = "SELECT ordelo_wa_stage_order_events(%s)"
     assert db_tx.execute(stage, (ORDER,)).fetchall() == []    # an unpaid draft sends nothing
     db_tx.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
     ticket = db_tx.execute(stage, (ORDER,)).fetchone()[0]
-    claimed = fn(db_tx, "claim", ticket)
-    assert claimed["state"] == "waiting_for_restaurant" and claimed["destination"] == CHAT
-    assert set(fn(db_tx, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection"}
+    claimed = fn(db_tx, "order_event_claim", ticket)
+    assert claimed["milestone"]["state"] == "waiting_for_restaurant" and claimed["destination"] == CHAT
+    assert set(fn(db_tx, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing"}
 
 
 def test_subscribe_refusals(db_tx):
@@ -89,4 +94,17 @@ def test_grants(db_tx):
         assert not priv("function", role, "ordelo_wa_entry_purge()", "EXECUTE")
     for role in ("anon", "authenticated"):
         assert not priv("function", role, "ordelo_wa_entry_claim(bytea,text)", "EXECUTE")
-    assert priv("function", "service_role", "ordelo_wa_entry_create(text,text)", "EXECUTE")
+    assert priv("function", "service_role", "ordelo_wa_entry_create(text,text,text)", "EXECUTE")
+
+
+def test_legacy_chat_argument_is_ignored_and_payment_starts_a_thread(db_tx):
+    assert create(db_tx, chat_id="WEB-E1")
+    assert fn(db_tx, "entry_claim", h("tok"), THREAD)
+    assert fn(db_tx, "entry_subscribe", ORDER, THREAD)
+    assert db_tx.execute("SELECT chat_thread_id FROM ordelo_wa_subscription").fetchone() == (None,)
+    assert db_tx.execute("SELECT to_regprocedure('ordelo_wa_entry_create(text,text)')").fetchone() == (None,)
+    db_tx.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    ticket, = db_tx.execute("SELECT ordelo_wa_stage_order_events(%s)", (ORDER,)).fetchone()
+    claim = fn(db_tx, "order_event_claim", ticket)
+    assert claim["thread_started"] is True and claim["destination"] == CHAT
+    assert claim["milestone"]["state"] == "waiting_for_restaurant"

@@ -68,17 +68,17 @@ def test_stale_thread_dispatch_index_supports_prefix_and_age_lookup():
     assert "WHERE is_active IS TRUE" in sql
 
 
-def test_peer_branch_posts_idle_peer_threads_directly_and_independently():
-    raw = _new_job_definition()
-    sql = _squash(raw)
-    # restaurant batches keep the peer fence
-    assert _squash("AND t.agent IS DISTINCT FROM 'ORDELO_WA'") in sql
-    assert _squash("AND upper(split_part(t.thread_id, '-', 1)) <> 'ORDELO_WA'") in sql
-    # the peer branch: its own config, selector, hook, result and exception handler
-    assert _squash("oc.config_key = 'ORDELO_WA_APP_URL'") in sql
-    assert _squash("public.ordelo_wa_idle_threads (50)") in sql
-    assert _squash("|| '/conversation-idle-wake'") in sql
-    assert _squash("'ordelo_wa_result', v_peer_result") in sql
-    branch = raw[raw.index("ORDELO_WA peer branch"):]
-    assert "EXCEPTION" in branch and "WHEN OTHERS THEN" in branch
-    assert raw.index("ORDELO_WA peer branch") > raw.index("END LOOP;")  # after, and outside, the restaurant loop
+def test_peer_uses_the_shared_stale_thread_batch():
+    sql = _squash(_new_job_definition())
+    assert _squash("t.agent = 'ORDELO_WA' THEN public.ordelo_wa_stale_minutes ()") in sql
+    assert _squash("'threads', v_restaurant_batch -> 'threads'") in sql
+    assert "conversation-idle-wake" not in sql
+    assert "ordelo_wa_idle_threads" not in sql
+
+
+def test_peer_retention_follows_the_checkpoint_until_the_idle_cap():
+    sql = _squash(_new_job_definition())
+    assert _squash("s.last_access_dtts <= CURRENT_TIMESTAMP - interval '24 hours'") in sql
+    assert _squash("w.idle_cap OR (w.checkpoint_id IS NOT NULL") in sql
+    for legacy_source in ("peer_retained", "web_session_meta", "ordelo_wa_subscription", "chat_thread_id"):
+        assert legacy_source not in sql

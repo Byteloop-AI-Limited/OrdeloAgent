@@ -14,6 +14,7 @@
 --                                                                                 stores the hash of the code it will send.
 --               fn     ordelo_wa_profile_check_verify(text, text, bytea) -> jsonb   backend: the typed code.
 --               fn     ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a verified checkout.
+--               fn     ordelo_wa_profile_town(text) -> text                        peer: saved town slug for the inbound chat.
 --               fn     ordelo_wa_profile_remember(text, text, integer) -> jsonb    backend: save/replace from the checkout draft.
 --               fn     ordelo_wa_profile_forget(text, text, integer) -> jsonb      backend: clear the remembered address.
 --               fn     ordelo_wa_profile_purge() -> jsonb                         retention, pg_cron 'job_ordelo_wa_profile_purge'.
@@ -35,6 +36,7 @@
 --                 read() -> ordelo_wa_profile_read; remember() -> ordelo_wa_profile_remember;
 --                 forget() -> ordelo_wa_profile_forget (routes in watomation/routers/web_hooks.py /profile/*).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.reply() -> ordelo_wa_profile_check_claim.
+--               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent: menu routing -> ordelo_wa_profile_town.
 --               ordelo_wa_profile_purge: pg_cron only.
 -- PYTHON MODEL  none
 -- SECURITY      RLS on, no policies; tables revoked from PUBLIC, anon, authenticated and service_role. RPCs: service_role
@@ -170,6 +172,17 @@ BEGIN
 END;
 $$;
 
+-- Read only the saved town slug for the service's inbound sender. Missing or blank towns return NULL.
+-- Browsing does not refresh retention or grant access to the checkout profile.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_town(p_sender text)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT nullif(btrim(p.town_slug), '')
+    FROM ordelo_wa_profile p
+    WHERE p.destination = p_sender;
+$$;
+
+COMMENT ON FUNCTION public.ordelo_wa_profile_town(text) IS 'Read the inbound chat saved town slug without updating profile retention.';
+
 CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_check_verify(p_thread_id text, p_cust_id text, p_code_hash bytea)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
@@ -255,20 +268,23 @@ BEGIN
     GET DIAGNOSTICS n_check = ROW_COUNT;
     DELETE FROM ordelo_wa_profile WHERE last_used_at < now() - interval '12 months';
     GET DIAGNOSTICS n_profile = ROW_COUNT;
+    IF to_regprocedure('public.ordelo_wa_return_purge()') IS NOT NULL THEN
+        PERFORM public.ordelo_wa_return_purge();
+    END IF;
     RETURN jsonb_build_object('checks_deleted', n_check, 'profiles_deleted', n_profile);
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_profile_enabled(text, text), public.ordelo_wa_profile_locked(text),
     public.ordelo_wa_profile_check_start(text, text, bytea), public.ordelo_wa_profile_check_claim(text, text, text),
-    public.ordelo_wa_profile_session(text, text), public.ordelo_wa_profile_read(text, text),
+    public.ordelo_wa_profile_session(text, text), public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_town(text),
     public.ordelo_wa_profile_check_verify(text, text, bytea), public.ordelo_wa_profile_remember(text, text, integer),
     public.ordelo_wa_profile_forget(text, text, integer), public.ordelo_wa_profile_purge()
     FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_profile_enabled(text, text),
     public.ordelo_wa_profile_check_start(text, text, bytea), public.ordelo_wa_profile_check_claim(text, text, text),
-    public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_check_verify(text, text, bytea),
+    public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_town(text), public.ordelo_wa_profile_check_verify(text, text, bytea),
     public.ordelo_wa_profile_remember(text, text, integer), public.ordelo_wa_profile_forget(text, text, integer)
     TO service_role;
 

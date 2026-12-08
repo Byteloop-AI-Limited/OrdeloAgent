@@ -6,7 +6,7 @@ Read with: [decisions](decisions.md) (owner decisions; the 7 December sections a
 
 ## What it does
 
-Ordelo has its own WhatsApp number, served by a peer app in restaurant-agents (`apps/ordelo_agg`, app key `ORDELO_WA`, Fly `ordelo-wa-agent`). It answers with fixed replies; there is no LLM yet.
+Ordelo has its own WhatsApp number, served by a peer app in restaurant-agents (`apps/ordelo_agg`, app key `ORDELO_WA`, Fly `ordelo-wa-agent`). At this baseline it answered with fixed replies. Since ADR-0029 (7 December 2026) every message goes through the peer's LangGraph conversation: [as built](../ordelo-wa-conversation/agent-and-threads.md#as-built-adr-0029-cutover-7-december-2026).
 
 | Feature | Customer sees | Rule |
 | --- | --- | --- |
@@ -26,9 +26,9 @@ There are **no control switches**: everything is live once deployed (owner, 7 De
 
 | Repo | Main files |
 | --- | --- |
-| OrdeloAgent SQL | `ordelo_datamodels/ordering/ordelo_wa_order.sql` (credit), `ordelo_wa_entry.sql` (chat-started updates), `ordelo_wa_hint.sql` (S6), `ordelo_wa_profile.sql` (S1a); `notifications/ordelo_wa_progress.sql` (invitations, subscriptions, delivery queue, S3 details, retention); `admin_dashboard/ordelo_wa_sales.sql` (Sales views). Overview: the "Ordelo WhatsApp chat" flow in `ordelo_datamodels/ordelo-database-guide.html` |
-| OrdeloAgent Python | `utils_common/ordelo_wa/{progress,profile,hint}.py`; `utils_common/web_ordering/web_checkout.py` (credit row, entry claim and subscribe in the order transaction); routes in `watomation/routers/web_hooks.py`; progress wake from the customer outbox sweep |
-| restaurant-agents | `apps/ordelo_agg/src/ordelo_wa_agent/`: `inbound.py` (replies, links with entry/hint tokens), `progress.py` (STOP, status, invitation, codes, `/progress-wake` and `/details-wake` sends), `intent.py`, `location.py` |
+| OrdeloAgent SQL | `ordelo_datamodels/ordering/ordelo_wa_order.sql` (credit), `ordelo_wa_entry.sql` (chat-started updates), `ordelo_wa_hint.sql` (S6), `ordelo_wa_profile.sql` (S1a); `notifications/ordelo_wa_progress.sql` (invitations, subscriptions, the `ordelo_wa_order_event` queue that replaced the delivery queue on 7 December, S3 details, retention); `admin_dashboard/ordelo_wa_sales.sql` (Sales views). Overview: the "Ordelo WhatsApp chat" flow in `ordelo_datamodels/ordelo-database-guide.html` |
+| OrdeloAgent Python | `utils_common/ordelo_wa/{progress,profile,hint}.py`; `utils_common/web_ordering/web_checkout.py` (credit row, entry claim and subscribe in the order transaction); routes in `watomation/routers/web_hooks.py`; order-event wake (`wake_pending` → peer `/order-event-wake`) from the customer outbox sweep; `watomation/routers/peer_profile_hooks.py` and `utils_common/ordelo_wa/profile_return.py` (saved-address return browser routes, `ORDELO_WEB_KEY`) |
+| restaurant-agents | `apps/ordelo_agg/src/ordelo_wa_agent/`: `inbound.py` (validate, dedupe, hand to the graph), `runner.py` (chat thread, checkpointer, per-sender lock), `graph.py` (state, lookup and action tools, STOP card, token redeem), `progress.py` (`/order-event-wake` and `/details-wake` handling, status, invitation, codes), `links.py` and `location.py` (entry and postcode hint links), `consent.py`; the stale-thread route `/thread-hooks/ORDELO_WA/terminate-stale-active-threads` is in `app.py` |
 | restaurant-frontend | `?via=wa` basket marker and entry cookie, checkout opt-out, `SavedDetails`, `WhatsAppProgress` on the order page, WhatsApp Sales page |
 
 ## Deploy (owner)
@@ -49,7 +49,7 @@ There are **no control switches**: everything is live once deployed (owner, 7 De
 - No outside-window template: after 23 h 50 m a chat needs a fresh invitation. `accepted` means the provider accepted the message, not that it was delivered. Several changes during an outage arrive as one message with the newest state.
 - The public webhook is unsigned, so the sender number is a claim. Codes sent to the chat protect saved and private details; progress needs only the invitation or entry token. Someone opening a forwarded, never-used shopping link can claim its updates; the checkout opt-out and STOP cover this.
 - Database to-dos (owner approval needed): orphan S1 objects on live, unused `ORDELO_WA_*_MODE` config rows, and the thread-fence SQL needed before the conversational agent: [docs/to-do.md](../../docs/to-do.md) "Ordelo WhatsApp peer".
-- Not built: the conversational agent, menu search, rider-near messages, Ordelo membership, and the F1 finance review ([archived](../archive/ordelo-whatsapp-aggregator/finance-review.md)).
+- Built since this baseline: the conversational agent and menu search (ADR-0029). Not built: rider-near messages, Ordelo membership, and the F1 finance review ([archived](../archive/ordelo-whatsapp-aggregator/finance-review.md)).
 
 ## History
 
