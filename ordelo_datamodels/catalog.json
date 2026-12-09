@@ -12423,6 +12423,138 @@
    "title": "Ledger of every Telegram message copy the bots sent (order cards, kitchen receipts, notices) so they can be edited or deleted."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "telegram",
+   "header_lines": 70,
+   "lines": 664,
+   "objects": [
+    {
+     "description": "One survey: slug, bot, audience, definition jsonb, closes_at / closed_at.",
+     "kind": "table",
+     "name": "t_survey",
+     "signature": "t_survey"
+    },
+    {
+     "description": "One row per survey recipient: Telegram ids, send state, message ids and answers.",
+     "kind": "table",
+     "name": "t_survey_recipient",
+     "signature": "t_survey_recipient"
+    },
+    {
+     "description": "Create or update a survey after validating its definition.",
+     "kind": "function",
+     "name": "t_survey_upsert",
+     "signature": "t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb"
+    },
+    {
+     "description": "Register recipients (riders) from rider_master; never updates an existing row.",
+     "kind": "function",
+     "name": "t_survey_add_recipients",
+     "signature": "t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb"
+    },
+    {
+     "description": "The definition and the recipients still to be sent.",
+     "kind": "function",
+     "name": "t_survey_pending",
+     "signature": "t_survey_pending(p_survey_id integer) -> jsonb"
+    },
+    {
+     "description": "Record a completed send.",
+     "kind": "function",
+     "name": "t_survey_mark_sent",
+     "signature": "t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
+    },
+    {
+     "description": "Record a failed (possibly partial) send.",
+     "kind": "function",
+     "name": "t_survey_mark_failed",
+     "signature": "t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb"
+    },
+    {
+     "description": "Put failed recipients back to pending.",
+     "kind": "function",
+     "name": "t_survey_retry_failed",
+     "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
+    },
+    {
+     "description": "Record a button tap; the first tap per question is final.",
+     "kind": "function",
+     "name": "t_survey_respond",
+     "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
+    },
+    {
+     "description": "Sent recipients with at least one unanswered question.",
+     "kind": "function",
+     "name": "t_survey_remind_targets",
+     "signature": "t_survey_remind_targets(p_survey_id integer) -> jsonb"
+    },
+    {
+     "description": "Record a reminder send.",
+     "kind": "function",
+     "name": "t_survey_mark_reminded",
+     "signature": "t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
+    },
+    {
+     "description": "Close a survey now.",
+     "kind": "function",
+     "name": "t_survey_close",
+     "signature": "t_survey_close(p_survey_id integer) -> jsonb"
+    },
+    {
+     "description": "Counts and one row per recipient for the operator.",
+     "kind": "function",
+     "name": "t_survey_report",
+     "signature": "t_survey_report(p_slug text) -> jsonb"
+    }
+   ],
+   "path": "telegram/t_surveys.sql",
+   "path_line": "ordelo_datamodels/telegram/t_surveys.sql",
+   "requires": [
+    "core/rider_master.sql (rider_id, rider_name, tuid, tcid)"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "all functions:\n  python    channels/telegram/surveys.py: upsert_survey(), add_recipients(), pending_recipients(), mark_sent(),\n            mark_failed(), retry_failed(), record_response(), remind_targets(), mark_reminded(), close_survey(),\n            survey_report()\n            (from scripts/send_survey.py, the survey sender and the rider router's SurveyTap handler)",
+    "GOTCHAS": "t_survey_retry_failed puts failed rows back to pending and the next send resends ALL messages of the survey to those\nriders (message_ids of the partial send are merged, but nothing resumes). t_survey_add_recipients puts a ref whose\ntuid another recipient already holds in duplicate_tuid (not registered) instead of calling it existing.\nText, label and reminder_text need a non-whitespace char (~ '\\S'); ids and keys fullmatch ^[a-z0-9]{1,8}$;\nreminder_text may be absent or JSON null. channels/telegram/survey_definition.py applies the same rules.\nNo purge: rows are the audit trail. A survey is closed when closed_at IS NOT NULL or closes_at <= now(); a tap on a\nclosed survey records nothing, but an already-answered tap still reports the stored answer. Only the sender\n(a send_state of pending) may change a definition: once anything was sent the definition is locked.",
+    "HOW IT FITS": "scripts/send_survey.py FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot\n  sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.\nRider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).\n--remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.\nOnly audience 'rider' on bot_key 'rider' is implemented; the columns allow 'restaurant_admin' / 'rest_admin' later.\ndefinition = {\"messages\": [{\"id\", \"text\", \"options\"?: [{\"key\", \"label\"}]}], \"reminder_text\"}; a message with\n  options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.",
+    "LIFECYCLE": "survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by\n  t_survey_retry_failed). A question: unanswered -> answered (final).\nRESULT VOCABULARY (jsonb {result, ...})\n  upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience\n  add_recipients: ok | unknown_survey | closed (+ added, existing, not_linked, unknown, duplicate_tuid)\n  pending / remind_targets: ok | unknown_survey | closed\n  mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient\n  retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey\n  respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option",
+    "LIVE CHECK": "applied to live 9 Dec 2026 (2 tables, 11 functions; RLS on, service_role only). drift_check pending (local scratch Postgres lacks pgvector).",
+    "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record a button tap; the first tap per question is final.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator.",
+    "PYTHON MODEL": "channels/telegram/surveys.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)",
+    "REQUIRES": "core/rider_master.sql (rider_id, rider_name, tuid, tcid)",
+    "SECURITY": "RLS on both tables; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
+    "SEE ALSO": "core/rider_master.sql\ntelegram/t_rider_invites.sql",
+    "SIDE EFFECTS": "creates two empty tables and eleven functions; nothing is sent.",
+    "TESTS": "tests/sql/test_t_surveys_sql.py\ntests/channels/telegram/test_surveys.py"
+   },
+   "see_also": [
+    "core/rider_master.sql",
+    "telegram/t_rider_invites.sql"
+   ],
+   "tests": [
+    "tests/sql/test_t_surveys_sql.py",
+    "tests/channels/telegram/test_surveys.py"
+   ],
+   "title": "Telegram surveys: a list of messages sent to recipients at once, tap-to-answer questions, first tap final."
+  },
+  {
    "called_by": {
     "cleanup_delivery_order": [
      {
@@ -17812,6 +17944,136 @@
    "line": 52,
    "role": "definition",
    "signature": "t_sent_messages"
+  },
+  "t_survey": {
+   "called_by": [],
+   "description": "One survey: slug, bot, audience, definition jsonb, closes_at / closed_at.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "table",
+   "line": 77,
+   "role": "definition",
+   "signature": "t_survey"
+  },
+  "t_survey_add_recipients": {
+   "called_by": [],
+   "description": "Register recipients (riders) from rider_master; never updates an existing row.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 250,
+   "role": "definition",
+   "signature": "t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb"
+  },
+  "t_survey_close": {
+   "called_by": [],
+   "description": "Close a survey now.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 598,
+   "role": "definition",
+   "signature": "t_survey_close(p_survey_id integer) -> jsonb"
+  },
+  "t_survey_mark_failed": {
+   "called_by": [],
+   "description": "Record a failed (possibly partial) send.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 391,
+   "role": "definition",
+   "signature": "t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb"
+  },
+  "t_survey_mark_reminded": {
+   "called_by": [],
+   "description": "Record a reminder send.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 570,
+   "role": "definition",
+   "signature": "t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
+  },
+  "t_survey_mark_sent": {
+   "called_by": [],
+   "description": "Record a completed send.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 355,
+   "role": "definition",
+   "signature": "t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
+  },
+  "t_survey_pending": {
+   "called_by": [],
+   "description": "The definition and the recipients still to be sent.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 320,
+   "role": "definition",
+   "signature": "t_survey_pending(p_survey_id integer) -> jsonb"
+  },
+  "t_survey_recipient": {
+   "called_by": [],
+   "description": "One row per survey recipient: Telegram ids, send state, message ids and answers.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "table",
+   "line": 94,
+   "role": "definition",
+   "signature": "t_survey_recipient"
+  },
+  "t_survey_remind_targets": {
+   "called_by": [],
+   "description": "Sent recipients with at least one unanswered question.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 528,
+   "role": "definition",
+   "signature": "t_survey_remind_targets(p_survey_id integer) -> jsonb"
+  },
+  "t_survey_report": {
+   "called_by": [],
+   "description": "Counts and one row per recipient for the operator.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 633,
+   "role": "definition",
+   "signature": "t_survey_report(p_slug text) -> jsonb"
+  },
+  "t_survey_respond": {
+   "called_by": [],
+   "description": "Record a button tap; the first tap per question is final.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 462,
+   "role": "definition",
+   "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
+  },
+  "t_survey_retry_failed": {
+   "called_by": [],
+   "description": "Put failed recipients back to pending.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 426,
+   "role": "definition",
+   "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
+  },
+  "t_survey_upsert": {
+   "called_by": [],
+   "description": "Create or update a survey after validating its definition.",
+   "file": "telegram/t_surveys.sql",
+   "folder": "telegram",
+   "kind": "function",
+   "line": 128,
+   "role": "definition",
+   "signature": "t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb"
   },
   "takeaway_pickup_time_whook": {
    "called_by": [

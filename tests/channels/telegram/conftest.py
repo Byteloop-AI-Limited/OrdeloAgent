@@ -539,3 +539,212 @@ def ops_alerts(monkeypatch):
     monkeypatch.setattr("channels.telegram.rider.router.alert_ops", fake_alert)
     monkeypatch.setattr("channels.telegram.rest_admin.router.alert_ops", fake_alert)
     return sent
+
+
+# ---- surveys ----------------------------------------------------------------------------------------------------
+
+
+class FakeSurveyDb:
+    """In-memory mimic of the 11 t_survey_* SQL functions (ordelo_datamodels/telegram/t_surveys.sql): same results and rules.
+
+    riders: rider_id -> (tuid, tcid) or None for a rider who is not linked to Telegram. Change this fake with the SQL.
+    """
+
+    def __init__(self):
+        self.surveys: dict[int, dict] = {}
+        self.riders: dict[str, tuple[int, int] | None] = {}
+        self.names: dict[str, str] = {}
+        self.rpc_names: list[str] = []
+        self.closed_by_time: set[int] = set()  # survey ids whose closes_at has passed
+        self.fail = False
+        self._next_id = 1
+
+    def add_rider(self, rider_id, tuid=None, name=None, linked=True):
+        self.riders[rider_id] = (tuid, tuid) if linked and tuid is not None else None
+        if name:
+            self.names[rider_id] = name
+
+    # -- helpers
+    def _survey_by_slug(self, slug):
+        return next((s for s in self.surveys.values() if s["slug"] == slug), None)
+
+    def _is_closed(self, s):
+        return s["closed_at"] is not None or s["id"] in self.closed_by_time
+
+    def recipient_of(self, survey_id, ref):
+        return self.surveys[survey_id]["recipients"].get(ref)
+
+    # -- RPCs
+    def _upsert(self, a):
+        import re
+
+        from channels.telegram.survey_definition import validate_definition
+
+        if (a["p_bot_key"], a["p_audience"]) != ("rider", "rider"):
+            return {"result": "unsupported_audience"}
+        if not isinstance(a["p_slug"], str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,63}", a["p_slug"]):
+            return {"result": "invalid_definition", "error": "slug must match ^[a-z0-9][a-z0-9-]{2,63}$"}
+        errs = validate_definition(a["p_definition"])
+        if errs:
+            return {"result": "invalid_definition", "error": errs[0]}
+        s = self._survey_by_slug(a["p_slug"])
+        if s is None:
+            sid = self._next_id
+            self._next_id += 1
+            self.surveys[sid] = dict(id=sid, slug=a["p_slug"], bot_key=a["p_bot_key"], audience=a["p_audience"],
+                                     definition=a["p_definition"], closes_at=a["p_closes_at"], closed_at=None, recipients={})
+            return {"result": "created", "survey_id": sid}
+        same_def = s["definition"] == a["p_definition"]
+        if not same_def and any(r["send_state"] != "pending" for r in s["recipients"].values()):
+            s["closes_at"] = a["p_closes_at"]
+            return {"result": "definition_locked", "survey_id": s["id"]}
+        changed = (not same_def) or s["closes_at"] != a["p_closes_at"]
+        s.update(definition=a["p_definition"], closes_at=a["p_closes_at"])
+        return {"result": "updated" if changed else "unchanged", "survey_id": s["id"]}
+
+    def _add(self, a):
+        s = self.surveys.get(a["p_survey_id"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        if self._is_closed(s):
+            return {"result": "closed", "added": [], "existing": [], "not_linked": [], "unknown": [], "duplicate_tuid": []}
+        out = dict(result="ok", added=[], existing=[], not_linked=[], unknown=[], duplicate_tuid=[])
+        for ref in sorted(set(a["p_recipient_refs"] or [])):  # SQL: SELECT DISTINCT ... ORDER BY
+            if ref not in self.riders:
+                out["unknown"].append(ref)
+            elif self.riders[ref] is None:
+                out["not_linked"].append(ref)
+            elif any(r["tuid"] == self.riders[ref][0] and r["recipient_ref"] != ref for r in s["recipients"].values()):
+                out["duplicate_tuid"].append(ref)
+            elif ref in s["recipients"]:
+                out["existing"].append(ref)
+            else:
+                tuid, tcid = self.riders[ref]
+                s["recipients"][ref] = dict(recipient_ref=ref, tuid=tuid, tcid=tcid, send_state="pending", send_error=None,
+                                            message_ids={}, answers={}, first_responded_at=None, reminder_count=0)
+                out["added"].append(ref)
+        return out
+
+    def _recips(self, s, pred):
+        return [dict(recipient_ref=r["recipient_ref"], tuid=r["tuid"], tcid=r["tcid"], **extra)
+                for r in sorted(s["recipients"].values(), key=lambda r: r["recipient_ref"]) if (extra := pred(s, r)) is not None]
+
+    def _pending(self, a):
+        s = self.surveys.get(a["p_survey_id"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        if self._is_closed(s):
+            return {"result": "closed", "survey_id": s["id"]}
+        rows = self._recips(s, lambda s, r: {} if r["send_state"] == "pending" else None)
+        return {"result": "ok", "survey_id": s["id"], "definition": s["definition"], "recipients": rows}
+
+    def _mark(self, a, state, error=None, reminded=False):
+        s = self.surveys.get(a["p_survey_id"])
+        r = s and s["recipients"].get(a["p_recipient_ref"])
+        if r is None:
+            return {"result": "unknown_recipient"}
+        if not reminded and r["send_state"] != "pending":
+            return {"result": "not_pending"}
+        r["message_ids"].update(a["p_message_ids"] or {})
+        if reminded:
+            r["reminder_count"] += 1
+        else:
+            r.update(send_state=state, send_error=(error or None) and error[:500])
+        return {"result": "ok"}
+
+    def _retry(self, a):
+        s = self.surveys.get(a["p_survey_id"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        failed = [r for r in s["recipients"].values() if r["send_state"] == "failed"]
+        for r in failed:
+            r.update(send_state="pending", send_error=None)
+        return {"result": "ok", "reset": len(failed)}
+
+    def _respond(self, a):
+        s = self.surveys.get(a["p_survey_id"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        r = next((x for x in s["recipients"].values() if x["tuid"] == a["p_tuid"]), None)
+        if r is None:
+            return {"result": "not_recipient"}
+        qs = {m["id"]: m for m in s["definition"]["messages"] if m.get("options")}
+        label_of = lambda q, k: next(o["label"] for o in qs[q]["options"] if o["key"] == k)  # noqa: E731
+        qid, opt = a["p_qid"], a["p_opt"]
+        if qid in r["answers"]:
+            stored = r["answers"][qid]["opt"]
+            return {"result": "already_answered", "qid": qid, "opt": stored, "label": label_of(qid, stored)}
+        if self._is_closed(s):
+            return {"result": "closed"}
+        if qid not in qs:
+            return {"result": "unknown_question", "qid": qid}
+        if opt not in [o["key"] for o in qs[qid]["options"]]:
+            return {"result": "unknown_option", "qid": qid, "opt": opt}
+        r["answers"][qid] = {"opt": opt, "at": "now"}
+        r["first_responded_at"] = r["first_responded_at"] or "now"
+        return {"result": "recorded", "qid": qid, "opt": opt, "label": label_of(qid, opt)}
+
+    def _remind(self, a):
+        s = self.surveys.get(a["p_survey_id"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        if self._is_closed(s):
+            return {"result": "closed"}
+        qids = [m["id"] for m in s["definition"]["messages"] if m.get("options")]
+
+        def pred(s, r):
+            un = [q for q in qids if q not in r["answers"]]
+            return {"unanswered": un} if r["send_state"] == "sent" and un else None
+
+        return {"result": "ok", "definition": s["definition"], "recipients": self._recips(s, pred)}
+
+    def _close(self, a):
+        s = self.surveys.get(a["p_survey_id"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        if s["closed_at"] is not None:
+            return {"result": "already_closed"}
+        s["closed_at"] = "now"
+        return {"result": "closed"}
+
+    def _report(self, a):
+        s = self._survey_by_slug(a["p_slug"])
+        if s is None:
+            return {"result": "unknown_survey"}
+        rs = sorted(s["recipients"].values(), key=lambda r: r["recipient_ref"])
+        counts = dict(
+            recipients=len(rs),
+            pending=sum(r["send_state"] == "pending" for r in rs),
+            sent=sum(r["send_state"] == "sent" for r in rs),
+            failed=sum(r["send_state"] == "failed" for r in rs),
+            responded=sum(r["first_responded_at"] is not None for r in rs),
+            no_response=sum(r["send_state"] == "sent" and r["first_responded_at"] is None for r in rs),
+        )
+        survey = dict(survey_id=s["id"], slug=s["slug"], bot_key=s["bot_key"], audience=s["audience"], closes_at=s["closes_at"],
+                      closed_at=s["closed_at"], is_open=not self._is_closed(s), created_at="now", definition=s["definition"])
+        rows = [dict(recipient_ref=r["recipient_ref"], name=self.names.get(r["recipient_ref"]), send_state=r["send_state"],
+                     send_error=r["send_error"], sent_at=None, first_responded_at=r["first_responded_at"],
+                     reminder_count=r["reminder_count"], answers=r["answers"]) for r in rs]
+        return {"result": "ok", "survey": survey, "counts": counts, "recipients": rows}
+
+    def rpc(self, name, args=None):
+        self.rpc_names.append(name)
+        if self.fail:
+            raise RuntimeError("survey db down")
+        fn = {
+            "t_survey_upsert": self._upsert, "t_survey_add_recipients": self._add, "t_survey_pending": self._pending,
+            "t_survey_mark_sent": lambda a: self._mark(a, "sent"),
+            "t_survey_mark_failed": lambda a: self._mark(a, "failed", a["p_error"]),
+            "t_survey_retry_failed": self._retry, "t_survey_respond": self._respond, "t_survey_remind_targets": self._remind,
+            "t_survey_mark_reminded": lambda a: self._mark(a, None, reminded=True),
+            "t_survey_close": self._close, "t_survey_report": self._report,
+        }[name]
+        data = fn(args or {})
+        return type("Q", (), {"execute": lambda self_: FakeResp(data)})()
+
+
+@pytest.fixture
+def survey_db(monkeypatch):
+    db = FakeSurveyDb()
+    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", db)
+    return db

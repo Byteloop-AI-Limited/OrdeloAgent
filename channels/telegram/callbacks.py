@@ -136,3 +136,15 @@ class SysAdminLink(CallbackData, prefix="sa1"):
     (from_user.id), which re-checks overwatch membership in SQL, so an old button on a removed member gets nothing.
     """
     a: Literal["go"] = "go"
+
+
+class SurveyTap(CallbackData, prefix="sv1"):
+    """An answer button under a survey question, e.g. 'sv1:12:q1:y' (survey id, question id, option key).
+
+    Question ids and option keys match ^[a-z0-9]{1,8}$ (validated when the survey is defined), so the data is at most
+    about 30 bytes. Carries no authority: t_survey_respond() checks the tapping person (from_user.id) is a recipient.
+    """
+
+    survey_id: int
+    qid: str
+    opt: str

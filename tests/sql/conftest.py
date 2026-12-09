@@ -85,6 +85,8 @@ MIGRATION_FILES = [
     "app_hook_post.sql",
     "t_rider_invites.sql",
     "job_rider_invite_alerts.sql",
+    # Telegram surveys: after rider_master.sql (recipients are riders).
+    "t_surveys.sql",
     # Phase 2: the customer notifier sweeps. The outbox and lifecycle jobs (option B, docs/to-do.md) read no table; the
     # hourly price audit reads web_monitor_run for its due check, so that table comes first.
     "job_customer_outbox_sweep.sql",

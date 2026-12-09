@@ -425,6 +425,22 @@ Preparing a restaurant to accept Ordelo orders in its selected ordering channels
 An application to become a rider.
 _Avoid_: rider link, shift
 
+**Survey**:
+A set of messages, with optional questions, that operations sends once to a chosen list of riders (later restaurant admins) on a Telegram bot. Every message is sent at once. Each question is answered by tapping one of its fixed options.
+_Avoid_: campaign, broadcast, poll (Telegram's native poll is a different thing)
+
+**Readiness check**:
+A survey whose main purpose is to find out which people receive and react to bot messages, for example before going live. Whether a person taps matters more than which option they choose.
+_Avoid_: ping, health check
+
+**Survey recipient**:
+One person a survey was addressed to, recorded before anything is sent. The record notes whether the message was sent or failed, and their responses.
+_Avoid_: subscriber, target
+
+**Survey response**:
+A recipient's first tap on an option of a survey question. It is final: later taps do not change it.
+_Avoid_: vote, reply (a typed message is not a response)
+
 **Restaurant dashboard session**:
 Temporary access to the operations dashboard for a restaurant.
 _Avoid_: checkout session
