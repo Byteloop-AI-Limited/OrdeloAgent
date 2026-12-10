@@ -36,6 +36,8 @@ from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
 from ordelo import rider_shift
+from ordelo_surveys.demo.router import build_demo_router
+from ordelo_surveys.router import build_survey_router
 
 from .. import rider_invites, rider_links
 from ..callbacks import RiderInviteSignup, RiderSignup
@@ -48,7 +50,6 @@ from .commands import HELP_TEXT, INFLIGHT_HELP_TEXT, set_inflight_menu
 from .dashboard import build_dashboard_router
 from .jobs import build_jobs_router
 from .location import build_location_router
-from ..survey_router import build_survey_router
 
 
 def escape(text: str | None) -> str:
@@ -337,6 +338,7 @@ def build_router() -> Router:
     router.callback_query.register(on_signup_choice, RiderSignup.filter())
     router.callback_query.register(on_signup_choice, RiderInviteSignup.filter())
     router.include_router(build_survey_router())  # survey answer taps (sv1)
+    router.include_router(build_demo_router())  # /demo practice delivery (dm1 taps, typed codes); BEFORE the jobs router
     router.include_router(build_dashboard_router())  # /my_jobs: private dashboard access, available during a job
     router.include_router(build_jobs_router())  # R4: offers, job-card buttons, /job, plain text -> the rider agent
     router.include_router(build_availability_router())  # R5: /shift, /off (+ break-length taps), /on

@@ -152,14 +152,3 @@ def pause_duration_kb(keys: list[str], *, admin: bool = False) -> InlineKeyboard
         b.button(text=label, callback_data=packed)
     b.adjust(3)
     return b.as_markup()
-
-
-def survey_kb(survey_id: int, qid: str, options: list[dict]) -> InlineKeyboardMarkup:
-    """One SurveyTap button per row for a survey question (options: [{"key", "label"}])."""
-    from .callbacks import SurveyTap
-
-    b = InlineKeyboardBuilder()
-    for o in options:
-        b.button(text=o["label"], callback_data=SurveyTap(survey_id=survey_id, qid=qid, opt=o["key"]).pack())
-    b.adjust(1)
-    return b.as_markup()

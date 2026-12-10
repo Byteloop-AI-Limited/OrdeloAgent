@@ -7,13 +7,13 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import EditMessageReplyMarkup, EditMessageText
 from aiogram.types import Update
 
-from channels.telegram import surveys
+from ordelo_surveys import storage as surveys
 from channels.telegram.bots import build_rider_dispatcher
 from channels.telegram.callbacks import SurveyTap
 from config.tgram_setting import TgramBotSettings
 
 from .conftest import callback_update
-from .test_surveys import DEFN
+from .test_storage import DEFN
 
 pytestmark = pytest.mark.usefixtures("inbox_db")
 

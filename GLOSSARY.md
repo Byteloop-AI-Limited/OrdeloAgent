@@ -433,6 +433,14 @@ _Avoid_: campaign, broadcast, poll (Telegram's native poll is a different thing)
 A survey whose main purpose is to find out which people receive and react to bot messages, for example before going live. Whether a person taps matters more than which option they choose.
 _Avoid_: ping, health check
 
+**Guided demo**:
+A practice delivery on the rider bot that a linked rider starts by sending `/demo`. The bot sends dummy messages, each marked with a demo banner. The rider taps Accept and types two demo codes, then says whether they understood how a delivery works. It touches no real order, and a real job always takes priority.
+_Avoid_: tutorial, training mode, simulation
+
+**Demo run**:
+One rider's attempt at the guided demo, stored from start to answer or abandonment. A rider can have many runs, and the report shows their latest answer. A run ends when it is answered, restarted, expires or a live job starts.
+_Avoid_: demo session, demo attempt
+
 **Survey recipient**:
 One person a survey was addressed to, recorded before anything is sent. The record notes whether the message was sent or failed, and their responses.
 _Avoid_: subscriber, target

@@ -1,4 +1,4 @@
-"""scripts/send_survey.py with fakes: dry-run writes nothing, send/report/--only/close/retry/remind."""
+"""ordelo_surveys/cli.py with fakes: dry-run writes nothing, send/report/--only/close/retry/remind."""
 
 from __future__ import annotations
 
@@ -7,16 +7,16 @@ import json
 
 import pytest
 
-from channels.telegram import surveys
-from scripts import send_survey
-from tests.channels.telegram.conftest import FakeSurveyDb, recording_bot  # noqa: F401  (fixture)
-from tests.channels.telegram.test_surveys import DEFN
+from ordelo_surveys import cli as send_survey
+from ordelo_surveys import storage as surveys
+from tests.ordelo_surveys.conftest import FakeSurveyDb, recording_bot  # noqa: F401  (fixture)
+from tests.ordelo_surveys.test_storage import DEFN
 
 
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeSurveyDb()
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", fake)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", fake)
     for i, ref in enumerate(["R1", "R2", "R3"], 1):
         fake.add_rider(ref, 10 + i, name=f"Rider{i}")
     fake.add_rider("R4", linked=False)
@@ -56,7 +56,7 @@ def test_missing_file_exits_2(db, tmp_path, capsys):
 
 
 def test_the_shipped_golive_file_validates(db, capsys):
-    assert send_survey.main(["scripts/surveys/golive-readiness.json"]) == 0
+    assert send_survey.main(["ordelo_surveys/surveys/golive-readiness.json"]) == 0
     assert "WARNING: fill in <DATE>" in capsys.readouterr().out
 
 
@@ -155,10 +155,10 @@ def test_closes_at_with_offset_is_accepted(db, tmp_path, closes):
 
 
 def test_unrecorded_send_prints_ids_loudly_and_exits_1(db, bot, tmp_path, capsys, monkeypatch):
-    from tests.channels.telegram.test_survey_send import FlakyDb
+    from tests.ordelo_surveys.test_send import FlakyDb
 
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", FlakyDb(db, "t_survey_mark_sent", times=99))
-    monkeypatch.setattr("channels.telegram.survey_send.RECORD_BACKOFF", 0)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", FlakyDb(db, "t_survey_mark_sent", times=99))
+    monkeypatch.setattr("ordelo_surveys.send.RECORD_BACKOFF", 0)
     assert send_survey.main([write(tmp_path, recipients=("R1",)), "--send"]) == 1
     cap = capsys.readouterr()
     assert "Unrecorded: 1" in cap.out and "NOT RECORDED" in cap.err and "rider R1" in cap.err and '"m1"' in cap.err
@@ -184,9 +184,9 @@ def test_dry_run_does_not_import_config(tmp_path):
     path = write(tmp_path)
     code = (
         "import sys\n"
-        "from scripts import send_survey\n"
+        "from ordelo_surveys import cli as send_survey\n"
         f"rc = send_survey.main([{path!r}, '--dry-run'])\n"
-        "bad = [m for m in ('config', 'channels.telegram.surveys', 'channels.telegram.survey_send', 'aiogram') if m in sys.modules]\n"
+        "bad = [m for m in ('config', 'ordelo_surveys.storage', 'ordelo_surveys.send', 'aiogram', 'supabase') if m in sys.modules]\n"
         "print('BAD', bad)\n"
         "raise SystemExit(rc or (1 if bad else 0))\n"
     )
@@ -211,3 +211,9 @@ def asyncio_run(coro):
     import asyncio
 
     return asyncio.run(coro)
+
+
+def test_scripts_shim_still_exposes_main():
+    from scripts import send_survey as shim
+
+    assert shim.main is send_survey.main

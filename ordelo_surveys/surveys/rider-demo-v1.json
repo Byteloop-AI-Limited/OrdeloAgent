@@ -1,0 +1,135 @@
+{
+  "slug": "rider-demo-v1",
+  "kind": "guided_demo",
+  "bot_key": "rider",
+  "audience": "rider",
+  "run_ttl_minutes": 30,
+  "dummy": {
+    "order_number": "DEMO-0001",
+    "rest_name": "Demo Restaurant",
+    "rest_address": "1 Demo Street, Demo Town DM1 1AA",
+    "customer_name": "DEMO CUSTOMER",
+    "customer_address": "2 Sample Road, Demo Town DM1 2BB",
+    "distance": 2,
+    "rider_payout": "5.85",
+    "vehicle_type": "car",
+    "pickup_in_minutes": 20,
+    "reminder_minutes": 5,
+    "restaurant_code": "23",
+    "customer_code": "47"
+  },
+  "steps": [
+    {
+      "id": "intro",
+      "banner": "<i>🧪 DEMO · Step 0/5 · Welcome\nThis is practice. Nothing here is real. It takes about 2 minutes.</i>",
+      "text": "<b>Practice delivery</b>\nThere is no real restaurant and no real customer. Nothing you tap here affects real jobs.\n\nYou will practise four things:\n1. Accept a job.\n2. Wait for the pickup time.\n3. Send the restaurant code.\n4. Send the customer code.\n\nTap <b>Start demo</b> when you are ready.",
+      "buttons": [
+        {
+          "key": "start",
+          "label": "▶️ Start demo"
+        }
+      ],
+      "advance": {
+        "tap": "start"
+      }
+    },
+    {
+      "id": "offer",
+      "banner": "<i>🧪 DEMO · Step 1/5 · Job offer\nCheck the pickup, drop-off, pay and vehicle. The line at the top is a reminder: real offers send up to 7. Tap Accept.</i>",
+      "show": {
+        "card": "offer",
+        "notice": [
+          1,
+          7
+        ]
+      },
+      "advance": {
+        "tap": "accept",
+        "edit_to": "accepted"
+      },
+      "taps": {
+        "decline": "In a real offer, Decline passes the job to another rider. For this demo, tap Accept."
+      }
+    },
+    {
+      "id": "card",
+      "banner": "<i>🧪 DEMO · Step 2/5 · Your job\nThis is your job card. It changes as the job moves on. In this demo the buttons only show a pop-up.</i>",
+      "show": {
+        "card": "job_card",
+        "state": "assigned"
+      },
+      "taps": {
+        "pk": "In a real job, this sends you the restaurant's map pin.",
+        "dr": "In a real job, this sends you the drop-off pin.",
+        "cc": "In a real job, this sends you the customer's phone number. Use it only if you cannot reach them.",
+        "cx": "In a real job, you can cancel before pickup. The job then goes to other riders. Cancel is switched off in this demo."
+      },
+      "then": [
+        {
+          "banner": "<i>🧪 DEMO · Step 2/5 · Don't set off yet\nGo to the restaurant only at the pickup time.</i>",
+          "text": "⏱️ <b>Heads up!</b> The restaurant will have your order ready at <b>{pickup_time}</b>.\n\nPlease plan to arrive at the restaurant right around that time — no need to head over early. We appreciate you helping us keep things running smoothly! 🙌",
+          "reply_to": "card"
+        }
+      ],
+      "advance": {
+        "wait_s": 5
+      }
+    },
+    {
+      "id": "pickup",
+      "banner": "<i>🧪 DEMO · Step 3/5 · Pickup\nIn a real job, you get this reminder about {minutes} min before pickup. The demo sends it early. At the restaurant, staff give you a 2-digit restaurant code.</i>",
+      "show": {
+        "text": "⏰ {rider_name}, pickup for order <b>{order_number}</b> is in about {minutes} min ({pickup_time}). Please head over now.",
+        "reply_to": "card"
+      },
+      "action": "👉 <b>Restaurant code is {restaurant_code}.</b>\n<b>Type {restaurant_code} and send it.</b>",
+      "advance": {
+        "type_code": "restaurant_code"
+      },
+      "on_success": {
+        "react": "👍",
+        "banner": "<i>🧪 DEMO · Step 3/5 · Pickup done\nThe real bot replies like this.</i>",
+        "text": "The restaurant confirmation code {restaurant_code} is accepted. You have successfully picked up the food and are now on the way to the customer. Let me know if you need any further assistance.",
+        "edit_card": "picked_up"
+      },
+      "on_wrong": "❌ Wrong <b>restaurant</b> confirmation code.\n👉 <b>Restaurant code is {restaurant_code}. Type {restaurant_code} and send it.</b>"
+    },
+    {
+      "id": "dropoff",
+      "banner": "<i>🧪 DEMO · Step 4/5 · Delivery\nAt the door, the customer gives you a 2-digit customer code.</i>",
+      "show": {
+        "text": "🛵 Drop-off for order <b>{order_number}</b>: <b>{customer_name}</b>, {customer_address}. Ask for the customer code when you hand over the food."
+      },
+      "action": "👉 <b>Customer code is {customer_code}.</b>\n<b>Type {customer_code} and send it.</b>",
+      "advance": {
+        "type_code": "customer_code"
+      },
+      "on_success": {
+        "react": "👍",
+        "banner": "<i>🧪 DEMO · Step 4/5 · Delivery done\nThe real bot replies like this.</i>",
+        "text": "The customer confirmation code {customer_code} is accepted. The delivery is now completed. Thank you for your work! If you need anything else, just let me know.",
+        "edit_card": "delivered"
+      },
+      "on_wrong": "❌ Wrong <b>customer</b> confirmation code.\n👉 <b>Customer code is {customer_code}. Type {customer_code} and send it.</b>"
+    }
+  ],
+  "question": {
+    "id": "q1",
+    "banner": "<i>🧪 DEMO · Step 5/5 · Recap\nAccept the job. Wait for the pickup time. Send the restaurant code. Send the customer code.</i>",
+    "text": "<b>Did you understand how a delivery works?</b>",
+    "options": [
+      {
+        "key": "y",
+        "label": "✅ Yes, I understand",
+        "reply": "You're ready ✅\nWhen a real job comes in, follow the same steps. Good luck!"
+      },
+      {
+        "key": "n",
+        "label": "❓ No, I don't",
+        "reply": "No problem. Tap <b>Replay demo</b> to go through it again, or contact the Byteloop team.",
+        "replay_button": "🔁 Replay demo",
+        "alert_ops": true
+      }
+    ]
+  }
+}

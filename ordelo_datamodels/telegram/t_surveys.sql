@@ -2,11 +2,13 @@
 -- ordelo_datamodels/telegram/t_surveys.sql
 -- Telegram surveys: a list of messages sent to recipients at once, tap-to-answer questions, first tap final.
 -- =============================================================================================
--- LIVE CHECK    applied to live 9 Dec 2026 (2 tables, 11 functions; RLS on, service_role only). drift_check pending (local scratch Postgres lacks pgvector).
+-- LIVE CHECK    applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only). drift_check pending (local scratch Postgres lacks pgvector).
 -- OBJECTS       table  t_survey
---                   One survey: slug, bot, audience, definition jsonb, closes_at / closed_at.
+--                   One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.
 --               table  t_survey_recipient
 --                   One row per survey recipient: Telegram ids, send state, message ids and answers.
+--               table  t_survey_run
+--                   One guided-demo run per rider and attempt: step, state, Telegram message ids, answers, expiry.
 --               fn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb
 --                   Create or update a survey after validating its definition.
 --               fn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb
@@ -28,40 +30,75 @@
 --               fn     t_survey_close(p_survey_id integer) -> jsonb
 --                   Close a survey now.
 --               fn     t_survey_report(p_slug text) -> jsonb
---                   Counts and one row per recipient for the operator.
+--                   Counts and one row per recipient for the operator (and the survey kind).
+--               alter  t_survey ADD COLUMN IF NOT EXISTS kind
+--                   Applies the new column to the live table.
+--               fn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb
+--                   Upsert the guided-demo survey, abandon the rider's active run and open a new one.
+--               fn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb
+--                   The rider's active run (lazy expiry).
+--               fn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb
+--                   Compare-and-set step change; merges message ids and extends the expiry.
+--               fn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb
+--                   Record the recap answer and complete the run.
+--               fn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb
+--                   Abandon an active run (for example a live job started).
+--               fn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb
+--                   Counts and one row per rider for the operator, joined to the invite survey.
 -- REQUIRES      core/rider_master.sql (rider_id, rider_name, tuid, tcid)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.
--- SIDE EFFECTS  creates two empty tables and eleven functions; nothing is sent.
--- HOW IT FITS   scripts/send_survey.py FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot
+-- SIDE EFFECTS  creates three empty tables and seventeen functions; adds t_survey.kind (existing rows become 'survey'); nothing is sent.
+-- HOW IT FITS   python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot
 --                 sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.
 --               Rider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).
 --               --remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.
+--               Guided demo (kind 'guided_demo', plans/telegram-rider-demo-plan.md): /demo -> t_survey_run_start (upserts the survey,
+--                 abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer
+--                 (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are
+--                 never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug
+--                 (wrong_kind) and a run RPC refuses a survey slug.
 --               Only audience 'rider' on bot_key 'rider' is implemented; the columns allow 'restaurant_admin' / 'rest_admin' later.
 --               definition = {"messages": [{"id", "text", "options"?: [{"key", "label"}]}], "reminder_text"}; a message with
 --                 options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.
 -- LIFECYCLE     survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by
 --                 t_survey_retry_failed). A question: unanswered -> answered (final).
 --               RESULT VOCABULARY (jsonb {result, ...})
---                 upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience
---                 add_recipients: ok | unknown_survey | closed (+ added, existing, not_linked, unknown, duplicate_tuid)
---                 pending / remind_targets: ok | unknown_survey | closed
+--                 upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience | wrong_kind
+--                 add_recipients: ok | unknown_survey | closed | wrong_kind (+ added, existing, not_linked, unknown, duplicate_tuid)
+--                 pending: ok | unknown_survey | closed | wrong_kind      remind_targets: ok | unknown_survey | closed
 --                 mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient
 --                 retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey
 --                 respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option
+--                 run_start: started | not_linked | invalid_definition (+ error) | wrong_kind     run_active: active | none | expired
+--                 run_advance: ok | bad_step | unknown_run | not_owner | not_active | expired | stale
+--                 run_answer: recorded | already_answered | unknown_run | not_owner | not_active | expired | stale | unknown_question | unknown_option
+--                 run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind
+--                 RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | caller reason)
 -- CALLED BY     all functions:
---                 python    channels/telegram/surveys.py: upsert_survey(), add_recipients(), pending_recipients(), mark_sent(),
+--                 python    ordelo_surveys/storage.py: upsert_survey(), add_recipients(), pending_recipients(), mark_sent(),
 --                           mark_failed(), retry_failed(), record_response(), remind_targets(), mark_reminded(), close_survey(),
 --                           survey_report()
---                           (from scripts/send_survey.py, the survey sender and the rider router's SurveyTap handler)
--- PYTHON MODEL  channels/telegram/surveys.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)
--- SECURITY      RLS on both tables; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).
+--                           (from ordelo_surveys/cli.py, the survey sender and the rider router's SurveyTap handler)
+--               run functions:
+--                 python    ordelo_surveys/demo/runs.py: start_run(), active_run(), advance(), answer(), abandon(), run_report()
+--                           (from the /demo router, the DemoTap handler, the typed-code handler and ordelo_surveys/cli.py)
+-- PYTHON MODEL  ordelo_surveys/storage.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)
+--               ordelo_surveys/demo/runs.py (run outcome dataclasses)
+-- SECURITY      RLS on all three tables; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).
 -- TESTS         tests/sql/test_t_surveys_sql.py
---               tests/channels/telegram/test_surveys.py
+--               tests/sql/test_t_survey_runs_sql.py
+--               tests/ordelo_surveys/test_storage.py
+--               tests/ordelo_surveys/test_send.py
+--               tests/ordelo_surveys/test_router.py
+--               tests/ordelo_surveys/test_cli.py
 -- GOTCHAS       t_survey_retry_failed puts failed rows back to pending and the next send resends ALL messages of the survey to those
 --               riders (message_ids of the partial send are merged, but nothing resumes). t_survey_add_recipients puts a ref whose
 --               tuid another recipient already holds in duplicate_tuid (not registered) instead of calling it existing.
 --               Text, label and reminder_text need a non-whitespace char (~ '\S'); ids and keys fullmatch ^[a-z0-9]{1,8}$;
---               reminder_text may be absent or JSON null. channels/telegram/survey_definition.py applies the same rules.
+--               reminder_text may be absent or JSON null. ordelo_surveys/definition.py applies the same rules.
+--               t_survey_run: a run is lazily expired (an RPC that finds state 'active' and expires_at <= now() abandons it with reason
+--               'expired'); every successful start / advance sets expires_at = now() + definition.run_ttl_minutes (default 30). Demo codes
+--               live in the JSON, never here. One active run per (survey_id, tuid) (partial unique index).
 --               No purge: rows are the audit trail. A survey is closed when closed_at IS NOT NULL or closes_at <= now(); a tap on a
 --               closed survey records nothing, but an already-answered tap still reports the stored answer. Only the sender
 --               (a send_state of pending) may change a definition: once anything was sent the definition is locked.
@@ -79,6 +116,7 @@ CREATE TABLE IF NOT EXISTS public.t_survey (
     slug text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9][a-z0-9-]{2,63}$'),
     bot_key text NOT NULL CHECK (bot_key IN ('rider', 'rest_admin')),
     audience text NOT NULL CHECK (audience IN ('rider', 'restaurant_admin')),
+    kind text NOT NULL DEFAULT 'survey' CHECK (kind IN ('survey', 'guided_demo')), -- guided_demo: a /demo practice run, see t_survey_run
     definition jsonb NOT NULL CHECK (jsonb_typeof(definition) = 'object'),
     closes_at timestamptz, -- NULL = no deadline
     closed_at timestamptz, -- set by t_survey_close
@@ -109,6 +147,45 @@ CREATE TABLE IF NOT EXISTS public.t_survey_recipient (
     UNIQUE (survey_id, tuid)
 );
 
+-- Live t_survey predates kind: add it (existing rows become 'survey'). Skipped when the column exists.
+ALTER TABLE public.t_survey
+    ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'survey' CHECK (kind IN ('survey', 'guided_demo'));
+
+-- ---------------------------------------------------------------------------------------------
+-- table t_survey_run
+--   One guided-demo run: a rider's attempt at /demo. run_no counts attempts per (survey, rider). step is the position in the
+--   demo (intro, offer, card, pickup, dropoff, question, done). Lazy expiry: see the header GOTCHAS.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.t_survey_run (
+    run_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    survey_id integer NOT NULL REFERENCES public.t_survey (survey_id) ON DELETE CASCADE,
+    recipient_ref text NOT NULL, -- rider_master.rider_id
+    tuid bigint NOT NULL, -- Telegram user id: authorises every tap and typed code
+    tcid bigint NOT NULL, -- Telegram chat id
+    run_no integer NOT NULL, -- 1, 2, 3... per (survey_id, recipient_ref)
+    definition_sha text NOT NULL, -- sha256 of the demo JSON this run saw
+    step text NOT NULL DEFAULT 'intro',
+    state text NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'completed', 'abandoned')),
+    abandon_reason text, -- restarted | expired | live_job | caller reason
+    message_ids jsonb NOT NULL DEFAULT '{}' ::jsonb, -- {"offer": 101, "card": 102}
+    answers jsonb NOT NULL DEFAULT '{}' ::jsonb, -- {"q1": {"opt": "y", "at": "<timestamptz>"}}
+    started_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    completed_at timestamptz,
+    UNIQUE (survey_id, recipient_ref, run_no)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS t_survey_run_one_active ON public.t_survey_run (survey_id, tuid)
+WHERE
+    state = 'active';
+
+ALTER TABLE public.t_survey_run ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.t_survey_run FROM PUBLIC, anon, authenticated;
+GRANT ALL ON TABLE public.t_survey_run TO service_role;
+COMMENT ON TABLE public.t_survey_run IS 'Guided-demo run: one rider attempt at /demo with step, state, Telegram message ids, answers and expiry.';
+COMMENT ON COLUMN public.t_survey.kind IS 'survey (list of messages sent to recipients) or guided_demo (rider /demo practice run, see t_survey_run).';
+
 ALTER TABLE public.t_survey ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.t_survey_recipient ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.t_survey, public.t_survey_recipient FROM PUBLIC, anon, authenticated;
@@ -121,7 +198,7 @@ COMMENT ON TABLE public.t_survey_recipient IS 'Survey recipient: Telegram ids, s
 --   Create or update a survey by slug.
 --   Returns {result, survey_id?, error?}: 'created' | 'updated' | 'unchanged' | 'definition_locked' (the definition differs and a
 --     recipient is no longer pending; closes_at is still updated) | 'invalid_definition' (+ error text) | 'unsupported_audience'
---     (anything except bot rider / audience rider).
+--     (anything except bot rider / audience rider) | 'wrong_kind' (+ survey_id: the slug is a guided_demo; use t_survey_run_start).
 --   Data: takes advisory lock (81072, hashtext(slug)); reads and writes t_survey; reads t_survey_recipient.
 --   Why: the operator re-runs the same file; the first send freezes the wording so every rider saw the same questions.
 -- ---------------------------------------------------------------------------------------------
@@ -200,6 +277,9 @@ BEGIN
     FROM t_survey
     WHERE slug = p_slug
     FOR UPDATE;
+    IF FOUND AND v_row.kind <> 'survey' THEN
+        RETURN jsonb_build_object('result', 'wrong_kind', 'survey_id', v_row.survey_id);
+    END IF;
     IF NOT FOUND THEN
         INSERT INTO t_survey (slug, bot_key, audience, definition, closes_at, created_by)
             VALUES (p_slug, p_bot_key, p_audience, p_definition, p_closes_at, p_created_by)
@@ -240,7 +320,7 @@ COMMENT ON FUNCTION public.t_survey_upsert (text, text, text, jsonb, timestamptz
 
 -- ---------------------------------------------------------------------------------------------
 -- function t_survey_add_recipients(p_survey_id, p_recipient_refs text[]) -> jsonb
---   Register riders as recipients. Never updates an existing row. Duplicates in the input are ignored.
+--   Register riders as recipients ('wrong_kind' for a guided_demo). Never updates an existing row. Duplicates in the input are ignored.
 --   Returns {result: 'ok' | 'unknown_survey' | 'closed', added, existing, not_linked, unknown} (arrays of refs):
 --     unknown = no rider_master row; not_linked = tuid or tcid NULL; existing = this ref is already registered;
 --     duplicate_tuid = the rider's tuid already belongs to ANOTHER recipient of this survey (two rider ids share a Telegram
@@ -268,6 +348,9 @@ BEGIN
     WHERE survey_id = p_survey_id;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'unknown_survey');
+    END IF;
+    IF v_survey.kind <> 'survey' THEN
+        RETURN jsonb_build_object('result', 'wrong_kind');
     END IF;
     IF v_survey.closed_at IS NOT NULL OR (v_survey.closes_at IS NOT NULL AND v_survey.closes_at <= now()) THEN
         RETURN jsonb_build_object('result', 'closed', 'added', '[]'::jsonb, 'existing', '[]'::jsonb, 'not_linked', '[]'::jsonb, 'unknown', '[]'::jsonb, 'duplicate_tuid', '[]'::jsonb);
@@ -314,7 +397,7 @@ COMMENT ON FUNCTION public.t_survey_add_recipients (integer, text[]) IS 'Registe
 
 -- ---------------------------------------------------------------------------------------------
 -- function t_survey_pending(p_survey_id) -> jsonb
---   Returns {result: 'ok' | 'unknown_survey' | 'closed', survey_id, definition, recipients: [{recipient_ref, tuid, tcid}]}
+--   Returns {result: 'ok' | 'unknown_survey' | 'closed' | 'wrong_kind', survey_id, definition, recipients: [{recipient_ref, tuid, tcid}]}
 --   for recipients with send_state 'pending', ordered by recipient_ref. Read-only.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.t_survey_pending (p_survey_id integer)
@@ -331,6 +414,9 @@ BEGIN
     WHERE survey_id = p_survey_id;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'unknown_survey');
+    END IF;
+    IF v_survey.kind <> 'survey' THEN
+        RETURN jsonb_build_object('result', 'wrong_kind');
     END IF;
     IF v_survey.closed_at IS NOT NULL OR (v_survey.closes_at IS NOT NULL AND v_survey.closes_at <= now()) THEN
         RETURN jsonb_build_object('result', 'closed', 'survey_id', p_survey_id);
@@ -626,7 +712,7 @@ COMMENT ON FUNCTION public.t_survey_close (integer) IS 'Close a survey now; late
 
 -- ---------------------------------------------------------------------------------------------
 -- function t_survey_report(p_slug) -> jsonb
---   Returns {result: 'ok' | 'unknown_survey', survey, counts, recipients}. counts = {recipients, pending, sent, failed,
+--   Returns {result: 'ok' | 'unknown_survey', survey (includes kind), counts, recipients}. counts = {recipients, pending, sent, failed,
 --   responded (first_responded_at set), no_response (sent and never responded)}. recipients carry rider_master.rider_name as
 --   name (LEFT JOIN, may be null), ordered by recipient_ref. Read-only.
 -- ---------------------------------------------------------------------------------------------
@@ -645,7 +731,7 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'unknown_survey');
     END IF;
-    RETURN jsonb_build_object('result', 'ok', 'survey', jsonb_build_object('survey_id', v_survey.survey_id, 'slug', v_survey.slug, 'bot_key', v_survey.bot_key, 'audience', v_survey.audience, 'closes_at', v_survey.closes_at, 'closed_at', v_survey.closed_at, 'is_open', (v_survey.closed_at IS NULL
+    RETURN jsonb_build_object('result', 'ok', 'survey', jsonb_build_object('survey_id', v_survey.survey_id, 'slug', v_survey.slug, 'kind', v_survey.kind, 'bot_key', v_survey.bot_key, 'audience', v_survey.audience, 'closes_at', v_survey.closes_at, 'closed_at', v_survey.closed_at, 'is_open', (v_survey.closed_at IS NULL
                 AND (v_survey.closes_at IS NULL OR v_survey.closes_at > now())), 'created_at', v_survey.created_at, 'definition', v_survey.definition), 'counts', (
             SELECT jsonb_build_object('recipients', count(*), 'pending', count(*) FILTER (WHERE send_state = 'pending'), 'sent', count(*) FILTER (WHERE send_state = 'sent'), 'failed', count(*) FILTER (WHERE send_state = 'failed'), 'responded', count(*) FILTER (WHERE first_responded_at IS NOT NULL), 'no_response', count(*) FILTER (WHERE send_state = 'sent'
                     AND first_responded_at IS NULL))
@@ -661,3 +747,430 @@ $$;
 REVOKE ALL ON FUNCTION public.t_survey_report (text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.t_survey_report (text) TO service_role;
 COMMENT ON FUNCTION public.t_survey_report (text) IS 'Operator report for one survey: counts and one row per recipient with answers.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_survey_run_start(p_slug, p_definition, p_definition_sha, p_tuid, p_created_by) -> jsonb
+--   Start a guided-demo run for the rider linked to p_tuid.
+--   Returns {result, run_id, run_no, survey_id, rider_id, rider_name, tcid, abandoned_run_id, error?}:
+--     'started' | 'not_linked' (no rider_master row for the tuid, or tcid NULL) | 'invalid_definition' (+ error: not an object, kind
+--     <> 'guided_demo', steps not a non-empty array, question not an object with a non-empty options array, bad run_ttl_minutes,
+--     or a bad slug) | 'wrong_kind' (the slug is a plain survey).
+--   Data: advisory lock (81072, hashtext(slug)), then (81073, hashtext(tuid)); upserts t_survey (bot rider, audience rider,
+--     kind guided_demo; definition and updated_at on change; NEVER definition_locked); abandons the active run of this survey
+--     and tuid (abandon_reason 'restarted', returned as abandoned_run_id) and inserts run max(run_no) + 1 at step 'intro'.
+--   Why: the JSON ships in the image, so a deploy may reword a demo; each run keeps the sha it saw.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_survey_run_start (p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_q jsonb;
+    v_ttl integer;
+    v_survey t_survey%ROWTYPE;
+    v_rider rider_master%ROWTYPE;
+    v_abandoned bigint;
+    v_run_no integer;
+    v_run_id bigint;
+BEGIN
+    IF p_slug IS NULL OR p_slug !~ '^[a-z0-9][a-z0-9-]{2,63}$' THEN
+        RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'slug must match ^[a-z0-9][a-z0-9-]{2,63}$');
+    END IF;
+    IF p_definition IS NULL OR jsonb_typeof(p_definition) <> 'object' THEN
+        RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'definition must be an object');
+    END IF;
+    IF p_definition ->> 'kind' IS DISTINCT FROM 'guided_demo' THEN
+        RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'kind must be guided_demo');
+    END IF;
+    IF jsonb_typeof(p_definition -> 'steps') IS DISTINCT FROM 'array' OR jsonb_array_length(p_definition -> 'steps') = 0 THEN
+        RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'steps must be a non-empty array');
+    END IF;
+    v_q := p_definition -> 'question';
+    IF jsonb_typeof(v_q) IS DISTINCT FROM 'object' OR jsonb_typeof(v_q -> 'options') IS DISTINCT FROM 'array' OR jsonb_array_length(v_q -> 'options') = 0 THEN
+        RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'question must be an object with a non-empty options array');
+    END IF;
+    IF p_definition ? 'run_ttl_minutes' AND (jsonb_typeof(p_definition -> 'run_ttl_minutes') <> 'number' OR (p_definition ->> 'run_ttl_minutes') !~ '^[0-9]{1,5}$' OR (p_definition ->> 'run_ttl_minutes')::integer < 1) THEN
+        RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'run_ttl_minutes must be a positive integer');
+    END IF;
+    v_ttl := coalesce((p_definition ->> 'run_ttl_minutes')::integer, 30);
+
+    PERFORM pg_advisory_xact_lock(81072, hashtext(p_slug));
+    SELECT * INTO v_survey
+    FROM t_survey
+    WHERE slug = p_slug
+    FOR UPDATE;
+    IF FOUND AND v_survey.kind <> 'guided_demo' THEN
+        RETURN jsonb_build_object('result', 'wrong_kind', 'survey_id', v_survey.survey_id);
+    END IF;
+
+    SELECT * INTO v_rider
+    FROM rider_master
+    WHERE tuid = p_tuid;
+    IF NOT FOUND OR v_rider.tcid IS NULL THEN
+        RETURN jsonb_build_object('result', 'not_linked');
+    END IF;
+
+    IF v_survey.survey_id IS NULL THEN
+        INSERT INTO t_survey (slug, bot_key, audience, kind, definition, created_by)
+            VALUES (p_slug, 'rider', 'rider', 'guided_demo', p_definition, p_created_by)
+        RETURNING * INTO v_survey;
+    ELSIF v_survey.definition IS DISTINCT FROM p_definition THEN
+        UPDATE t_survey
+        SET definition = p_definition, updated_at = now()
+        WHERE survey_id = v_survey.survey_id;
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(81073, hashtext(p_tuid::text));
+    UPDATE t_survey_run
+    SET state = 'abandoned', abandon_reason = 'restarted', updated_at = now()
+    WHERE survey_id = v_survey.survey_id
+        AND tuid = p_tuid
+        AND state = 'active'
+    RETURNING run_id INTO v_abandoned;
+    SELECT coalesce(max(run_no), 0) + 1 INTO v_run_no
+    FROM t_survey_run
+    WHERE survey_id = v_survey.survey_id
+        AND recipient_ref = v_rider.rider_id;
+    INSERT INTO t_survey_run (survey_id, recipient_ref, tuid, tcid, run_no, definition_sha, expires_at)
+        VALUES (v_survey.survey_id, v_rider.rider_id, p_tuid, v_rider.tcid, v_run_no, coalesce(p_definition_sha, ''), now() + make_interval(mins => v_ttl))
+    RETURNING run_id INTO v_run_id;
+    RETURN jsonb_build_object('result', 'started', 'run_id', v_run_id, 'run_no', v_run_no, 'survey_id', v_survey.survey_id, 'rider_id', v_rider.rider_id, 'rider_name', v_rider.rider_name, 'tcid', v_rider.tcid, 'abandoned_run_id', v_abandoned);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_run_start (text, jsonb, text, bigint, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_run_start (text, jsonb, text, bigint, text) TO service_role;
+COMMENT ON FUNCTION public.t_survey_run_start (text, jsonb, text, bigint, text) IS 'Start a guided-demo run: upsert the guided_demo survey, abandon the rider''s active run and open the next run.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_survey_run_active(p_slug, p_tuid) -> jsonb
+--   Returns {result, run_id, run_no, step, message_ids, rider_id, rider_name, tcid, definition_sha}:
+--     'active' | 'none' (no such survey, a plain survey, or no active run) | 'expired' (the active run was past expires_at: it is
+--     now abandoned with reason 'expired'; only run_id is returned).
+--   Data: reads t_survey, rider_master; may update t_survey_run (lazy expiry).
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_survey_run_active (p_slug text, p_tuid bigint)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_run t_survey_run%ROWTYPE;
+BEGIN
+    SELECT r.* INTO v_run
+    FROM t_survey_run r
+    JOIN t_survey s ON s.survey_id = r.survey_id
+    WHERE s.slug = p_slug
+        AND s.kind = 'guided_demo'
+        AND r.tuid = p_tuid
+        AND r.state = 'active'
+    FOR UPDATE OF r;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'none');
+    END IF;
+    IF v_run.expires_at <= now() THEN
+        UPDATE t_survey_run
+        SET state = 'abandoned', abandon_reason = 'expired', updated_at = now()
+        WHERE run_id = v_run.run_id;
+        RETURN jsonb_build_object('result', 'expired', 'run_id', v_run.run_id);
+    END IF;
+    RETURN jsonb_build_object('result', 'active', 'run_id', v_run.run_id, 'run_no', v_run.run_no, 'step', v_run.step, 'message_ids', v_run.message_ids, 'rider_id', v_run.recipient_ref, 'rider_name', (
+            SELECT rider_name
+            FROM rider_master
+            WHERE rider_id = v_run.recipient_ref), 'tcid', v_run.tcid, 'definition_sha', v_run.definition_sha);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_run_active (text, bigint) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_run_active (text, bigint) TO service_role;
+COMMENT ON FUNCTION public.t_survey_run_active (text, bigint) IS 'The rider''s active guided-demo run for a slug; an overdue run is abandoned as expired.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_survey_run_advance(p_run_id, p_tuid, p_from_step, p_to_step, p_message_ids) -> jsonb
+--   Compare-and-set step change, so double taps and redeliveries are safe.
+--   Returns {result, step}: 'ok' | 'bad_step' | 'unknown_run' | 'not_owner' | 'not_active' | 'expired' | 'stale'.
+--   Check order: bad_step (p_to_step is not one of intro, offer, card, pickup, dropoff, question; checked before any lock, so a
+--     caller typo fails loudly; 'done' is set only by t_survey_run_answer), unknown_run, not_owner (tuid differs), not_active (state <> active), expired (abandons the run, reason 'expired'),
+--     stale (step <> p_from_step), ok. ok sets step = p_to_step, merges p_message_ids, updated_at = now() and
+--     expires_at = now() + the survey's run_ttl_minutes (default 30). p_from_step = p_to_step is allowed (records ids, touches).
+--   Data: row-locks the run (FOR UPDATE); reads t_survey.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_survey_run_advance (p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_run t_survey_run%ROWTYPE;
+    v_ttl integer;
+BEGIN
+    IF p_to_step IS NULL OR p_to_step NOT IN ('intro', 'offer', 'card', 'pickup', 'dropoff', 'question') THEN
+        RETURN jsonb_build_object('result', 'bad_step');
+    END IF;
+    SELECT * INTO v_run
+    FROM t_survey_run
+    WHERE run_id = p_run_id
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'unknown_run');
+    END IF;
+    IF v_run.tuid <> p_tuid THEN
+        RETURN jsonb_build_object('result', 'not_owner');
+    END IF;
+    IF v_run.state <> 'active' THEN
+        RETURN jsonb_build_object('result', 'not_active', 'step', v_run.step);
+    END IF;
+    IF v_run.expires_at <= now() THEN
+        UPDATE t_survey_run
+        SET state = 'abandoned', abandon_reason = 'expired', updated_at = now()
+        WHERE run_id = p_run_id;
+        RETURN jsonb_build_object('result', 'expired', 'step', v_run.step);
+    END IF;
+    IF v_run.step IS DISTINCT FROM p_from_step THEN
+        RETURN jsonb_build_object('result', 'stale', 'step', v_run.step);
+    END IF;
+    SELECT coalesce((definition ->> 'run_ttl_minutes')::integer, 30) INTO v_ttl
+    FROM t_survey
+    WHERE survey_id = v_run.survey_id;
+    UPDATE t_survey_run
+    SET step = p_to_step, message_ids = message_ids || coalesce(p_message_ids, '{}'::jsonb), updated_at = now(), expires_at = now() + make_interval(mins => coalesce(v_ttl, 30))
+    WHERE run_id = p_run_id;
+    RETURN jsonb_build_object('result', 'ok', 'step', p_to_step);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_run_advance (bigint, bigint, text, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_run_advance (bigint, bigint, text, text, jsonb) TO service_role;
+COMMENT ON FUNCTION public.t_survey_run_advance (bigint, bigint, text, text, jsonb) IS 'Compare-and-set a guided-demo run from one step to the next, merging Telegram message ids and extending the expiry.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_survey_run_answer(p_run_id, p_tuid, p_qid, p_opt) -> jsonb
+--   Record the recap answer; the run completes (state 'completed', step 'done', completed_at).
+--   Returns {result, qid, opt, label, run_no, rider_id, rider_name}: 'recorded' | 'already_answered' (opt / label are the STORED
+--     answer, in any run state) | 'unknown_run' | 'not_owner' | 'not_active' | 'expired' | 'stale' | 'unknown_question' |
+--     'unknown_option'.
+--   Check order: unknown_run, not_owner, already_answered, not_active, expired (abandons the run), stale (step <> 'question'),
+--     unknown_question (p_qid is not definition.question.id), unknown_option, recorded. The label comes from the definition.
+--   Data: row-locks the run; reads t_survey, rider_master.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_survey_run_answer (p_run_id bigint, p_tuid bigint, p_qid text, p_opt text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_run t_survey_run%ROWTYPE;
+    v_def jsonb;
+    v_question jsonb;
+    v_label text;
+    v_stored text;
+    v_name text;
+BEGIN
+    SELECT * INTO v_run
+    FROM t_survey_run
+    WHERE run_id = p_run_id
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'unknown_run');
+    END IF;
+    IF v_run.tuid <> p_tuid THEN
+        RETURN jsonb_build_object('result', 'not_owner');
+    END IF;
+    SELECT definition INTO v_def
+    FROM t_survey
+    WHERE survey_id = v_run.survey_id;
+    v_question := v_def -> 'question';
+    SELECT rider_name INTO v_name
+    FROM rider_master
+    WHERE rider_id = v_run.recipient_ref;
+    IF v_run.answers ? p_qid THEN
+        v_stored := v_run.answers -> p_qid ->> 'opt';
+        SELECT o ->> 'label' INTO v_label
+        FROM jsonb_array_elements(coalesce(v_question -> 'options', '[]'::jsonb)) AS o
+        WHERE o ->> 'key' = v_stored;
+        RETURN jsonb_build_object('result', 'already_answered', 'qid', p_qid, 'opt', v_stored, 'label', v_label, 'run_no', v_run.run_no, 'rider_id', v_run.recipient_ref, 'rider_name', v_name);
+    END IF;
+    IF v_run.state <> 'active' THEN
+        RETURN jsonb_build_object('result', 'not_active');
+    END IF;
+    IF v_run.expires_at <= now() THEN
+        UPDATE t_survey_run
+        SET state = 'abandoned', abandon_reason = 'expired', updated_at = now()
+        WHERE run_id = p_run_id;
+        RETURN jsonb_build_object('result', 'expired');
+    END IF;
+    IF v_run.step <> 'question' THEN
+        RETURN jsonb_build_object('result', 'stale', 'step', v_run.step);
+    END IF;
+    IF p_qid IS DISTINCT FROM (v_question ->> 'id') THEN
+        RETURN jsonb_build_object('result', 'unknown_question', 'qid', p_qid);
+    END IF;
+    SELECT o ->> 'label' INTO v_label
+    FROM jsonb_array_elements(v_question -> 'options') AS o
+    WHERE o ->> 'key' = p_opt;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'unknown_option', 'qid', p_qid, 'opt', p_opt);
+    END IF;
+    UPDATE t_survey_run
+    SET answers = answers || jsonb_build_object(p_qid, jsonb_build_object('opt', p_opt, 'at', now())), state = 'completed', step = 'done', completed_at = now(), updated_at = now()
+    WHERE run_id = p_run_id;
+    RETURN jsonb_build_object('result', 'recorded', 'qid', p_qid, 'opt', p_opt, 'label', v_label, 'run_no', v_run.run_no, 'rider_id', v_run.recipient_ref, 'rider_name', v_name);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_run_answer (bigint, bigint, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_run_answer (bigint, bigint, text, text) TO service_role;
+COMMENT ON FUNCTION public.t_survey_run_answer (bigint, bigint, text, text) IS 'Record the guided-demo recap answer (first tap final) and complete the run.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_survey_run_abandon(p_run_id, p_tuid, p_reason) -> jsonb
+--   Returns {result: 'abandoned' | 'unknown_run' | 'not_owner' | 'not_active'}. Sets state 'abandoned' and abandon_reason.
+--   Data: row-locks the run.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_survey_run_abandon (p_run_id bigint, p_tuid bigint, p_reason text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_run t_survey_run%ROWTYPE;
+BEGIN
+    SELECT * INTO v_run
+    FROM t_survey_run
+    WHERE run_id = p_run_id
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'unknown_run');
+    END IF;
+    IF v_run.tuid <> p_tuid THEN
+        RETURN jsonb_build_object('result', 'not_owner');
+    END IF;
+    IF v_run.state <> 'active' THEN
+        RETURN jsonb_build_object('result', 'not_active');
+    END IF;
+    UPDATE t_survey_run
+    SET state = 'abandoned', abandon_reason = p_reason, updated_at = now()
+    WHERE run_id = p_run_id;
+    RETURN jsonb_build_object('result', 'abandoned');
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_run_abandon (bigint, bigint, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_run_abandon (bigint, bigint, text) TO service_role;
+COMMENT ON FUNCTION public.t_survey_run_abandon (bigint, bigint, text) IS 'Abandon an active guided-demo run with a reason (for example live_job).';
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_survey_run_report(p_slug, p_invite_slug DEFAULT NULL) -> jsonb
+--   Returns {result: 'ok' | 'unknown_survey' | 'wrong_kind', survey: {survey_id, slug, kind, updated_at},
+--     counts: {riders, runs, completed_runs, in_progress, latest_yes, latest_no, invited, invited_not_run},
+--     riders: [{rider_id, name, runs, completed_runs, latest_answer, latest_answer_at, last_started_at, active, invited}]}.
+--   riders (count) = riders with at least one run; in_progress = active runs not yet past expires_at; latest_answer = the answer to
+--     definition.question.id in the rider's most recent COMPLETED run; latest_yes / latest_no count riders whose latest_answer is
+--     'y' / 'n'. invited = recipient of the invite survey p_invite_slug with send_state 'sent' (NULL or unknown invite slug: none).
+--     Invited riders who never ran the demo are listed with runs 0. Ordered by rider_id; name = rider_master.rider_name.
+--   Data: read-only (STABLE).
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_survey_run_report (p_slug text, p_invite_slug text DEFAULT NULL)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_survey t_survey%ROWTYPE;
+    v_qid text;
+    v_riders jsonb;
+BEGIN
+    SELECT * INTO v_survey
+    FROM t_survey
+    WHERE slug = p_slug;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'unknown_survey');
+    END IF;
+    IF v_survey.kind <> 'guided_demo' THEN
+        RETURN jsonb_build_object('result', 'wrong_kind');
+    END IF;
+    v_qid := v_survey.definition -> 'question' ->> 'id';
+    SELECT coalesce(jsonb_agg(to_jsonb(x) - 'sort_ref' ORDER BY x.sort_ref), '[]'::jsonb) INTO v_riders
+    FROM (
+        SELECT u.ref AS sort_ref, u.ref AS rider_id, rm.rider_name AS name, (
+                SELECT count(*)
+                FROM t_survey_run r
+                WHERE r.survey_id = v_survey.survey_id
+                    AND r.recipient_ref = u.ref) AS runs, (
+                SELECT count(*)
+                FROM t_survey_run r
+                WHERE r.survey_id = v_survey.survey_id
+                    AND r.recipient_ref = u.ref
+                    AND r.state = 'completed') AS completed_runs, l.answers -> v_qid ->> 'opt' AS latest_answer, l.answers -> v_qid ->> 'at' AS latest_answer_at, (
+                SELECT max(r.started_at)
+                FROM t_survey_run r
+                WHERE r.survey_id = v_survey.survey_id
+                    AND r.recipient_ref = u.ref) AS last_started_at, EXISTS (
+                SELECT 1
+                FROM t_survey_run r
+                WHERE r.survey_id = v_survey.survey_id
+                    AND r.recipient_ref = u.ref
+                    AND r.state = 'active'
+                    AND r.expires_at > now()) AS active, EXISTS (
+                SELECT 1
+                FROM t_survey_recipient ir
+                JOIN t_survey i ON i.survey_id = ir.survey_id
+                WHERE i.slug = p_invite_slug
+                    AND ir.recipient_ref = u.ref
+                    AND ir.send_state = 'sent') AS invited
+        FROM (
+            SELECT DISTINCT recipient_ref AS ref
+            FROM t_survey_run
+            WHERE survey_id = v_survey.survey_id
+            UNION
+            SELECT ir.recipient_ref
+            FROM t_survey_recipient ir
+            JOIN t_survey i ON i.survey_id = ir.survey_id
+            WHERE i.slug = p_invite_slug
+                AND ir.send_state = 'sent') u
+    LEFT JOIN rider_master rm ON rm.rider_id = u.ref
+    LEFT JOIN LATERAL (
+        SELECT r.answers
+        FROM t_survey_run r
+        WHERE r.survey_id = v_survey.survey_id
+            AND r.recipient_ref = u.ref
+            AND r.state = 'completed'
+        ORDER BY r.completed_at DESC, r.run_id DESC
+        LIMIT 1) l ON TRUE) x;
+    RETURN jsonb_build_object('result', 'ok', 'survey', jsonb_build_object('survey_id', v_survey.survey_id, 'slug', v_survey.slug, 'kind', v_survey.kind, 'updated_at', v_survey.updated_at), 'counts', jsonb_build_object('riders', (
+                SELECT count(*)
+                FROM jsonb_array_elements(v_riders) e
+                WHERE (e ->> 'runs')::integer > 0), 'runs', (
+                SELECT count(*)
+                FROM t_survey_run
+                WHERE survey_id = v_survey.survey_id), 'completed_runs', (
+                SELECT count(*)
+                FROM t_survey_run
+                WHERE survey_id = v_survey.survey_id
+                    AND state = 'completed'), 'in_progress', (
+                SELECT count(*)
+                FROM t_survey_run
+                WHERE survey_id = v_survey.survey_id
+                    AND state = 'active'
+                    AND expires_at > now()), 'latest_yes', (
+                SELECT count(*)
+                FROM jsonb_array_elements(v_riders) e
+                WHERE e ->> 'latest_answer' = 'y'), 'latest_no', (
+                SELECT count(*)
+                FROM jsonb_array_elements(v_riders) e
+                WHERE e ->> 'latest_answer' = 'n'), 'invited', (
+                SELECT count(*)
+                FROM jsonb_array_elements(v_riders) e
+                WHERE (e ->> 'invited')::boolean), 'invited_not_run', (
+                SELECT count(*)
+                FROM jsonb_array_elements(v_riders) e
+                WHERE (e ->> 'invited')::boolean
+                    AND (e ->> 'runs')::integer = 0)), 'riders', v_riders);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_run_report (text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_run_report (text, text) TO service_role;
+COMMENT ON FUNCTION public.t_survey_run_report (text, text) IS 'Operator report for a guided demo: counts and one row per rider (latest answer, runs, invited), joined to the invite survey.';

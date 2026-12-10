@@ -1,6 +1,6 @@
 """Telegram surveys on isolated Postgres: telegram/t_surveys.sql (two tables and eleven RPCs).
 
-Python wrapper: channels/telegram/surveys.py. Phones are fake (Ofcom drama range).
+Python wrapper: ordelo_surveys/storage.py. Phones are fake (Ofcom drama range).
 """
 
 import json
@@ -409,3 +409,20 @@ def test_deleting_a_survey_cascades_to_recipients(db):
     ready(db)
     db.execute("DELETE FROM public.t_survey")
     assert rpc(db, "SELECT count(*) FROM public.t_survey_recipient") == 0
+
+
+# ---- guided demos (kind) ----------------------------------------------------------------------------------------------
+
+def test_new_surveys_default_to_kind_survey(db):
+    upsert(db)
+    assert rpc(db, "SELECT kind FROM public.t_survey") == "survey"
+    assert rpc(db, "SELECT public.t_survey_report(%s)", (SLUG,))["survey"]["kind"] == "survey"
+
+
+def test_survey_rpcs_return_wrong_kind_for_a_guided_demo_slug(db):
+    sid = survey(db)
+    db.execute("UPDATE public.t_survey SET kind = 'guided_demo'")
+    assert upsert(db) == {"result": "wrong_kind", "survey_id": sid}
+    assert add(db, sid, [R1]) == {"result": "wrong_kind"}
+    assert rpc(db, "SELECT public.t_survey_pending(%s)", (sid,)) == {"result": "wrong_kind"}
+    assert rpc(db, "SELECT public.t_survey_report(%s)", (SLUG,))["survey"]["kind"] == "guided_demo"

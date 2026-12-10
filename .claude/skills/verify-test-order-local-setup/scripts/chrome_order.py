@@ -347,6 +347,7 @@ def test_basket_quantity(win):
     increase = next((i for i, name in buttons if name == f"Increase {TEST_ITEM} quantity"), None)
     if decrease is not None and increase is not None and decrease < increase:
         quantities = [text(n) for n in nodes[decrease + 1:increase] if n.get("role") == "statictext"]
+        quantities = [q for q in quantities if q.strip() != "in basket"]  # the storefront labels the number since Dec 2026
         if len(quantities) == 1 and re.fullmatch(r"[1-9][0-9]*", quantities[0]):
             return int(quantities[0])
     die(f"{win}: could not read the {TEST_ITEM} basket quantity")

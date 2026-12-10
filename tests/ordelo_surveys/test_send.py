@@ -1,4 +1,4 @@
-"""channels/telegram/survey_send.py: order of messages, keyboards, failure and retry-after handling (offline)."""
+"""ordelo_surveys/send.py: order of messages, keyboards, failure and retry-after handling (offline)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.methods import SendMessage
 
-from channels.telegram import surveys
+from ordelo_surveys import storage as surveys
 from channels.telegram.callbacks import SurveyTap
-from channels.telegram.survey_send import send_reminders, send_survey
+from ordelo_surveys.send import send_reminders, send_survey
 
-from .test_surveys import DEFN
+from .test_storage import DEFN
 
 
 async def no_sleep(_):
@@ -131,7 +131,7 @@ async def test_record_failure_is_retried_then_succeeds(recording_bot, survey_db,
     bot, _ = recording_bot
     sid, recips = await setup(survey_db, riders=(("R1", 11),))
     flaky = FlakyDb(survey_db, "t_survey_mark_sent", times=2)
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", flaky)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", flaky)
     slept: list[float] = []
 
     async def sleep(s):
@@ -146,7 +146,7 @@ async def test_record_failure_after_retries_is_unrecorded_and_the_run_continues(
     bot, session = recording_bot
     sid, recips = await setup(survey_db)
     flaky = FlakyDb(survey_db, "t_survey_mark_sent", times=99)
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", flaky)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", flaky)
     summary = await send_survey(bot, sid, DEFN, recips, sleep=no_sleep)
     assert flaky.attempts == 6  # 3 tries for each of the 2 recipients, none skipped
     assert summary.sent == 0 and set(summary.unrecorded) == {"R1", "R2"}
@@ -158,7 +158,7 @@ async def test_non_ok_record_result_is_unrecorded(recording_bot, survey_db, monk
     bot, _ = recording_bot
     sid, recips = await setup(survey_db, riders=(("R1", 11),))
     flaky = FlakyDb(survey_db, "t_survey_mark_sent", answer={"result": "not_pending"})
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", flaky)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", flaky)
     summary = await send_survey(bot, sid, DEFN, recips, sleep=no_sleep)
     assert summary.sent == 0 and "R1" in summary.unrecorded and flaky.attempts == 1
 
@@ -168,16 +168,16 @@ async def test_failed_record_of_a_failure_and_of_a_reminder_are_unrecorded(recor
     sid, recips = await setup(survey_db, riders=(("R1", 11),))
     session.fail = lambda m: forbidden() if isinstance(m, SendMessage) else None
     flaky = FlakyDb(survey_db, "t_survey_mark_failed", times=99)
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", flaky)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", flaky)
     summary = await send_survey(bot, sid, DEFN, recips, sleep=no_sleep)
     assert "R1" in summary.unrecorded and "blocked" in summary.errors["R1"]
     # reminder
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", survey_db)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", survey_db)
     session.fail = None
     survey_db.recipient_of(sid, "R1").update(send_state="sent")
     targets = (await surveys.remind_targets(sid)).recipients
     flaky = FlakyDb(survey_db, "t_survey_mark_reminded", times=99)
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", flaky)
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", flaky)
     summary = await send_reminders(bot, sid, DEFN, targets, sleep=no_sleep)
     assert "R1" in summary.unrecorded and summary.sent == 0
 

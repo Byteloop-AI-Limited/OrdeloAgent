@@ -1,4 +1,4 @@
-"""channels/telegram/surveys.py: validate_definition (pure) and the RPC wrapper against FakeSurveyDb (conftest.py)."""
+"""ordelo_surveys/storage.py: validate_definition (pure) and the RPC wrapper against FakeSurveyDb (conftest.py)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import copy
 
 import pytest
 
-from channels.telegram import surveys
+from ordelo_surveys import storage as surveys
 
 DEFN = {
     "messages": [
@@ -64,7 +64,7 @@ def test_reminder_text_absent_or_null_is_valid():
 
 
 def test_validate_definition_is_reexported_from_the_dependency_free_module():
-    from channels.telegram import survey_definition
+    from ordelo_surveys import definition as survey_definition
 
     assert surveys.validate_definition is survey_definition.validate_definition
 
@@ -188,6 +188,6 @@ async def test_missing_result_raises(monkeypatch):
         def rpc(self, name, args=None):
             return type("Q", (), {"execute": lambda s: type("R", (), {"data": {"oops": 1}})()})()
 
-    monkeypatch.setattr("channels.telegram.surveys.client_ordelo_service", Bad())
+    monkeypatch.setattr("ordelo_surveys.storage.client_ordelo_service", Bad())
     with pytest.raises(RuntimeError):
         await surveys.close_survey(1)

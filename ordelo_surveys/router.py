@@ -4,7 +4,7 @@ Survey answer taps on the rider bot (SurveyTap, prefix sv1).
       (recorded / already_answered / closed / not_recipient / unknown_*).
     . Runs once per update through inbox.process_once (a Telegram redelivery cannot record or answer twice).
     . Editing the tapped message may fail (too old, deleted, not modified): that never breaks the handler.
-    . Storage wrapper: channels/telegram/surveys.py (ordelo_datamodels/telegram/t_surveys.sql)
+    . Storage wrapper: ordelo_surveys/storage.py (ordelo_datamodels/telegram/t_surveys.sql)
     . Mounted by: channels/telegram/rider/router.py (before the text fallback)
   Classes/Functions:
     . build_survey_router
@@ -19,10 +19,10 @@ from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
 
-from . import surveys
-from .callbacks import SurveyTap
-from .inbox import process_once
-from .replies import answer_quietly, is_not_modified
+from . import storage as surveys
+from channels.telegram.callbacks import SurveyTap
+from channels.telegram.inbox import process_once
+from channels.telegram.replies import answer_quietly, is_not_modified
 
 TROUBLE = "Sorry, something went wrong. Please try again in a minute."
 THANKS = "Thanks!"

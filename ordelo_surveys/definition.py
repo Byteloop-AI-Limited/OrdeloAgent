@@ -1,10 +1,10 @@
 """
-Survey definition rules, dependency-free (no config, no database): usable by scripts/send_survey.py --dry-run offline.
+Survey definition rules, dependency-free (no config, no database): usable by ordelo_surveys/cli.py --dry-run offline.
     . The SAME rules t_survey_upsert applies in SQL (ordelo_datamodels/telegram/t_surveys.sql); keep both in step:
         ids / option keys fullmatch ^[a-z0-9]{1,8}$; text and labels need a non-whitespace char (SQL: ~ '\\S');
         reminder_text is absent or JSON null (no reminder text), otherwise a string with a non-whitespace char;
         ids unique, option keys unique per question, 1-6 options, at least one message.
-    . Re-exported by channels/telegram/surveys.py (validate_definition) for compatibility.
+    . Re-exported by ordelo_surveys/storage.py (validate_definition) for compatibility.
   Classes/Functions:
     . validate_definition
 """

@@ -148,3 +148,17 @@ class SurveyTap(CallbackData, prefix="sv1"):
     survey_id: int
     qid: str
     opt: str
+
+
+class DemoTap(CallbackData, prefix="dm1"):
+    """A tap in the guided practice delivery (/demo), e.g. 'dm1:12:offer:accept' (run id, step id, action).
+
+    r is t_survey_run.run_id; s is the demo step the button belongs to (intro, offer, card, question); a is the action:
+    start, accept, decline, pk, dr, cc, cx, replay, or a question option key. At most about 50 bytes (step ids are at most
+    12 characters, option keys at most 8). Carries no authority: the run RPCs check the tapping person (from_user.id) owns
+    the run and that it is still active.
+    """
+
+    r: int
+    s: str
+    a: str

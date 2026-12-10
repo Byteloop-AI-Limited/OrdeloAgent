@@ -15,8 +15,10 @@ Telegram survey storage access (t_survey, t_survey_recipient). Thin async wrappe
         mark_reminded      -> t_survey_mark_reminded(p_survey_id, p_recipient_ref, p_message_ids)
         close_survey       -> t_survey_close(p_survey_id)
         survey_report      -> t_survey_report(p_slug)
-    . validate_definition is pure Python (no RPC), defined in survey_definition.py and re-exported here: the same rules t_survey_upsert re-checks in SQL
-    . Called by: scripts/send_survey.py, channels/telegram/survey_send.py, channels/telegram/survey_router.py
+    . wrong_kind: t_survey_upsert, t_survey_add_recipients and t_survey_pending return it for a slug that is a guided demo
+      (kind 'guided_demo'); the demo has its own wrapper, ordelo_surveys/demo/runs.py. cli.py turns it into exit 1 with a message.
+    . validate_definition is pure Python (no RPC), defined in definition.py and re-exported here: the same rules t_survey_upsert re-checks in SQL
+    . Called by: ordelo_surveys/cli.py, ordelo_surveys/send.py, ordelo_surveys/router.py
     . Uses client_ordelo_service: the RPCs are service-role only (anon is denied)
     . Supabase REST is synchronous, so every call runs in asyncio.to_thread (CLAUDE.md rule)
   Classes/Functions:
@@ -47,20 +49,20 @@ from typing import Any
 
 from config import client_ordelo_service
 
-from .survey_definition import MAX_OPTIONS, validate_definition  # noqa: F401  (re-exported)
+from .definition import MAX_OPTIONS, validate_definition  # noqa: F401  (re-exported)
 
 
 
 @dataclass(frozen=True)
 class UpsertOutcome:
-    result: str  # created | updated | unchanged | definition_locked | invalid_definition | unsupported_audience
+    result: str  # created | updated | unchanged | definition_locked | invalid_definition | unsupported_audience | wrong_kind
     survey_id: int | None = None
     error: str | None = None
 
 
 @dataclass(frozen=True)
 class RegisterOutcome:
-    result: str  # ok | unknown_survey | closed
+    result: str  # ok | unknown_survey | closed | wrong_kind (a guided demo slug)
     added: tuple[str, ...] = ()
     existing: tuple[str, ...] = ()
     not_linked: tuple[str, ...] = ()
@@ -79,7 +81,7 @@ class Recipient:
 
 @dataclass(frozen=True)
 class Batch:
-    result: str  # ok | unknown_survey | closed
+    result: str  # ok | unknown_survey | closed | wrong_kind (a guided demo slug)
     definition: dict = field(default_factory=dict)
     recipients: tuple[Recipient, ...] = ()
 
