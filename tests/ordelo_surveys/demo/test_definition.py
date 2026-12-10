@@ -87,7 +87,7 @@ def test_every_dummy_bubble_needs_the_demo_banner():
 
 
 def test_question_needs_two_to_six_options_with_clean_keys():
-    opt = lambda k: {"key": k, "label": k, "reply": "ok"}  # noqa: E731
+    opt = lambda k: {**DEMO["question"]["options"][0], "key": k, "label": k}  # noqa: E731
     assert validate_demo(mutated(lambda d: d["question"].update(options=[opt("y")])))
     assert validate_demo(mutated(lambda d: d["question"].update(options=[opt(f"k{i}") for i in range(7)])))
     assert validate_demo(mutated(lambda d: d["question"].update(options=[opt("y"), opt("y")])))

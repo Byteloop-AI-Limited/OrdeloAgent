@@ -153,7 +153,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
 
     await tap(bot, env, dm(rid, "intro", "start"), message_id=INTRO)
     card = session.sends[1]
-    assert card.text.startswith("<i>🧪 DEMO · Step 1/5 · New order") and "🔔 New order — accept or decline" in card.text
+    assert card.text.endswith("👉 Tap <b>Accept</b> to take the practice order.") and "🔔 New order — accept or decline" in card.text
     assert [b.text for b in card.reply_markup.inline_keyboard[0]] == ["✅ Accept", "❌ Decline"]
     run = active(run_db)
     assert run["step"] == "order" and run["message_ids"]["order"] == CARD and isinstance(run["message_ids"]["ordered_ts"], int)
@@ -167,7 +167,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
 
     await tap(bot, env, dm(rid, "order", "accept"), message_id=CARD)
     e = edits(session)[-1]
-    assert (e.chat_id, e.message_id) == (TUID, CARD) and e.text.startswith("<i>🧪 DEMO · Step 2/5 · Pickup time")
+    assert (e.chat_id, e.message_id) == (TUID, CARD) and e.text.endswith("👉 Tap a <b>pickup time</b> to set when the rider should collect the order.")
     assert "✅ You accepted — choose a pickup time" in e.text
     assert [b.callback_data for b in e.reply_markup.inline_keyboard[0]] == [f"dm1:{rid}:pickup:p{m}" for m in (5, 15, 25)]
     assert active(run_db)["step"] == "pickup"
@@ -175,7 +175,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
     await tap(bot, env, dm(rid, "pickup", "p15"), message_id=CARD)
     e = edits(session)[-1]
     run = active(run_db)
-    assert e.text.startswith("<i>🧪 DEMO · Step 3/5 · Looking for a rider") and "Don&#x27;t start cooking yet" in e.text
+    assert e.text.endswith("Tap <b>Next</b> to simulate a rider accepting.") and "Don&#x27;t start cooking yet" in e.text
     assert [(b.text, b.callback_data) for b in e.reply_markup.inline_keyboard[0]] == [("Next ▶", f"dm1:{rid}:finding:next")]
     assert run["step"] == "finding" and run["message_ids"]["pickup_ts"] == run["message_ids"]["ordered_ts"] + 15 * 60
 
@@ -206,17 +206,17 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
     new = [c for c in session.calls[calls_before:] if isinstance(c, (SendMessage, EditMessageText))]
     assert [type(c).__name__ for c in new] == ["SendMessage", "EditMessageText", "SendMessage"]  # notice, receipt done, question
     notice, done, question = new
-    assert notice.text.endswith("✅ Delivered — <b>DEMO-0001</b>") and notice.reply_parameters.message_id == RECEIPT
+    assert notice.text.startswith("✅ Delivered — <b>DEMO-0001</b>") and notice.reply_parameters.message_id == RECEIPT
     assert (done.message_id, done.rich_message is not None) == (RECEIPT, True) and "✅ Delivered" in text_of(done)
     assert button_data_of(done) == []
-    assert question.text.startswith("<i>🧪 DEMO · All done</i>")
+    assert question.text.endswith("👉 Tap <b>Yes, all clear</b> or <b>Not quite yet</b>.")
     labels = [b.text for r in question.reply_markup.inline_keyboard for b in r]
     assert labels == ["👍 Yes, all clear", "🤔 Not quite yet"]
     run = active(run_db)
     assert run["step"] == "question" and run["message_ids"]["notice"] == NOTICE and run["message_ids"]["question"] == QUESTION
 
     await tap(bot, env, dm(rid, "question", "y"), message_id=QUESTION)
-    assert session.sends[-1].text == "✅ Great, you're all set. Real orders work exactly like this. Send /demo any time to practise again."
+    assert session.sends[-1].text.endswith("👉 Send /demo to practise again any time.")
     assert "✅ You chose: 👍 Yes, all clear" in edits(session)[-1].text
     done_run = run_db.runs[rid]
     assert done_run["state"] == "completed" and done_run["answers"]["q1"]["opt"] == "y" and env.alerts == []
@@ -295,10 +295,10 @@ async def test_the_receipt_falls_back_to_html_when_telegram_rejects_the_rich_for
     rid = await to_pickedup(bot, session, env, run_db)
     html = [c for c in session.calls if isinstance(c, SendMessage) and "KITCHEN RECEIPT" in (c.text or "")]
     assert len(html) == 1 and html[0].reply_parameters.message_id == CARD
-    assert html[0].text.startswith("<i>🧪 DEMO · Step 4/5 · Kitchen receipt") and "🔑 Restaurant code: <b>23</b>" in html[0].text
+    assert html[0].text.endswith("Tap <b>Next</b> to simulate pickup.") and "🔑 Restaurant code: <b>23</b>" in html[0].text
     assert [b.callback_data for r in html[0].reply_markup.inline_keyboard for b in r] == [f"dm1:{rid}:receipt:next"]
     picked = [c for c in session.calls if isinstance(c, EditMessageText) and c.rich_message is None and "Picked up" in (c.text or "")]
-    assert len(picked) == 1 and picked[0].message_id == RECEIPT and picked[0].text.startswith("<i>🧪 DEMO · Step 5/5 · Picked up")
+    assert len(picked) == 1 and picked[0].message_id == RECEIPT and picked[0].text.endswith("👉 Tap <b>Next</b> to simulate delivery.")
     assert [b.callback_data for r in picked[0].reply_markup.inline_keyboard for b in r] == [f"dm1:{rid}:pickedup:next"]
     assert active(run_db)["step"] == "pickedup"
     await tap(bot, env, dm(rid, "pickedup", "next"), message_id=RECEIPT)

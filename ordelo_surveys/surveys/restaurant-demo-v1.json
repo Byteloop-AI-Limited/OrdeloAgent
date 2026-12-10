@@ -27,7 +27,7 @@
   "steps": [
     {
       "id": "intro",
-      "text": "🧪 <b>Practice order</b>\nNothing here is real: no customer, no rider, and nothing you tap affects real orders. Tap Start to see how a new order works.",
+      "text": "🧪 <b>Practice order</b>",
       "buttons": [
         {
           "key": "start",
@@ -36,11 +36,13 @@
       ],
       "advance": {
         "tap": "start"
-      }
+      },
+      "banner": "<i>🧪 DEMO · Step 0/5 · Welcome\nYou’ll practise handling a new order. There is no real customer or rider.</i>",
+      "action": "Tap <b>Start demo</b>."
     },
     {
       "id": "order",
-      "banner": "<i>🧪 DEMO · Step 1/5 · New order\nThis is how a new order arrives. If nobody decides, the same card is sent again as a reminder a few times. Tap Accept to carry on.</i>",
+      "banner": "<i>🧪 DEMO · Step 1/5 · New order\nThis is how a new order arrives. If nobody decides, the same card is sent again as a reminder a few times.</i>",
       "show": {
         "card": "order",
         "status": "awaiting"
@@ -50,33 +52,36 @@
       },
       "taps": {
         "decline": "In a real order, Decline turns the order down, the customer is told and any payment is cancelled. For this practice, tap Accept."
-      }
+      },
+      "action": "Tap <b>Accept</b> to take the practice order."
     },
     {
       "id": "pickup",
-      "banner": "<i>🧪 DEMO · Step 2/5 · Pickup time\nChoose when the rider should collect the food. In a real order you pick the time the kitchen needs.</i>",
+      "banner": "<i>🧪 DEMO · Step 2/5 · Pickup time\nIn a real order, choose a pickup time that gives the kitchen enough time to prepare.</i>",
       "show": {
         "card": "order",
         "status": "accepted"
       },
       "advance": {
         "tap": "pickup_time"
-      }
+      },
+      "action": "Tap a <b>pickup time</b> to set when the rider should collect the order."
     },
     {
       "id": "finding",
-      "banner": "<i>🧪 DEMO · Step 3/5 · Looking for a rider\nDon't start cooking yet. The kitchen receipt arrives when a rider accepts. The rider will arrive at the pickup time. Tap Next to pretend a rider has accepted.</i>",
+      "banner": "<i>🧪 DEMO · Step 3/5 · Looking for a rider\nDon't start cooking yet. The kitchen receipt arrives when a rider accepts. The rider will arrive at the pickup time.</i>",
       "show": {
         "card": "order",
         "status": "pickup_set"
       },
       "advance": {
         "tap": "next"
-      }
+      },
+      "action": "Wait for the kitchen receipt before cooking.\nTap <b>Next</b> to simulate a rider accepting."
     },
     {
       "id": "receipt",
-      "banner": "<i>🧪 DEMO · Step 4/5 · Kitchen receipt\nA rider has accepted. Start cooking now. When the delivery rider arrives at the pickup time, share the 2 digit code shown below.</i>",
+      "banner": "<i>🧪 DEMO · Step 4/5 · Kitchen receipt\nA rider has accepted. When the delivery rider arrives at the pickup time, share the 2 digit code from this receipt.</i>",
       "show": {
         "receipt": "open"
       },
@@ -85,11 +90,12 @@
       },
       "taps": {
         "st": "In a real order, tapping the status refreshes it."
-      }
+      },
+      "action": "Start preparing the food. Share restaurant code <b>{restaurant_code}</b> when the rider arrives.\nTap <b>Next</b> to simulate pickup."
     },
     {
       "id": "pickedup",
-      "banner": "<i>🧪 DEMO · Step 5/5 · Picked up\nThe rider gave you the code and collected the order. In a real order this changes by itself.</i>",
+      "banner": "<i>🧪 DEMO · Step 5/5 · Picked up\nThe rider entered the code and collected the order. In a real order this changes by itself.</i>",
       "show": {
         "receipt": "picked_up"
       },
@@ -100,9 +106,11 @@
         {
           "notice": "delivered",
           "banner": "<i>🧪 DEMO · Step 5/5 · Delivered\nWhen the customer has their food you get this notice.</i>",
-          "reply_to": "receipt"
+          "reply_to": "receipt",
+          "action": "Answer the demo question below."
         }
-      ]
+      ],
+      "action": "Tap <b>Next</b> to simulate delivery."
     }
   ],
   "question": {
@@ -113,15 +121,20 @@
       {
         "key": "y",
         "label": "👍 Yes, all clear",
-        "reply": "✅ Great, you're all set. Real orders work exactly like this. Send /demo any time to practise again."
+        "reply": "✅ Great, you're all set.",
+        "banner": "<i>🧪 DEMO · All done\nFollow the same steps when a real order comes in.</i>",
+        "action": "Send /demo to practise again any time."
       },
       {
         "key": "n",
         "label": "🤔 Not quite yet",
-        "reply": "No problem at all, it's a lot to take in. Tap Replay to go through it again, and someone from our team will message you to help.",
+        "reply": "No problem at all, it's a lot to take in.",
         "replay_button": "🔁 Replay",
-        "alert_ops": true
+        "alert_ops": true,
+        "banner": "<i>🧪 DEMO · More practice\nSomeone from our team will message you to help.</i>",
+        "action": "Tap <b>Replay</b>."
       }
-    ]
+    ],
+    "action": "Tap <b>Yes, all clear</b> or <b>Not quite yet</b>."
   }
 }

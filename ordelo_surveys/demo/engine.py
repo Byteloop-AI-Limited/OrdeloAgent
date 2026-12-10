@@ -53,7 +53,7 @@ from channels.telegram.replies import answer_quietly, is_not_modified
 from config.tgram_setting import TgramBotSettings
 
 from . import runs
-from .common import Bubble
+from .common import ACTION_PREFIX, DIVIDER, Bubble
 
 QUESTION_STEP = "question"  # DemoTap.s of the recap question's buttons (the engine's own taps)
 # One Replay at a time per person and bot. Module level (not per engine): a dispatcher, and so an engine, can be built per update.
@@ -195,6 +195,20 @@ async def edit(bot, chat_id: int, message_id: int, text: str, markup=None, log: 
             logger.warning(f"telegram[{log}]: demo message edit failed ({type(e).__name__}): {e}")
     except Exception:  # noqa: BLE001
         logger.exception(f"telegram[{log}]: demo message edit failed")
+
+
+async def close_button(query: CallbackQuery, action: str, log: str) -> None:
+    """Remove the button and replace its instruction on a formatted card."""
+    if not isinstance(query.message, Message):
+        return
+    try:
+        body, separator, _ = query.message.html_text.rpartition(ACTION_PREFIX)
+        if separator:
+            await edit(query.bot, chat_id(query), query.message.message_id, f"{body}{separator}{action}", log=log)
+        else:
+            await query.message.edit_reply_markup(reply_markup=None)
+    except Exception:  # noqa: BLE001 - cosmetic
+        logger.warning(f"telegram[{log}]: could not remove a demo button")
 
 
 def chat_id(query: CallbackQuery) -> int:
@@ -361,11 +375,7 @@ class DemoEngine:
         chat_id_ = chat_id(query)
         answered = asyncio.create_task(answer_quietly(query))
         try:
-            if isinstance(query.message, Message):  # one Replay per button: take the button away first
-                try:
-                    await query.message.edit_reply_markup(reply_markup=None)
-                except Exception:  # noqa: BLE001 - cosmetic
-                    logger.warning(f"telegram[{self.log}]: could not remove the Replay button")
+            await close_button(query, "Continue with the practice in this chat.", self.log)
             lock = _replay_locks.get((self.log, uid))
             if lock is None:
                 lock = _replay_locks[(self.log, uid)] = asyncio.Lock()
@@ -421,8 +431,15 @@ class DemoEngine:
                 except Exception:  # noqa: BLE001
                     original = None
                 if original is not None:
+                    chosen = f"✅ You chose: {escape(out.label or '', quote=False)}"
+                    text, action_sep, _ = original.rpartition(ACTION_PREFIX)
+                    body, divider, help_text = text.partition(f"\n{DIVIDER}\n")
+                    recorded = (
+                        f"{body}\n\n{chosen}{divider}{help_text}{ACTION_PREFIX}Read the reply below."
+                        if action_sep and divider else f"{original}\n\n{chosen}"
+                    )
                     await edit(bot, chat_id_, query.message.message_id,
-                               f"{original}\n\n✅ You chose: {escape(out.label or '', quote=False)}", None, self.log)
+                               recorded, None, self.log)
                 else:
                     await self._strip(query)
             reply = self.a.option_reply(defn, tap.r, out.name, out.opt or tap.a)

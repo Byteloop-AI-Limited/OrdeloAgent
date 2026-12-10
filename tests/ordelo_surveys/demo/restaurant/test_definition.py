@@ -194,7 +194,7 @@ def test_popup_texts_are_required_and_at_most_200_characters(sid, key):
 def test_no_real_looking_data_anywhere(where, bad, message):
     d = fresh()
     if where == "banner":
-        step(d, "pickup")["banner"] = step(d, "pickup")["banner"].replace("Choose", bad + " Choose")
+        step(d, "pickup")["banner"] = step(d, "pickup")["banner"].replace("</i>", f" {bad}</i>")
     elif where == "decline":
         step(d, "order")["taps"]["decline"] = bad
     elif where == "dummy_name":

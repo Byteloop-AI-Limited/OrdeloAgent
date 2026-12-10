@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 from html import escape
+from re import sub
 
 import pytest
 from aiogram.types import InlineKeyboardMarkup, InputRichBlockDivider, InputRichBlockParagraph, RichTextItalic
@@ -37,9 +38,11 @@ def ctx(**kw):
                          "now": ORDERED + timedelta(minutes=30), **kw})
 
 
-def below_banner(text: str) -> str:
-    banner, body = text.split("\n" + DIVIDER + "\n", 1)
-    assert banner.startswith("<i>🧪 DEMO") and banner.endswith("</i>")
+def card_body(text: str) -> str:
+    body, footer = text.split("\n" + DIVIDER + "\n", 1)
+    help_text, action = footer.split("\n\n👉 ", 1)
+    assert help_text.startswith("<i>🧪 DEMO") and help_text.endswith("</i>")
+    assert action.strip()
     return body
 
 
@@ -69,13 +72,13 @@ def real_facts():
 
 
 # ---- order card: equality with the real builder -------------------------------------------------------------------------
-def test_the_new_order_card_text_equals_the_real_card_below_the_banner():
+def test_the_new_order_card_text_equals_the_real_card_above_the_help():
     real = Card(real_facts()).view(Viewer(PHONE))
     bubble = render.order_card(ctx(), RUN, "order")
-    assert below_banner(bubble.text) == real.text
-    assert bubble.text.startswith("<i>🧪 DEMO · Step 1/5 · New order")
+    assert card_body(bubble.text) == real.text
+    assert bubble.text.endswith("👉 Tap <b>Accept</b> to take the practice order.")
     assert "🔔 New order — accept or decline" in bubble.text and "<b>DEMO-0001</b> · £19.00 · 🚚 Delivery" in bubble.text
-    assert "2x Margherita Pizza" in bubble.text and "Ordered 9:44 AM" in bubble.text and "reminder" not in below_banner(bubble.text)
+    assert "2x Margherita Pizza" in bubble.text and "Ordered 9:44 AM" in bubble.text and "reminder" not in card_body(bubble.text)
 
 
 def test_the_new_order_keyboard_keeps_the_real_labels_and_layout_with_dm1_callbacks():
@@ -90,7 +93,7 @@ def test_the_accepted_card_says_you_accepted_and_shows_the_three_real_pickup_tim
     card = Card(real_facts()).apply(Accepted(Actor("Ada", PHONE)))
     real = card.view(Viewer(PHONE))
     bubble = render.order_card(ctx(), RUN, "pickup")
-    assert below_banner(bubble.text) == real.text and "✅ You accepted — choose a pickup time" in bubble.text
+    assert card_body(bubble.text) == real.text and "✅ You accepted — choose a pickup time" in bubble.text
     times = [fmt_uk_time(ORDERED + timedelta(minutes=m)) for m in PICKUP_MINUTES]
     assert [b.text for b in bubble.markup.inline_keyboard[0]] == times == [b.text for b in real.keyboard.inline_keyboard[0]]
     assert [b.callback_data for b in bubble.markup.inline_keyboard[0]] == [f"dm1:{RUN}:pickup:p{m}" for m in PICKUP_MINUTES] == [
@@ -111,7 +114,7 @@ def test_the_pickup_set_card_has_the_real_hold_text_and_the_demo_next_button():
     real = card.view(Viewer(PHONE))
     assert real.keyboard is None  # the real card has no keyboard here: Next is the demo's own
     bubble = render.order_card(ctx(), RUN, "finding")
-    assert below_banner(bubble.text) == real.text
+    assert card_body(bubble.text) == real.text
     hold = kitchen_instructions.hold("delivery")
     assert f"<b>{escape(hold.headline)}</b>" in bubble.text and escape(hold.detail) in bubble.text
     assert "✅ You accepted · pickup 9:59 AM" in bubble.text
@@ -158,7 +161,7 @@ def test_the_open_receipt_shows_the_badge_progress_code_and_rider_without_a_phon
                    "Total: £19.00", "🏠 Customer: 1 Demo Street, AB1 2CD", "✓ ✅ Accepted by You"):
         assert needle in text, needle
     assert "🛵 Rider: Sam (demo rider) —" not in text  # no rider phone after the name
-    assert text.startswith("🧪 DEMO · Step 4/5 · Kitchen receipt\nA rider has accepted. Start cooking now.")
+    assert text.index("🍳 Please start preparing now") < text.index("🧪 DEMO · Step 4/5 · Kitchen receipt")
     assert "When the delivery rider arrives at the pickup time, share the 2 digit code" in text
 
 
@@ -176,7 +179,7 @@ def test_the_open_receipt_has_no_ready_plus_10_or_plus_20_in_any_form():
 def test_the_open_receipt_rich_form_equals_the_real_one_minus_ready_and_adjust_plus_the_banner_and_next():
     real = real_receipt("open")
     v = render.receipt(ctx(), RUN, "open")
-    assert below_banner_rich(v.rich) == [b for b in real.rich.blocks if not _is_dropped_row(b)]
+    assert card_body_rich(v.rich) == [b for b in real.rich.blocks if not _is_dropped_row(b)]
     assert v.rich.blocks[-1].buttons[0].text == "Next ▶" and v.rich.blocks[-1].buttons[0].callback_data == f"dm1:{RUN}:receipt:next"
 
 
@@ -185,13 +188,10 @@ def _is_dropped_row(block) -> bool:
         b.callback_data and OrderAction.unpack(b.callback_data).a in ("rdy", "adj") for b in block.buttons)
 
 
-def below_banner_rich(rich) -> list:
-    """The blocks between the banner (paragraph + divider) and the Next button, with the badge restored to its real callback."""
-    blocks = list(rich.blocks)
-    assert isinstance(blocks[0], InputRichBlockParagraph) and isinstance(blocks[0].text, RichTextItalic)
-    assert isinstance(blocks[1], InputRichBlockDivider)
+def card_body_rich(rich) -> list:
+    """The receipt blocks, with the badge restored to its real callback."""
     out = []
-    for b in blocks[2:-1]:
+    for b in rich.blocks[:-4]:
         if getattr(b, "type", "") == "buttons" and any(x.callback_data for x in b.buttons):
             b = b.model_copy(update={"buttons": [x.model_copy(update={"callback_data": "ord:DEMO-0001:d:st:0"}) for x in b.buttons]})
         out.append(b)
@@ -210,7 +210,7 @@ def test_the_status_badge_is_a_dm1_tap_and_the_progress_steps_stay_disabled():
 
 def test_the_picked_up_receipt_and_the_done_receipt():
     picked = render.receipt(ctx(), RUN, "picked_up")
-    assert picked.text.startswith("<i>🧪 DEMO · Step 5/5 · Picked up") and "🛵 Picked up by the rider" in picked.text
+    assert picked.text.endswith("👉 Tap <b>Next</b> to simulate delivery.") and "🛵 Picked up by the rider" in picked.text
     assert "<blockquote expandable><b>🔵 Order details" in picked.text and not picked.terminal
     assert [(b["text"], b["callback_data"]) for b in rich_buttons_of(picked.rich) if "callback_data" in b] == [
         ("🛵 Picked up by the rider", f"dm1:{RUN}:pickedup:st"), ("Next ▶", f"dm1:{RUN}:pickedup:next")]
@@ -218,18 +218,29 @@ def test_the_picked_up_receipt_and_the_done_receipt():
     done = render.receipt(ctx(), RUN, "done")
     assert done.terminal and done.keyboard is None and "✅ Delivered 10:14 AM" in done.text
     assert callbacks_in(done.rich) == [] and callbacks_in(done.keyboard) == []
-    assert below_banner(done.text) == real_receipt("done").text
+    assert card_body(done.text) == real_receipt("done").text
 
 
-def test_the_html_fallback_text_equals_the_real_receipt_below_the_banner():
+def test_the_html_fallback_text_equals_the_real_receipt_above_the_help():
     for kind in ("open", "picked_up", "done"):
-        assert below_banner(render.receipt(ctx(), RUN, kind).text) == real_receipt(kind).text
+        assert card_body(render.receipt(ctx(), RUN, kind).text) == real_receipt(kind).text
 
 
-def test_the_rich_banner_is_an_italic_paragraph_then_a_divider():
-    blocks = render.receipt(ctx(), RUN, "open").rich.blocks
-    assert isinstance(blocks[0].text, RichTextItalic) and isinstance(blocks[1], InputRichBlockDivider)
-    assert rich_text(render.receipt(ctx(), RUN, "open").rich).splitlines()[0] == "🧪 DEMO · Step 4/5 · Kitchen receipt"
+@pytest.mark.parametrize("kind,last_line", [
+    ("open", "Tap Next to simulate pickup."),
+    ("picked_up", "Tap Next to simulate delivery."),
+    ("done", "👉 Answer the demo question below."),
+])
+def test_the_rich_and_fallback_receipt_end_with_the_same_action(kind, last_line):
+    view = render.receipt(ctx(), RUN, kind)
+    blocks = view.rich.blocks[:-1] if view.keyboard else view.rich.blocks
+    divider, help_text, action = blocks[-3:]
+    assert isinstance(divider, InputRichBlockDivider)
+    assert isinstance(help_text, InputRichBlockParagraph) and isinstance(help_text.text, RichTextItalic)
+    assert isinstance(action, InputRichBlockParagraph)
+    assert render._plain(action.text).endswith(last_line)
+    _, _, html_action = view.text.partition("\n\n👉 ")
+    assert render._plain(action.text) == f"👉 {sub(r'</?b>', '', html_action)}"
 
 
 def test_the_receipt_needs_a_pickup_time_and_a_phone():
@@ -262,18 +273,19 @@ def test_every_shipped_banner_converts_to_the_same_plain_text():
 def test_the_delivered_notice_is_the_pinned_copy_under_its_banner():
     b = render.delivered(ctx())
     assert b.markup is None
-    assert b.text == ("<i>🧪 DEMO · Step 5/5 · Delivered\nWhen the customer has their food you get this notice.</i>\n"
-                      f"{DIVIDER}\n✅ Delivered — <b>DEMO-0001</b>")
+    assert card_body(b.text) == "✅ Delivered — <b>DEMO-0001</b>"
+    assert b.text.endswith("👉 Answer the demo question below.")
     assert render.delivered_notice("A<B") == "✅ Delivered — <b>A&lt;B</b>"
 
 
 # ---- intro and question ----------------------------------------------------------------------------------------------------
 def test_intro_and_question_bubbles():
     i = render.intro(ctx(pickup=None), RUN)
-    assert i.text.startswith("🧪 <b>Practice order</b>\nNothing here is real") and i.markup.inline_keyboard[0][0].text == "▶️ Start demo"
+    assert card_body(i.text) == "🧪 <b>Practice order</b>" and i.markup.inline_keyboard[0][0].text == "▶️ Start demo"
     assert i.markup.inline_keyboard[0][0].callback_data == f"dm1:{RUN}:intro:start"
     q = render.question(ctx(), RUN)
-    assert q.text == f"<i>🧪 DEMO · All done</i>\n{DIVIDER}\nThanks for trying the demo! 🙏\nWas everything clear?"
+    assert card_body(q.text) == "Thanks for trying the demo! 🙏\nWas everything clear?"
+    assert q.text.endswith("👉 Tap <b>Yes, all clear</b> or <b>Not quite yet</b>.")
     assert [(b.text, b.callback_data) for r in q.markup.inline_keyboard for b in r] == [
         ("👍 Yes, all clear", f"dm1:{RUN}:question:y"), ("🤔 Not quite yet", f"dm1:{RUN}:question:n")]
     assert render.option_reply(ctx(), RUN, "y").markup is None
@@ -348,6 +360,9 @@ def test_the_storyboard_lists_every_bubble_and_popup_in_order():
     assert any("status badge pop-up" in label for label in labels) and any("Delivered notice" in label for label in labels)
     assert labels[-2].startswith("Step 5 · after '👍") and labels[-1].startswith("Step 5 · after '🤔") and "ops alert" in labels[-1]
     assert all(i.text for i in items)
+    for item in items:
+        if item.rich is None and "pop-up" not in item.label:
+            assert card_body(item.text)
     assert render.dry_run_header(RDEFN, len(items)).count("bubbles/pop-ups") == 1
     assert "+5, +15, +25" in render.dry_run_header(RDEFN, 1)
 
@@ -355,7 +370,7 @@ def test_the_storyboard_lists_every_bubble_and_popup_in_order():
 def test_rich_summary_outlines_paragraphs_buttons_and_folds():
     s = render.rich_summary(render.receipt(ctx(), RUN, "open").rich)
     assert "▸ Progress · step 2 of 5 (folded)" in s and "[✓ ✅ Accepted by You (disabled)]" in s and "[Next ▶]" in s
-    assert render.DIVIDER in s and s.startswith("🧪 DEMO · Step 4/5")
+    assert render.DIVIDER in s and "🧪 DEMO · Step 4/5" in s
 
 
 def test_the_fill_escapes_values_and_knows_the_two_runtime_placeholders():

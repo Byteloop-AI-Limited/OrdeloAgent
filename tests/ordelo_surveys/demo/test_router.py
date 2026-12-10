@@ -134,7 +134,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db):
     bot, session = recording_bot
     await say(bot, env, "/demo")
     intro = session.sends[0]
-    assert intro.text.startswith("<i>🧪 DEMO · Step 0/5") and "Start demo" in intro.reply_markup.inline_keyboard[0][0].text
+    assert intro.text.endswith("👉 Tap <b>Start demo</b>.") and "Start demo" in intro.reply_markup.inline_keyboard[0][0].text
     run = run_db.active_of(TUID)
     assert run["step"] == "intro" and run["definition_sha"] == SHA and run["message_ids"]["intro"] == 1001
     rid = run["run_id"]
@@ -147,7 +147,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db):
 
     await tap(bot, env, dm(rid, "offer", "accept"), message_id=2000)
     assert session.edits[0].message_id == 2000 and "👍 Accepted · <b>DEMO-0001</b>" in session.edits[0].text
-    assert session.edits[0].text.startswith("<i>🧪 DEMO · Step 1/5") and session.edits[0].reply_markup is None
+    assert session.edits[0].text.endswith("👉 Read the job card below.") and session.edits[0].reply_markup is None
     card, heads_up = session.sends[2], session.sends[3]
     assert "Hi Sam, here are the Delivery details" in card.text and "Cancel job" in card.reply_markup.inline_keyboard[-1][0].text
     assert heads_up.reply_parameters.message_id == 1003 and "Heads up!" in heads_up.text  # a reply to the card
@@ -160,13 +160,13 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db):
 
     await say(bot, env, "23")
     assert [c for c in session.calls if isinstance(c, SetMessageReaction)][0].reaction[0].emoji == "👍"
-    assert session.sends[5].text.endswith("The restaurant confirmation code 23 is accepted. You have successfully picked up "
+    assert session.sends[5].text.startswith("The restaurant confirmation code 23 is accepted. You have successfully picked up "
                                           "the food and are now on the way to the customer. Let me know if you need any further assistance.")
     assert session.edits[1].message_id == 1003 and "📦 Picked up" in session.edits[1].text
     assert "<b>Type 47 and send it.</b>" in session.sends[6].text and run_db.active_of(TUID)["step"] == "dropoff"
 
     await say(bot, env, "47")
-    assert session.sends[7].text.endswith("The customer confirmation code 47 is accepted. The delivery is now completed. Thank you "
+    assert session.sends[7].text.startswith("The customer confirmation code 47 is accepted. The delivery is now completed. Thank you "
                                           "for your work! If you need anything else, just let me know.")
     assert "✅ Delivered" in session.edits[2].text and session.edits[2].reply_markup is None
     question = session.sends[8]
@@ -205,11 +205,13 @@ async def test_wrong_codes_get_the_demo_reply_and_keep_the_step(recording_bot, e
     await to_pickup(bot, session, env, run_db)
     n = len(session.sends)
     await say(bot, env, "12")
-    assert session.sends[n].text == "❌ Wrong <b>restaurant</b> confirmation code.\n👉 <b>Restaurant code is 23. Type 23 and send it.</b>"
+    assert session.sends[n].text.startswith("❌ Wrong <b>restaurant</b> confirmation code.")
+    assert session.sends[n].text.endswith("👉 <b>Restaurant code is 23.</b>\n<b>Type 23 and send it.</b>")
     await say(bot, env, "47")  # the customer code at the restaurant step is wrong too
     assert "Wrong <b>restaurant</b>" in session.sends[n + 1].text and run_db.active_of(TUID)["step"] == "pickup"
     await say(bot, env, "23")
     await say(bot, env, "23")  # the restaurant code at the customer step
+    assert session.sends[-1].text.endswith("👉 <b>Customer code is 47.</b>\n<b>Type 47 and send it.</b>")
     assert "Wrong <b>customer</b>" in session.sends[-1].text and run_db.active_of(TUID)["step"] == "dropoff"
     assert env.fell_through == []
 

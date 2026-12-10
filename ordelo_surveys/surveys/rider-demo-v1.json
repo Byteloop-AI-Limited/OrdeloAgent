@@ -11,7 +11,7 @@
     "customer_name": "DEMO CUSTOMER",
     "customer_address": "2 Sample Road, Demo Town DM1 2BB",
     "distance": 2,
-    "rider_payout": "5.85",
+    "rider_payout": "10.43",
     "vehicle_type": "car",
     "pickup_in_minutes": 20,
     "reminder_minutes": 5,
@@ -22,7 +22,7 @@
     {
       "id": "intro",
       "banner": "<i>🧪 DEMO · Step 0/5 · Welcome\nThis is practice. Nothing here is real. It takes about 2 minutes.</i>",
-      "text": "<b>Practice delivery</b>\nThere is no real restaurant and no real customer. Nothing you tap here affects real jobs.\n\nYou will practise four things:\n1. Accept a job.\n2. Wait for the pickup time.\n3. Send the restaurant code.\n4. Send the customer code.\n\nTap <b>Start demo</b> when you are ready.",
+      "text": "<b>Practice delivery</b>\n\nYou will practise four things:\n1. Accept a job.\n2. Wait for the pickup time.\n3. Send the restaurant code.\n4. Send the customer code.",
       "buttons": [
         {
           "key": "start",
@@ -31,11 +31,12 @@
       ],
       "advance": {
         "tap": "start"
-      }
+      },
+      "action": "Tap <b>Start demo</b>."
     },
     {
       "id": "offer",
-      "banner": "<i>🧪 DEMO · Step 1/5 · Job offer\nCheck the pickup, drop-off, pay and vehicle. The line at the top is a reminder: real offers send up to 7. Tap Accept.</i>",
+      "banner": "<i>🧪 DEMO · Step 1/5 · Job offer\nCheck the pickup, drop-off, pay and vehicle before accepting a real offer. The bot may send reminders while the offer is open.</i>",
       "show": {
         "card": "offer",
         "notice": [
@@ -49,7 +50,9 @@
       },
       "taps": {
         "decline": "In a real offer, Decline passes the job to another rider. For this demo, tap Accept."
-      }
+      },
+      "action": "Tap <b>Accept</b> to take the practice job.",
+      "accepted_action": "Read the job card below."
     },
     {
       "id": "card",
@@ -68,21 +71,25 @@
         {
           "banner": "<i>🧪 DEMO · Step 2/5 · Don't set off yet\nGo to the restaurant only at the pickup time.</i>",
           "text": "⏱️ <b>Heads up!</b> The restaurant will have your order ready at <b>{pickup_time}</b>.\n\nPlease plan to arrive at the restaurant right around that time — no need to head over early. We appreciate you helping us keep things running smoothly! 🙌",
-          "reply_to": "card"
+          "reply_to": "card",
+          "action": "Wait for the pickup reminder before heading to the restaurant."
         }
       ],
       "advance": {
         "wait_s": 5
-      }
+      },
+      "action": "Wait for the pickup reminder below.",
+      "picked_up_action": "Read the drop-off message below and follow its instructions.",
+      "delivered_action": "Answer the demo question below."
     },
     {
       "id": "pickup",
-      "banner": "<i>🧪 DEMO · Step 3/5 · Pickup\nIn a real job, you get this reminder about {minutes} min before pickup. The demo sends it early. At the restaurant, staff give you a 2-digit restaurant code.</i>",
+      "banner": "<i>🧪 DEMO · Step 3/5 · Pickup\nIn a real job, the pickup reminder comes about {minutes} min before pickup. The demo sends it early. At the restaurant, staff give you a 2-digit restaurant code.</i>",
       "show": {
         "text": "⏰ {rider_name}, pickup for order <b>{order_number}</b> is in about {minutes} min ({pickup_time}). Please head over now.",
         "reply_to": "card"
       },
-      "action": "👉 <b>Restaurant code is {restaurant_code}.</b>\n<b>Type {restaurant_code} and send it.</b>",
+      "action": "<b>Restaurant code is {restaurant_code}.</b>\n<b>Type {restaurant_code} and send it.</b>",
       "advance": {
         "type_code": "restaurant_code"
       },
@@ -90,9 +97,10 @@
         "react": "👍",
         "banner": "<i>🧪 DEMO · Step 3/5 · Pickup done\nThe real bot replies like this.</i>",
         "text": "The restaurant confirmation code {restaurant_code} is accepted. You have successfully picked up the food and are now on the way to the customer. Let me know if you need any further assistance.",
-        "edit_card": "picked_up"
+        "edit_card": "picked_up",
+        "action": "Read the drop-off message below and follow its instructions."
       },
-      "on_wrong": "❌ Wrong <b>restaurant</b> confirmation code.\n👉 <b>Restaurant code is {restaurant_code}. Type {restaurant_code} and send it.</b>"
+      "on_wrong": "❌ Wrong <b>restaurant</b> confirmation code."
     },
     {
       "id": "dropoff",
@@ -100,7 +108,7 @@
       "show": {
         "text": "🛵 Drop-off for order <b>{order_number}</b>: <b>{customer_name}</b>, {customer_address}. Ask for the customer code when you hand over the food."
       },
-      "action": "👉 <b>Customer code is {customer_code}.</b>\n<b>Type {customer_code} and send it.</b>",
+      "action": "<b>Customer code is {customer_code}.</b>\n<b>Type {customer_code} and send it.</b>",
       "advance": {
         "type_code": "customer_code"
       },
@@ -108,9 +116,10 @@
         "react": "👍",
         "banner": "<i>🧪 DEMO · Step 4/5 · Delivery done\nThe real bot replies like this.</i>",
         "text": "The customer confirmation code {customer_code} is accepted. The delivery is now completed. Thank you for your work! If you need anything else, just let me know.",
-        "edit_card": "delivered"
+        "edit_card": "delivered",
+        "action": "Answer the demo question below."
       },
-      "on_wrong": "❌ Wrong <b>customer</b> confirmation code.\n👉 <b>Customer code is {customer_code}. Type {customer_code} and send it.</b>"
+      "on_wrong": "❌ Wrong <b>customer</b> confirmation code."
     }
   ],
   "question": {
@@ -121,15 +130,20 @@
       {
         "key": "y",
         "label": "✅ Yes, I understand",
-        "reply": "You're ready ✅\nWhen a real job comes in, follow the same steps. Good luck!"
+        "reply": "You're ready ✅",
+        "banner": "<i>🧪 DEMO · Step 5/5 · Complete\nFollow the same steps when a real job comes in.</i>",
+        "action": "Send /demo to practise again any time."
       },
       {
         "key": "n",
         "label": "❓ No, I don't",
-        "reply": "No problem. Tap <b>Replay demo</b> to go through it again, or contact the Byteloop team.",
+        "reply": "No problem.",
         "replay_button": "🔁 Replay demo",
-        "alert_ops": true
+        "alert_ops": true,
+        "banner": "<i>🧪 DEMO · Step 5/5 · More practice\nYou can go through the steps again.</i>",
+        "action": "Tap <b>Replay demo</b> to practise again, or contact the Byteloop team."
       }
-    ]
+    ],
+    "action": "Tap <b>Yes, I understand</b> or <b>No, I don't</b>."
   }
 }

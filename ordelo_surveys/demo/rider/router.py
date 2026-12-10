@@ -127,11 +127,7 @@ def _start(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Move
     pickup = render.pickup_at(defn)
 
     async def act() -> dict:
-        if isinstance(query.message, Message):  # one Start per intro: take the button away
-            try:
-                await query.message.edit_reply_markup(reply_markup=None)
-            except Exception:  # noqa: BLE001 - cosmetic
-                logger.warning("telegram[rider]: could not remove the Start button")
+        await engine.close_button(query, "Read the practice job offer below.", LOG)
         bubble = render.offer(render.Ctx(defn, run.name or "", pickup), run.run_id, reminder_notice)
         mid = await engine.send(query.bot, engine.chat_id(query), bubble.text, bubble.markup)
         return {"offer": mid}

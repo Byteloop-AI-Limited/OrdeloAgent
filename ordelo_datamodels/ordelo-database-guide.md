@@ -5,14 +5,14 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**167 SQL files · 382 objects** 280 functions · 78 tables · 15 triggers · 9 views · 28 cron jobs
+**168 SQL files · 384 objects** 281 functions · 79 tables · 15 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
 | [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
-| [`ordering/`](ordering/) | Ordering and web checkout | 18 | 50 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
+| [`ordering/`](ordering/) | Ordering and web checkout | 19 | 52 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 8 | 47 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
@@ -213,6 +213,8 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint_create` | function |  |
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint_read` | function |  |
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint_purge` | function |  |
+| [`ordelo_wa_hold_interaction.sql`](ordering/ordelo_wa_hold_interaction.sql) | `ordelo_wa_hold_interaction` | table | One sender per hold campaign. The first usable profile name is optional. |
+| [`ordelo_wa_hold_interaction.sql`](ordering/ordelo_wa_hold_interaction.sql) | `ordelo_wa_hold_interaction_record` | function | Save a public sender or fill their missing display name. |
 | [`ordelo_wa_order.sql`](ordering/ordelo_wa_order.sql) | `ordelo_wa_order` | table | Sales credit (count and item gross) instead of the restaurant. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile` | table | optional remembered address, version, last_used_at. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_check` | table | claiming chat, code hash, failures, verified_at. |

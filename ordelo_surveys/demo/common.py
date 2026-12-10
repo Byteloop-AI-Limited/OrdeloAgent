@@ -11,7 +11,7 @@ Guided demo pieces shared by every bot's demo (rider and restaurant admin): pure
     . Nothing here knows a step graph: each adapter owns its steps (ordelo_surveys/demo/engine.py runs the lifecycle).
   Classes/Functions:
     . Bubble, Banner, SURVEYS_DIR, DIVIDER, PLACEHOLDER_RE, FORBIDDEN_CODES, MAX_CALLBACK_BYTES
-    . fill, with_banner, step_banner, question_bubble, option_reply_bubble
+    . fill, demo_text, step_banner, question_bubble, option_reply_bubble
     . has_text, strings, html_errors, text_field, check_question, callback_size_errors, placeholder_errors, backdoor_number_errors
 """
 
@@ -27,6 +27,7 @@ if TYPE_CHECKING:  # aiogram stays out of the import: the definition modules tha
 
 SURVEYS_DIR = Path(__file__).resolve().parent.parent / "surveys"
 DIVIDER = "──────────"
+ACTION_PREFIX = "\n\n👉 "
 FORBIDDEN_CODES = frozenset({"77", "44"})  # the real backdoor codes: never a demo code, never a standalone number in a file
 PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
 UNFILLED_RE = re.compile(r"(?:<|&lt;)([A-Z][A-Z_]*)(?:>|&gt;)")
@@ -61,9 +62,9 @@ def fill(text: str, values: Mapping[str, Any]) -> str:
     return PLACEHOLDER_RE.sub(lambda m: escaped[m.group(1)], text)
 
 
-def with_banner(banner: str, body: str) -> str:
-    """A dummy bubble: the (already filled) banner, a divider line, then the real body."""
-    return f"{banner}\n{DIVIDER}\n{body}"
+def demo_text(body: str, banner: str, action: str) -> str:
+    """Put the card first, then its italic help and the next action."""
+    return f"{body}\n{DIVIDER}\n{banner}{ACTION_PREFIX}{action}"
 
 
 def _tap(run_id: int, step: str, action: str) -> str:
@@ -73,7 +74,7 @@ def _tap(run_id: int, step: str, action: str) -> str:
 
 
 def question_bubble(defn: dict, run_id: int, fill_text: Callable[[str], str]) -> Bubble:
-    """The recap question: banner, divider, text, and one button per option (DemoTap step 'question', action = option key)."""
+    """The recap question and one DemoTap button per option."""
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
     q = defn["question"]
@@ -81,7 +82,7 @@ def question_bubble(defn: dict, run_id: int, fill_text: Callable[[str], str]) ->
         inline_keyboard=[[InlineKeyboardButton(text=o["label"], callback_data=_tap(run_id, "question", o["key"]))]
                          for o in q["options"]]
     )
-    return Bubble(with_banner(fill_text(q["banner"]), fill_text(q["text"])), kb)
+    return Bubble(demo_text(fill_text(q["text"]), fill_text(q["banner"]), fill_text(q["action"])), kb)
 
 
 def option_reply_bubble(defn: dict, run_id: int, key: str, fill_text: Callable[[str], str]) -> Bubble | None:
@@ -95,7 +96,7 @@ def option_reply_bubble(defn: dict, run_id: int, key: str, fill_text: Callable[[
     if o.get("replay_button"):
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=o["replay_button"],
                                                                          callback_data=_tap(run_id, "question", "replay"))]])
-    return Bubble(fill_text(o["reply"]), kb)
+    return Bubble(demo_text(fill_text(o["reply"]), fill_text(o["banner"]), fill_text(o["action"])), kb)
 
 
 # ---- definition checks (pure) --------------------------------------------------------------------------------------
@@ -148,6 +149,7 @@ def check_question(errors: list[str], q: Any, reserved_actions: frozenset[str], 
         errors.append("question: id must match ^[a-z0-9]{1,8}$")
     text_field(errors, "question banner", q.get("banner"), banner=banner)
     text_field(errors, "question text", q.get("text"))
+    text_field(errors, "question action", q.get("action"))
     options = q.get("options")
     if not isinstance(options, list) or not 2 <= len(options) <= 6:
         errors.append("question: needs 2-6 options")
@@ -165,6 +167,8 @@ def check_question(errors: list[str], q: Any, reserved_actions: frozenset[str], 
         keys.append(key)
         text_field(errors, f"question option {key} label", o.get("label"))
         text_field(errors, f"question option {key} reply", o.get("reply"))
+        text_field(errors, f"question option {key} banner", o.get("banner"))
+        text_field(errors, f"question option {key} action", o.get("action"))
         if "replay_button" in o and not has_text(o["replay_button"]):
             errors.append(f"question option {key}: replay_button must be non-empty text")
         if "alert_ops" in o and not isinstance(o["alert_ops"], bool):

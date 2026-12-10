@@ -36,10 +36,10 @@ DEFN = {
     "kind": "guided_demo", "slug": "engine-demo-v1", "bot_key": "rider", "audience": "rider", "run_ttl_minutes": 30,
     "steps": [{"id": "intro"}, {"id": "offer"}],
     "question": {
-        "id": "q1", "banner": "<i>🧪 DEMO · All done</i>", "text": "Clear?",
+        "id": "q1", "banner": "<i>🧪 DEMO · All done</i>", "text": "Clear?", "action": "Tap Yes or No.",
         "options": [
-            {"key": "y", "label": "👍 Yes", "reply": "Great."},
-            {"key": "n", "label": "🤔 No", "reply": "No problem.", "replay_button": "🔁 Replay", "alert_ops": True},
+            {"key": "y", "label": "👍 Yes", "reply": "Great.", "banner": "<i>Demo complete</i>", "action": "Send /demo to practise again."},
+            {"key": "n", "label": "🤔 No", "reply": "No problem.", "banner": "<i>More practice</i>", "action": "Tap Replay.", "replay_button": "🔁 Replay", "alert_ops": True},
         ],
     },
 }
@@ -190,11 +190,20 @@ async def test_the_whole_fake_demo_from_intro_to_yes(recording_bot, env, run_db)
 
     await tap(bot, env, dm(rid, "offer", "go"))
     question = session.sends[2]
-    assert question.text.startswith("<i>🧪 DEMO · All done</i>") and run_db.active_of(TUID)["step"] == "question"
+    assert question.text.endswith("👉 Tap Yes or No.") and run_db.active_of(TUID)["step"] == "question"
 
-    await tap(bot, env, button(question.reply_markup, "Yes"), message_id=1003)
-    assert session.edits[0].message_id == 1003 and session.edits[0].text.endswith("✅ You chose: 👍 Yes")
-    assert session.edits[0].reply_markup is None and session.sends[3].text == "Great."
+    update = callback_update(button(question.reply_markup, "Yes"), user_id=TUID, update_id=env.next_id(), message_id=1003)
+    banner = "🧪 DEMO · All done"
+    before, _, after = question.text.partition(f"<i>{banner}</i>")
+    update["callback_query"]["message"].update(
+        text=f"{before}{banner}{after}",
+        entities=[{"type": "italic", "offset": len(before.encode("utf-16-le")) // 2,
+                   "length": len(banner.encode("utf-16-le")) // 2}],
+    )
+    await feed(bot, env, update)
+    assert session.edits[0].message_id == 1003
+    assert session.edits[0].text == f"Clear?\n\n✅ You chose: 👍 Yes\n{engine.DIVIDER}\n<i>{banner}</i>\n\n👉 Read the reply below."
+    assert session.edits[0].reply_markup is None and session.sends[3].text.startswith("Great.")
     done = run_db.runs[rid]
     assert done["state"] == "completed" and done["answers"]["q1"]["opt"] == "y" and env.alerts == []
 
@@ -408,7 +417,7 @@ async def test_no_alerts_ops_with_a_plain_name_and_offers_replay(recording_bot, 
     await tap(bot, env, button(session.sends[-1].reply_markup, "No"), message_id=1003)
     assert env.alerts == ["Fake alert: Pat (…0501) run 1"]
     reply = session.sends[-1]
-    assert reply.text == "No problem." and "Replay" in reply.reply_markup.inline_keyboard[0][0].text
+    assert reply.text.startswith("No problem.") and "Replay" in reply.reply_markup.inline_keyboard[0][0].text
 
 
 async def test_unknown_option_and_stale_answers(recording_bot, env, run_db):
@@ -436,10 +445,13 @@ async def test_replay_takes_the_button_away_and_starts_a_new_run(recording_bot, 
     await tap(bot, env, button(session.sends[-1].reply_markup, "No"), message_id=1003)
     replay = session.sends[-1].reply_markup.inline_keyboard[0][0].callback_data
     sent = len(session.sends)
-    await tap(bot, env, replay, message_id=1004)
+    update = callback_update(replay, user_id=TUID, update_id=env.next_id(), message_id=1004)
+    update["callback_query"]["message"]["text"] = "No problem.\n──────────\nMore practice\n\n👉 Tap Replay."
+    await feed(bot, env, update)
     assert [r["run_no"] for r in run_db.runs_of(TUID)] == [1, 2] and run_db.runs[rid]["state"] == "completed"
     assert len(session.sends) == sent + 1 and session.sends[-1].text == "INTRO for Pat"
-    assert [c for c in session.calls if isinstance(c, EditMessageReplyMarkup) and c.message_id == 1004]
+    assert session.edits[-1].message_id == 1004 and session.edits[-1].reply_markup is None
+    assert session.edits[-1].text.endswith("👉 Continue with the practice in this chat.")
 
 
 @pytest.mark.parametrize("concurrent", [False, True])

@@ -70,9 +70,14 @@ def _banner_shape(errors: list[str], where: str, v: Any) -> None:
     if isinstance(v, str):
         if not v.rstrip().endswith("</i>"):
             errors.append(f"{where}: must be wrapped in <i>...</i>")
+        _rich_tags(errors, where, v)
+
+
+def _rich_tags(errors: list[str], where: str, v: Any) -> None:
+    if isinstance(v, str):
         for m in TAG_RE.finditer(v):
             if m.group(2).lower() not in ("i", "b"):
-                errors.append(f"{where}: only <i> and <b> are allowed in a banner, found <{m.group(2).lower()}>")
+                errors.append(f"{where}: only <i> and <b> are allowed, found <{m.group(2).lower()}>")
 
 
 def _popup(errors: list[str], where: str, v: Any) -> None:
@@ -88,6 +93,10 @@ def _taps(step: dict, key: str) -> Any:
 
 def _check_step(errors: list[str], step: dict, sid: str) -> None:
     adv, show = step.get("advance"), step.get("show")
+    _banner(errors, f"step {sid} banner", step.get("banner"), 0 if sid == "intro" else STEP_NUMBER[sid])
+    text_field(errors, f"step {sid} action", step.get("action"))
+    if sid in ("receipt", "pickedup"):
+        _rich_tags(errors, f"step {sid} action", step.get("action"))
     want_adv = {"intro": {"tap": "start"}, "order": {"tap": "accept"}, "pickup": {"tap": "pickup_time"}}.get(sid, {"tap": "next"})
     if adv != want_adv:
         errors.append(f"step {sid}: advance must be {want_adv!r} (button taps only: no wait_s, no type_code)".replace("'", '"'))
@@ -98,7 +107,6 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
                 and buttons[0].get("key") == "start" and has_text(buttons[0].get("label"))):
             errors.append('step intro: buttons must be one {"key": "start", "label": ...}')
         return
-    _banner(errors, f"step {sid} banner", step.get("banner"), STEP_NUMBER[sid])
     want_show = {
         "order": {"card": "order", "status": "awaiting"}, "pickup": {"card": "order", "status": "accepted"},
         "finding": {"card": "order", "status": "pickup_set"}, "receipt": {"receipt": "open"},
@@ -124,6 +132,8 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
         if t.get("reply_to") != "receipt":
             errors.append('step pickedup then: reply_to must be "receipt"')
         _banner(errors, "step pickedup then banner", t.get("banner"), 5)
+        text_field(errors, "step pickedup then action", t.get("action"))
+        _rich_tags(errors, "step pickedup then action", t.get("action"))
 
 
 def _check_dummy(errors: list[str], dummy: Any) -> None:

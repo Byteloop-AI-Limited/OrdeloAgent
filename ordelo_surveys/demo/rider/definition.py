@@ -41,6 +41,7 @@ START_HINT = "Riders start it themselves with /demo."
 
 def _check_step(errors: list[str], step: dict, sid: str) -> None:
     text_field(errors, f"step {sid} banner", step.get("banner"), banner=_BANNER)
+    text_field(errors, f"step {sid} action", step.get("action"))
     adv = step.get("advance")
     show = step.get("show")
     if not isinstance(adv, dict):
@@ -55,6 +56,7 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
                 and buttons[0].get("key") == "start" and has_text(buttons[0].get("label"))):
             errors.append('step intro: buttons must be one {"key": "start", "label": ...}')
     elif sid == "offer":
+        text_field(errors, "step offer accepted_action", step.get("accepted_action"))
         notice = show.get("notice") if isinstance(show, dict) else None
         if not (isinstance(show, dict) and show.get("card") == "offer" and isinstance(notice, list) and len(notice) == 2
                 and all(isinstance(n, int) and n >= 1 for n in notice) and notice[0] <= notice[1]):
@@ -64,6 +66,8 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
         taps = step.get("taps")
         text_field(errors, "step offer taps.decline", taps.get("decline") if isinstance(taps, dict) else None)
     elif sid == "card":
+        for field in ("picked_up_action", "delivered_action"):
+            text_field(errors, f"step card {field}", step.get(field))
         if not (isinstance(show, dict) and show.get("card") == "job_card" and show.get("state") == "assigned"):
             errors.append('step card: show must be {"card": "job_card", "state": "assigned"}')
         wait = adv.get("wait_s")
@@ -82,6 +86,7 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
                     continue
                 text_field(errors, f"step card then {i} banner", t.get("banner"), banner=_BANNER)
                 text_field(errors, f"step card then {i} text", t.get("text"))
+                text_field(errors, f"step card then {i} action", t.get("action"))
                 if t.get("reply_to") != "card":
                     errors.append(f'step card then {i}: reply_to must be "card"')
     elif sid in ("pickup", "dropoff"):
@@ -95,7 +100,6 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
             if sid == "pickup" and show.get("reply_to") != "card":
                 errors.append('step pickup: show.reply_to must be "card"')
         # The instruction to type the code is its own bold last line, so riders cannot miss it (owner, 9 Dec 2026).
-        text_field(errors, f"step {sid} action", step.get("action"))
         if isinstance(step.get("action"), str) and "{" + want + "}" not in step["action"]:
             errors.append(f"step {sid}: action must name the code with {{{want}}}")
         ok = step.get("on_success")
@@ -104,6 +108,7 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
         else:
             text_field(errors, f"step {sid} on_success.banner", ok.get("banner"), banner=_BANNER)
             text_field(errors, f"step {sid} on_success.text", ok.get("text"))
+            text_field(errors, f"step {sid} on_success.action", ok.get("action"))
             if ok.get("react") != "👍":
                 errors.append(f"step {sid}: on_success.react must be 👍")
             if ok.get("edit_card") != ("picked_up" if sid == "pickup" else "delivered"):

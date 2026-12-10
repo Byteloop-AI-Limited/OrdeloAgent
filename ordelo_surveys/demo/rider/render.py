@@ -1,7 +1,7 @@
 """
 Rider guided demo bubbles: pure builders, no I/O, no database, no bot, no config (so `--dry-run` works with no secrets).
     . Every builder returns the Telegram HTML text (and, where there is one, the InlineKeyboardMarkup) for one bubble.
-    . A dummy bubble is: demo banner (JSON, italic "🧪 DEMO · Step n/5 · ...") + "\\n" + DIVIDER + "\\n" + the REAL body.
+    . A dummy bubble shows the real body, a divider, italic demo help and the next action.
     . The offer card body comes from the real ordelo.rider_messaging.offers.job_offer and is formatted exactly like
       TelegramRiderMessenger.offer_job (notice via ordelo.offer_reminders.reminder_notice). The job card comes from the real
       ordelo.rider_messaging.job_card.job_card_view (assigned / picked_up / delivered), formatted like
@@ -36,7 +36,7 @@ from ordelo.rider_messaging.offers import job_offer
 from ordelo.rider_messaging.telegram import CLOSED_TEXT
 from utils_common.tz_utils import fmt_uk_time
 
-from ..common import DIVIDER, Bubble, option_reply_bubble, question_bubble, with_banner
+from ..common import DIVIDER, Bubble, demo_text, option_reply_bubble, question_bubble
 from ..common import fill as fill_values
 
 OFFER_KEYS = ("accept", "decline")  # positions of rider_offer_kb's two buttons
@@ -69,8 +69,8 @@ def fill(ctx: Ctx, text: str) -> str:
     return fill_values(text, values)
 
 
-def _dummy(ctx: Ctx, banner: str, body: str) -> str:
-    return with_banner(fill(ctx, banner), body)
+def _dummy(ctx: Ctx, copy: dict, body: str, action_key: str = "action") -> str:
+    return demo_text(body, fill(ctx, copy["banner"]), fill(ctx, copy[action_key]))
 
 
 def reminder_notice(n: int, of: int) -> str:
@@ -99,7 +99,7 @@ def intro(ctx: Ctx, run_id: int) -> Bubble:
         inline_keyboard=[[InlineKeyboardButton(text=b["label"], callback_data=_tap(run_id, "intro", b["key"]))]
                          for b in step["buttons"]]
     )
-    return Bubble(_dummy(ctx, step["banner"], fill(ctx, step["text"])), kb)
+    return Bubble(_dummy(ctx, step, fill(ctx, step["text"])), kb)
 
 
 # ---- step 1: offer -------------------------------------------------------------------------------------------------
@@ -114,13 +114,13 @@ def offer(ctx: Ctx, run_id: int, notice_fn: Callable[[int, int], str] = reminder
     flat = iter(OFFER_KEYS)
     rows = [[InlineKeyboardButton(text=b.text, callback_data=_tap(run_id, "offer", next(flat))) for b in row]
             for row in real.inline_keyboard]
-    return Bubble(_dummy(ctx, step["banner"], body), InlineKeyboardMarkup(inline_keyboard=rows))
+    return Bubble(_dummy(ctx, step, body), InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 def offer_accepted(ctx: Ctx) -> str:
-    """The offer message after Accept: banner + the real CLOSED_TEXT['accepted'] (what offer_closed(..., 'accepted') sends)."""
+    """The offer message after Accept uses the real CLOSED_TEXT['accepted']."""
     body = CLOSED_TEXT["accepted"].format(order=escape(ctx.dummy["order_number"], quote=False))
-    return _dummy(ctx, _step(ctx.defn, "offer")["banner"], body)
+    return _dummy(ctx, _step(ctx.defn, "offer"), body, "accepted_action")
 
 
 # ---- step 2: job card ----------------------------------------------------------------------------------------------
@@ -141,37 +141,34 @@ def card(ctx: Ctx, run_id: int, phase: str = "assigned", now: datetime | None = 
     )
     body = f"<b>{escape(view.header, quote=False)}</b>\n{wa_to_html(view.text.strip())}"  # = TelegramRiderMessenger._card_body
     rows = [[InlineKeyboardButton(text=b.title, callback_data=_tap(run_id, "card", b.action)) for b in row] for row in view.rows]
-    return Bubble(_dummy(ctx, _step(ctx.defn, "card")["banner"], body), InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+    action_key = "action" if phase == "assigned" else f"{phase}_action"
+    return Bubble(_dummy(ctx, _step(ctx.defn, "card"), body, action_key), InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
 
 def heads_up(ctx: Ctx) -> str:
     t = _step(ctx.defn, "card")["then"][0]
-    return _dummy(ctx, t["banner"], fill(ctx, t["text"]))
+    return _dummy(ctx, t, fill(ctx, t["text"]))
 
 
 # ---- step 3: pickup, step 4: drop-off ------------------------------------------------------------------------------
 def pickup_reminder(ctx: Ctx) -> str:
     step = _step(ctx.defn, "pickup")
-    return _dummy(ctx, step["banner"], fill(ctx, step["show"]["text"])) + _action(ctx, step)
+    return _dummy(ctx, step, fill(ctx, step["show"]["text"]))
 
 
 def dropoff_prompt(ctx: Ctx) -> str:
     step = _step(ctx.defn, "dropoff")
-    return _dummy(ctx, step["banner"], fill(ctx, step["show"]["text"])) + _action(ctx, step)
-
-
-def _action(ctx: Ctx, step: dict) -> str:
-    """The bold 'type the code' line, last in the bubble below a second divider, so it is the thing the rider reads last."""
-    return f"\n{DIVIDER}\n{fill(ctx, step['action'])}"
+    return _dummy(ctx, step, fill(ctx, step["show"]["text"]))
 
 
 def success(ctx: Ctx, step_id: str) -> str:
     ok = _step(ctx.defn, step_id)["on_success"]
-    return _dummy(ctx, ok["banner"], fill(ctx, ok["text"]))
+    return _dummy(ctx, ok, fill(ctx, ok["text"]))
 
 
 def wrong_code(ctx: Ctx, step_id: str) -> str:
-    return fill(ctx, _step(ctx.defn, step_id)["on_wrong"])
+    step = _step(ctx.defn, step_id)
+    return _dummy(ctx, step, fill(ctx, step["on_wrong"]))
 
 
 def tap_text(defn: dict, step_id: str, action: str) -> str | None:

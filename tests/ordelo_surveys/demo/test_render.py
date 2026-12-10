@@ -1,4 +1,4 @@
-"""ordelo_surveys/demo/rider/render.py: every dummy bubble carries the banner, and the part below the divider is what the REAL
+"""ordelo_surveys/demo/rider/render.py: every dummy bubble carries the banner, and the part above the divider is what the REAL
 TelegramRiderMessenger sends for the same data (offer_job / job_card / update_job_card / offer_closed)."""
 
 from __future__ import annotations
@@ -24,10 +24,11 @@ TCID = 111
 CTX = render.Ctx(DEFN, "Sam", PICKUP)
 
 
-def below_divider(text: str) -> str:
-    head, sep, body = text.partition(f"\n{render.DIVIDER}\n")
-    assert sep, "a dummy bubble has banner + divider + body"
-    assert head.startswith("<i>🧪 DEMO · Step ")
+def card_body(text: str) -> str:
+    body, footer = text.split(f"\n{render.DIVIDER}\n", 1)
+    help_text, action = footer.split("\n\n👉 ", 1)
+    assert help_text.startswith("<i>🧪 DEMO · Step ") and help_text.endswith("</i>")
+    assert action.strip()
     return body
 
 
@@ -60,7 +61,7 @@ async def test_offer_equals_the_real_offer_job(recording_bot):
     await TelegramRiderMessenger(bot, TCID).offer_job(real)
     sent = session.sends[-1]
     bubble = render.offer(CTX, RUN, real_notice)
-    assert below_divider(bubble.text) == sent.text
+    assert card_body(bubble.text) == sent.text
     assert rows(bubble.markup) == rows(sent.reply_markup) == [["✅ Accept", "❌ Decline"]]
     assert [b.callback_data for b in bubble.markup.inline_keyboard[0]] == [
         DemoTap(r=RUN, s="offer", a="accept").pack(), DemoTap(r=RUN, s="offer", a="decline").pack()]
@@ -69,7 +70,7 @@ async def test_offer_equals_the_real_offer_job(recording_bot):
 async def test_offer_accepted_equals_the_real_closed_text(recording_bot):
     bot, session = recording_bot
     await TelegramRiderMessenger(bot, TCID).offer_closed(tg_ref(TCID, 5), "DEMO-0001", "accepted")
-    assert below_divider(render.offer_accepted(CTX)) == session.edited_texts[-1]
+    assert card_body(render.offer_accepted(CTX)) == session.edited_texts[-1]
 
 
 @pytest.mark.parametrize("phase,status", [("assigned", "assigned"), ("picked_up", "pickedup"), ("delivered", "completed")])
@@ -81,7 +82,7 @@ async def test_card_equals_the_real_job_card(recording_bot, phase, status):
     await messenger.update_job_card(tg_ref(TCID, 7), view)
     sent, edited = session.sends[-1], session.edits[-1]
     bubble = render.card(CTX, RUN, phase, NOW)
-    assert below_divider(bubble.text) == sent.text == edited.text
+    assert card_body(bubble.text) == sent.text == edited.text
     assert rows(bubble.markup) == rows(sent.reply_markup) == rows(edited.reply_markup)
     if phase == "delivered":
         assert bubble.markup is None
@@ -101,11 +102,11 @@ def test_every_dummy_bubble_has_banner_and_divider():
         render.intro(CTX, RUN).text, render.offer(CTX, RUN).text, render.offer_accepted(CTX), render.card(CTX, RUN).text,
         render.card(CTX, RUN, "picked_up", NOW).text, render.card(CTX, RUN, "delivered", NOW).text, render.heads_up(CTX),
         render.pickup_reminder(CTX), render.dropoff_prompt(CTX), render.success(CTX, "pickup"), render.success(CTX, "dropoff"),
-        render.question(CTX, RUN).text,
+        render.question(CTX, RUN).text, render.wrong_code(CTX, "pickup"), render.wrong_code(CTX, "dropoff"),
+        render.option_reply(CTX, RUN, "y").text, render.option_reply(CTX, RUN, "n").text,
     ]
     for text in bubbles:
-        below_divider(text)
-        assert text.splitlines()[0].startswith("<i>🧪 DEMO · Step ")
+        assert card_body(text)
 
 
 def test_the_demo_codes_and_the_rider_name_are_filled_in():
@@ -113,10 +114,10 @@ def test_the_demo_codes_and_the_rider_name_are_filled_in():
     # the bold "type the code" line is the last thing in the bubble (owner, 9 Dec 2026)
     assert pickup.endswith("👉 <b>Restaurant code is 23.</b>\n<b>Type 23 and send it.</b>")
     assert dropoff.endswith("👉 <b>Customer code is 47.</b>\n<b>Type 47 and send it.</b>")
-    assert render.success(CTX, "pickup").endswith(
+    assert card_body(render.success(CTX, "pickup")).endswith(
         "The restaurant confirmation code 23 is accepted. You have successfully picked up the food and are now on the way to "
         "the customer. Let me know if you need any further assistance.")
-    assert render.success(CTX, "dropoff").endswith(
+    assert card_body(render.success(CTX, "dropoff")).endswith(
         "The customer confirmation code 47 is accepted. The delivery is now completed. Thank you for your work! If you need "
         "anything else, just let me know.")
     assert "Sam, pickup for order <b>DEMO-0001</b> is in about 5 min (" in render.pickup_reminder(CTX)

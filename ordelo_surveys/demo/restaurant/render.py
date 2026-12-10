@@ -1,7 +1,7 @@
 """
 Restaurant guided demo bubbles: pure builders, no I/O, no database, no bot, and no config at import (so `--dry-run` works from a
 bare shell: the real models come through ordelo_surveys/demo/restaurant/builders.py, which has an offline import shim).
-    . A dummy bubble is: demo banner (JSON, italic '🧪 DEMO · Step n/5 · ...') + DIVIDER + the REAL body.
+    . A dummy bubble shows the real body, a divider, italic demo help and the next action.
     . The order card body is the real Card.view(Viewer(phone)) text (new order, "You accepted - choose a pickup time", the
       pickup-set hold text). The kitchen receipt is the real Receipt.view(Viewer(phone)): HTML text (the fallback) and the rich
       message (sent first). Only the Delivered notice is a copy (DELIVERED_TEMPLATE), pinned to restaurant_notifier.py by a test.
@@ -9,7 +9,7 @@ bare shell: the real models come through ordelo_surveys/demo/restaurant/builders
       number). Every button is rewritten to a dm1 DemoTap here and nothing else leaves this module: acc->accept, dec->decline,
       pk+m->p<m>, st->st (the receipt status badge); rdy / adj / col (Ready, +10, +20, Collected) are DROPPED. Disabled progress
       buttons (no callback) are kept. A callback that is not an OrderAction raises, so a change in the real builders is loud.
-    . Rich form: the banner is added as an italic paragraph plus a divider block, a rich [Next ▶] button block is appended, buttons
+    . Rich form: a divider, italic help and the action follow the receipt. A rich [Next ▶] button block is appended, buttons
       are rewritten as above, recursively (the progress fold-out is an InputRichBlockDetails holding button blocks).
     . Dummy times: 'Ordered' is the moment of Start (ordered_ts in the run); the three pickup buttons are the real PICKUP_MINUTES
       after it; the chosen one is pickup_ts. The admin's phone (from the run) is used for Viewer and Actor and never appears in text.
@@ -37,7 +37,7 @@ from aiogram.types import (
 from channels.telegram.callbacks import DemoTap, OrderAction
 from utils_common.tz_utils import fmt_uk_time
 
-from ..common import DIVIDER, Bubble, option_reply_bubble, question_bubble, with_banner
+from ..common import DIVIDER, Bubble, demo_text, option_reply_bubble, question_bubble
 from ..common import fill as fill_values
 from . import builders
 
@@ -90,9 +90,8 @@ def _tap(run_id: int, step: str, action: str) -> str:
     return DemoTap(r=run_id, s=step, a=action).pack()
 
 
-def _banner(ctx: Ctx, step_id: str, then: bool = False) -> str:
-    step = _step(ctx.defn, step_id)
-    return fill(ctx, (step["then"][0] if then else step)["banner"])
+def _demo_text(ctx: Ctx, copy: dict, body: str) -> str:
+    return demo_text(body, fill(ctx, copy["banner"]), fill(ctx, copy["action"]))
 
 
 def _phone(ctx: Ctx) -> str:
@@ -113,7 +112,7 @@ def intro(ctx: Ctx, run_id: int) -> Bubble:
         inline_keyboard=[[InlineKeyboardButton(text=b["label"], callback_data=_tap(run_id, "intro", b["key"]))]
                          for b in step["buttons"]]
     )
-    return Bubble(fill(ctx, step["text"]), kb)
+    return Bubble(_demo_text(ctx, step, fill(ctx, step["text"])), kb)
 
 
 # ---- steps 1-3: the order card -------------------------------------------------------------------------------------
@@ -131,7 +130,8 @@ def order_card(ctx: Ctx, run_id: int, step_id: str) -> Bubble:
     """The order card for step order (awaiting), pickup (accepted, time buttons) or finding (pickup set, hold text, Next)."""
     status = {v: k for k, v in STEP_OF_CARD_STATUS.items()}[step_id]
     real = builders.card_view(ctx.dummy, ctx.name, _phone(ctx), ctx.ordered, status, ctx.pickup)
-    text = with_banner(_banner(ctx, step_id), real.text)
+    step = _step(ctx.defn, step_id)
+    text = _demo_text(ctx, step, real.text)
     if step_id == "finding":  # the real card has no keyboard here: the demo's own Next
         return Bubble(text, _next_button(ctx, run_id, "finding"))
     if real.keyboard is None:  # e.g. Viewer and Actor phones differ: the pickup buttons would silently vanish
@@ -185,23 +185,26 @@ def _blocks(blocks: list, run_id: int, status_step: str) -> list:
 def receipt(ctx: Ctx, run_id: int, kind: str) -> DemoView:
     """The kitchen receipt for kind open (step receipt, Next), picked_up (step pickedup, Next) or done (no button).
 
-    Rich form first (the real one, translated), HTML text + keyboard as the fallback. Both carry the banner of the step."""
+    Rich form first (the real one, translated), HTML text + keyboard as the fallback. Both carry the same help and action."""
     step_id = STEP_OF_RECEIPT_KIND[kind]
     if ctx.pickup is None:
         raise RuntimeError("the demo receipt needs the chosen pickup time")
     real = builders.receipt_view(ctx.dummy, ctx.name, _phone(ctx), kind, ctx.pickup,
                                  completed_at=ctx.now or datetime.now(timezone.utc))
-    banner = _banner(ctx, step_id)
+    step = _step(ctx.defn, step_id)
+    copy = step["then"][0] if kind == "done" else step
+    banner, action = fill(ctx, copy["banner"]), fill(ctx, copy["action"])
     keyboard = _next_button(ctx, run_id, step_id) if kind != "done" else None
     rich = None
     if real.rich is not None:
-        blocks = [InputRichBlockParagraph(text=html_to_rich(banner)), InputRichBlockDivider(),
-                  *_blocks(list(real.rich.blocks), run_id, step_id)]
+        blocks = [*_blocks(list(real.rich.blocks), run_id, step_id), InputRichBlockDivider(),
+                  InputRichBlockParagraph(text=html_to_rich(banner)),
+                  InputRichBlockParagraph(text=html_to_rich(f"👉 {action}"))]
         if kind != "done":
             blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(
                 text=ctx.defn["labels"]["next"], style="primary", callback_data=_tap(run_id, step_id, "next"))]))
         rich = InputRichMessage(blocks=blocks)
-    return DemoView(with_banner(banner, real.text), keyboard, kind == "done", rich)
+    return DemoView(demo_text(real.text, banner, action), keyboard, kind == "done", rich)
 
 
 # ---- the Delivered notice (no real builder) --------------------------------------------------------------------------
@@ -211,7 +214,8 @@ def delivered_notice(order_number: str) -> str:
 
 
 def delivered(ctx: Ctx) -> Bubble:
-    return Bubble(with_banner(_banner(ctx, "pickedup", then=True), delivered_notice(ctx.dummy["order_number"])))
+    copy = _step(ctx.defn, "pickedup")["then"][0]
+    return Bubble(_demo_text(ctx, copy, delivered_notice(ctx.dummy["order_number"])))
 
 
 # ---- pop-ups ---------------------------------------------------------------------------------------------------------

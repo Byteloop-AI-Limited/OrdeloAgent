@@ -401,7 +401,7 @@ If you change the SQL header, run `python scripts/datamodels/build_guide.py`. Af
 
 A **guided demo** is a practice session that a linked person starts by sending `/demo` to their bot. There are two.
 
-- **Rider demo** (`@ByteloopRidersBot`): a practice delivery. The messages look like the real ones, but each one starts with an italic `🧪 DEMO · Step n/5` banner. The rider taps Accept, types the restaurant code and types the customer code. At the end the bot asks "Did you understand how a delivery works?" and records Yes or No.
+- **Rider demo** (`@ByteloopRidersBot`): a practice delivery. The card content comes first, followed by a divider, italic `🧪 DEMO · Step n/5` help and a final instruction. The rider taps Accept, types the restaurant code and types the customer code. At the end the bot asks "Did you understand how a delivery works?" and records Yes or No.
 - **Restaurant demo** (`@OrdeloRestaurantBot`): a practice order. The admin sees the new-order card, taps Accept, chooses a pickup time and follows the kitchen receipt to "picked up" and "delivered". At the end the bot asks "Was everything clear?" and records Yes or No.
 
 Each attempt is a **demo run**. Reruns are unlimited and every run is kept. The report shows each person's latest answer and their run count. Private chats only. An unlinked user gets the usual "send /start first" reply. Any linked rider can run the rider demo, whatever their status. The restaurant demo is for linked admins who are on a restaurant's admin list; an overwatch-only account has no restaurant and is refused. Terms: [glossary](../GLOSSARY.md) ("Guided demo", "Demo run"). Plans: [rider](../plans/telegram-rider-demo-plan.md), [restaurant](../plans/telegram-restaurant-demo-plan.md). Decision: [ADR 0021](adr/0021-guided-demos-share-one-engine-with-a-thin-adapter-per-bot.md).
@@ -427,7 +427,7 @@ The SQL reads `bot_key` from the demo JSON, so a new demo needs no new RPC: see 
 
 ### Storyboard (rider demo)
 
-Dummy order `DEMO-0001`, "Demo Restaurant", drop-off "DEMO CUSTOMER", 2 miles, £5.85, car. The pickup time is 20 minutes after the run starts (UK time) and is the same in every bubble of one run. The rider's own name comes from `rider_master`.
+Dummy order `DEMO-0001`, "Demo Restaurant", drop-off "DEMO CUSTOMER", 2 miles, £10.43, car. The pickup time is 20 minutes after the run starts (UK time) and is the same in every bubble of one run. The rider's own name comes from `rider_master`.
 
 | Step | What the rider sees | How it moves on |
 | --- | --- | --- |
@@ -449,10 +449,10 @@ File: `ordelo_surveys/surveys/rider-demo-v1.json`. It ships in the image, so a w
 | `slug`, `kind`, `bot_key`, `audience` | `kind` must be `guided_demo`. `bot_key` and `audience` must both be `rider`. Slug rule as for surveys. |
 | `run_ttl_minutes` | Minutes a run lives after its last step. Whole number, 1-1440, default 30. |
 | `dummy` | Order data and the two codes: `order_number`, `rest_name`, `rest_address`, `customer_name`, `customer_address`, `distance`, `rider_payout`, `vehicle_type`, `pickup_in_minutes`, `reminder_minutes` (both 1-180), `restaurant_code`, `customer_code`. All required. |
-| `steps` | Exactly `intro`, `offer`, `card`, `pickup`, `dropoff`, in that order. Each has a `banner` and the keys its step needs (`text` and `buttons`, `show`, `taps`, `then`, `advance`, `action`, `on_success`, `on_wrong`). The offer and job cards are drawn by the real builders from `dummy`; the JSON holds the banners and fixed texts. |
-| `question` | `id` (`^[a-z0-9]{1,8}$`), `banner`, `text`, and 2-6 `options` with `key`, `label`, `reply` and optionally `replay_button` and `alert_ops` (true or false). |
+| `steps` | Exactly `intro`, `offer`, `card`, `pickup`, `dropoff`, in that order. Each has a `banner`, an `action` and the keys its step needs (`text` and `buttons`, `show`, `taps`, `then`, `advance`, `on_success`, `on_wrong`). The offer and job cards are drawn by the real builders from `dummy`; the JSON holds the banners and fixed texts. |
+| `question` | `id` (`^[a-z0-9]{1,8}$`), `banner`, `text`, `action` and 2–6 `options` with `key`, `label`, `reply`, `banner`, `action` and optionally `replay_button` and `alert_ops` (true or false). |
 
-Each step has one fixed advance kind: intro `{"tap": "start"}`, offer `{"tap": "accept", "edit_to": "accepted"}`, card `{"wait_s": 0-60}`, pickup `{"type_code": "restaurant_code"}`, dropoff `{"type_code": "customer_code"}`. The pickup and dropoff steps also need an `action`: the bold last line of the bubble telling the rider which code to type (for example `👉 <b>Restaurant code is {restaurant_code}.</b>\n<b>Type {restaurant_code} and send it.</b>`). It must name the step's code placeholder. The owner asked for this on 9 Dec 2026 because the code was easy to miss inside the italic banner.
+Each step has one fixed advance kind: intro `{"tap": "start"}`, offer `{"tap": "accept", "edit_to": "accepted"}`, card `{"wait_s": 0-60}`, pickup `{"type_code": "restaurant_code"}`, dropoff `{"type_code": "customer_code"}`. For pickup and drop-off, the `action` names the code and ends with the instruction to type and send it. The renderer adds 👉. The wrong-code reply repeats the same action. It must name the step's code placeholder. The owner asked for this on 9 Dec 2026 because the code was easy to miss inside the italic banner.
 
 Validation (`ordelo_surveys/demo/rider/definition.py`, run by `--dry-run`, by the router at load time and by a test on every shipped file):
 
@@ -467,7 +467,7 @@ Validation (`ordelo_surveys/demo/rider/definition.py`, run by `--dry-run`, by th
 
 #### Storyboard
 
-Dummy order `DEMO-0001` for "Demo Restaurant": delivery, 2x Margherita Pizza, £19.00, customer address "1 Demo Street, AB1 2CD", rider "Sam (demo rider)", restaurant code 23. The cards come from the real order-card and kitchen-receipt models, so they look and work like the real ones. Every bubble starts with an italic `🧪 DEMO · Step n/5` banner. Every button is a `dm1` demo button; none is a real `ord:` button. The demo writes nothing to `t_sent_messages` and never calls the real card or receipt handlers.
+Dummy order `DEMO-0001` for "Demo Restaurant": delivery, 2x Margherita Pizza, £19.00, customer address "1 Demo Street, AB1 2CD", rider "Sam (demo rider)", restaurant code 23. The cards come from the real order-card and kitchen-receipt models, so they look and work like the real ones. Cards show the practice order first, then a divider, italic demo help and the next action. This layout also applies to the HTML receipt fallback. Every button is a `dm1` demo button; none is a real `ord:` button. The demo writes nothing to `t_sent_messages` and never calls the real card or receipt handlers.
 
 | Step | What the admin sees | How it moves on |
 | --- | --- | --- |
@@ -491,8 +491,8 @@ File: `ordelo_surveys/surveys/restaurant-demo-v1.json`. It ships in the image, i
 | `run_ttl_minutes` | As for the rider demo (1-1440, default 30). |
 | `dummy` | `order_number` (starts `DEMO-`), `rest_name`, `order_type` (`delivery`), `items` (`qty`, `name`, `line_total`), `total`, `customer_address`, `rider_name`, `restaurant_code`. All required. |
 | `labels` | `next` and `replay`: the button texts. |
-| `steps` | Exactly `intro`, `order`, `pickup`, `finding`, `receipt`, `pickedup`, in that order. Each has the fixed `advance` and `show` the adapter supports. `order` has `taps.decline`, `receipt` has `taps.st`, and `pickedup` has `then` (the Delivered notice). |
-| `question` | As for the rider demo: `id`, `banner`, `text`, 2-6 `options`. |
+| `steps` | Exactly `intro`, `order`, `pickup`, `finding`, `receipt`, `pickedup`, in that order. Each has a `banner`, an `action` and the fields its step needs. `order` has `taps.decline`, `receipt` has `taps.st`, and `pickedup` has `then` (the Delivered notice). |
+| `question` | As for the rider demo: `id`, `banner`, `text`, `action` and 2–6 `options`. |
 
 Validation (`ordelo_surveys/demo/restaurant/definition.py`, run by `--dry-run`, by the router at load time and by a test on every shipped file):
 

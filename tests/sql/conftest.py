@@ -133,6 +133,7 @@ MIGRATION_FILES = [
     # (ordelo_wa_profile_session is LANGUAGE sql, validated at create time), then the profile file.
     "web_session_meta.sql",
     "ordelo_wa_entry.sql",
+    "ordelo_wa_hold_interaction.sql",
     "ordelo_wa_profile.sql",
     "ordelo_wa_hint.sql",
     "ordelo_wa_consent.sql",

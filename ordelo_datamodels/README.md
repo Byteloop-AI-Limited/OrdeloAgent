@@ -10,7 +10,7 @@ The SQL is the authoritative description of the live Supabase database for every
 | Folder | What is in it |
 |---|---|
 | `core/` | restaurants, customers, riders, menus, `ordelo_config` |
-| `ordering/` | order creation, `food_order` additions, web checkout tables, Ordelo WhatsApp credit / entry / hint / saved details (`ordelo_wa_*`) |
+| `ordering/` | order creation, `food_order` additions, web checkout tables, Ordelo WhatsApp credit / entry / hint / saved details and [hold interactions](ordering/ordelo_wa_hold_interaction.sql) |
 | `payment/` | payment inbox, authorisation, reconciler |
 | `notifications/` | customer events, subscriptions, outbox, Ordelo WhatsApp progress (`ordelo_wa_progress.sql`) |
 | `delivery/` | `delivery_summary`, options, `init_delivery`, `process_delivery` |

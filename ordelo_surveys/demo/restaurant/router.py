@@ -98,15 +98,6 @@ def _message_id(query: CallbackQuery, stored: int | None) -> int:
     return int(stored)
 
 
-async def _strip_buttons(query: CallbackQuery) -> None:
-    """Take the inline keyboard off the tapped message (one tap per button). Cosmetic: never raises."""
-    if isinstance(query.message, Message):
-        try:
-            await query.message.edit_reply_markup(reply_markup=None)
-        except Exception:  # noqa: BLE001
-            logger.warning("telegram[rest_admin]: could not remove a demo button")
-
-
 async def _send_receipt(bot, chat_id: int, view: render.DemoView, reply_to: int | None) -> int:
     """Rich first, HTML fallback (TelegramIO). TelegramIO.send swallows errors and returns None: that is a failure here."""
     mid = await _io(bot).send(chat_id, view, reply_to=reply_to)
@@ -189,7 +180,7 @@ def _start(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Move
     bot, chat_id = query.bot, engine.chat_id(query)
 
     async def act() -> dict:
-        await _strip_buttons(query)  # one Start per intro
+        await engine.close_button(query, "Read the practice order below.", LOG)
         bubble = render.order_card(ctx, run.run_id, "order")
         return {"order": await engine.send(bot, chat_id, bubble.text, bubble.markup)}
 
@@ -231,7 +222,7 @@ def _receipt(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Mo
     async def act() -> dict:
         view = render.receipt(ctx, run.run_id, "open")
         mid = await _send_receipt(bot, chat_id, view, card_mid)  # a reply to the card
-        await _strip_buttons(query)  # the card's Next
+        await engine.close_button(query, "Read the kitchen receipt below and follow its instructions.", LOG)
         return {"receipt": mid}
 
     return engine.Move("finding", "receipt", act, "kitchen receipt")
