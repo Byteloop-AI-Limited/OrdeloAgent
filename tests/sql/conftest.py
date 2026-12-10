@@ -70,6 +70,8 @@ MIGRATION_FILES = [
     "restaurant_confirmation_policy.sql",
     "process_restaurant_confirmation.sql",
     "t_order_alerts.sql",
+    # Restaurant demo guard (plans/telegram-restaurant-demo-plan.md section 6): reads t_order_card_status, so after t_order_alerts.sql.
+    "t_admin_awaiting_order.sql",
     "restaurant_ready_adjust_notices.sql",
     "t_housekeeping.sql",
     # Rider bot phase R1 (docs/telegram-layer.md): rider_master is created in its target shape by minimal_schema.sql.
@@ -85,6 +87,8 @@ MIGRATION_FILES = [
     "app_hook_post.sql",
     "t_rider_invites.sql",
     "job_rider_invite_alerts.sql",
+    # Telegram surveys: after rider_master.sql (recipients are riders).
+    "t_surveys.sql",
     # Phase 2: the customer notifier sweeps. The outbox and lifecycle jobs (option B, docs/to-do.md) read no table; the
     # hourly price audit reads web_monitor_run for its due check, so that table comes first.
     "job_customer_outbox_sweep.sql",
@@ -129,6 +133,7 @@ MIGRATION_FILES = [
     # (ordelo_wa_profile_session is LANGUAGE sql, validated at create time), then the profile file.
     "web_session_meta.sql",
     "ordelo_wa_entry.sql",
+    "ordelo_wa_hold_interaction.sql",
     "ordelo_wa_profile.sql",
     "ordelo_wa_hint.sql",
     "ordelo_wa_consent.sql",

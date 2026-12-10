@@ -32,6 +32,7 @@ from ..ops_alerts import alert_ops, mask
 from ..replies import answer_quietly
 from .channels import build_channels_router
 from ordelo.dashboard_links import Actor, access
+from ordelo_surveys.demo.restaurant.router import build_demo_router
 
 from .commands import HELP_TEXT
 from .manage import build_manage_router
@@ -70,6 +71,7 @@ LEGACY_LINKED = (
     "You're linked through an old invite link. Tap <b>Share my phone number</b> below to switch to the new link; "
     "old invite links stop working soon."
 )
+DEMO_HINT = "Send /demo for a quick practice order."
 CHANNEL_LABELS = {("telegram",): "Telegram", ("whatsapp",): "WhatsApp", ("telegram", "whatsapp"): "Telegram and WhatsApp"}
 
 
@@ -153,7 +155,10 @@ async def _link_contact(message: Message, tgram_settings: TgramBotSettings):
         prev = f"@{out.previous_username}" if out.previous_username else str(out.previous_tuid)
         await alert_ops(f"Restaurant bot: admin {mask(out.phone)} re-linked from Telegram {prev} to {who}.")
     if out.restaurants:
-        await message.answer(linked_text(out, again=out.result == "already_linked"), reply_markup=ReplyKeyboardRemove())
+        text = linked_text(out, again=out.result == "already_linked")
+        if out.result in ("linked", "relinked"):
+            text += "\n" + DEMO_HINT
+        await message.answer(text, reply_markup=ReplyKeyboardRemove())
     else:  # an overwatch phone on no restaurant list (t_admin_link admits it): sys-admin dashboard only
         await message.answer(OPS_LINKED, reply_markup=ReplyKeyboardRemove())
     await _sync_menu(message, tgram_settings)
@@ -255,6 +260,7 @@ def build_router() -> Router:
     router.include_router(build_channels_router())  # /channels + its 'ac1:' buttons
     router.include_router(build_manage_router())  # /manage: one-time dashboard link (WhatsApp /login twin)
     router.include_router(build_sysadmin_router())  # /sysadmin + System dashboard button (overwatch only)
+    router.include_router(build_demo_router())  # /demo guided practice order (before the text fallback)
     last = Router(name="rest_admin_fallback")  # last: swallows any other text
     last.message.register(fallback, F.text)
     router.include_router(last)

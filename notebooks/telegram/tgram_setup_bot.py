@@ -17,13 +17,14 @@
 # Order of play (first time):  1-2 token check -> 3 current webhook -> 4 set -> 5 verify -> 6 commands -> 7 smoke test
 
 # Settings come from config, built from the AWS secret / TGRAM_<BOT_KEY>_* env vars.
+# %%
 import sys
 from pathlib import Path
 
 ROOT = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "channels" / "telegram").is_dir())
-
-# BOT_KEY = "rest_admin"  # Change to "rider" to operate the rider bot.
-BOT_KEY = "rider"  # Change to "rider" to operate the rider bot.
+# 
+BOT_KEY = "rest_admin"  # Change to "rider" to operate the rider bot.
+# BOT_KEY = "rider"  # Change to "rider" to operate the rider bot.
 
 sys.path.insert(0, str(ROOT))
 
@@ -58,16 +59,16 @@ if settings.bot_username and settings.bot_username != me.username:
 # %% 3. What does Telegram currently have? (read-only)
 info = await bot.get_webhook_info()
 print(info.model_dump_json(indent=2, exclude_none=True))
-# Look at: url (empty = no webhook), pending_update_count, last_error_date/last_error_message.
 print(BOT_KEY)
+
 # %% 4. SET the webhook to OrdeloAgent  (the step you came here for)
 # Re-run this cell after adding handlers for new update types (e.g. callback_query for the invite buttons):
 # allowed_updates below is computed from the handlers, and Telegram only sends what is listed.
 assert settings.webhook_url.startswith("https://"), f"set tgram_{BOT_KEY}_webhook_base_url to a public https:// URL"
 dp = DISPATCHER_FACTORIES[BOT_KEY](settings)
 
-# callback_url = settings.webhook_url # Test
-callback_url = settings.webhook_url.replace('-test', '') # Prod 
+callback_url = settings.webhook_url # Test
+# callback_url = settings.webhook_url.replace('-test', '') # Prod 
 
 await bot.set_webhook(
     url=callback_url,

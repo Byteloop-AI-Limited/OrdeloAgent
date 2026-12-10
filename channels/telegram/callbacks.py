@@ -136,3 +136,30 @@ class SysAdminLink(CallbackData, prefix="sa1"):
     (from_user.id), which re-checks overwatch membership in SQL, so an old button on a removed member gets nothing.
     """
     a: Literal["go"] = "go"
+
+
+class SurveyTap(CallbackData, prefix="sv1"):
+    """An answer button under a survey question, e.g. 'sv1:12:q1:y' (survey id, question id, option key).
+
+    Question ids and option keys match ^[a-z0-9]{1,8}$ (validated when the survey is defined), so the data is at most
+    about 30 bytes. Carries no authority: t_survey_respond() checks the tapping person (from_user.id) is a recipient.
+    """
+
+    survey_id: int
+    qid: str
+    opt: str
+
+
+class DemoTap(CallbackData, prefix="dm1"):
+    """A tap in a guided practice run (/demo), on the rider bot or the restaurant bot, e.g. 'dm1:12:offer:accept'.
+
+    r is t_survey_run.run_id; s is the demo step the button belongs to. Rider steps: intro, offer, card, question.
+    Restaurant steps: intro, order, pickup, finding, receipt, pickedup, question. a is the action: start, accept,
+    decline, p5/p15/p25, next, st, replay, y/n, the rider actions pk, dr, cc, cx, or a question option key. At most about 50 bytes (step ids are at most
+    12 characters, option keys at most 8). Carries no authority: the run RPCs check the tapping person (from_user.id) owns
+    the run and that it is still active.
+    """
+
+    r: int
+    s: str
+    a: str

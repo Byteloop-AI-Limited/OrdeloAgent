@@ -425,6 +425,32 @@ Preparing a restaurant to accept Ordelo orders in its selected ordering channels
 An application to become a rider.
 _Avoid_: rider link, shift
 
+**Survey**:
+A set of messages, with optional questions, that operations sends once to a chosen list of riders (later restaurant admins) on a Telegram bot. Every message is sent at once. Each question is answered by tapping one of its fixed options.
+_Avoid_: campaign, broadcast, poll (Telegram's native poll is a different thing)
+
+**Readiness check**:
+A survey whose main purpose is to find out which people receive and react to bot messages, for example before going live. Whether a person taps matters more than which option they choose.
+_Avoid_: ping, health check
+
+**Guided demo**:
+A practice session that a linked person starts by sending `/demo` to their bot. The bot sends dummy messages, each marked with a demo banner, then asks whether the person understood. It touches no real order, and real work always takes priority. There are two demos, and both run on one shared engine.
+- Rider bot: a practice delivery. The rider accepts a job and types two demo codes.
+- Restaurant-admin bot: a practice order. The admin accepts an order, chooses a pickup time and follows the kitchen receipt. A real order waiting for Accept or Decline takes priority.
+_Avoid_: tutorial, training mode, simulation
+
+**Demo run**:
+One person's attempt at a guided demo, stored from start to answer or abandonment. A rider or an admin can have many runs, and the report shows their latest answer. A run ends when it is answered, restarted, expires, or real work starts (a live job for a rider, a real order awaiting a decision for an admin).
+_Avoid_: demo session, demo attempt
+
+**Survey recipient**:
+One person a survey was addressed to, recorded before anything is sent. The record notes whether the message was sent or failed, and their responses.
+_Avoid_: subscriber, target
+
+**Survey response**:
+A recipient's first tap on an option of a survey question. It is final: later taps do not change it.
+_Avoid_: vote, reply (a typed message is not a response)
+
 **Restaurant dashboard session**:
 Temporary access to the operations dashboard for a restaurant.
 _Avoid_: checkout session

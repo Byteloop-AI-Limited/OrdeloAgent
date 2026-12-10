@@ -1,8 +1,9 @@
 """Rider bot command menu (published by notebooks/telegram/tgram_setup_bot.py with bot_key 'rider').
 
 R1: /start, /help, /whoami. R4: /job. R5: /shift, /off, /on. /portal (alias /my_jobs) opens the private read-only rider portal.
+/demo starts the guided practice delivery (ordelo_surveys/demo/); it is refused during a live job, so INFLIGHT_COMMANDS omits it.
 Keep this list and the routers in step.
-The default menu includes all commands. A rider's private chat gets an inflight override without /off and /on;
+The default menu includes all commands. A rider's private chat gets an inflight override without /off, /on and /demo;
 deleting that override restores the default. Menu visibility is not authorisation: handlers and pause RPCs check
 delivery_inflight (ADR 0011 two-bot section).
 """
@@ -21,11 +22,12 @@ RIDER_COMMANDS: list[BotCommand] = [
     BotCommand(command="off", description="Take a break from job offers for a while"),
     BotCommand(command="on", description="Back on: get job offers again"),
     BotCommand(command="help", description="What this bot can do"),
+    BotCommand(command="demo", description="Practice delivery (2 min)"),
     BotCommand(command="whoami", description="Show your Telegram ids and rider link"),
 ]
 
 HELP_TEXT = "<b>Byteloop riders</b>\n" + "\n".join(f"/{c.command} - {c.description}" for c in RIDER_COMMANDS)
-INFLIGHT_COMMANDS = [command for command in RIDER_COMMANDS if command.command not in {"off", "on"}]
+INFLIGHT_COMMANDS = [command for command in RIDER_COMMANDS if command.command not in {"off", "on", "demo"}]
 INFLIGHT_HELP_TEXT = "<b>Byteloop riders</b>\n" + "\n".join(
     f"/{command.command} - {command.description}" for command in INFLIGHT_COMMANDS
 )

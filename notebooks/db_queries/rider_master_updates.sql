@@ -2,7 +2,9 @@
 
 -- Consolidated from CommonQueries.sql and config_updates.sql.
 select * from rider_registrations order by inserted_at desc;
-select * from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
+select * from rider_master where town='Orpington' 
+-- and status='active' 
+order by shift_response_dtts desc, is_in_shift desc, status;
 select * from rider_master where town='Orpington' and tuid is not null order by shift_response_dtts desc, is_in_shift desc, status;
 
 select rider_id, rider_name from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
@@ -25,7 +27,7 @@ select * from rider_master where date_trunc('second', shift_response_dtts)::time
 select * from public.bnat_menu;
 -- , town='dummy'
 -- where town='Salisbury';
-
+-- update rider_master set status='active' where rider_id='447448440754';
 update rider_master set is_in_shift=true, town ='Salisbury', vehicle_type='car' where rider_name='Lohith';
 update rider_master set is_in_shift=true, town ='Dummy', vehicle_type='car' where rider_name='Rahul';
 
@@ -43,7 +45,8 @@ update rider_master set town ='Salisbury' where town='dummy';
 update rider_master set town='Salisbury', is_in_shift=true where rider_name in ('Lohith');
 update rider_master set town='dummy', is_in_shift=true where rider_name in ('Lohith');
 
--- delete from rider_master where rider_name='Muhibur';
+-- delete from rider_master where rider_id='447424334783';
+-- delete from rider_master where rider_name='Dhruva';
 -- Remove leading + and spaces from phone number
 select distinct replace(replace(phone, '+', ''), ' ', '') as rider_id, SPLIT_PART(full_name, ' ', 1) as rider_name, vehicle_type, area as town, false as is_in_shift, 'active' as status, 1 as priority from rider_registrations where area='Orpington';
 

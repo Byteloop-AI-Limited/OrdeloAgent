@@ -1,0 +1,28 @@
+{
+  "slug": "golive-readiness-2026-12",
+  "bot_key": "rider",
+  "audience": "rider",
+  "closes_at": null,
+  "messages": [
+    {
+      "id": "m1",
+      "text": "<b>We go live on &lt;DATE&gt;</b>\n\nFrom then on, job offers and job updates will arrive in this chat. Please answer the quick question below so we know your phone is ready."
+    },
+    {
+      "id": "q1",
+      "text": "Did this message make a clear notification sound?",
+      "options": [
+        {
+          "key": "y",
+          "label": "🔔 Yes, I heard it"
+        },
+        {
+          "key": "n",
+          "label": "🔕 No / quiet"
+        }
+      ]
+    }
+  ],
+  "reminder_text": "Quick reminder: please tap one of the buttons below so we know your phone is ready.",
+  "recipients": []
+}

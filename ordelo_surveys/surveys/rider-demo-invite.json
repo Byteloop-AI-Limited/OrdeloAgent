@@ -1,0 +1,13 @@
+{
+  "slug": "rider-demo-invite-2026-12",
+  "bot_key": "rider",
+  "audience": "rider",
+  "closes_at": null,
+  "messages": [
+    {
+      "id": "m1",
+      "text": "🧪 <b>Try a 2-minute practice delivery</b>\n\nSend /demo to learn how a delivery works. It is practice only. Nothing in it is real, and it does not affect real jobs."
+    }
+  ],
+  "recipients": []
+}
