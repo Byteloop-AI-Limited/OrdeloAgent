@@ -17,6 +17,7 @@
 # Order of play (first time):  1-2 token check -> 3 current webhook -> 4 set -> 5 verify -> 6 commands -> 7 smoke test
 
 # Settings come from config, built from the AWS secret / TGRAM_<BOT_KEY>_* env vars.
+# %%
 import sys
 from pathlib import Path
 

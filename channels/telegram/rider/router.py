@@ -36,7 +36,7 @@ from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
 from ordelo import rider_shift
-from ordelo_surveys.demo.router import build_demo_router
+from ordelo_surveys.demo.rider.router import build_demo_router
 from ordelo_surveys.router import build_survey_router
 
 from .. import rider_invites, rider_links

@@ -70,6 +70,8 @@ MIGRATION_FILES = [
     "restaurant_confirmation_policy.sql",
     "process_restaurant_confirmation.sql",
     "t_order_alerts.sql",
+    # Restaurant demo guard (plans/telegram-restaurant-demo-plan.md section 6): reads t_order_card_status, so after t_order_alerts.sql.
+    "t_admin_awaiting_order.sql",
     "restaurant_ready_adjust_notices.sql",
     "t_housekeeping.sql",
     # Rider bot phase R1 (docs/telegram-layer.md): rider_master is created in its target shape by minimal_schema.sql.

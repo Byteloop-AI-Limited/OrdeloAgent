@@ -225,9 +225,16 @@ def survey_db(monkeypatch):
 
 class FakeRunDb:
     """In-memory mimic of the six t_survey_run_* SQL functions (ordelo_datamodels/telegram/t_surveys.sql): same results, same
-    check orders. Change this fake with the SQL (contract: the p1-demo/s1-sql contract, mirrored in ordelo_surveys/demo/runs.py).
+    check orders. Change this fake with the SQL (the contract is mirrored in ordelo_surveys/demo/runs.py).
 
-    riders: tuid -> dict(rider_id, name, tcid). now: the database clock (tick(minutes) moves it).
+    riders: tuid -> dict(rider_id, name, tcid). admins: tuid -> dict(phone, name, tcid, on_roster) for the restaurant bot
+    (t_demo_identity: a restaurant admin is linked AND on a roster; ref = phone digits, name = Telegram first name).
+    now: the database clock (tick(minutes) moves it).
+
+    Contract with the restaurant demo (plans/telegram-restaurant-demo-plan.md section 6): bot_key comes from p_definition->>'bot_key' ('rider' when missing; only 'rider' or
+    'rest_admin', else invalid_definition; a survey row whose bot_key differs -> invalid_definition); start/active/answer return the
+    generic keys ref/name for both bots and rider_id/rider_name only for bot 'rider'; report rows get ref/name (rider_id for riders
+    only) and counts get people; a step is any ^[a-z0-9_]{1,12}$ except 'done' (else bad_step; only the answer RPC completes a run).
     """
 
     def __init__(self):
@@ -237,6 +244,7 @@ class FakeRunDb:
         self.now = dt.datetime(2026, 12, 9, 12, 0, tzinfo=dt.timezone.utc)
         self.surveys: dict[str, dict] = {}  # slug -> dict(survey_id, kind, definition)
         self.riders: dict[int, dict] = {}
+        self.admins: dict[int, dict] = {}
         self.runs: dict[int, dict] = {}
         self.invited: dict[str, set[str]] = {}  # invite slug -> rider ids with send_state 'sent'
         self.rpc_names: list[str] = []
@@ -249,9 +257,14 @@ class FakeRunDb:
     def add_rider(self, rider_id, tuid, name="Sam", tcid="same", linked=True):
         self.riders[tuid] = dict(rider_id=rider_id, name=name, tcid=(tuid if tcid == "same" else tcid) if linked else None)
 
-    def set_kind(self, slug, kind):
+    def add_admin(self, phone, tuid, name="Ada", tcid="same", linked=True, on_roster=True):
+        """A restaurant admin for the restaurant bot: linked = tuid + tcid set; on_roster = the phone is on a restaurant's list."""
+        self.admins[tuid] = dict(phone=phone, name=name, tcid=(tuid if tcid == "same" else tcid) if linked else None,
+                                 on_roster=on_roster)
+
+    def set_kind(self, slug, kind, bot_key="rider"):
         if slug not in self.surveys:
-            self.surveys[slug] = dict(survey_id=self._next_survey, kind=kind, definition={})
+            self.surveys[slug] = dict(survey_id=self._next_survey, kind=kind, definition={}, bot_key=bot_key)
             self._next_survey += 1
         self.surveys[slug]["kind"] = kind
 
@@ -275,6 +288,24 @@ class FakeRunDb:
     def _touch(self, run):
         run["updated_at"] = self.now
         run["expires_at"] = self.now + self._ttl(run["survey_id"])
+
+    def _bot_of(self, survey_id):
+        return next(s for s in self.surveys.values() if s["survey_id"] == survey_id).get("bot_key") or "rider"
+
+    def _identity(self, bot_key, tuid):
+        """t_demo_identity(bot_key, tuid): (ref, name, tcid) or None."""
+        if bot_key == "rider":
+            r = self.riders.get(tuid)
+            return (r["rider_id"], r["name"], r["tcid"]) if r and r["tcid"] is not None else None
+        if bot_key == "rest_admin":
+            a = self.admins.get(tuid)
+            return (a["phone"], a["name"], a["tcid"]) if a and a["tcid"] is not None and a["on_roster"] else None
+        return None
+
+    @staticmethod
+    def _who(bot_key, ref, name):
+        """The identity keys of a start/active/answer answer: ref/name always, rider_id/rider_name for the rider bot only."""
+        return {"ref": ref, "name": name, **({"rider_id": ref, "rider_name": name} if bot_key == "rider" else {})}
 
     def _slug_of(self, survey_id):
         return next(k for k, s in self.surveys.items() if s["survey_id"] == survey_id)
@@ -301,33 +332,40 @@ class FakeRunDb:
             return {"result": "invalid_definition", "error": "definition is not a valid guided demo"}
         if "run_ttl_minutes" in d:
             ttl = d["run_ttl_minutes"]
-            if isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or ttl != int(ttl) or not 1 <= ttl <= 99999:
+            if isinstance(ttl, bool) or not isinstance(ttl, int) or not 1 <= ttl <= 99999:
                 return {"result": "invalid_definition", "error": "run_ttl_minutes must be a positive integer"}
+        bot_key = d["bot_key"] if "bot_key" in d else "rider"  # only a MISSING key means rider; null or "" is invalid
+        if bot_key not in ("rider", "rest_admin"):
+            return {"result": "invalid_definition", "error": "bot_key must be rider or rest_admin"}
         s = self.surveys.get(slug)
         if s is not None and s["kind"] != "guided_demo":
             return {"result": "wrong_kind"}
-        rider = self.riders.get(a["p_tuid"])  # the SQL checks the rider BEFORE it upserts the survey
-        if rider is None or rider["tcid"] is None:
+        if s is not None and (s.get("bot_key") or "rider") != bot_key:
+            return {"result": "invalid_definition", "error": "bot_key cannot change"}
+        who = self._identity(bot_key, a["p_tuid"])  # the SQL checks the person BEFORE it upserts the survey
+        if who is None:
             return {"result": "not_linked"}
+        ref, name, tcid = who
         if s is None:
-            s = self.surveys[slug] = dict(survey_id=self._next_survey, kind="guided_demo", definition=d)
+            s = self.surveys[slug] = dict(survey_id=self._next_survey, kind="guided_demo", definition=d, bot_key=bot_key)
             self._next_survey += 1
         s["definition"] = d  # never locked
-        old = self.active_of(a["p_tuid"])
+        old = next((r for r in self.runs.values() if r["tuid"] == a["p_tuid"] and r["state"] == "active"
+                    and r["survey_id"] == s["survey_id"]), None)  # only this demo's run: a rider run of the same person stays
         abandoned = None
-        if old is not None and old["survey_id"] == s["survey_id"]:
+        if old is not None:
             old.update(state="abandoned", abandon_reason="restarted")
             abandoned = old["run_id"]
         run_no = max([r["run_no"] for r in self.runs.values() if r["survey_id"] == s["survey_id"]
-                      and r["recipient_ref"] == rider["rider_id"]] or [0]) + 1
+                      and r["recipient_ref"] == ref] or [0]) + 1
         rid = self._next_run
         self._next_run += 1
-        self.runs[rid] = dict(run_id=rid, survey_id=s["survey_id"], recipient_ref=rider["rider_id"], tuid=a["p_tuid"],
-                              tcid=rider["tcid"], run_no=run_no, definition_sha=a["p_definition_sha"], step="intro",
+        self.runs[rid] = dict(run_id=rid, survey_id=s["survey_id"], recipient_ref=ref, tuid=a["p_tuid"],
+                              tcid=tcid, run_no=run_no, definition_sha=a["p_definition_sha"], step="intro",
                               state="active", abandon_reason=None, message_ids={}, answers={}, started_at=self.now,
                               updated_at=self.now, expires_at=self.now + self._ttl(s["survey_id"]), completed_at=None)
-        return {"result": "started", "run_id": rid, "run_no": run_no, "survey_id": s["survey_id"], "rider_id": rider["rider_id"],
-                "rider_name": rider["name"], "tcid": rider["tcid"], "abandoned_run_id": abandoned}
+        return {"result": "started", "run_id": rid, "run_no": run_no, "survey_id": s["survey_id"],
+                **self._who(bot_key, ref, name), "tcid": tcid, "abandoned_run_id": abandoned}
 
     def _active(self, a):
         s = self.surveys.get(a["p_slug"])
@@ -340,13 +378,20 @@ class FakeRunDb:
         if self._expired(run):
             run.update(state="abandoned", abandon_reason="expired")
             return {"result": "expired"}
-        rider = self.riders[run["tuid"]]
+        bot_key = self._bot_of(run["survey_id"])
+        name = (self._identity(bot_key, run["tuid"]) or (None, None))[1]  # NULL once the person is no longer linked
         return {"result": "active", "run_id": run["run_id"], "run_no": run["run_no"], "step": run["step"],
-                "message_ids": dict(run["message_ids"]), "rider_id": run["recipient_ref"], "rider_name": rider["name"],
-                "tcid": run["tcid"], "definition_sha": run["definition_sha"]}
+                "message_ids": dict(run["message_ids"]), **self._who(bot_key, run["recipient_ref"], name), "tcid": run["tcid"],
+                "definition_sha": run["definition_sha"]}
 
     def _advance(self, a):
-        if a["p_to_step"] not in ("intro", "offer", "card", "pickup", "dropoff", "question"):
+        import re
+
+        to = a["p_to_step"] or ""
+        run = self.runs.get(a["p_run_id"])
+        # As the SQL: any ^[a-z0-9_]{1,12}$ except 'done' (only the answer RPC completes a run), for every bot.
+        legal = re.fullmatch(r"[a-z0-9_]{1,12}", to) is not None and to != "done"
+        if not legal:
             return {"result": "bad_step"}
         run, err = self._owned(a)
         if err:
@@ -370,7 +415,9 @@ class FakeRunDb:
         s = next(s for s in self.surveys.values() if s["survey_id"] == run["survey_id"])
         q = s["definition"]["question"]
         label = lambda o: next((x["label"] for x in q["options"] if x["key"] == o), None)  # noqa: E731
-        info = dict(qid=a["p_qid"], run_no=run["run_no"], rider_id=run["recipient_ref"], rider_name=self.riders[run["tuid"]]["name"])
+        bot_key = self._bot_of(run["survey_id"])
+        info = dict(qid=a["p_qid"], run_no=run["run_no"],
+                    **self._who(bot_key, run["recipient_ref"], (self._identity(bot_key, run["tuid"]) or (None, None))[1]))
         if a["p_qid"] in run["answers"]:
             stored = run["answers"][a["p_qid"]]["opt"]
             return {"result": "already_answered", **info, "opt": stored, "label": label(stored)}
@@ -410,19 +457,23 @@ class FakeRunDb:
         for r in self.runs.values():
             if r["survey_id"] == s["survey_id"]:
                 by_rider.setdefault(r["recipient_ref"], []).append(r)
-        names = {v["rider_id"]: v["name"] for v in self.riders.values()}
+        bot_key = s.get("bot_key") or "rider"
+        names = ({v["rider_id"]: v["name"] for v in self.riders.values()} if bot_key == "rider"
+                 else {v["phone"]: v["name"] for v in self.admins.values()})
         rows = []
         for rid in sorted(set(by_rider) | invited):
             rs = sorted(by_rider.get(rid, []), key=lambda r: r["run_no"])
             done = [r for r in rs if r["state"] == "completed"]
             latest = done[-1] if done else None
-            rows.append(dict(rider_id=rid, name=names.get(rid), runs=len(rs), completed_runs=len(done),
+            name = (self._identity(bot_key, rs[-1]["tuid"]) or (None, None))[1] if rs else names.get(rid)  # as t_demo_identity
+            rows.append(dict(**({"rider_id": rid} if bot_key == "rider" else {}), ref=rid, name=name, runs=len(rs),
+                             completed_runs=len(done),
                              latest_answer=latest["answers"][q]["opt"] if latest else None,
                              latest_answer_at=latest["answers"][q]["at"] if latest else None,
                              last_started_at=rs[-1]["started_at"].isoformat() if rs else None,
                              active=any(r["state"] == "active" and not self._expired(r) for r in rs), invited=rid in invited))
         all_runs = [r for rs in by_rider.values() for r in rs]
-        counts = dict(riders=len(by_rider), runs=len(all_runs),
+        counts = dict(riders=len(by_rider), people=len(by_rider), runs=len(all_runs),
                       completed_runs=sum(r["state"] == "completed" for r in all_runs),
                       in_progress=sum(r["state"] == "active" and not self._expired(r) for r in all_runs),
                       latest_yes=sum(x["latest_answer"] == "y" for x in rows), latest_no=sum(x["latest_answer"] == "n" for x in rows),

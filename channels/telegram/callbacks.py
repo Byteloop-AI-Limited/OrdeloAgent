@@ -151,10 +151,11 @@ class SurveyTap(CallbackData, prefix="sv1"):
 
 
 class DemoTap(CallbackData, prefix="dm1"):
-    """A tap in the guided practice delivery (/demo), e.g. 'dm1:12:offer:accept' (run id, step id, action).
+    """A tap in a guided practice run (/demo), on the rider bot or the restaurant bot, e.g. 'dm1:12:offer:accept'.
 
-    r is t_survey_run.run_id; s is the demo step the button belongs to (intro, offer, card, question); a is the action:
-    start, accept, decline, pk, dr, cc, cx, replay, or a question option key. At most about 50 bytes (step ids are at most
+    r is t_survey_run.run_id; s is the demo step the button belongs to. Rider steps: intro, offer, card, question.
+    Restaurant steps: intro, order, pickup, finding, receipt, pickedup, question. a is the action: start, accept,
+    decline, p5/p15/p25, next, st, replay, y/n, the rider actions pk, dr, cc, cx, or a question option key. At most about 50 bytes (step ids are at most
     12 characters, option keys at most 8). Carries no authority: the run RPCs check the tapping person (from_user.id) owns
     the run and that it is still active.
     """

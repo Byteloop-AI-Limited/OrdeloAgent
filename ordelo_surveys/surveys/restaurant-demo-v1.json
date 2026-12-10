@@ -1,0 +1,127 @@
+{
+  "slug": "restaurant-demo-v1",
+  "kind": "guided_demo",
+  "bot_key": "rest_admin",
+  "audience": "restaurant_admin",
+  "run_ttl_minutes": 30,
+  "dummy": {
+    "order_number": "DEMO-0001",
+    "rest_name": "Demo Restaurant",
+    "order_type": "delivery",
+    "items": [
+      {
+        "qty": 2,
+        "name": "Margherita Pizza",
+        "line_total": "19.00"
+      }
+    ],
+    "total": "19.00",
+    "customer_address": "1 Demo Street, AB1 2CD",
+    "rider_name": "Sam (demo rider)",
+    "restaurant_code": "23"
+  },
+  "labels": {
+    "next": "Next ▶",
+    "replay": "🔁 Replay"
+  },
+  "steps": [
+    {
+      "id": "intro",
+      "text": "🧪 <b>Practice order</b>\nNothing here is real: no customer, no rider, and nothing you tap affects real orders. Tap Start to see how a new order works.",
+      "buttons": [
+        {
+          "key": "start",
+          "label": "▶️ Start demo"
+        }
+      ],
+      "advance": {
+        "tap": "start"
+      }
+    },
+    {
+      "id": "order",
+      "banner": "<i>🧪 DEMO · Step 1/5 · New order\nThis is how a new order arrives. If nobody decides, the same card is sent again as a reminder a few times. Tap Accept to carry on.</i>",
+      "show": {
+        "card": "order",
+        "status": "awaiting"
+      },
+      "advance": {
+        "tap": "accept"
+      },
+      "taps": {
+        "decline": "In a real order, Decline turns the order down, the customer is told and any payment is cancelled. For this practice, tap Accept."
+      }
+    },
+    {
+      "id": "pickup",
+      "banner": "<i>🧪 DEMO · Step 2/5 · Pickup time\nChoose when the rider should collect the food. In a real order you pick the time the kitchen needs.</i>",
+      "show": {
+        "card": "order",
+        "status": "accepted"
+      },
+      "advance": {
+        "tap": "pickup_time"
+      }
+    },
+    {
+      "id": "finding",
+      "banner": "<i>🧪 DEMO · Step 3/5 · Looking for a rider\nDon't start cooking yet. The kitchen receipt arrives when a rider accepts. The rider will arrive at the pickup time. Tap Next to pretend a rider has accepted.</i>",
+      "show": {
+        "card": "order",
+        "status": "pickup_set"
+      },
+      "advance": {
+        "tap": "next"
+      }
+    },
+    {
+      "id": "receipt",
+      "banner": "<i>🧪 DEMO · Step 4/5 · Kitchen receipt\nA rider has accepted. Start cooking now. When the delivery rider arrives at the pickup time, share the 2 digit code shown below.</i>",
+      "show": {
+        "receipt": "open"
+      },
+      "advance": {
+        "tap": "next"
+      },
+      "taps": {
+        "st": "In a real order, tapping the status refreshes it."
+      }
+    },
+    {
+      "id": "pickedup",
+      "banner": "<i>🧪 DEMO · Step 5/5 · Picked up\nThe rider gave you the code and collected the order. In a real order this changes by itself.</i>",
+      "show": {
+        "receipt": "picked_up"
+      },
+      "advance": {
+        "tap": "next"
+      },
+      "then": [
+        {
+          "notice": "delivered",
+          "banner": "<i>🧪 DEMO · Step 5/5 · Delivered\nWhen the customer has their food you get this notice.</i>",
+          "reply_to": "receipt"
+        }
+      ]
+    }
+  ],
+  "question": {
+    "id": "q1",
+    "banner": "<i>🧪 DEMO · All done</i>",
+    "text": "Thanks for trying the demo! 🙏\nWas everything clear?",
+    "options": [
+      {
+        "key": "y",
+        "label": "👍 Yes, all clear",
+        "reply": "✅ Great, you're all set. Real orders work exactly like this. Send /demo any time to practise again."
+      },
+      {
+        "key": "n",
+        "label": "🤔 Not quite yet",
+        "reply": "No problem at all, it's a lot to take in. Tap Replay to go through it again, and someone from our team will message you to help.",
+        "replay_button": "🔁 Replay",
+        "alert_ops": true
+      }
+    ]
+  }
+}

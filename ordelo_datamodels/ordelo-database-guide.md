@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**166 SQL files · 380 objects** 278 functions · 78 tables · 15 triggers · 9 views · 28 cron jobs
+**167 SQL files · 382 objects** 280 functions · 78 tables · 15 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -18,8 +18,8 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 11 | 61 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
-| [`telegram/`](telegram/) | Telegram layer | 10 | 62 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 12 | 62 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 6 | 20 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
@@ -426,6 +426,7 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `rest_admin_acceptance_set` | function | Restaurant dashboard write of the acceptance policy, bound to the signed-in session. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_settings_changes` | function | Sys-admin: recent audited changes of one restaurant, newest first. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_revert` | function | Sys-admin undo of one change when the value is still what that change set. |
+| [`t_admin_awaiting_order.sql`](restaurant_admin/t_admin_awaiting_order.sql) | `t_admin_awaiting_order` | function | Count the admin's real orders (delivery and takeaway) still awaiting Accept / Decline; read-only. |
 
 ### Telegram layer (`telegram/`)
 
@@ -474,7 +475,7 @@ Admin dashboard reads and platform helpers.
 | [`t_sent_messages.sql`](telegram/t_sent_messages.sql) | `t_order_card_mark` | function | Record the outcome of an edit or delete on a ledger row (generic: cards and receipts). |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey` | table | One survey: slug, bot, audience, kind ('survey' \| 'guided_demo'), definition jsonb, closes_at / closed_at. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_recipient` | table | One row per survey recipient: Telegram ids, send state, message ids and answers. |
-| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run` | table | One guided-demo run per rider and attempt: step, state, Telegram message ids, answers, expiry. |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run` | table | One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_upsert` | function | Create or update a survey after validating its definition. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_add_recipients` | function | Register recipients (riders) from rider_master; never updates an existing row. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_pending` | function | The definition and the recipients still to be sent. |
@@ -487,12 +488,13 @@ Admin dashboard reads and platform helpers.
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_close` | function | Close a survey now. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_report` | function | Counts and one row per recipient for the operator (and the survey kind). |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey` | additions | Applies the new column to the live table. |
-| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_start` | function | Upsert the guided-demo survey, abandon the rider's active run and open a new one. |
-| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_active` | function | The rider's active run (lazy expiry). |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_demo_identity` | function | Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list. |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_start` | function | Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key). |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_active` | function | The person's active run (lazy expiry). |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_advance` | function | Compare-and-set step change; merges message ids and extends the expiry. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_answer` | function | Record the recap answer and complete the run. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_abandon` | function | Abandon an active run (for example a live job started). |
-| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_report` | function | Counts and one row per rider for the operator, joined to the invite survey. |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_report` | function | Counts and one row per person for the operator, joined to the invite survey (rider demo only). |
 
 ### Rider location (`rider_location/`)
 

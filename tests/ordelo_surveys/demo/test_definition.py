@@ -1,16 +1,16 @@
-"""ordelo_surveys/demo/definition.py: validate_demo on the shipped file and on every rule."""
+"""ordelo_surveys/demo/rider/definition.py: validate_demo on the shipped file and on every rule."""
 
 from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 
 import pytest
 
-from ordelo_surveys.demo.definition import validate_demo
+from ordelo_surveys.demo.common import SURVEYS_DIR
+from ordelo_surveys.demo.rider.definition import validate_demo
 
-SURVEYS = Path(__file__).resolve().parents[3] / "ordelo_surveys" / "surveys"
+SURVEYS = SURVEYS_DIR
 DEMO = json.loads((SURVEYS / "rider-demo-v1.json").read_text(encoding="utf-8"))
 
 
@@ -133,7 +133,7 @@ def test_definition_module_imports_no_config_or_aiogram():
     import subprocess
     import sys
 
-    code = ("import sys; import ordelo_surveys.demo.definition; "
+    code = ("import sys; import ordelo_surveys.demo.rider.definition; "
             "print([m for m in ('config', 'aiogram') if m in sys.modules])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "[]"

@@ -434,11 +434,13 @@ A survey whose main purpose is to find out which people receive and react to bot
 _Avoid_: ping, health check
 
 **Guided demo**:
-A practice delivery on the rider bot that a linked rider starts by sending `/demo`. The bot sends dummy messages, each marked with a demo banner. The rider taps Accept and types two demo codes, then says whether they understood how a delivery works. It touches no real order, and a real job always takes priority.
+A practice session that a linked person starts by sending `/demo` to their bot. The bot sends dummy messages, each marked with a demo banner, then asks whether the person understood. It touches no real order, and real work always takes priority. There are two demos, and both run on one shared engine.
+- Rider bot: a practice delivery. The rider accepts a job and types two demo codes.
+- Restaurant-admin bot: a practice order. The admin accepts an order, chooses a pickup time and follows the kitchen receipt. A real order waiting for Accept or Decline takes priority.
 _Avoid_: tutorial, training mode, simulation
 
 **Demo run**:
-One rider's attempt at the guided demo, stored from start to answer or abandonment. A rider can have many runs, and the report shows their latest answer. A run ends when it is answered, restarted, expires or a live job starts.
+One person's attempt at a guided demo, stored from start to answer or abandonment. A rider or an admin can have many runs, and the report shows their latest answer. A run ends when it is answered, restarted, expires, or real work starts (a live job for a rider, a real order awaiting a decision for an admin).
 _Avoid_: demo session, demo attempt
 
 **Survey recipient**:

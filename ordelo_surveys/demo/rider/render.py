@@ -1,5 +1,5 @@
 """
-Guided demo bubbles: pure builders, no I/O, no database, no bot, no config (so `--dry-run` works with no secrets).
+Rider guided demo bubbles: pure builders, no I/O, no database, no bot, no config (so `--dry-run` works with no secrets).
     . Every builder returns the Telegram HTML text (and, where there is one, the InlineKeyboardMarkup) for one bubble.
     . A dummy bubble is: demo banner (JSON, italic "🧪 DEMO · Step n/5 · ...") + "\\n" + DIVIDER + "\\n" + the REAL body.
     . The offer card body comes from the real ordelo.rider_messaging.offers.job_offer and is formatted exactly like
@@ -12,10 +12,11 @@ Guided demo bubbles: pure builders, no I/O, no database, no bot, no config (so `
     . ordelo.offer_reminders imports config (AWS secrets), so this module never imports it: offer() takes the notice function
       (default: a one-line local copy, used by --dry-run) and the router passes the real ordelo.offer_reminders.reminder_notice.
       A test keeps the copy identical to the real one.
+    . Bubble, DIVIDER and the placeholder/question helpers live in ordelo_surveys/demo/common.py (shared with every bot's demo).
   Classes/Functions:
-    . Bubble, Ctx, StoryItem, DIVIDER
+    . Ctx, StoryItem (Bubble and DIVIDER are re-exported from common)
     . reminder_notice (copy), pickup_at, intro, offer, offer_accepted, card, heads_up, pickup_reminder, dropoff_prompt, success, wrong_code
-    . question, option_reply, tap_text, storyboard
+    . question, option_reply, tap_text, storyboard, dry_run_header
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html import escape
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -35,16 +36,10 @@ from ordelo.rider_messaging.offers import job_offer
 from ordelo.rider_messaging.telegram import CLOSED_TEXT
 from utils_common.tz_utils import fmt_uk_time
 
-from .definition import PLACEHOLDER_RE
+from ..common import DIVIDER, Bubble, option_reply_bubble, question_bubble, with_banner
+from ..common import fill as fill_values
 
-DIVIDER = "──────────"
 OFFER_KEYS = ("accept", "decline")  # positions of rider_offer_kb's two buttons
-
-
-class Bubble(NamedTuple):
-    text: str
-    markup: InlineKeyboardMarkup | None = None
-
 
 @dataclass(frozen=True)
 class Ctx:
@@ -69,17 +64,13 @@ def _step(defn: dict, sid: str) -> dict:
 
 def fill(ctx: Ctx, text: str) -> str:
     """Replace {placeholders} (dummy keys, rider_name, pickup_time, minutes). Values are HTML-escaped."""
-    values = {k: escape(str(v), quote=False) for k, v in ctx.dummy.items()}
-    values.update(
-        rider_name=escape(ctx.rider_name or "", quote=False),
-        pickup_time=fmt_uk_time(ctx.pickup),
-        minutes=escape(str(ctx.dummy["reminder_minutes"]), quote=False),
-    )
-    return PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], text)
+    values = dict(ctx.dummy)
+    values.update(rider_name=ctx.rider_name or "", pickup_time=fmt_uk_time(ctx.pickup), minutes=ctx.dummy["reminder_minutes"])
+    return fill_values(text, values)
 
 
 def _dummy(ctx: Ctx, banner: str, body: str) -> str:
-    return f"{fill(ctx, banner)}\n{DIVIDER}\n{body}"
+    return with_banner(fill(ctx, banner), body)
 
 
 def reminder_notice(n: int, of: int) -> str:
@@ -190,24 +181,12 @@ def tap_text(defn: dict, step_id: str, action: str) -> str | None:
 
 # ---- step 5: question ----------------------------------------------------------------------------------------------
 def question(ctx: Ctx, run_id: int) -> Bubble:
-    q = ctx.defn["question"]
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=o["label"], callback_data=_tap(run_id, "question", o["key"]))]
-                         for o in q["options"]]
-    )
-    return Bubble(_dummy(ctx, q["banner"], fill(ctx, q["text"])), kb)
+    return question_bubble(ctx.defn, run_id, lambda t: fill(ctx, t))
 
 
 def option_reply(ctx: Ctx, run_id: int, key: str) -> Bubble | None:
     """The reply to a recorded answer; an option with replay_button also gets the 🔁 button. None if the key is unknown."""
-    o = next((o for o in ctx.defn["question"]["options"] if o["key"] == key), None)
-    if o is None:
-        return None
-    kb = None
-    if o.get("replay_button"):
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=o["replay_button"],
-                                                                         callback_data=_tap(run_id, "question", "replay"))]])
-    return Bubble(fill(ctx, o["reply"]), kb)
+    return option_reply_bubble(ctx.defn, run_id, key, lambda t: fill(ctx, t))
 
 
 # ---- the whole storyboard (dry run, tests) -------------------------------------------------------------------------
@@ -244,3 +223,10 @@ def storyboard(defn: dict, rider_name: str = "Alex", now: datetime | None = None
         extra = " + ops alert to the Byteloop team" if o.get("alert_ops") else ""
         items.append(StoryItem(f"Step 5 · after '{o['label']}' (the question gets '✅ You chose: ...'){extra}", *(r or Bubble(""))))
     return items
+
+
+def dry_run_header(defn: dict, n_items: int) -> str:
+    """The second line of the operator CLI's --dry-run output (ordelo_surveys/cli.py)."""
+    return (f"Run expires {defn.get('run_ttl_minutes', 30)} min after its last step. Demo codes: restaurant "
+            f"{defn['dummy']['restaurant_code']}, customer {defn['dummy']['customer_code']}. Rider name below: Alex. "
+            f"{n_items} bubbles/pop-ups in order:")

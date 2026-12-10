@@ -1,4 +1,4 @@
-"""ordelo_surveys/demo/render.py: every dummy bubble carries the banner, and the part below the divider is what the REAL
+"""ordelo_surveys/demo/rider/render.py: every dummy bubble carries the banner, and the part below the divider is what the REAL
 TelegramRiderMessenger sends for the same data (offer_job / job_card / update_job_card / offer_closed)."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from ordelo.rider_messaging import tg_ref
 from ordelo.rider_messaging.job_card import JobCardDetails, job_card_view
 from ordelo.rider_messaging.offers import job_offer
 from ordelo.rider_messaging.telegram import TelegramRiderMessenger
-from ordelo_surveys.demo import render
+from ordelo_surveys.demo.rider import render
 from tests.ordelo_surveys.demo.helpers import DEFN
 
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
@@ -172,7 +172,7 @@ def test_render_module_imports_no_config():
     import subprocess
     import sys
 
-    code = ("import sys; import ordelo_surveys.demo.render; "
+    code = ("import sys; import ordelo_surveys.demo.rider.render; "
             "print('config' in sys.modules, 'ordelo.offer_reminders' in sys.modules)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "False False"

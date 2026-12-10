@@ -399,13 +399,33 @@ If you change the SQL header, run `python scripts/datamodels/build_guide.py`. Af
 
 ### What it is
 
-A **guided demo** is a practice delivery on the rider bot. A linked rider sends `/demo` and the bot walks them through a dummy order. The messages look like the real ones, but each one starts with an italic `🧪 DEMO · Step n/5` banner. The rider practises the real actions: tap Accept, type the restaurant code, type the customer code. At the end the bot asks "Did you understand how a delivery works?" and records Yes or No.
+A **guided demo** is a practice session that a linked person starts by sending `/demo` to their bot. There are two.
 
-Each attempt is a **demo run**. Reruns are unlimited and every run is kept. The report shows each rider's latest answer and their run count. Any linked rider (one with a Telegram user) can run it, whatever their status. An unlinked user gets the usual "send /start first" reply. Private chats only. Terms: [glossary](../GLOSSARY.md) ("Guided demo", "Demo run"). Plan: [plans/telegram-rider-demo-plan.md](../plans/telegram-rider-demo-plan.md).
+- **Rider demo** (`@ByteloopRidersBot`): a practice delivery. The messages look like the real ones, but each one starts with an italic `🧪 DEMO · Step n/5` banner. The rider taps Accept, types the restaurant code and types the customer code. At the end the bot asks "Did you understand how a delivery works?" and records Yes or No.
+- **Restaurant demo** (`@OrdeloRestaurantBot`): a practice order. The admin sees the new-order card, taps Accept, chooses a pickup time and follows the kitchen receipt to "picked up" and "delivered". At the end the bot asks "Was everything clear?" and records Yes or No.
 
-The demo is not a survey. It never goes through `--send`. Riders are invited by a normal one-message survey (`ordelo_surveys/surveys/rider-demo-invite.json`) that tells them to send `/demo`.
+Each attempt is a **demo run**. Reruns are unlimited and every run is kept. The report shows each person's latest answer and their run count. Private chats only. An unlinked user gets the usual "send /start first" reply. Any linked rider can run the rider demo, whatever their status. The restaurant demo is for linked admins who are on a restaurant's admin list; an overwatch-only account has no restaurant and is refused. Terms: [glossary](../GLOSSARY.md) ("Guided demo", "Demo run"). Plans: [rider](../plans/telegram-rider-demo-plan.md), [restaurant](../plans/telegram-restaurant-demo-plan.md). Decision: [ADR 0021](adr/0021-guided-demos-share-one-engine-with-a-thin-adapter-per-bot.md).
 
-### Storyboard
+A demo is not a survey. It never goes through `--send`. Riders are invited by a normal one-message survey (`ordelo_surveys/surveys/rider-demo-invite.json`) that tells them to send `/demo`. There is no invite for the restaurant demo: admins find `/demo` in the bot's menu and in the hint sent after they link.
+
+### Engine and adapters
+
+One engine runs the Demo run lifecycle. Each bot adds a thin adapter. Source: `ordelo_surveys/demo/`.
+
+| Module | Owns |
+| --- | --- |
+| `engine.py` | `/demo`, the `DemoTap` (`dm1`) handler, compare-and-set before send, `record`, Replay, the recap question and its answer, the ops alert, `process_once`, loading the JSON once. `build_router(adapter)` returns the bot's Router. It has no step graph and no timers. |
+| `common.py` | Pure helpers shared by both validators and renderers: `Bubble`, the text and question checks, the backdoor-number check, the callback-size check. It imports no aiogram and no config. |
+| `registry.py` | Maps the file's `bot_key` to the adapter package (`rider`, `rest_admin`). Used by the CLI. |
+| `runs.py` | The one wrapper over the run RPCs, for both bots. |
+| `rider/` (`definition.py`, `render.py`, `router.py`) | The rider's validator, bubbles, and `RiderAdapter` (typed codes and the 5-second auto-advance). |
+| `restaurant/` (`definition.py`, `render.py`, `builders.py`, `guard.py`, `router.py`) | The restaurant's validator, bubbles, real card and receipt models, the live-order guard, and `RestaurantAdapter`. |
+
+An adapter supplies the definition (`definition_path`, `validate`), the identity (`gate`), the live-work guard (`live_refusal`), the bubbles (`intro`, `option_reply`, and its own sends in `on_tap`), optional typed input (`typed`) and the wording (`wording`, `ops_alert`). `on_tap` returns a `Popup` (answer only) or a `Move` (a named step change). The engine does the database compare-and-set, then runs the move's sends. The restaurant adapter has no typed input. It also runs its guard at the start of `on_tap`, because `live_refusal` does not receive the Telegram user id.
+
+The SQL reads `bot_key` from the demo JSON, so a new demo needs no new RPC: see [Data model](#data-model).
+
+### Storyboard (rider demo)
 
 Dummy order `DEMO-0001`, "Demo Restaurant", drop-off "DEMO CUSTOMER", 2 miles, £5.85, car. The pickup time is 20 minutes after the run starts (UK time) and is the same in every bubble of one run. The rider's own name comes from `rider_master`.
 
@@ -420,7 +440,7 @@ Dummy order `DEMO-0001`, "Demo Restaurant", drop-off "DEMO CUSTOMER", 2 miles, �
 
 Run `python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --dry-run` to see every bubble rendered (21 bubbles and pop-ups, rider name "Alex").
 
-### Demo file format
+### Demo file format (rider)
 
 File: `ordelo_surveys/surveys/rider-demo-v1.json`. It ships in the image, so a wording change needs a deploy. The bot reads and validates it once per process and stores its sha256 with every run, so each answer is tied to the wording the rider saw.
 
@@ -434,7 +454,7 @@ File: `ordelo_surveys/surveys/rider-demo-v1.json`. It ships in the image, so a w
 
 Each step has one fixed advance kind: intro `{"tap": "start"}`, offer `{"tap": "accept", "edit_to": "accepted"}`, card `{"wait_s": 0-60}`, pickup `{"type_code": "restaurant_code"}`, dropoff `{"type_code": "customer_code"}`. The pickup and dropoff steps also need an `action`: the bold last line of the bubble telling the rider which code to type (for example `👉 <b>Restaurant code is {restaurant_code}.</b>\n<b>Type {restaurant_code} and send it.</b>`). It must name the step's code placeholder. The owner asked for this on 9 Dec 2026 because the code was easy to miss inside the italic banner.
 
-Validation (`ordelo_surveys/demo/definition.py`, run by `--dry-run`, by the router at load time and by a test on every shipped file):
+Validation (`ordelo_surveys/demo/rider/definition.py`, run by `--dry-run`, by the router at load time and by a test on every shipped file):
 
 - The demo codes are exactly 2 digits and differ. They are **23** (restaurant) and **47** (customer).
 - **77 and 44 are rejected.** They are the real backdoor codes. They may not be a demo code and may not appear anywhere in the file as a standalone number.
@@ -443,36 +463,122 @@ Validation (`ordelo_surveys/demo/definition.py`, run by `--dry-run`, by the rout
 - Option keys match `^[a-z0-9]{1,8}$`, are unique, and may not be `start`, `accept`, `decline`, `pk`, `dr`, `cc`, `cx` or `replay`.
 - A `DemoTap` button (`dm1:<run>:<step>:<action>`) must fit in 64 bytes.
 
+### Restaurant demo
+
+#### Storyboard
+
+Dummy order `DEMO-0001` for "Demo Restaurant": delivery, 2x Margherita Pizza, £19.00, customer address "1 Demo Street, AB1 2CD", rider "Sam (demo rider)", restaurant code 23. The cards come from the real order-card and kitchen-receipt models, so they look and work like the real ones. Every bubble starts with an italic `🧪 DEMO · Step n/5` banner. Every button is a `dm1` demo button; none is a real `ord:` button. The demo writes nothing to `t_sent_messages` and never calls the real card or receipt handlers.
+
+| Step | What the admin sees | How it moves on |
+| --- | --- | --- |
+| 0 `intro` | "Practice order" text and `[▶️ Start demo]`. | Tap Start. |
+| 1 `order` | Banner, then the new-order card with `[✅ Accept] [❌ Decline]`. | Accept. Decline only shows a pop-up and the card stays. |
+| 2 `pickup` | The card edited to "You accepted - choose a pickup time" with the real pickup buttons (+5, +15 and +25 minutes). | Tap one time. |
+| 3 `finding` | The card edited to the hold view: "Don't start cooking yet - we're finding a rider", with `[Next ▶]`. | Tap Next to pretend a rider accepted. |
+| 4 `receipt` | The kitchen receipt, sent as a reply to the card (rich message first, HTML if Telegram refuses it). The banner says to share the 2 digit code when the delivery rider arrives at the pickup time. | Tap Next. The status badge only shows a pop-up. |
+| 5 `pickedup` | The receipt edited to "Picked up". | Tap Next. The Delivered notice is sent as a reply to the receipt, the receipt is edited to done and the recap question is sent, all in that one tap. |
+| question | "Was everything clear?" `[👍 Yes, all clear] [🤔 Not quite yet]`. | The answer completes the run. Yes: "you're all set". Not quite yet: a `[🔁 Replay]` button and an ops alert. |
+
+Run `python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --dry-run` to see every bubble rendered, in rich and HTML form, with the admin name "Alex". The demo has no timer: every step moves on a tap. The Accept and pickup-time taps show the real card's toasts ("Accepted — pick a time", "Pickup 9:49 AM"-style).
+
+#### Demo file format
+
+File: `ordelo_surveys/surveys/restaurant-demo-v1.json`. It ships in the image, is read once per process and its sha256 is stored with every run, as for the rider demo.
+
+| Key | Meaning |
+| --- | --- |
+| `slug`, `kind`, `bot_key`, `audience` | `kind` is `guided_demo`, `bot_key` is `rest_admin`, `audience` is `restaurant_admin`. |
+| `run_ttl_minutes` | As for the rider demo (1-1440, default 30). |
+| `dummy` | `order_number` (starts `DEMO-`), `rest_name`, `order_type` (`delivery`), `items` (`qty`, `name`, `line_total`), `total`, `customer_address`, `rider_name`, `restaurant_code`. All required. |
+| `labels` | `next` and `replay`: the button texts. |
+| `steps` | Exactly `intro`, `order`, `pickup`, `finding`, `receipt`, `pickedup`, in that order. Each has the fixed `advance` and `show` the adapter supports. `order` has `taps.decline`, `receipt` has `taps.st`, and `pickedup` has `then` (the Delivered notice). |
+| `question` | As for the rider demo: `id`, `banner`, `text`, 2-6 `options`. |
+
+Validation (`ordelo_surveys/demo/restaurant/definition.py`, run by `--dry-run`, by the router at load time and by a test on every shipped file):
+
+- Steps are button taps only: no `wait_s` and no `type_code`. Each step's `advance` and `show` must be the fixed values the adapter renders.
+- Banners start `<i>🧪 DEMO · Step n/5 · ` with the right n (the question banner starts `<i>🧪 DEMO · All done`), end `</i>` and use only `<i>` and `<b>`.
+- Every pop-up text is at most 200 characters (Telegram's limit for a callback answer).
+- The receipt banner says "When the delivery rider arrives at the pickup time, share the 2 digit code".
+- `dummy.restaurant_code` is exactly 2 digits and is not **77** or **44**. Those real backdoor codes may not appear anywhere in the file as a standalone number.
+- **No real-looking data:** no string may hold a phone-like number (7 or more digits, spaces or hyphens allowed between them, or a `+44` or `07` prefix) or the text `ord:`.
+- Placeholders are limited to the `dummy` keys plus `admin_name` and `pickup_time`.
+- Option keys match the rider rules and may not be a reserved action (`start`, `accept`, `decline`, `p5`, `p15`, `p25`, `next`, `st`, `replay`) or a pickup action (`p` and digits). A `DemoTap` button must fit in 64 bytes.
+
+#### Live-order guard
+
+The restaurant demo shows a lookalike Accept and Decline card in the same chat as real order cards. A real order waiting for a decision must come first, so the demo never competes with it.
+
+- The rule is the SQL function `t_admin_awaiting_order(p_tuid)`. It counts delivery and takeaway orders of every restaurant whose admin list holds the admin's phone, created in the last 60 minutes, that the real card calls "awaiting" (`t_order_card_status(...) = 'awaiting'`). It returns `awaiting` (with a count), `none` or `not_linked`. It is read-only.
+- The adapter calls it through `ordelo_surveys/demo/restaurant/guard.py` (`awaiting_order`) at `/demo` and again at every tap. At `/demo`, `awaiting` refuses to start. At a tap, `awaiting` abandons the run with reason `live_order` and shows an alert pop-up. `not_linked` at a tap abandons the run with reason `unlinked`.
+- The guard fails closed. An error, or any other answer, raises. The engine then says "Sorry, something went wrong" and nothing moves. The same tap works once the guard answers again.
+- The 60-minute window is an open question in the plan (section 12).
+
+#### Wording
+
+The plan's text is in the JSON. The adapter's own texts are in `ordelo_surveys/demo/restaurant/router.py`:
+
+| Where | Text |
+| --- | --- |
+| Not linked | "Please link your phone first: send /start." |
+| Ops-only, or on no restaurant's list | "The practice order is for restaurant admins." |
+| `/demo` with a real order waiting | "You have a real order waiting for Accept or Decline. Please deal with it first, then send /demo." |
+| A tap with a real order waiting (alert; the run ends) | "A real order is waiting for Accept or Decline, so this practice has ended. Deal with it first, then send /demo." |
+| Ops alert on "Not quite yet" | "Restaurant admin {name} ({masked phone}) answered 'Not quite yet' on the practice order (run {n}). Please message them." |
+
+After an admin links, the bot adds "Send /demo for a quick practice order." (`DEMO_HINT` in `channels/telegram/rest_admin/router.py`). It does so only for a new link or a relink, not for `already_linked`, an overwatch-only link or a refusal. The command is `demo` ("Practice order") in `channels/telegram/rest_admin/commands.py`, placed after `manage`. It is in the default and admin-and-ops menus, not in the ops-only menu, and it is in `/help`. The wording is draft until the owner approves the `--dry-run` output.
+
 ### How it behaves
+
+The engine rules apply to both demos. The typed-code and live-job points are the rider demo's; the restaurant demo's equivalent is the live-order guard above.
 
 - **/demo.** Private chat only. Not linked: the "send /start first" reply. A live job: refused ("You're on a live job right now. Finish it first…"). Otherwise `t_survey_run_start` abandons any active run (reason `restarted`), opens run N and sends the intro.
 - **Typed codes.** A handler placed before the real job handler claims a typed number of 1-4 digits only while the rider has an active run at step card, pickup or dropoff and has no live job. At step card the restaurant code is also accepted, so a lost auto-advance does not strand the run. If the database check fails, the message falls through to the real handler.
 - **A live job always wins.** A rider can accept a real offer during a demo. Every typed number, every Start or Accept tap, and the auto-advance re-check for a live job. If there is one, the run is abandoned (reason `live_job`): a tap gets the "live job" pop-up and sends no dummy card, and a typed message is not claimed, so the real agent sees it.
 - **Expiry.** A run expires `run_ttl_minutes` after its last step. Expiry is lazy: the next database call that finds an overdue active run abandons it (reason `expired`). There is no cron. A tap on an expired run says "This demo has ended. Send /demo to start again." A typed number just falls through.
 - **Restart.** `/demo` during an active run abandons it and starts a new one. Buttons of the old run say "This demo has ended."
-- **Replay.** The Replay button (No answer only) removes itself and starts a new run, but only when the rider has no active run, one Replay at a time per rider. Two quick taps make one new run and one intro.
+- **Replay.** The Replay button (No answer only) removes itself and starts a new run, but only when the person has no active run, one Replay at a time per person and bot. Two quick taps make one new run and one intro.
 - **Double taps and redelivery.** Each step change is a compare-and-set in the database, made before the next bubble is sent. A repeat gets `stale` and a quiet answer. Every handler also runs through the inbox, so a redelivered update runs once. Every button tap is answered, even when the database fails (the pop-up says to try again). If a bubble cannot be sent after the step moved, the run is abandoned (reason `send_failed`) and the rider is told to send /demo again.
-- **No answer.** The answer is stored, and a one-line notice goes to the ops alert (WhatsApp plain text: the name has control characters and `* _ ~` and backticks removed) with the rider name and masked phone and the run number. Yes sends no alert.
+- **No answer.** The answer is stored, and a one-line notice goes to the ops alert (WhatsApp plain text: the name has control characters and `* _ ~` and backticks removed) with the name, the masked phone and the run number. Yes sends no alert.
 - **First answer is final** for a run. A second tap says "Already recorded".
 
 ### Data model
 
-`ordelo_datamodels/telegram/t_surveys.sql` (same file as the survey tables). Python wrapper: `ordelo_surveys/demo/runs.py`. The demo is also a `t_survey` row.
+`ordelo_datamodels/telegram/t_surveys.sql` (same file as the survey tables), plus `ordelo_datamodels/restaurant_admin/t_admin_awaiting_order.sql` for the restaurant guard. Python wrapper: `ordelo_surveys/demo/runs.py`. The demo is also a `t_survey` row.
+
+> **Status of the restaurant-demo SQL: applied to live on 10 Dec 2026** (`t_demo_identity`, the changed bodies of the run functions and `t_admin_awaiting_order`; service role only). The rider demo's tables and functions were applied on 9 Dec 2026.
 
 - **`t_survey.kind`**: `survey` (default) or `guided_demo`. The survey RPCs (`upsert`, `add_recipients`, `pending`, `remind_targets`) return `wrong_kind` for a demo slug. The run RPCs return `wrong_kind` for a survey slug. `t_survey_report` includes `kind`.
-- **`t_survey_run`**: one row per run. `run_id`, `survey_id`, `recipient_ref` (rider id), `tuid`, `tcid`, `run_no` (1, 2, 3… per rider), `definition_sha`, `step` (intro, offer, card, pickup, dropoff, question, done), `state` (`active`, `completed`, `abandoned`), `abandon_reason` (`restarted`, `expired`, `live_job`, `send_failed`), `message_ids` (jsonb; also holds `pickup_ts`, the demo pickup time as epoch seconds, which is not a message id), `answers` (jsonb, `{"q1": {"opt": "y", "at": ...}}`), `started_at`, `updated_at`, `expires_at`, `completed_at`. One active run per rider (partial unique index). RLS on, service role only. Rows are never purged.
+- **Which bot a demo serves.** `t_survey_run_start` reads `bot_key` from the demo JSON (`rider` when the key is absent, otherwise `rider` or `rest_admin`; anything else is `invalid_definition`). The audience follows the bot (`rider` or `restaurant_admin`). A saved demo cannot change its `bot_key` (`invalid_definition`, "bot_key cannot change"). Surveys proper stay rider-only.
+- **`t_demo_identity(p_bot_key, p_tuid)`** returns `(ref, name, tcid)`, or no row. It is the one place that decides who a Telegram user is for a demo. `rider`: a `rider_master` row with that `tuid` and a `tcid` (ref is the rider id, name the rider name). `rest_admin`: a `restaurant_admin` row with that `tuid` and a `tcid`, whose phone is on an `admin_roster` row (ref is the phone digits, name is `t_first_name` and may be NULL). An unknown bot, an unlinked person or an overwatch-only account gets no row, and `t_survey_run_start` turns that into `not_linked`. `service_role` only.
+- **`t_survey_run`**: one row per run. `run_id`, `survey_id`, `recipient_ref` (rider id, or the admin's phone digits), `tuid`, `tcid`, `run_no` (1, 2, 3… per person), `definition_sha`, `step`, `state` (`active`, `completed`, `abandoned`), `abandon_reason` (`restarted`, `expired`, `live_job`, `live_order`, `send_failed`, and the free-text reasons an adapter passes, for example `unlinked`), `message_ids` (jsonb; also holds the epoch-second values `pickup_ts` for the rider demo, and `ordered_ts` and `pickup_ts` for the restaurant demo, which are not message ids), `answers` (jsonb, `{"q1": {"opt": "y", "at": ...}}`), `started_at`, `updated_at`, `expires_at`, `completed_at`. One active run per person and demo (partial unique index). RLS on, service role only. Rows are never purged.
+- **Steps.** Rider: `intro`, `offer`, `card`, `pickup`, `dropoff`, `question`, `done`. Restaurant: `intro`, `order`, `pickup`, `finding`, `receipt`, `pickedup`, `question`, `done`. `t_survey_run_advance` no longer keeps a closed list: it accepts any step matching `^[a-z0-9_]{1,12}$` except `done`, and each adapter owns its step names. `done` is still `bad_step`, because only `t_survey_run_answer` completes a run.
+- **Additive keys.** The run RPCs now return `ref` and `name` for both bots. For the rider bot they still return `rider_id` and `rider_name` too, so the rider code and tests did not change. The report's `counts` gains `people` and keeps `riders`, the same number, for both bots. The report's list of rows keeps the key `riders` for both bots, with `ref` and `name` in each row; `rider_id` is present for the rider bot only. The report's invite branch is rider-only. A report `name` comes from `t_demo_identity`, so a person whose link was removed since the run shows a NULL name.
 - **No definition lock for demos.** `t_survey_run_start` always saves the latest JSON and never returns `definition_locked`. Change the slug only when the meaning changes, for example a new question.
+- **A person who is both a rider and an admin** has two independent runs: the two demos are different surveys.
 
 | RPC | Result values |
 | --- | --- |
-| `t_survey_run_start(p_slug, p_definition, p_definition_sha, p_tuid, p_created_by)` | `started` (with `run_id`, `run_no`, `rider_name`, `tcid`, `abandoned_run_id`), `not_linked`, `invalid_definition`, `wrong_kind` |
+| `t_demo_identity(p_bot_key, p_tuid)` | One row `(ref, name, tcid)` or no row. |
+| `t_survey_run_start(p_slug, p_definition, p_definition_sha, p_tuid, p_created_by)` | `started` (with `run_id`, `run_no`, `ref`, `name`, `tcid`, `abandoned_run_id`, plus `rider_id` and `rider_name` for the rider bot), `not_linked`, `invalid_definition`, `wrong_kind` |
 | `t_survey_run_active(p_slug, p_tuid)` | `active`, `none`, `expired` |
-| `t_survey_run_advance(p_run_id, p_tuid, p_from_step, p_to_step, p_message_ids)` | `ok`, `bad_step` (`p_to_step` is not intro, offer, card, pickup, dropoff or question; the Python wrapper raises), `unknown_run`, `not_owner`, `not_active`, `expired`, `stale` |
+| `t_survey_run_advance(p_run_id, p_tuid, p_from_step, p_to_step, p_message_ids)` | `ok`, `bad_step` (`p_to_step` does not match `^[a-z0-9_]{1,12}$`, or is `done`; the Python wrapper raises), `unknown_run`, `not_owner`, `not_active`, `expired`, `stale` |
 | `t_survey_run_answer(p_run_id, p_tuid, p_qid, p_opt)` | `recorded`, `already_answered`, `unknown_run`, `not_owner`, `not_active`, `expired`, `stale`, `unknown_question`, `unknown_option` |
 | `t_survey_run_abandon(p_run_id, p_tuid, p_reason)` | `abandoned`, `unknown_run`, `not_owner`, `not_active` |
 | `t_survey_run_report(p_slug, p_invite_slug)` | `ok`, `unknown_survey`, `wrong_kind` |
+| `t_admin_awaiting_order(p_tuid)` | `awaiting` (with `count`), `none`, `not_linked` |
 
 All are service-role only and authorise by `tuid`. Every successful start or advance moves `expires_at` forward. `advance` with the same from and to step only records message ids.
+
+### Database object, code and tests (demos)
+
+| Database object | Code | Tests |
+| --- | --- | --- |
+| `t_demo_identity`, and the `bot_key`, `ref` / `name`, `counts.people` and step-rule changes of `t_survey_run_start` / `_active` / `_advance` / `_answer` / `_report` (`telegram/t_surveys.sql`; applied to live 10 Dec 2026) | `ordelo_surveys/demo/runs.py` | `tests/sql/test_t_survey_runs_sql.py` (the admin cases), `tests/ordelo_surveys/demo/restaurant/test_runs_contract.py` and `tests/ordelo_surveys/conftest.py` (`FakeRunDb` mirrors the RPCs) |
+| `t_survey_run_start` / `_active` / `_advance` / `_answer` / `_abandon` / `_report` for the rider bot (applied to live 2026-12-09) | `ordelo_surveys/demo/runs.py`, `ordelo_surveys/demo/engine.py`, `ordelo_surveys/demo/rider/router.py` | `tests/sql/test_t_survey_runs_sql.py`, `tests/ordelo_surveys/demo/` |
+| `t_admin_awaiting_order` (`restaurant_admin/t_admin_awaiting_order.sql`; applied to live 10 Dec 2026) | `ordelo_surveys/demo/restaurant/guard.py` (`awaiting_order`), called by `ordelo_surveys/demo/restaurant/router.py` | `tests/sql/test_t_admin_awaiting_order_sql.py`, `tests/ordelo_surveys/demo/restaurant/test_guard.py` |
+| `bad_step` (`t_survey_run_advance`) | `runs.advance` raises on it | `tests/sql/test_t_survey_runs_sql.py` (`test_advance_bad_step_is_refused_before_anything_changes`, `test_admin_advance_bad_step_changes_nothing`) |
+| `abandon_reason` `live_order` (`t_survey_run_abandon`; free text, no SQL change) | `RestaurantAdapter.on_tap` | `tests/sql/test_t_survey_runs_sql.py` (`test_admin_abandon_with_live_order_reason`), `tests/ordelo_surveys/demo/restaurant/test_router.py` |
 
 ### CLI for the demo file
 
@@ -480,11 +586,17 @@ All are service-role only and authorise by `tuid`. Every successful start or adv
 python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --dry-run
 python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --report
 python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --report --invite-slug rider-demo-invite-2026-12
+python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --dry-run
+python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --report
 ```
 
+The file's `bot_key` picks the adapter through `ordelo_surveys/demo/registry.py`. An unknown `bot_key` exits 2 ("bot_key must be one of: rider, rest_admin").
+
 - `--dry-run` (the default) validates the file and prints every bubble and pop-up with its buttons. It writes nothing and needs no config. An invalid file prints the errors and exits 2.
-- `--report` reads the database. It prints the survey line, the counts (`riders`, `runs`, `completed_runs`, `in_progress`, `latest_yes`, `latest_no`, `invited`, `invited_not_run`) and one row per rider: rider, name, runs, completed, latest answer, latest answer time, last started, active, invited. `riders` counts riders with at least one run. The latest answer comes from the rider's most recent completed run. `--invite-slug` names the invite survey, so riders who were sent the invite but never ran the demo appear with 0 runs. An in-progress run past its expiry is not counted as active.
-- `--send`, `--remind`, `--close` and `--retry-failed` **refuse** a demo file: exit 2 with "Riders start it themselves with /demo". `--only` has no effect on a demo.
+- `--report` reads the database. It prints the survey line, the counts and one row per person: the first column (`rider` or `admin`), name, runs, completed, latest answer, latest answer time, last started, active, invited. The rider counts are `riders`, `runs`, `completed_runs`, `in_progress`, `latest_yes`, `latest_no`, `invited` and `invited_not_run`; `riders` counts riders with at least one run. Every report also has `people`, equal to `riders`. The restaurant report's invite counts are always 0. **The restaurant report prints each admin's phone masked** (`…0101`) and never whole. The latest answer comes from the rider's most recent completed run. For the rider demo, `--invite-slug` names the invite survey, so riders who were sent the invite but never ran the demo appear with 0 runs. An in-progress run past its expiry is not counted as active.
+- `--invite-slug` with the restaurant file is **refused** (exit 2): "--invite-slug is not available for restaurant-demo-v1: there is no invite for it. Admins start it themselves with /demo."
+- `--send`, `--remind`, `--close` and `--retry-failed` **refuse** a demo file: exit 2. The rider file says "Riders start it themselves with /demo". The restaurant file says "Refusing to send: restaurant-demo-v1 is a guided demo. Admins start it themselves with /demo. Use --dry-run or --report." `--only` has no effect on a demo.
+- The restaurant `--dry-run` loads the real card and receipt models through an offline import shim, so it needs no secrets. If the models cannot load, it exits 2 and says to prepare the shell as in the [local testing runbook](local-testing-runbook.md).
 - A demo slug used with a survey file makes the survey modes stop with `wrong_kind` (exit 1), and the other way round.
 
 ### Results SQL for demo runs
@@ -552,10 +664,11 @@ ORDER BY r.recipient_ref;
 
 ### Gotchas
 
-- **Apply the SQL before deploying the code.** Without `t_survey_run` and its RPCs, `/demo` answers "Sorry, something went wrong" and logs the error.
-- **The bot menu is separate.** `/demo` works when typed, but it only shows in the Telegram `/` menu after the owner re-runs `notebooks/telegram/tgram_setup_bot.py`. A rider with a live job gets a menu without `/demo`.
+- **Apply the SQL before deploying the code.** Without `t_survey_run` and its RPCs, `/demo` answers "Sorry, something went wrong" and logs the error. For the restaurant demo this also means `t_demo_identity`, the changed run functions and `t_admin_awaiting_order`. These are **not yet applied to live**. Apply `telegram/t_surveys.sql` and `restaurant_admin/t_admin_awaiting_order.sql` (owner approval), then run `scripts/datamodels/drift_check.py`.
+- **The bot menu is separate.** `/demo` works when typed, but it only shows in the Telegram `/` menu after the owner re-runs `notebooks/telegram/tgram_setup_bot.py`. A rider with a live job gets a menu without `/demo`. On the restaurant bot `/demo` follows `/manage`, and the ops-only menu does not have it.
 - **Taps and typed codes are handled by whichever server the rider webhook points at.** That server needs the code and the database that has the SQL.
-- **Dummy data only.** The demo never touches `delivery_*` tables, real orders or the rider agent. Its only side effect is the ops alert on No.
+- **Dummy data only.** The demos never touch `delivery_*` tables, real orders or the rider agent. The restaurant demo only reads real orders, through the guard. Its only side effect is the ops alert on No.
+- **A real order can arrive during the restaurant demo.** The guard is a courtesy, not a lock. The next tap notices it and ends the run (`live_order`). Every demo bubble carries a banner and `dm1` buttons, so it cannot be mistaken for the real card.
 - **The card pop-ups and 5-second wait are not real behaviour.** The wait is a background task. If the server restarts during it, the run stays at step card and the restaurant code is still accepted.
 - **`/demo` is not a survey send.** Do not put the demo slug in a survey file, and do not expect `--send` to start it.
 - **Wording changes need a deploy**, not a database change. The latest JSON is saved at the next `/demo`.
@@ -566,18 +679,20 @@ ORDER BY r.recipient_ref;
 ```bash
 source .venv/bin/activate
 export PYTHONPATH="$PWD"
-pytest -q tests/ordelo_surveys                      # definition, render, drift, runs wrapper, router, CLI
+pytest -q tests/ordelo_surveys                      # engine, registry, both demos: definition, render, drift, runs wrapper, router, CLI
+pytest -q tests/channels/telegram/test_rest_admin_demo_wiring.py   # menu, link hint, router mount
 pytest -q tests/test_datamodels_standard.py
 python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --dry-run
+python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --dry-run
 ```
 
 SQL tests (isolated local Postgres, see the [ordelo-sql-test-db skill](../.claude/skills/ordelo-sql-test-db/SKILL.md)):
 
 ```bash
-pytest tests/sql/test_t_surveys_sql.py tests/sql/test_t_survey_runs_sql.py -q -p no:cacheprovider
+pytest tests/sql/test_t_surveys_sql.py tests/sql/test_t_survey_runs_sql.py tests/sql/test_t_admin_awaiting_order_sql.py -q -p no:cacheprovider
 ```
 
-A drift test compares the "Heads up" and pickup-reminder texts in the JSON with the source templates. It fails when the real wording changes: update the JSON then.
+A drift test compares the "Heads up" and pickup-reminder texts in the rider JSON with the source templates. It fails when the real wording changes: update the JSON then. The restaurant demo has the same kind of test (`tests/ordelo_surveys/demo/restaurant/test_drift.py`) for the Delivered notice, and a test that no bubble holds an `ord:` callback.
 
 ### Go-live checklist
 
@@ -589,7 +704,30 @@ A drift test compares the "Heads up" and pickup-reminder texts in the JSON with 
 6. Send the invite `ordelo_surveys/surveys/rider-demo-invite.json` with the survey CLI (`--dry-run`, then `--send` after the owner approves the recipients). Fill `recipients` first; the shipped file has none.
 7. Read the report: `--report --invite-slug rider-demo-invite-2026-12`. Follow up with riders who answered No or were invited but never ran it.
 
-### Demo verification record (9 Dec 2026, local test host)
+### Restaurant demo go-live checklist
+
+1. Run the offline tests above and read the restaurant `--dry-run` output. The owner approves the wording.
+2. Apply `ordelo_datamodels/telegram/t_surveys.sql` and `ordelo_datamodels/restaurant_admin/t_admin_awaiting_order.sql` to live (**owner approval**; `restaurant_admin/admin_roster.sql` and `telegram/t_order_alerts.sql` must already be on live, as the file headers say). Check the objects with the [rider-survey skill](../.claude/skills/rider-survey/SKILL.md) preflight, then run `python scripts/datamodels/drift_check.py` when it can run.
+3. Deploy the code to the server the restaurant webhook points at.
+4. Publish the bot menu with `notebooks/telegram/tgram_setup_bot.py` (**owner**, `BOT_KEY` set to `rest_admin`), so `/demo` shows in the `/` menu.
+5. Smoke test `/demo` as a test admin through Telegram Web (the skill has the steps).
+6. Read `python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --report`.
+
+### Restaurant demo verification record (10 Dec 2026, local test host)
+
+The SQL was applied to live with the owner's approval. The local server (`rider-agent-test.ordelo.app`) ran the branch code, and both bot webhooks pointed at it. Everything was driven in the owner's Telegram Web tab for admin 447448440754 (linked to CHKS, CRDO, CRMS, ELAS and STRK):
+
+| Row | Result |
+| --- | --- |
+| Happy path | `/demo` → Start (button removed) → order card (banner, no reminder suffix) → Decline (alert pop-up, card kept) → Accept (card edited, pickup buttons from the real `PICKUP_MINUTES`) → 11:28 AM → "Don't start cooking yet" + Next → rich kitchen receipt as a reply (Preparing badge, Progress, "Restaurant code: 23", must-say sentence, no Ready/+10/+20) → badge pop-up → Next → "Picked up by the rider" → Next → "✅ Delivered — DEMO-0001" as a reply + recap. Run 9 `completed`. |
+| Not quite yet, ops alert and Replay | Run 9 answered `n`: kind reply + 🔁 Replay; the ops alert went through the WhatsApp logger with no error. Replay started run 10, which ended `y`. |
+| A real order awaiting a decision | STRK-CANJ-22 (TEST3100 takeaway) placed during run 11: the guard said `awaiting`; the demo Accept tap ended run 11 (`abandoned`, `live_order`) with the alert pop-up; `/demo` was refused ("You have a real order waiting…"). STRK's timeout then auto-declined the order; the guard said `none` and `/demo` started run 12. |
+| Real order card in the same chat | The real card's own Accept/Decline stayed on screen and untouched; no `t_sent_messages` row exists for `DEMO-0001`. |
+| Report | `--report`: people=1, runs=4, completed_runs=2, latest y; the phone printed as `…0754`. |
+| Rider regression (engine extraction) | lohithNwg: offer → Accept → job card → reminder (auto) → 12 (wrong) → 23 → 47 → No (reply + Replay) → Replay while a run was active started no second run → `/demo` restarted (run 14 `abandoned`, `restarted`). Run 13 `completed`, `n`. The rider live-job guard was not re-run live (unit tests cover it; it passed live on 9 Dec before the extraction). |
+| Not run live | Ops-only refusal (no test overwatch-only account; unit tests only). |
+
+### Rider demo verification record (9 Dec 2026, local test host)
 
 The SQL was applied to live with the owner's approval. The local server (`rider-agent-test.ordelo.app`) ran the branch code, and the rider webhook pointed at it. Everything was driven in the owner's Telegram Web tab for lohithNwg (447929843965):
 

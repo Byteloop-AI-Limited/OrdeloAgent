@@ -2,10 +2,13 @@
 
     python -m ordelo_surveys FILE [--dry-run | --send | --remind | --report | --close | --retry-failed] [--only RIDER_ID ...]
 
-Guided demo files ("kind": "guided_demo", e.g. ordelo_surveys/surveys/rider-demo-v1.json): --dry-run validates the file and
-  prints every bubble fully rendered (rider name "Alex") with its button labels; --report [--invite-slug SLUG] prints the run
-  counts and one row per rider (SLUG = the invite survey, to list riders who were invited but never ran the demo);
-  --send, --remind, --close and --retry-failed refuse (exit 2): riders start a demo themselves with /demo.
+Guided demo files ("kind": "guided_demo", e.g. ordelo_surveys/surveys/rider-demo-v1.json): the file's "bot_key" picks the demo's
+  adapter through ordelo_surveys/demo/registry.py (rider, rest_admin).
+  --dry-run validates the file and prints every bubble fully rendered (name "Alex") with its button labels, rich messages as an
+  outline; it needs no secrets (the restaurant file loads the real card and receipt models through an offline import shim);
+  --report [--invite-slug SLUG] prints the run counts and one row per rider (SLUG = the invite survey, to list riders who were
+  invited but never ran the demo); the restaurant report prints each admin's phone MASKED and has no invite slug (it is refused,
+  exit 2); --send, --remind, --close and --retry-failed refuse (exit 2): riders and admins start a demo themselves with /demo.
 --dry-run (default) validates the file and prints the plan; it writes nothing, contacts nobody and needs no config or AWS access.
 --send registers the survey and its recipients, then sends every message to each pending recipient.
 --only limits the run to the listed rider ids (a smoke test to yourself first). CAUTION: once ANY recipient was sent to
@@ -243,14 +246,10 @@ async def _report(data: dict) -> int:
     return 0
 
 
-def _print_demo_dry_run(data: dict) -> None:
-    from ordelo_surveys.demo.render import storyboard
-
-    items = storyboard(data)
+def _print_demo_dry_run(data: dict, parts) -> None:
+    items = parts.render.storyboard(data)
     print(f"DRY RUN (nothing written, nothing sent): guided demo {data['slug']} -> {data.get('bot_key')}/{data.get('audience')}")
-    print(f"Run expires {data.get('run_ttl_minutes', 30)} min after its last step. Demo codes: restaurant "
-          f"{data['dummy']['restaurant_code']}, customer {data['dummy']['customer_code']}. Rider name below: Alex. "
-          f"{len(items)} bubbles/pop-ups in order:")
+    print(parts.render.dry_run_header(data, len(items)))
     for i, it in enumerate(items, 1):
         print(f"\n===== {i}. {it.label} =====")
         print(it.text)
@@ -259,7 +258,7 @@ def _print_demo_dry_run(data: dict) -> None:
                 print("   " + " ".join(f"[{b.text}]" for b in row))
 
 
-async def _demo_report(data: dict, invite_slug: str | None) -> int:
+async def _demo_report(data: dict, invite_slug: str | None, parts) -> int:
     from ordelo_surveys.demo import runs
 
     rep = await runs.run_report(data["slug"], invite_slug)
@@ -268,34 +267,63 @@ async def _demo_report(data: dict, invite_slug: str | None) -> int:
         return 1
     s = rep.survey
     print(f"Demo {s.get('slug')} (id {s.get('survey_id')}, {s.get('kind')}) updated {s.get('updated_at') or '-'}")
-    print("Counts: " + ", ".join(f"{k}={v}" for k, v in rep.counts.items()))
-    print("rider | name | runs | completed | latest answer | latest answer at | last started | active | invited")
+    hidden = getattr(parts.definition, "HIDDEN_COUNTS", ())  # e.g. the restaurant demo has no "riders"
+    print("Counts: " + ", ".join(f"{k}={v}" for k, v in rep.counts.items() if k not in hidden))
+    mask_ref = getattr(parts.definition, "MASK_REF", False)
+    if mask_ref:
+        from channels.telegram.ops_alerts import mask  # an admin's ref is a phone number: never print it whole
+    print(f"{parts.definition.REF_LABEL} | name | runs | completed | latest answer | latest answer at | last started | active | invited")
     for r in rep.riders:
         print(" | ".join(str(x if x is not None else "-") for x in (
-            r.get("rider_id"), r.get("name"), r.get("runs"), r.get("completed_runs"), r.get("latest_answer"),
+            mask(r.get("ref")) if mask_ref and r.get("ref") else r.get("ref"), r.get("name"), r.get("runs"), r.get("completed_runs"), r.get("latest_answer"),
             r.get("latest_answer_at"), r.get("last_started_at"), "yes" if r.get("active") else "no",
             "yes" if r.get("invited") else "no")))
     return 0
 
 
-def _main_demo(args, data: dict, mode_name: str) -> int:
-    from ordelo_surveys.demo.definition import validate_demo
+def _demo_parts(bot_key):
+    """The adapter's pure modules (definition, render) for this bot, or None with a message printed (the caller exits 2)."""
+    from types import SimpleNamespace
 
-    errors = validate_demo(data)
+    from ordelo_surveys.demo import registry
+
+    if bot_key not in registry.KNOWN:
+        print("Invalid demo file:", file=sys.stderr)
+        print(f"  - bot_key must be one of: {', '.join(registry.KNOWN)}", file=sys.stderr)
+        return None
+    if not registry.ready(bot_key):
+        print(f"Guided demo for bot_key {bot_key!r} is not available yet.", file=sys.stderr)
+        return None
+    return SimpleNamespace(definition=registry.adapter_module(bot_key, "definition"), render=registry.adapter_module(bot_key, "render"))
+
+
+def _main_demo(args, data: dict, mode_name: str) -> int:
+    parts = _demo_parts(data.get("bot_key"))
+    if parts is None:
+        return 2
+    errors = parts.definition.validate_demo(data)
     if errors:
         print("Invalid demo file:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
         return 2
+    if args.invite_slug and not getattr(parts.definition, "INVITE_SLUG_OK", True):
+        print(f"--invite-slug is not available for {data['slug']}: there is no invite for it. {parts.definition.START_HINT}",
+              file=sys.stderr)
+        return 2
     if mode_name == "dry-run":
-        _print_demo_dry_run(data)
+        try:
+            _print_demo_dry_run(data, parts)
+        except RuntimeError as exc:  # e.g. the restaurant demo cannot load the real card and receipt models (builders.ModelsUnavailable)
+            print(f"Cannot render the demo: {exc}", file=sys.stderr)
+            return 2
         return 0
     if mode_name != "report":
-        print(f"Refusing to {mode_name}: {data['slug']} is a guided demo. Riders start it themselves with /demo. "
-              "Use --dry-run or --report [--invite-slug SLUG].", file=sys.stderr)
+        usage = getattr(parts.definition, "USAGE_HINT", "Use --dry-run or --report [--invite-slug SLUG].")
+        print(f"Refusing to {mode_name}: {data['slug']} is a guided demo. {parts.definition.START_HINT} {usage}", file=sys.stderr)
         return 2
     try:
-        return asyncio.run(_demo_report(data, args.invite_slug))
+        return asyncio.run(_demo_report(data, args.invite_slug, parts))
     except Exception:
         print("Demo report failed. Check database access and retry.", file=sys.stderr)
         return 1

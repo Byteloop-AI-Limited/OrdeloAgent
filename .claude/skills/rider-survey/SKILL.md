@@ -1,6 +1,6 @@
 ---
 name: rider-survey
-description: Run a Telegram survey for riders end to end with python -m ordelo_surveys — send a rider survey, run a readiness check, make a go-live announcement to riders over Telegram (ByteloopRidersBot) with tap-to-answer buttons, produce a survey report, remind non-responders, close a survey, retry failed sends, invite riders to the /demo practice delivery (guided demo) and report on demo results. Use whenever the owner asks to survey, poll, ping, announce to or check the readiness of riders on Telegram, or to see who replied.
+description: Run a Telegram survey for riders end to end with python -m ordelo_surveys — send a rider survey, run a readiness check, make a go-live announcement to riders over Telegram (ByteloopRidersBot) with tap-to-answer buttons, produce a survey report, remind non-responders, close a survey, retry failed sends, invite riders to the /demo practice delivery (guided demo), report on demo results, and check or report on the restaurant admins' /demo practice order. Use whenever the owner asks to survey, poll, ping, announce to or check the readiness of riders on Telegram, or to see who replied.
 ---
 
 # Rider survey
@@ -30,7 +30,7 @@ SELECT (SELECT count(*) FROM information_schema.tables
         WHERE n.nspname = 'public' AND p.proname LIKE 't\_survey\_%') AS functions;
 ```
 
-If not 2 and 17 (11 survey functions plus the six `t_survey_run_*` demo functions; all applied to live on 9 Dec 2026), stop and tell the owner. The SQL is `ordelo_datamodels/telegram/t_surveys.sql`; do not apply it without the owner's approval.
+If not 2 and 17 (11 survey functions plus the six `t_survey_run_*` demo functions; all applied to live on 9 Dec 2026), stop and tell the owner. The restaurant demo adds `t_demo_identity` (in the same file; its name does not match `t_survey_%`, so the count stays 17) and `t_admin_awaiting_order` (its own file). Section 9 checks them. The SQL is `ordelo_datamodels/telegram/t_surveys.sql`; do not apply it without the owner's approval.
 
 **(b) Where the rider bot webhook points.** Taps are handled by whichever server the webhook points at. Print only the host, never the token:
 
@@ -143,7 +143,7 @@ python -m ordelo_surveys ordelo_surveys/surveys/<file>.json --report
 
 ## 9. Guided demo (/demo)
 
-The **guided demo** is a practice delivery that a linked rider starts with `/demo`. It is not sent with `--send`. Riders are invited by a normal one-message survey. Reference: [docs/telegram-surveys.md](../../../docs/telegram-surveys.md#10-guided-demo-demo).
+A **guided demo** is a practice session that a linked person starts with `/demo`. It is not sent with `--send`. There are two: the rider demo (a practice delivery, `rider-demo-v1.json`) and the restaurant demo (a practice order for restaurant admins, `restaurant-demo-v1.json`). Riders are invited by a normal one-message survey. Admins have no invite and no invite tool: they start it themselves with `/demo`. Reference: [docs/telegram-surveys.md](../../../docs/telegram-surveys.md#10-guided-demo-demo).
 
 **Preflight (read-only).** The demo objects must exist on the target database: table `t_survey_run` and six functions (`t_survey_run_start`, `_active`, `_advance`, `_answer`, `_abandon`, `_report`), plus the `t_survey.kind` column.
 
@@ -157,14 +157,28 @@ SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'pub
 
 Expect 1, 6 and 1. If not, stop and tell the owner. Do not apply the SQL without approval. Check the webhook host as in step 1(b).
 
+**Restaurant demo preflight (read-only).** The restaurant demo also needs `t_demo_identity` and `t_admin_awaiting_order`. Their SQL (`telegram/t_surveys.sql` and `restaurant_admin/t_admin_awaiting_order.sql`) was applied to live on 10 Dec 2026. Expect 1 and 1:
+
+```sql
+SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 't_demo_identity') AS demo_identity,
+       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 't_admin_awaiting_order') AS awaiting_order;
+```
+
+If either is 0, stop and tell the owner. Do not apply the SQL without approval. The restaurant webhook (`rest-agent-test.ordelo.app` locally) must point at a server that runs the code.
+
 **Check the file (no database).**
 
 ```bash
 python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --dry-run
 python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-invite.json --dry-run
+python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --dry-run
 ```
 
-**Send the demo invite.** Use the normal flow (steps 2 to 6) with `ordelo_surveys/surveys/rider-demo-invite.json`. Copy it to a new file and slug if you need different recipients (the shipped file has none). Smoke test on the two test riders first, then get the owner's approval for the real recipients (step 4) before `--send`. Never `--send` `rider-demo-v1.json`: it exits 2.
+Show the owner the full restaurant output too. It prints every bubble in rich and HTML form and needs no secrets.
+
+**Send the demo invite.** Use the normal flow (steps 2 to 6) with `ordelo_surveys/surveys/rider-demo-invite.json`. Copy it to a new file and slug if you need different recipients (the shipped file has none). Smoke test on the two test riders first, then get the owner's approval for the real recipients (step 4) before `--send`. Never `--send` a demo file (`rider-demo-v1.json` or `restaurant-demo-v1.json`): it exits 2. The restaurant demo has no invite file, and `--invite-slug` is refused for it.
 
 **Report on demo results.** Read-only, needs the database:
 
@@ -174,12 +188,24 @@ python -m ordelo_surveys ordelo_surveys/surveys/rider-demo-v1.json --report --in
 
 It prints counts and one row per rider: runs, completed, latest answer (`y` or `n`), last started, active, invited. Riders with 0 runs and invited `yes` were invited but have not tried it. Extra queries are in the [results SQL](../../../docs/telegram-surveys.md#results-sql-for-demo-runs). Share the report with the owner.
 
+The restaurant report needs the restaurant-demo SQL on the database. It has no invite slug, and it prints each admin's phone masked (`…0101`). Never print a whole admin phone number.
+
+```bash
+python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --report
+```
+
 **Smoke test `/demo` (test riders only).** Use the existing Telegram Web tabs as in step 5: account 1 is lohith `447448440754`, account 2 is lohithNwg `447929843965`. Never run it on a real rider's behalf. Do not type codes during a real job.
 
 1. Send `/demo`, tap Start demo, tap Decline (pop-up only), tap Accept.
 2. Wait 5 seconds for the pickup reminder. Type a wrong number (for example 12): expect the "Wrong restaurant confirmation code" reply.
 3. Type 23, then 47: expect 👍, the card edited to Picked up, then Delivered, then the question.
 4. Tap an answer. Check `--report` or the results SQL for the run.
+
+**Smoke test the restaurant `/demo` (test admin only).** Use a test admin's existing Telegram Web tab on `@OrdeloRestaurantBot`. Never run it on a real admin's behalf. Check first that the admin has no real order waiting for Accept or Decline: the guard refuses `/demo` then, by design.
+
+1. Send `/demo`, tap Start demo, tap Decline (pop-up only), tap Accept.
+2. Tap one pickup time, then Next to get the kitchen receipt, then Next twice more (picked up, then delivered and the question).
+3. Tap an answer. Check the restaurant `--report`.
 
 ## 10. Troubleshooting
 
@@ -197,7 +223,11 @@ It prints counts and one row per rider: runs, completed, latest answer (`y` or `
 | Demo buttons say "This demo has ended. Send /demo to start again." | The run expired, was restarted by a newer `/demo`, or belongs to another rider. Send `/demo` for a new run. |
 | `/demo` says "Sorry, something went wrong" | The SQL is missing or the demo file is invalid. Run the demo preflight and `--dry-run`, then read the server log. |
 | `Demo report not available (wrong_kind)` or `Survey not saved (wrong_kind)` | A demo slug was used as a survey, or a survey slug as a demo. Use a different slug. |
-| `Refusing to send: rider-demo-v1 is a guided demo` (exit 2) | Expected. Use `--dry-run` or `--report`. |
+| `Refusing to send: rider-demo-v1 is a guided demo` or `restaurant-demo-v1` (exit 2) | Expected. Use `--dry-run` or `--report`. |
+| Restaurant `/demo` says "You have a real order waiting for Accept or Decline…" | The guard found a real order awaiting a decision in the last 60 minutes. By design: decide it, then send `/demo`. A run in progress ends at its next tap (reason `live_order`). |
+| Restaurant `/demo` says "The practice order is for restaurant admins." | The account is overwatch-only or on no restaurant's admin list. |
+| Restaurant `/demo` says "Sorry, something went wrong" | The restaurant-demo SQL is missing (see its preflight), or the guard failed (it fails closed). Read the server log. |
+| `--invite-slug is not available for restaurant-demo-v1` (exit 2) | Expected: there is no invite for the restaurant demo. |
 | Toast `This isn't for you` | The tapper's Telegram user is not a recipient of that survey. Expected for forwarded buttons. |
 | `Unknown survey <slug>` | Nothing was ever saved under that slug. Run `--send` first. |
 | `Cannot remind (closed)` | The survey is closed. Use a new survey. |

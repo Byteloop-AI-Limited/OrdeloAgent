@@ -19,8 +19,8 @@ from channels.telegram.callbacks import DemoTap
 from channels.telegram.rider import jobs
 from config.tgram_setting import TgramBotSettings
 from ordelo import rider_shift
-from ordelo_surveys.demo import router as demo
-from ordelo_surveys.demo import runs
+from ordelo_surveys.demo import engine, runs
+from ordelo_surveys.demo.rider import router as demo
 from tests.ordelo_surveys.demo.helpers import DEFN, SHA
 
 from ..conftest import callback_update, message_update
@@ -66,13 +66,13 @@ async def env(monkeypatch, rider_db, run_db):
         e.fell_through.append(message.text)
 
     monkeypatch.setattr(rider_shift, "inflight_order", inflight_order)
-    monkeypatch.setattr(demo, "alert_ops", alert)
+    monkeypatch.setattr(engine, "alert_ops", alert)
     monkeypatch.setattr(demo, "_sleep", no_wait)
     monkeypatch.setattr(jobs, "on_text", jobs_on_text)
-    demo._load.cache_clear()
+    engine._load.cache_clear()
     yield e
     await drain(e)  # no background task outlives its test
-    demo._load.cache_clear()
+    engine._load.cache_clear()
 
 
 async def feed(bot, payload):
@@ -590,12 +590,12 @@ def test_demo_is_in_the_menu_but_not_the_inflight_menu():
 
 
 def test_the_loaded_file_is_validated_and_its_sha_is_the_file_sha():
-    demo._load.cache_clear()
+    engine._load.cache_clear()
     loaded = demo.loaded()
     assert loaded.sha == SHA and loaded.defn == DEFN
 
 
-# ---- review fixes (f1-fix) -----------------------------------------------------------------------------------------
+# ---- review fixes --------------------------------------------------------------------------------------------------
 SEND_FAILED = "Something went wrong. Send /demo to start again."
 
 
@@ -723,7 +723,7 @@ async def test_the_ops_alert_name_is_plain_text(recording_bot, env, run_db, name
 
 
 async def test_plain_name_only_strips_marks_and_control_characters():
-    assert demo.plain_name("a<b>*") == "a<b>"  # the alert helper only strips marks and control characters
+    assert engine.plain_name("a<b>*") == "a<b>"  # the alert helper only strips marks and control characters
 
 
 @pytest.mark.parametrize("stage", ["start", "accept"])

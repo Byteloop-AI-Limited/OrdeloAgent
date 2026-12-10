@@ -12,7 +12,7 @@ Follow the [local testing runbook](docs/local-testing-runbook.md) to run OrdeloA
 
 To verify a change live by placing TEST3100 orders and acting in Telegram, use the project [verify-test-order-local-setup skill](.claude/skills/verify-test-order-local-setup/SKILL.md).
 
-To send a Telegram survey or readiness check to riders, report on it, remind non-responders or close it, or to invite riders to the `/demo` practice delivery and report on demo results, use the project [rider-survey skill](.claude/skills/rider-survey/SKILL.md) (reference: [docs/telegram-surveys.md](docs/telegram-surveys.md)).
+To send a Telegram survey or readiness check to riders, report on it, remind non-responders or close it, or to invite riders to the `/demo` practice delivery (rider bot) or practice order (restaurant bot) and report on demo results, use the project [rider-survey skill](.claude/skills/rider-survey/SKILL.md) (reference: [docs/telegram-surveys.md](docs/telegram-surveys.md)).
 
 For aiogram bot changes, use the project [Telegram Vertification Loop skill](.claude/skills/telegram-vertification-loop/SKILL.md) to verify dispatcher, webhook, database, and live Telegram evidence.
 

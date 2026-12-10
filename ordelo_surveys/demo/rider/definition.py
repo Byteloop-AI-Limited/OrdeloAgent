@@ -1,7 +1,7 @@
 """
-Guided demo definition rules, dependency-free (no config, no aiogram, no database).
+Rider guided demo definition rules, dependency-free (no config, no database; shared checks come from ordelo_surveys/demo/common.py).
     . validate_demo(d) -> list[str]: the rules for ordelo_surveys/surveys/rider-demo-v1.json (plan section 4).
-      Used by `python -m ordelo_surveys FILE --dry-run`, by the router at load time and by a test on every shipped file.
+      Used by `python -m ordelo_surveys FILE --dry-run`, by the rider adapter at load time and by a test on every shipped file.
       t_survey_run_start re-checks the structural part in SQL (kind, steps, question options, slug).
     . Rules: kind 'guided_demo'; steps exactly intro, offer, card, pickup, dropoff in that order, each with the advance kind
       the router supports (intro tap start; offer tap accept; card wait_s; pickup type_code restaurant_code; dropoff type_code
@@ -11,14 +11,19 @@ Guided demo definition rules, dependency-free (no config, no aiogram, no databas
       DemoTap callback stays within 64 bytes.
   Classes/Functions:
     . validate_demo
-    . PLACEHOLDER_RE, FORBIDDEN_CODES, STEP_ORDER, RESERVED_ACTIONS
+    . FORBIDDEN_CODES (from common), STEP_ORDER, RESERVED_ACTIONS
+    . REF_LABEL, START_HINT (words the operator CLI prints for this bot)
 """
 
 import re
 from typing import Any
 
+from ..common import (
+    FORBIDDEN_CODES, backdoor_number_errors, callback_size_errors, check_question, has_text, placeholder_errors,
+    step_banner, text_field,
+)
+
 STEP_ORDER = ("intro", "offer", "card", "pickup", "dropoff")
-FORBIDDEN_CODES = frozenset({"77", "44"})
 # Actions the router itself uses in DemoTap.a: an option key may not collide with them.
 RESERVED_ACTIONS = frozenset({"start", "accept", "decline", "pk", "dr", "cc", "cx", "replay"})
 CARD_TAPS = ("pk", "dr", "cc", "cx")
@@ -26,71 +31,28 @@ DUMMY_KEYS = (
     "order_number", "rest_name", "rest_address", "customer_name", "customer_address", "distance", "rider_payout",
     "vehicle_type", "pickup_in_minutes", "reminder_minutes", "restaurant_code", "customer_code",
 )
-PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
-_UNFILLED_RE = re.compile(r"(?:<|&lt;)([A-Z][A-Z_]*)(?:>|&gt;)")
-_BANNER_RE = re.compile(r"<i>🧪 DEMO · Step [0-5]/5 · ")
+_BANNER = step_banner(5)
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
 _ID_RE = re.compile(r"[a-z0-9_]{1,12}")
-_KEY_RE = re.compile(r"[a-z0-9]{1,8}")
 _CODE_RE = re.compile(r"\d{2}")
-_NUMBER_RE = re.compile(r"(?<!\d)(77|44)(?!\d)")
-_TAG_RE = re.compile(r"<(/?)([a-zA-Z]+)[^>]*>")
-_ALLOWED_TAGS = frozenset({"b", "i", "u", "s", "code", "pre", "a"})
-_PACKED_PREFIX = len("dm1:") + len(str(2**63)) + 1 + 12 + 1  # run id (up to 19 digits), step id (<=12), action added below
-MAX_CALLBACK_BYTES = 64
-
-
-def _has_text(v: Any) -> bool:
-    return isinstance(v, str) and v.strip() != ""
-
-
-def _strings(node: Any):
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for v in node.values():
-            yield from _strings(v)
-    elif isinstance(node, list):
-        for v in node:
-            yield from _strings(v)
-
-
-def _html_errors(where: str, text: str) -> list[str]:
-    stack: list[str] = []
-    for m in _TAG_RE.finditer(text):
-        closing, tag = m.group(1) == "/", m.group(2).lower()
-        if tag not in _ALLOWED_TAGS:
-            return [f"{where}: unsupported HTML tag <{tag}>"]
-        if not closing:
-            stack.append(tag)
-        elif not stack or stack.pop() != tag:
-            return [f"{where}: unbalanced HTML tag </{tag}>"]
-    return [f"{where}: unclosed HTML tag <{stack[-1]}>"] if stack else []
-
-
-def _text_field(errors: list[str], where: str, v: Any, *, banner: bool = False) -> None:
-    if not _has_text(v):
-        errors.append(f"{where}: must be non-empty text")
-        return
-    if banner and not _BANNER_RE.match(v):
-        errors.append(f"{where}: must start with '<i>🧪 DEMO · Step n/5 · ' (every dummy bubble carries the demo banner)")
-    errors.extend(_html_errors(where, v))
+REF_LABEL = "rider"  # the first column of the --report table
+START_HINT = "Riders start it themselves with /demo."
 
 
 def _check_step(errors: list[str], step: dict, sid: str) -> None:
-    _text_field(errors, f"step {sid} banner", step.get("banner"), banner=True)
+    text_field(errors, f"step {sid} banner", step.get("banner"), banner=_BANNER)
     adv = step.get("advance")
     show = step.get("show")
     if not isinstance(adv, dict):
         errors.append(f"step {sid}: advance must be an object")
         adv = {}
     if sid == "intro":
-        _text_field(errors, "step intro text", step.get("text"))
+        text_field(errors, "step intro text", step.get("text"))
         if adv != {"tap": "start"}:
             errors.append('step intro: advance must be {"tap": "start"}')
         buttons = step.get("buttons")
         if not (isinstance(buttons, list) and len(buttons) == 1 and isinstance(buttons[0], dict)
-                and buttons[0].get("key") == "start" and _has_text(buttons[0].get("label"))):
+                and buttons[0].get("key") == "start" and has_text(buttons[0].get("label"))):
             errors.append('step intro: buttons must be one {"key": "start", "label": ...}')
     elif sid == "offer":
         notice = show.get("notice") if isinstance(show, dict) else None
@@ -100,7 +62,7 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
         if adv != {"tap": "accept", "edit_to": "accepted"}:
             errors.append('step offer: advance must be {"tap": "accept", "edit_to": "accepted"}')
         taps = step.get("taps")
-        _text_field(errors, "step offer taps.decline", taps.get("decline") if isinstance(taps, dict) else None)
+        text_field(errors, "step offer taps.decline", taps.get("decline") if isinstance(taps, dict) else None)
     elif sid == "card":
         if not (isinstance(show, dict) and show.get("card") == "job_card" and show.get("state") == "assigned"):
             errors.append('step card: show must be {"card": "job_card", "state": "assigned"}')
@@ -109,7 +71,7 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
             errors.append('step card: advance must be {"wait_s": 0-60}')
         taps = step.get("taps")
         for a in CARD_TAPS:
-            _text_field(errors, f"step card taps.{a}", taps.get(a) if isinstance(taps, dict) else None)
+            text_field(errors, f"step card taps.{a}", taps.get(a) if isinstance(taps, dict) else None)
         then = step.get("then")
         if not isinstance(then, list) or not then:
             errors.append("step card: then must list the heads-up reply")
@@ -118,8 +80,8 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
                 if not isinstance(t, dict):
                     errors.append(f"step card then {i}: must be an object")
                     continue
-                _text_field(errors, f"step card then {i} banner", t.get("banner"), banner=True)
-                _text_field(errors, f"step card then {i} text", t.get("text"))
+                text_field(errors, f"step card then {i} banner", t.get("banner"), banner=_BANNER)
+                text_field(errors, f"step card then {i} text", t.get("text"))
                 if t.get("reply_to") != "card":
                     errors.append(f'step card then {i}: reply_to must be "card"')
     elif sid in ("pickup", "dropoff"):
@@ -129,58 +91,24 @@ def _check_step(errors: list[str], step: dict, sid: str) -> None:
         if not isinstance(show, dict):
             errors.append(f"step {sid}: show must be an object with text")
         else:
-            _text_field(errors, f"step {sid} show.text", show.get("text"))
+            text_field(errors, f"step {sid} show.text", show.get("text"))
             if sid == "pickup" and show.get("reply_to") != "card":
                 errors.append('step pickup: show.reply_to must be "card"')
         # The instruction to type the code is its own bold last line, so riders cannot miss it (owner, 9 Dec 2026).
-        _text_field(errors, f"step {sid} action", step.get("action"))
+        text_field(errors, f"step {sid} action", step.get("action"))
         if isinstance(step.get("action"), str) and "{" + want + "}" not in step["action"]:
             errors.append(f"step {sid}: action must name the code with {{{want}}}")
         ok = step.get("on_success")
         if not isinstance(ok, dict):
             errors.append(f"step {sid}: on_success must be an object")
         else:
-            _text_field(errors, f"step {sid} on_success.banner", ok.get("banner"), banner=True)
-            _text_field(errors, f"step {sid} on_success.text", ok.get("text"))
+            text_field(errors, f"step {sid} on_success.banner", ok.get("banner"), banner=_BANNER)
+            text_field(errors, f"step {sid} on_success.text", ok.get("text"))
             if ok.get("react") != "👍":
                 errors.append(f"step {sid}: on_success.react must be 👍")
             if ok.get("edit_card") != ("picked_up" if sid == "pickup" else "delivered"):
                 errors.append(f"step {sid}: on_success.edit_card must be {'picked_up' if sid == 'pickup' else 'delivered'}")
-        _text_field(errors, f"step {sid} on_wrong", step.get("on_wrong"))
-
-
-def _check_question(errors: list[str], q: Any) -> list[str]:
-    """Returns the option keys (for the callback size check)."""
-    if not isinstance(q, dict):
-        errors.append("question must be an object")
-        return []
-    qid = q.get("id")
-    if not isinstance(qid, str) or not _KEY_RE.fullmatch(qid):
-        errors.append("question: id must match ^[a-z0-9]{1,8}$")
-    _text_field(errors, "question banner", q.get("banner"), banner=True)
-    _text_field(errors, "question text", q.get("text"))
-    options = q.get("options")
-    if not isinstance(options, list) or not 2 <= len(options) <= 6:
-        errors.append("question: needs 2-6 options")
-        return []
-    keys: list[str] = []
-    for o in options:
-        key = o.get("key") if isinstance(o, dict) else None
-        if not isinstance(key, str) or not _KEY_RE.fullmatch(key):
-            errors.append("question: option key must match ^[a-z0-9]{1,8}$")
-            continue
-        if key in keys:
-            errors.append(f"question: duplicate option key {key!r}")
-        if key in RESERVED_ACTIONS:
-            errors.append(f"question: option key {key!r} is reserved")
-        keys.append(key)
-        _text_field(errors, f"question option {key} label", o.get("label"))
-        _text_field(errors, f"question option {key} reply", o.get("reply"))
-        if "replay_button" in o and not _has_text(o["replay_button"]):
-            errors.append(f"question option {key}: replay_button must be non-empty text")
-        if "alert_ops" in o and not isinstance(o["alert_ops"], bool):
-            errors.append(f"question option {key}: alert_ops must be true or false")
-    return keys
+        text_field(errors, f"step {sid} on_wrong", step.get("on_wrong"))
 
 
 def validate_demo(d: Any) -> list[str]:
@@ -235,19 +163,8 @@ def validate_demo(d: Any) -> list[str]:
             for s in steps:
                 _check_step(errors, s, s["id"])
 
-    keys = _check_question(errors, d.get("question"))
-    longest = max([len(k) for k in keys] + [len(a) for a in RESERVED_ACTIONS])
-    if _PACKED_PREFIX + longest > MAX_CALLBACK_BYTES:  # pragma: no cover - bounded by the id/key regexes above
-        errors.append("DemoTap callback data would exceed 64 bytes")
-
-    for text in _strings({k: v for k, v in d.items() if k != "dummy"}) if isinstance(d, dict) else ():
-        for name in sorted(set(PLACEHOLDER_RE.findall(text))):
-            if name not in allowed:
-                errors.append(f"unknown placeholder {{{name}}}")
-        for name in sorted(set(_UNFILLED_RE.findall(text))):
-            errors.append(f"unfilled placeholder <{name}>")
-    for text in _strings(d):
-        if _NUMBER_RE.search(text):
-            errors.append("77 and 44 are real backdoor codes and may not appear in the demo file")
-            break
+    keys = check_question(errors, d.get("question"), RESERVED_ACTIONS, _BANNER)
+    errors.extend(callback_size_errors(keys, RESERVED_ACTIONS))
+    errors.extend(placeholder_errors(d, allowed))
+    errors.extend(backdoor_number_errors(d))
     return list(dict.fromkeys(errors))

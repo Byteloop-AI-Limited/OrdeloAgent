@@ -177,11 +177,11 @@ def test_the_wrapper_knows_every_result_value_of_the_contract():
     assert runs.REPORT_RESULTS == {"ok", "unknown_survey", "wrong_kind"}
 
 
-# ---- the fake mirrors the SQL exactly (f1-fix) ---------------------------------------------------------------------
+# ---- the fake mirrors the SQL exactly --------------------------------------------------------------------------------
 async def test_advance_bad_step_raises_and_changes_nothing(db):
     run = await start()
     with pytest.raises(RuntimeError, match="bad_step"):
-        await runs.advance(run.run_id, TUID, "intro", "intr0")
+        await runs.advance(run.run_id, TUID, "intro", "Intro")
     with pytest.raises(RuntimeError, match="bad_step"):
         await runs.advance(run.run_id, TUID, "intro", "done")  # only the answer RPC completes a run
     assert db.runs[run.run_id]["step"] == "intro"

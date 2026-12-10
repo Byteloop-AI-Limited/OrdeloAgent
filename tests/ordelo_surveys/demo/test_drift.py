@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import ast
 import json
-from pathlib import Path
 
 from ordelo.rider_messaging.formatting import wa_to_html
+from ordelo_surveys.demo.common import SURVEYS_DIR
 
-ROOT = Path(__file__).resolve().parents[3]
-DEMO = json.loads((ROOT / "ordelo_surveys" / "surveys" / "rider-demo-v1.json").read_text(encoding="utf-8"))
+ROOT = SURVEYS_DIR.parent.parent
+DEMO = json.loads((SURVEYS_DIR / "rider-demo-v1.json").read_text(encoding="utf-8"))
 
 # The real f-string's formatted value -> the JSON placeholder name.
 NAMES = {
