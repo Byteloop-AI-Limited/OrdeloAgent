@@ -266,11 +266,12 @@ order behind `claim_delivery_hook()` (`delivery/delivery_hook_claim.sql`). Still
   `delivery_inflight_whook()` (`job_assign_dispatch()` → `/delivery-hooks/delivery-inflight-graph-init`),
   `notify_missed_dispatches()`, `delivery_detail_update_whook()`, `sync_delivery_inflight()`. Done when each route is checked to
   answer before any slow call (and is idempotent) or the trigger is changed deliberately.
-- [ ] **Decide the retry model before moving `delivery_summary_timedout_whook()` to `app_hook_post()` or `pg_net`.** Both stop
-  the rollback loop but also remove the only retry: today an app that is briefly down leaves the order `unassigned` and the
-  next tick re-fires, so the payment is still released. Swallowing the error would leave a `timedout` order whose payment is
-  never released. Done when there is a sweep that re-sends unclaimed timed-out orders (`delivery_hook_claim` has no row) or
-  the owner keeps the synchronous call.
+- [ ] **No-rider work can be lost if the app dies after answering.** The route now answers before doing the work, so
+  the cron commits `timedout` at once; if the process restarts (deploy, Fly suspend) before the background task finishes,
+  the kitchen is never told and the payment is never released. The synchronous trigger only retries when the app does not
+  answer within 5 s at all. Done when `delivery_hook_claim` gets a completion marker (e.g. `completed_at`, set after the
+  last step) and a sweep re-runs timed-out orders whose claim is missing or never completed. Moving the trigger to
+  `app_hook_post()` / `pg_net` should wait for that sweep.
 - [ ] **`delivery/delivery_summary.sql` GOTCHAS said every trigger swallows errors.** It was wrong for
   `delivery_summary_timedout_whook()` (corrected 11 Dec 2026). Check the same claim in the other headers.
 
