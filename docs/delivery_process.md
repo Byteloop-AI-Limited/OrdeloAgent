@@ -239,7 +239,7 @@ The delivery kitchen continues to hold while rider offers are outstanding; an of
 - Creates `delivery_detail` records for each vehicle type based on `delivery_option`
 - Manages vehicle type iteration when current type times out
 - Marks orders as `timedout` when all vehicle types exhausted
-- On `timedout`, `delivery_timedout()` cancels the order, releases the payment (skipped for test-mode TEST3100 orders), tells the customer and tells **restaurant admins on WhatsApp and Telegram plus overwatch**. Every delivery, including configured auto-accept, gets “No rider found … The order is cancelled — please don't prepare it.” The admin notice replies to the card where its message ID is available.
+- On `timedout`, `delivery_timedout()` cancels the order, releases the payment (skipped for test-mode TEST3100 orders), tells the customer and tells **restaurant admins on WhatsApp and Telegram plus overwatch**. Every delivery, including configured auto-accept, gets “No rider found … The order is cancelled — please don't prepare it.” The admin notice replies to the card where its message ID is available. The route answers at once and does this in a background task that runs once per order (`claim_delivery_hook('no_rider_found')`, `delivery/delivery_hook_claim.sql`): the trigger's synchronous `http_post` has a 5 s timeout, and a slow answer used to roll back `process_delivery` and re-fire the hook every 5 s (ELAS-GKSH-28, 11 Dec 2026).
 
 **Logic:**
 1. For each `unassigned` order in `delivery_summary`

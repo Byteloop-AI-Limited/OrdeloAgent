@@ -110,8 +110,11 @@
 --               tests/watomation/test_customer_notification_contracts.py
 --               tests/watomation/test_on_callback_wa_handler.py
 --               tests/watomation/test_on_message_wa_handler.py
--- GOTCHAS       Every webhook trigger swallows errors (RAISE WARNING) so an unreachable app never blocks the UPDATE: a missing
+-- GOTCHAS       restaurant_updates_whook() swallows errors (RAISE WARNING) so an unreachable app never blocks the UPDATE: a missing
 --                 prompt is diagnosed through debug_log (ENABLE_TRIGGER_DEBUG_LOG) and the Postgres log.
+--               delivery_summary_timedout_whook() does NOT: a failed or slow (> 5 s) POST rolls back the whole process_delivery
+--                 run and the next tick re-fires it. /delivery-hooks/delivery-timedout therefore answers at once and acts once
+--                 per order via claim_delivery_hook() (delivery/delivery_hook_claim.sql; ELAS-GKSH-28, 2026-12-11).
 --               init_delivery() lists the RETURNING columns explicitly: never use RETURNING * there (tests/test_sql_returning_star.py).
 --               rest_confirmation_code + cust_confirmation_code always add up to the CONFIRMATION_CODE_SALT number (init_delivery).
 -- SEE ALSO      delivery/init_delivery.sql

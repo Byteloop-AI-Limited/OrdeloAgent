@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**169 SQL files · 387 objects** 284 functions · 79 tables · 15 triggers · 9 views · 28 cron jobs
+**170 SQL files · 389 objects** 285 functions · 80 tables · 15 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -15,7 +15,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`ordering/`](ordering/) | Ordering and web checkout | 19 | 52 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 8 | 47 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
-| [`delivery/`](delivery/) | Delivery orders | 6 | 12 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
+| [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
 | [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 13 | 65 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
@@ -307,6 +307,8 @@ Admin dashboard reads and platform helpers.
 | File | Object | Kind | What it does |
 |---|---|---|---|
 | [`delivery_detail.sql`](delivery/delivery_detail.sql) | `delivery_detail` | table | Vehicle-type option of a delivery order (PK order_number + vehicle_type), with payout and distance. |
+| [`delivery_hook_claim.sql`](delivery/delivery_hook_claim.sql) | `delivery_hook_claim` | table | One row per (order_number, hook) whose side effects have started; the primary key is the claim. |
+| [`delivery_hook_claim.sql`](delivery/delivery_hook_claim.sql) | `claim_delivery_hook` | function | Atomically claim a hook for an order: {result: claimed \| duplicate \| bad_input}. |
 | [`delivery_option.sql`](delivery/delivery_option.sql) | `delivery_option` | table | Price breakdown for one vehicle type of an order: rank, customer charge, restaurant cost, driver payout, commission. |
 | [`delivery_pricing_detail.sql`](delivery/delivery_pricing_detail.sql) | `delivery_pricing_detail` | table | Pricing header for an order: distance, minimum order value and the customer-facing message. |
 | [`delivery_summary.sql`](delivery/delivery_summary.sql) | `delivery_summary` | table | The delivery order as fulfilment sees it, one row per order_number (prefix = rest_ref). |

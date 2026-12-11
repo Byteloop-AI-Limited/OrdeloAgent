@@ -251,6 +251,29 @@ its `tests/sql` test still passes, and its header names the helper under `REQUIR
   restaurant's own `base_url`, not `ORDELO_APP_URL`. `platform/fly_post.sql` calls the Fly API. Leave `platform/ordelo_post.sql`
   as the operator helper. Functions in `_orphans/` are not migrated; decide on them under the orphan item above.
 
+## Synchronous hook calls inside cron transactions (added 11 Dec 2026)
+
+Found from ELAS-GKSH-28 (11 Dec 2026, 17:18:58-17:19:53 UTC): `process_delivery()` set the order to `timedout`, and
+`delivery_summary_timedout_whook()` waited on `/delivery-hooks/delivery-timedout` with a synchronous `http_post` (5 s
+curl timeout, no exception handler). The route did the payment cancel and all notices before answering, which took
+longer than 5 s, so `http_post` raised. The whole `process_delivery` statement rolled back, the next 5 s tick did it again,
+and the app finished every request: 11 failed runs + 1 success in `cron.job_run_details`, "No rider found" sent 12 times,
+and no order in the system progressed for 55 s. Fixed in code: the route answers at once and the work runs once per
+order behind `claim_delivery_hook()` (`delivery/delivery_hook_claim.sql`). Still open:
+
+- [ ] **Audit the other hooks a cron transaction waits on.** These have no exception handler, so a slow answer rolls back
+  the cron job and re-fires: `delivery_dispatch_whook_statement()` (insert by `job_create_dispatch()` → `/delivery-hooks/delivery-dispatch`),
+  `delivery_inflight_whook()` (`job_assign_dispatch()` → `/delivery-hooks/delivery-inflight-graph-init`),
+  `notify_missed_dispatches()`, `delivery_detail_update_whook()`, `sync_delivery_inflight()`. Done when each route is checked to
+  answer before any slow call (and is idempotent) or the trigger is changed deliberately.
+- [ ] **Decide the retry model before moving `delivery_summary_timedout_whook()` to `app_hook_post()` or `pg_net`.** Both stop
+  the rollback loop but also remove the only retry: today an app that is briefly down leaves the order `unassigned` and the
+  next tick re-fires, so the payment is still released. Swallowing the error would leave a `timedout` order whose payment is
+  never released. Done when there is a sweep that re-sends unclaimed timed-out orders (`delivery_hook_claim` has no row) or
+  the owner keeps the synchronous call.
+- [ ] **`delivery/delivery_summary.sql` GOTCHAS said every trigger swallows errors.** It was wrong for
+  `delivery_summary_timedout_whook()` (corrected 11 Dec 2026). Check the same claim in the other headers.
+
 ## Customer notifier sweeps: move SQL-only steps out of Python (added 27 Nov 2026)
 
 Phase 2 of [the scheduling plan](../plans/telegram-rider-invite-alert-schedule.md) uses **option B**. pg_cron

@@ -13,7 +13,10 @@ Key Functions:
   - test_notify_food_ready_for_pickup_schedules_rider_agent
   - test_notify_food_ready_for_pickup_skips_once_food_is_picked_up
   - test_notify_food_ready_for_pickup_skips_when_progress_unknown
-  - test_delivery_timedout_notifies_admins_and_schedules_non_test_webhook
+  - test_delivery_timedout_answers_before_any_side_effect
+  - test_delivery_timedout_notifies_admins_and_posts_non_test_event
+  - test_delivery_timedout_refired_webhook_sends_everything_once
+  - test_delivery_timedout_claim_error_fails_open
   - test_delivery_timedout_tells_admins_for_configured_auto_accept_too
   - test_check_rider_allocation_status_returns_summary_status
   - test_shift_and_admin_availability_hooks_schedule_background_processing
@@ -428,47 +431,143 @@ async def test_notify_food_ready_for_pickup_skips_when_progress_unknown(monkeypa
     assert bg.tasks == []
 
 
-async def test_delivery_timedout_notifies_admins_and_schedules_non_test_webhook(monkeypatch, patch_async_wa_client: FakeAsyncWhatsApp) -> None:
+class _NoRiderEnv:
+    """Fakes for handle_no_rider_found: the claim RPC (claim_delivery_hook contract), the customer event and offer close."""
+
+    def __init__(self) -> None:
+        self.claims: set[tuple[str, str]] = set()
+        self.claim_error: Exception | None = None
+        self.customer_events: list[tuple[str, bool]] = []
+        self.closed_offers: list[tuple] = []
+
+    async def claim(self, order_number, hook):
+        from ordelo.delivery_hook_claims import HookClaim
+        if self.claim_error is not None:
+            return HookClaim("error")  # the wrapper fails open on an RPC error
+        key = (order_number, hook)
+        if key in self.claims:
+            return HookClaim("duplicate")
+        self.claims.add(key)
+        return HookClaim("claimed")
+
+    async def post_delivery_timedout(self, delivery_summary, *, payment_cancelled):
+        self.customer_events.append((delivery_summary["order_number"], payment_cancelled))
+
+    async def close_open_offers(self, order_number, reason, *, statuses):
+        self.closed_offers.append((order_number, reason, statuses))
+
+
+@pytest.fixture
+def no_rider(monkeypatch) -> _NoRiderEnv:
+    env = _NoRiderEnv()
+    monkeypatch.setattr(delivery_hooks, "claim_delivery_hook", env.claim)
+    monkeypatch.setattr(delivery_hooks, "post_delivery_timedout", env.post_delivery_timedout)
+    monkeypatch.setattr(delivery_hooks.dispatch_actions, "close_open_offers", env.close_open_offers)
+    return env
+
+
+async def _timedout(row: dict) -> dict:
+    """Call the route, check it only scheduled handle_no_rider_found, then run that task."""
+    bg = _FakeBackgroundTasks()
+    result = await delivery_hooks.delivery_timedout(bg, payload={"delivery_summary": [row]})
+    assert [t["func"] for t in bg.tasks] == [delivery_hooks.handle_no_rider_found]
+    for task in bg.tasks:
+        await task["func"](*task["args"], **task["kwargs"])
+    return result
+
+
+async def test_delivery_timedout_answers_before_any_side_effect(monkeypatch, no_rider) -> None:
+    """The trigger's http_post (5 s, inside the cron transaction) must never wait on payment or notices."""
+    async def boom(*_a, **_k):
+        raise AssertionError("side effect ran before the route answered")
+
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", boom)
+    monkeypatch.setattr(delivery_hooks, "notify_overwatch", boom)
+    monkeypatch.setattr(restaurant_notifier, "notify", boom)
+    bg = _FakeBackgroundTasks()
+
+    result = await delivery_hooks.delivery_timedout(bg, payload={"delivery_summary": [_summary_row()]})
+
+    assert result == {"status": "success"}
+    assert [t["func"] for t in bg.tasks] == [delivery_hooks.handle_no_rider_found]
+    assert no_rider.claims == set()
+
+
+async def test_delivery_timedout_notifies_admins_and_posts_non_test_event(monkeypatch, no_rider) -> None:
     async def _fake_cancel(order_number):
         return "cancelled"
 
     monkeypatch.setattr(delivery_hooks, "cancel_payment", _fake_cancel)
     monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: ["ADMIN01", "ADMIN02"]))
-    bg = _FakeBackgroundTasks()
     notices = _capture_rest_admin_alerts(monkeypatch)
     overwatch = _capture_overwatch(monkeypatch)
 
-    result = await delivery_hooks.delivery_timedout(bg, payload={"delivery_summary": [_summary_row(order_number="ELAS-ABCD-1")]})
+    result = await _timedout(_summary_row(order_number="ELAS-ABCD-1"))
 
     assert result == {"status": "success"}
     assert notices == [delivery_hooks.NoRiderFound("ELAS-ABCD-1", ["ADMIN01", "ADMIN02"], "ELAS")]
     assert len(overwatch) == 1 and "ELAS-ABCD-1" in overwatch[0] and "released" in overwatch[0]
-    assert bg.tasks[0]["func"] == delivery_hooks.post_delivery_timedout
-    assert bg.tasks[0]["kwargs"]["payment_cancelled"] is True
+    assert no_rider.customer_events == [("ELAS-ABCD-1", True)]
     # D49: Telegram offers still open (never answered, or accepted but never assigned) become "Offer expired".
-    assert bg.tasks[1]["func"] == delivery_hooks.dispatch_actions.close_open_offers
-    assert bg.tasks[1]["args"] == ("ELAS-ABCD-1", "expired")
-    assert bg.tasks[1]["kwargs"] == {"statuses": ("unassigned", "accepted")}
+    assert no_rider.closed_offers == [("ELAS-ABCD-1", "expired", ("unassigned", "accepted"))]
 
 
-async def test_delivery_timedout_forwards_unconfirmed_cancellation(monkeypatch, patch_async_wa_client: FakeAsyncWhatsApp) -> None:
+async def test_delivery_timedout_refired_webhook_sends_everything_once(monkeypatch, no_rider) -> None:
+    """ELAS-GKSH-28: the cron re-fired the hook 12 times; only the first request may act."""
+    cancels = []
+
+    async def _fake_cancel(order_number):
+        cancels.append(order_number)
+        return "cancelled" if len(cancels) == 1 else None  # a repeat cancel fails: already cancelled
+
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", _fake_cancel)
+    monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: ["ADMIN01"]))
+    notices = _capture_rest_admin_alerts(monkeypatch)
+    overwatch = _capture_overwatch(monkeypatch)
+
+    for _ in range(3):
+        await _timedout(_summary_row(order_number="ELAS-GKSH-28"))
+
+    assert cancels == ["ELAS-GKSH-28"]
+    assert len(notices) == 1
+    assert len(overwatch) == 1 and "released" in overwatch[0]
+    assert no_rider.customer_events == [("ELAS-GKSH-28", True)]
+    assert len(no_rider.closed_offers) == 1
+
+
+async def test_delivery_timedout_claim_error_fails_open(monkeypatch, no_rider) -> None:
+    """If the claim RPC cannot be reached the kitchen is still told (a duplicate beats a kitchen still cooking)."""
+    async def _fake_cancel(order_number):
+        return "cancelled"
+
+    no_rider.claim_error = RuntimeError("supabase down")
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", _fake_cancel)
+    monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: ["ADMIN01"]))
+    notices = _capture_rest_admin_alerts(monkeypatch)
+    overwatch = _capture_overwatch(monkeypatch)
+
+    await _timedout(_summary_row(order_number="ELAS-ABCD-1"))
+
+    assert len(notices) == 1 and len(overwatch) == 1
+    assert no_rider.customer_events == [("ELAS-ABCD-1", True)]
+
+
+async def test_delivery_timedout_forwards_unconfirmed_cancellation(monkeypatch, no_rider) -> None:
     async def _fake_cancel(order_number):
         return None
 
     monkeypatch.setattr(delivery_hooks, "cancel_payment", _fake_cancel)
     monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: []))
-    bg = _FakeBackgroundTasks()
+    _capture_rest_admin_alerts(monkeypatch)
     overwatch = _capture_overwatch(monkeypatch)
 
-    await delivery_hooks.delivery_timedout(
-        bg, payload={"delivery_summary": [_summary_row(order_number="ELAS-ABCD-1")]}
-    )
+    await _timedout(_summary_row(order_number="ELAS-ABCD-1"))
 
-    assert bg.tasks[0]["kwargs"]["payment_cancelled"] is False
+    assert no_rider.customer_events == [("ELAS-ABCD-1", False)]
     assert "release queued" in overwatch[0]
 
 
-async def test_delivery_timedout_admin_lookup_failure_still_notifies_and_schedules(monkeypatch):
+async def test_delivery_timedout_admin_lookup_failure_still_notifies(monkeypatch, no_rider):
     async def cancel(order_number):
         return "cancelled"
 
@@ -478,16 +577,30 @@ async def test_delivery_timedout_admin_lookup_failure_still_notifies_and_schedul
     monkeypatch.setattr(delivery_hooks, "cancel_payment", cancel)
     monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", fail)
     notices, overwatch = _capture_rest_admin_alerts(monkeypatch), _capture_overwatch(monkeypatch)
-    bg = _FakeBackgroundTasks()
-    result = await delivery_hooks.delivery_timedout(bg, payload={"delivery_summary": [
-        _summary_row(order_number="ELAS-ABCD-1", restaurant_msg_id="wamid.card")]})
+    result = await _timedout(_summary_row(order_number="ELAS-ABCD-1", restaurant_msg_id="wamid.card"))
     assert result == {"status": "success"}
     assert notices == [delivery_hooks.NoRiderFound("ELAS-ABCD-1", [], "ELAS", "wamid.card")]
     assert len(overwatch) == 1
-    assert [t["func"] for t in bg.tasks] == [delivery_hooks.post_delivery_timedout, delivery_hooks.dispatch_actions.close_open_offers]
+    assert no_rider.customer_events == [("ELAS-ABCD-1", True)] and len(no_rider.closed_offers) == 1
 
 
-async def test_delivery_timedout_test_order_still_tells_admins(monkeypatch):
+async def test_delivery_timedout_admin_notice_failure_still_tells_overwatch_and_customer(monkeypatch, no_rider):
+    async def cancel(order_number):
+        return "cancelled"
+
+    async def notify_fails(notice):
+        raise RuntimeError("telegram down")
+
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", cancel)
+    monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", lambda _: ["A1"])
+    monkeypatch.setattr(restaurant_notifier, "notify", notify_fails)
+    overwatch = _capture_overwatch(monkeypatch)
+    await _timedout(_summary_row(order_number="ELAS-ABCD-1"))
+    assert len(overwatch) == 1
+    assert no_rider.customer_events == [("ELAS-ABCD-1", True)] and len(no_rider.closed_offers) == 1
+
+
+async def test_delivery_timedout_test_order_still_tells_admins(monkeypatch, no_rider):
     async def cancel(order_number):
         return "skipped_test_order"
 
@@ -495,14 +608,14 @@ async def test_delivery_timedout_test_order_still_tells_admins(monkeypatch):
     monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", lambda _: ["A1"])
     notices = _capture_rest_admin_alerts(monkeypatch)
     _capture_overwatch(monkeypatch)
-    bg = _FakeBackgroundTasks()
-    await delivery_hooks.delivery_timedout(bg, payload={"delivery_summary": [_summary_row(order_number="STRK-TEST-1")]})
+    await _timedout(_summary_row(order_number="STRK-TEST-1"))
     assert notices == [delivery_hooks.NoRiderFound("STRK-TEST-1", ["A1"], "STRK")]
-    assert [t["func"] for t in bg.tasks] == [delivery_hooks.dispatch_actions.close_open_offers]
+    assert no_rider.customer_events == []
+    assert no_rider.closed_offers == [("STRK-TEST-1", "expired", ("unassigned", "accepted"))]
 
 
 async def test_delivery_timedout_tells_admins_for_configured_auto_accept_too(
-    monkeypatch, patch_async_wa_client: FakeAsyncWhatsApp
+    monkeypatch, patch_async_wa_client: FakeAsyncWhatsApp, no_rider
 ) -> None:
     async def _fake_cancel(order_number):
         return "cancelled"
@@ -513,22 +626,14 @@ async def test_delivery_timedout_tells_admins_for_configured_auto_accept_too(
         "get_admins_for",
         classmethod(lambda cls, rest_ref: ["ADMIN01"]),
     )
-    bg = _FakeBackgroundTasks()
     overwatch = _capture_overwatch(monkeypatch)
 
-    result = await delivery_hooks.delivery_timedout(
-        bg,
-        payload={
-            "delivery_summary": [
-                _summary_row(rest_confirmation_method="configured_auto")
-            ]
-        },
-    )
+    result = await _timedout(_summary_row(rest_confirmation_method="configured_auto"))
 
     assert result == {"status": "success"}
     assert patch_async_wa_client.sent[-1].kwargs["text"].startswith("*❌ No rider found")
     assert len(overwatch) == 1  # overwatch is told for configured auto-accept orders too
-    assert bg.tasks[0]["func"] == delivery_hooks.post_delivery_timedout
+    assert no_rider.customer_events == [("ELAS-ABCD-1", True)]
 
 
 @respx.mock

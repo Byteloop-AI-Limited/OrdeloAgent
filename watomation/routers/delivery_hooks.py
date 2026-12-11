@@ -41,7 +41,9 @@ Delivery webhook handlers for Ordelo delivery system
     . delivery_inflight_graph_init_hook - Initializes inflight tracking
     . notify_missed_dispatches_hook - Handles missed dispatch cases (Telegram offers edited in place, WhatsApp text unchanged)
     . notify_food_ready_for_pickup - Notifies rider about food readiness (skipped after pickup)
-    . delivery_timedout - Handles delivery timeout events
+    . delivery_timedout - Handles delivery timeout events: answers at once, work runs in handle_no_rider_found
+    . handle_no_rider_found - Once per order (claim_delivery_hook): payment release, admin + overwatch notices,
+      customer event, close open offers; a re-fired webhook is ignored (ELAS-GKSH-28, 2026-12-11)
     . check_rider_allocation_status - Checks rider allocation status
     . shift_availability_enquiry_hook - Processes shift availability enquiries
     . admin_availability_enquiry_hook - Processes admin availability enquiries (dedupes admins shared across restaurants)
@@ -121,6 +123,7 @@ from ordelo.agents.agent_runner import (
 )
 from ordelo.delivery_progress import DeliveryProgress, check_delivery_progress
 from ordelo import dispatch_actions
+from ordelo.delivery_hook_claims import NO_RIDER_FOUND, claim_delivery_hook
 from ordelo.agents import rider_threads
 from ordelo.rider_messaging import dispatch_channel, for_dispatch, for_thread, job_offer
 from ordelo.rider_messaging.factory import messenger_for_dispatch
@@ -827,68 +830,83 @@ async def delivery_timedout(
 
     Called by database:
       . delivery_summary_timedout_whook() in ordelo_datamodels/delivery/delivery_summary.sql via trigger trigger_delivery_summary_timedout on delivery_summary
+
+    Answers at once. The trigger's http_post runs inside the process_delivery cron transaction with a 5 s
+    timeout; a slow answer rolls back that transaction (stalling every order) and the next tick re-fires
+    this hook. All work therefore runs in handle_no_rider_found(), which claims the order first so a
+    re-fired request does nothing (ELAS-GKSH-28, 2026-12-11).
     """
-    logger.info("delivery_timedout received")
-    delivery_summary_lst = payload.get("delivery_summary", None)
-    delivery_summary = delivery_summary_lst[0]
-    rest_id = delivery_summary["rest_id"]
+    delivery_summary = payload["delivery_summary"][0]
+    logger.info(f"delivery_timedout received for {delivery_summary.get('order_number')}")
+    background_tasks.add_task(handle_no_rider_found, delivery_summary)
+    return {"status": "success"}
+
+
+async def handle_no_rider_found(delivery_summary: dict) -> None:
+    """No rider found: release the payment, tell the kitchen, overwatch and customer, close open offers.
+
+    Runs once per order: claim_delivery_hook('no_rider_found') is taken first and a duplicate stops here.
+    If the claim call itself fails it runs anyway (a duplicate notice beats a kitchen still cooking).
+    """
+    order_number = delivery_summary["order_number"]
+    claim = await claim_delivery_hook(order_number, NO_RIDER_FOUND)
+    if not claim.should_run:
+        logger.warning(f"delivery_timedout for {order_number} already handled; duplicate webhook ignored")
+        return
 
     # 1. Cancel payment. A successful cancellation endpoint response is the
     # only condition that allows the restaurant runtime to confirm a refund.
     payment_cancelled = False
     try:
         payment_cancelled = (
-            await cancel_payment(order_number=delivery_summary["order_number"])
+            await cancel_payment(order_number=order_number)
         ) is not None
     except Exception:
-        logger.exception(
-            "Payment cancellation failed during delivery_timedout",
-            extra={"order_number": delivery_summary.get("order_number")},
-        )
+        logger.exception("Payment cancellation failed during delivery_timedout", extra={"order_number": order_number})
 
     if not payment_cancelled and is_web_customer_key(delivery_summary.get("customer_id")):
-        from utils_common.web_ordering.lifecycle import queue_release
-        await queue_release(delivery_summary["order_number"], "no_rider_found")
+        try:
+            from utils_common.web_ordering.lifecycle import queue_release
+            await queue_release(order_number, "no_rider_found")
+        except Exception:
+            logger.exception("No-rider payment release queue failed", extra={"order_number": order_number})
 
     # 2. Every delivery's kitchen was told to hold for the receipt; tell it that none is coming.
     # Telegram resolves linked chats by rest_ref even if the WhatsApp admin lookup fails.
-    rest_ref = delivery_summary["order_number"].split("-")[0]
+    rest_ref = order_number.split("-")[0]
     try:
         rest_admins = await asyncio.to_thread(RestaurantMaster.get_admins_for, rest_ref)
     except Exception:
-        logger.exception("No-rider admin lookup failed", extra={"order_number": delivery_summary.get("order_number")})
+        logger.exception("No-rider admin lookup failed", extra={"order_number": order_number})
         rest_admins = []
-    await restaurant_notifier.notify(NoRiderFound(
-        delivery_summary["order_number"], rest_admins or [], rest_ref, delivery_summary.get("restaurant_msg_id")
-    ))
+    try:
+        await restaurant_notifier.notify(NoRiderFound(
+            order_number, rest_admins or [], rest_ref, delivery_summary.get("restaurant_msg_id")
+        ))
+    except Exception:
+        logger.exception("No-rider admin notice failed", extra={"order_number": order_number})
 
     # 3. Overwatch is told for every order (including configured auto-accept).
     try:
         await notify_overwatch(
-            f"No rider found for order {delivery_summary['order_number']}. "
+            f"No rider found for order {order_number}. "
             f"Order cancelled; payment {'released' if payment_cancelled else 'release queued'}."
         )
     except Exception:
-        logger.exception(
-            "Overwatch no-rider notice failed",
-            extra={"order_number": delivery_summary.get("order_number")},
-        )
+        logger.exception("Overwatch no-rider notice failed", extra={"order_number": order_number})
 
-    if "test" not in delivery_summary["order_number"].lower():  # skip test orders
-        background_tasks.add_task(
-            post_delivery_timedout,
-            delivery_summary,
-            payment_cancelled=payment_cancelled,
-        )
+    # 4. Customer event (skip test orders).
+    if "test" not in order_number.lower():
+        try:
+            await post_delivery_timedout(delivery_summary, payment_cancelled=payment_cancelled)
+        except Exception:
+            logger.exception("No-rider customer event failed", extra={"order_number": order_number})
 
-    # Telegram offers still open for this order: edit to "Offer expired" (D49). WhatsApp unchanged.
-    background_tasks.add_task(
-        dispatch_actions.close_open_offers,
-        delivery_summary["order_number"],
-        "expired",
-        statuses=("unassigned", "accepted"),
-    )
-    return {"status": "success"}
+    # 5. Telegram offers still open for this order: edit to "Offer expired" (D49). WhatsApp unchanged.
+    try:
+        await dispatch_actions.close_open_offers(order_number, "expired", statuses=("unassigned", "accepted"))
+    except Exception:
+        logger.exception("No-rider offer close failed", extra={"order_number": order_number})
 
 
 # %% Check rider allocation status - with location handled in waLoction, this can go. To Be Deleted

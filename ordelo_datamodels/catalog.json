@@ -3986,6 +3986,89 @@
   },
   {
    "called_by": {
+    "claim_delivery_hook": [
+     {
+      "text": "ordelo/delivery_hook_claims.py: claim_delivery_hook()",
+      "via": "python"
+     },
+     {
+      "text": "watomation/routers/delivery_hooks.py: handle_no_rider_found() (through the wrapper)",
+      "via": "python"
+     }
+    ],
+    "delivery_hook_claim": [
+     {
+      "text": "claim_delivery_hook()",
+      "via": "sql"
+     }
+    ]
+   },
+   "cron": [],
+   "folder": "delivery",
+   "header_lines": 43,
+   "lines": 109,
+   "objects": [
+    {
+     "description": "One row per (order_number, hook) whose side effects have started; the primary key is the claim.",
+     "kind": "table",
+     "name": "delivery_hook_claim",
+     "signature": "delivery_hook_claim"
+    },
+    {
+     "description": "Atomically claim a hook for an order: {result: claimed | duplicate | bad_input}.",
+     "kind": "function",
+     "name": "claim_delivery_hook",
+     "signature": "claim_delivery_hook(p_order_number text, p_hook text) -> jsonb"
+    }
+   ],
+   "path": "delivery/delivery_hook_claim.sql",
+   "path_line": "ordelo_datamodels/delivery/delivery_hook_claim.sql",
+   "requires": [],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "claim_delivery_hook:\n  python    ordelo/delivery_hook_claims.py: claim_delivery_hook()\n  python    watomation/routers/delivery_hooks.py: handle_no_rider_found() (through the wrapper)\ndelivery_hook_claim:\n  sql       claim_delivery_hook()",
+    "GOTCHAS": "Do not claim on the delivery_summary row: while the trigger's http_post is in flight the cron transaction holds\nthat row lock, so a handler update would block until the trigger times out. Do not gate on status =\n'timedout' either: that change is uncommitted (and may roll back) while the request is being handled.\nCallers fail open: if the claim call itself errors they still send, since a duplicate notice is better\nthan a kitchen that is never told not to cook.",
+    "HOW IT FITS": "process_delivery() (cron 5 s) sets delivery_summary.status = 'timedout' and trigger_delivery_summary_timedout\ncalls /delivery-hooks/delivery-timedout with a synchronous http_post (5 s timeout) INSIDE the cron transaction.\nIf the app is slow to answer, http_post errors, the whole process_delivery statement rolls back and the next\ntick sets 'timedout' again and re-fires the webhook, while the app still finishes every earlier request.\nOn 2026-12-11 that sent ELAS-GKSH-28's \"No rider found\" notices 12 times. The handler now answers at once\nand its background task claims ('no_rider_found') first: only the first request cancels the payment and\nsends the notices; repeats log and stop. The claim is committed on its own (REST call), outside the\ncron transaction, so a rolled-back status change does not undo it.",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
+    "LIFECYCLE": "Rows are written once and never updated. delivery_summary.status 'timedout' is terminal, so a claimed\nno_rider_found hook is never legitimately needed again for that order.",
+    "LIVE CHECK": "not yet on live (written 2026-12-11 after ELAS-GKSH-28); the owner applies this file before deploying the code.",
+    "OBJECTS": "table  delivery_hook_claim\n    One row per (order_number, hook) whose side effects have started; the primary key is the claim.\nfn     claim_delivery_hook(p_order_number text, p_hook text) -> jsonb\n    Atomically claim a hook for an order: {result: claimed | duplicate | bad_input}.",
+    "PYTHON MODEL": "none (ordelo/delivery_hook_claims.py: HookClaim)",
+    "REQUIRES": "none",
+    "SECURITY": "delivery_hook_claim: RLS ON; service role only (anon/authenticated revoked)\nclaim_delivery_hook(): service role only (PUBLIC/anon/authenticated revoked)",
+    "SEE ALSO": "delivery/delivery_summary.sql (trigger_delivery_summary_timedout)\ndelivery/process_delivery.sql\ndocs/delivery_process.md\ndocs/to-do.md (synchronous http_post triggers inside cron transactions)",
+    "SIDE EFFECTS": "claim_delivery_hook inserts one row per first claim; a repeat claim changes nothing.",
+    "TESTS": "tests/ordelo/test_delivery_hook_claims.py (wrapper, every result value)\ntests/watomation/routers/test_delivery_hooks.py (duplicate and claim-error paths of delivery_timedout)"
+   },
+   "see_also": [
+    "delivery/delivery_summary.sql (trigger_delivery_summary_timedout)",
+    "delivery/process_delivery.sql",
+    "docs/delivery_process.md",
+    "docs/to-do.md (synchronous http_post triggers inside cron transactions)"
+   ],
+   "tests": [
+    "tests/ordelo/test_delivery_hook_claims.py (wrapper, every result value)",
+    "tests/watomation/routers/test_delivery_hooks.py (duplicate and claim-error paths of delivery_timedout)"
+   ],
+   "title": "Once-per-order claim so a re-fired delivery webhook does its side effects (payment, notices) only once."
+  },
+  {
+   "called_by": {
     "delivery_option": [
      {
       "text": "init_delivery_detail(), insert_delivery_detail(), manage_delivery_detail() overwatch_view(), process_delivery()",
@@ -4206,8 +4289,8 @@
    },
    "cron": [],
    "folder": "delivery",
-   "header_lines": 123,
-   "lines": 522,
+   "header_lines": 126,
+   "lines": 525,
    "objects": [
     {
      "description": "The delivery order as fulfilment sees it, one row per order_number (prefix = rest_ref).",
@@ -4273,7 +4356,7 @@
    ],
    "sections": {
     "CALLED BY": "delivery_summary:\n  sql       assign_accepted_dispatch(), cleanup_delivery_order(), delivery_dispatch_whook_statement()\n            delivery_inflight_whook(), dispatch_cancel_before_pickup(), dispatch_complete_func()\n            get_rider_payout_report(), handle_restaurant_confirmation(), init_delivery()\n            job_payment_init_reconciler(), job_restaurant_confirmation_timeout()\n            job_rider_pickup_alerts(), job_t_order_alerts(), overwatch_view(), process_delivery()\n            process_restaurant_confirmation(), restaurant_order_adjust_pickup()\n            restaurant_order_decide(), restaurant_order_ready(), restaurant_order_set_pickup()\n            t_order_adjust_pickup(), t_order_card_row(), t_order_decide(), t_order_ready()\n            t_order_set_pickup(), t_receipt_snapshot(), t_receipt_status()\n            test_reset_order_and_dispatch(), v_admin_orders\n  python    ordelo/agent_app_handlers.py: _send_delivery_instructions()\n  python    ordelo/agents/agent_runner.py (module-level SQL)\n  python    ordelo/agents/rider_agent.py: notify_pickup_reminder(), send_customer_contact(), send_dropoff_location(), send_pickup_location(), verify_customer_confirmation_code(), verify_restaurant_confirmation_code()\n  python    ordelo/wa_location.py: WaLocation._load_delivery_context(), WaLocation.route_fulfilled_request()\n  python    tgram_starter/order_card/state.py (module-level SQL)\n  python    utils_common/notify/restaurant_notifier.py (module-level SQL)\n  python    utils_common/order_management/restaurant_actions.py (module-level SQL)\n  python    utils_common/order_management/restaurant_decision.py (module-level SQL)\n  python    utils_common/web_ordering/customer_order_view.py: get_view()\n  python    watomation/on_callback_wa_handler.py: admin_adjust_pickup_time(), dispatch_response()\n  python    watomation/on_message_wa_handler.py: test_delivery()\n  python    watomation/routers/delivery_hooks.py: DeliverySummaryData(), _handle_restaurant_decline(), _handle_restaurant_timedout(), check_rider_allocation_status(), delivery_inflight_graph_init_hook(), delivery_timedout(), post_rider_event_inflight(), restaurant_confirmation_flow()\n  python    watomation/routers/location_hooks.py: notify_rider_location_event()\n  python    watomation/routers/sys_admin_auth_session.py: get_rider_payout()\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/watomation/routers/rider_event_hooks.py\n  r-agents  restaurant-agents/tests/legacy_contract/watomation/routers/test_rider_event_hooks.py\n  r-agents  restaurant-agents/tests/watomation/test_specialist_lifecycle_updates.py\nrestaurant_updates_whook:\n  trigger   trigger_restaurant_updates on delivery_summary\ndelivery_summary_timedout_whook:\n  trigger   trigger_delivery_summary_timedout on delivery_summary\nrider_pickup_alert_reschedule:\n  trigger   trigger_pickup_time_reschedule on delivery_summary",
-    "GOTCHAS": "Every webhook trigger swallows errors (RAISE WARNING) so an unreachable app never blocks the UPDATE: a missing\n  prompt is diagnosed through debug_log (ENABLE_TRIGGER_DEBUG_LOG) and the Postgres log.\ninit_delivery() lists the RETURNING columns explicitly: never use RETURNING * there (tests/test_sql_returning_star.py).\nrest_confirmation_code + cust_confirmation_code always add up to the CONFIRMATION_CODE_SALT number (init_delivery).",
+    "GOTCHAS": "restaurant_updates_whook() swallows errors (RAISE WARNING) so an unreachable app never blocks the UPDATE: a missing\n  prompt is diagnosed through debug_log (ENABLE_TRIGGER_DEBUG_LOG) and the Postgres log.\ndelivery_summary_timedout_whook() does NOT: a failed or slow (> 5 s) POST rolls back the whole process_delivery\n  run and the next tick re-fires it. /delivery-hooks/delivery-timedout therefore answers at once and acts once\n  per order via claim_delivery_hook() (delivery/delivery_hook_claim.sql; ELAS-GKSH-28, 2026-12-11).\ninit_delivery() lists the RETURNING columns explicitly: never use RETURNING * there (tests/test_sql_returning_star.py).\nrest_confirmation_code + cust_confirmation_code always add up to the CONFIRMATION_CODE_SALT number (init_delivery).",
     "HOW IT FITS": "Delivery order journey (statuses in delivery_summary.status unless noted):\n  1 create   /payment-hooks/payment-complete -> init_delivery() inserts the summary:\n             'restaurant_unconfirmed', or 'unassigned' with a pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_restaurant_updates -> POST /delivery-hooks/restaurant-confirmation-request -> admins asked\n             (WhatsApp buttons; Telegram cards via job_t_order_alerts). restaurant_order_decide() records accept /\n             decline ('declined' is terminal); restaurant_order_set_pickup() sets pickup_time and 'unassigned'.\n             process_restaurant_confirmation() (cron 10 s) marks unanswered orders 'restaurant_timedout'; Python then\n             sets a default pickup time and 'unassigned'. Restaurants whose {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION is\n             'decline' get 'auto_decline' + status 'declined' instead for orders nobody answered (terminal).\n  3 options  process_delivery() (cron 5 s) adds delivery_detail rows, one vehicle type at a time by delivery_option rank,\n             and marks the summary 'timedout' when every vehicle type timed out (trigger -> /delivery-hooks/delivery-timedout).\n  4 offers   job_create_dispatch() (cron 5 s) inserts delivery_dispatch offers for available riders\n             (trigger -> /delivery-hooks/delivery-dispatch -> WhatsApp offer to each rider).\n  5 assign   a rider taps Accept (dispatch 'accepted'); job_assign_dispatch() (cron 5 s) gives the order to the first\n             acceptance: dispatch/detail/summary 'assigned' + delivery_inflight row\n             (trigger -> /delivery-hooks/delivery-inflight-graph-init starts the rider agent; other riders told they missed it).\n  6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,\n             dispatch_complete_func() marks everything 'completed' and removes the inflight row.\n  Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.\n  Triggers on this table (defined below):\n    trigger_restaurant_updates      restaurant_confirmation_status set/changed -> restaurant-confirmation-request webhook\n    trigger_delivery_summary_timedout  status becomes 'timedout' -> delivery-timedout webhook\n    trigger_pickup_time_reschedule  pickup_time changes -> re-time rider_pickup_alert checkpoints\n  Admin dashboard indexes (idx_delivery_summary_admin_*) serve admin_dashboard/v_admin_orders.sql.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "status:  restaurant_unconfirmed -> unassigned -> assigned -> completed\n         restaurant_unconfirmed -> declined                      (restaurant declined; never dispatched)\n         unassigned -> timedout                                   (no rider for any vehicle type in time)\n         restaurant_unconfirmed -> declined                      (also on auto_decline: nobody answered, restaurant declines on silence)\nrestaurant_confirmation_status:  restaurant_unconfirmed -> restaurant_accept | restaurant_decline | restaurant_timedout\n         | auto_decline (timeout, decline-on-silence restaurants) | auto_accept (configured) ; restaurant_accept -> restaurant_pickuptime_adjusted (+10 / +20)\nKitchen columns: ready_at / ready_by / ready_dispatch_id set by the first Ready tap per dispatch; pickup_time_initial /\npickup_adjusted_by / pickup_adjusted_at set by +10 / +20 (restaurant_admin/restaurant_ready_adjust_notices.sql).",
@@ -13476,6 +13559,25 @@
    "role": "definition",
    "signature": "chks_menu"
   },
+  "claim_delivery_hook": {
+   "called_by": [
+    {
+     "text": "ordelo/delivery_hook_claims.py: claim_delivery_hook()",
+     "via": "python"
+    },
+    {
+     "text": "watomation/routers/delivery_hooks.py: handle_no_rider_found() (through the wrapper)",
+     "via": "python"
+    }
+   ],
+   "description": "Atomically claim a hook for an order: {result: claimed | duplicate | bad_input}.",
+   "file": "delivery/delivery_hook_claim.sql",
+   "folder": "delivery",
+   "kind": "function",
+   "line": 70,
+   "role": "definition",
+   "signature": "claim_delivery_hook(p_order_number text, p_hook text) -> jsonb"
+  },
   "cleanup_delivery_order": {
    "called_by": [
     {
@@ -13837,6 +13939,21 @@
    "role": "definition",
    "signature": "delivery_dispatch_whook_statement() -> trigger"
   },
+  "delivery_hook_claim": {
+   "called_by": [
+    {
+     "text": "claim_delivery_hook()",
+     "via": "sql"
+    }
+   ],
+   "description": "One row per (order_number, hook) whose side effects have started; the primary key is the claim.",
+   "file": "delivery/delivery_hook_claim.sql",
+   "folder": "delivery",
+   "kind": "table",
+   "line": 49,
+   "role": "definition",
+   "signature": "delivery_hook_claim"
+  },
   "delivery_inflight": {
    "called_by": [
     {
@@ -14016,7 +14133,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "table",
-   "line": 131,
+   "line": 134,
    "role": "definition",
    "signature": "delivery_summary"
   },
@@ -14031,7 +14148,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 385,
+   "line": 388,
    "role": "definition",
    "signature": "delivery_summary_timedout_whook() -> trigger"
   },
@@ -16826,7 +16943,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 230,
+   "line": 233,
    "role": "definition",
    "signature": "restaurant_updates_whook() -> trigger"
   },
@@ -17114,7 +17231,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 452,
+   "line": 455,
    "role": "definition",
    "signature": "rider_pickup_alert_reschedule() -> trigger"
   },
@@ -18655,7 +18772,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "trigger",
-   "line": 215,
+   "line": 218,
    "role": "definition",
    "signature": "trigger_delivery_summary_timedout on delivery_summary -> delivery_summary_timedout_whook()"
   },
@@ -18675,7 +18792,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "trigger",
-   "line": 477,
+   "line": 480,
    "role": "definition",
    "signature": "trigger_pickup_time_reschedule on delivery_summary -> rider_pickup_alert_reschedule()"
   },
@@ -18685,7 +18802,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "trigger",
-   "line": 203,
+   "line": 206,
    "role": "definition",
    "signature": "trigger_restaurant_updates on delivery_summary -> restaurant_updates_whook()"
   },

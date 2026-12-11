@@ -145,6 +145,8 @@ MIGRATION_FILES = [
     # Agent-run order events: the payment receipt (P2) and the takeaway auto-collected job (P5).
     "ordelo_wa_receipt.sql",
     "job_takeaway_auto_collected.sql",
+    # No-rider webhook dedupe (ELAS-GKSH-28, 2026-12-11): standalone table + RPC.
+    "delivery_hook_claim.sql",
 ]
 
 
