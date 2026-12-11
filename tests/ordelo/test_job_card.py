@@ -134,3 +134,58 @@ def test_html_escaping_of_restaurant_and_address():
     view = job_card_view(details(rest_name="Fish & <Chips>", rest_address="1 <b>High</b> St"), "assigned")
     html = wa_to_html(view.text)
     assert "Fish &amp; &lt;Chips&gt;" in html and "&lt;b&gt;High&lt;/b&gt;" in html and "<b>High</b>" not in html
+
+
+# --- Customer notes for the rider (ADR 0022 correction, 11 Dec 2026) -------------------------------------------------------
+from ordelo.rider_messaging.job_card import RIDER_NOTE_LIMIT, rider_note  # noqa: E402
+
+WEB_NOTES = "Make it spicy\nDelivery instructions: ring doorbell twice"
+
+
+@pytest.mark.parametrize("notes, kitchen, expected", [
+    (WEB_NOTES, "Make it spicy", "Delivery instructions: ring doorbell twice"),
+    ("Make it spicy", "Make it spicy", None),
+    ("Delivery instructions: gate code 12", None, "Delivery instructions: gate code 12"),
+    ("Leave at door, no chilli", None, "Leave at door, no chilli"),  # direct order: kitchen_note is null, notes kept whole
+    ("Other text first\nDelivery instructions: x", "Make it spicy", "Other text first\nDelivery instructions: x"),
+    (None, None, None),
+    ("   ", "", None),
+    ("No onions\nDelivery instructions: *flat 2* _side_ ~door~ `x`", "No onions", "Delivery instructions: flat 2 side door x"),
+])
+def test_rider_note(notes, kitchen, expected):
+    assert rider_note(notes, kitchen) == expected
+
+
+def test_rider_note_is_capped():
+    out = rider_note("Delivery instructions: " + "a" * 1000, None)
+    assert len(out) == RIDER_NOTE_LIMIT and out.endswith("…")
+
+
+NOTE = "Delivery instructions: ring doorbell twice\nAddress not verified: map pin is on the street, not the door. Use the address text."
+
+
+@pytest.mark.parametrize("status, phase, shown", [
+    ("assigned", "assigned", True),
+    ("assigned", "confirm", True),
+    ("pickedup", "picked_up", True),
+    ("declined", "cancelled", False),
+    ("completed", "delivered", False),
+])
+def test_rider_note_shows_while_the_job_is_open(status, phase, shown):
+    view = job_card_view(details(dispatch_status=status, rider_note=NOTE), phase, token="12345678",
+                         now=datetime(2026, 7, 9, 13, 0, tzinfo=timezone.utc))
+    assert ("📝 *Customer notes*\n  Delivery instructions: ring doorbell twice\n  Address not verified" in view.text) is shown
+
+
+def test_assigned_text_with_a_note_adds_one_block_after_the_distance():
+    text = job_card_view(details(rider_note="Delivery instructions: ring doorbell twice"), "assigned").text
+    assert text == TODAYS_TEXT.replace(
+        "  🛣️ Distance - *2.3 miles*\n",
+        "  🛣️ Distance - *2.3 miles*\n\n  📝 *Customer notes*\n  Delivery instructions: ring doorbell twice\n")
+    assert "<b>Customer notes</b>" in wa_to_html(text)
+
+
+def test_rider_note_html_is_escaped_for_telegram():
+    note = rider_note("Delivery instructions: flat <2> & back door", None)
+    html = wa_to_html(job_card_view(details(rider_note=note), "assigned").text)
+    assert "flat &lt;2&gt; &amp; back door" in html

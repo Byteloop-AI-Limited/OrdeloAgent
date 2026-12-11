@@ -24,7 +24,6 @@ async def test_send_reservation_link(fake_async_wa: FakeAsyncWhatsApp):
 
 async def test_send_delayed_text(patch_async_wa_client: FakeAsyncWhatsApp, monkeypatch):
     import asyncio
-    orig = asyncio.sleep
     async def _s(d): return None
     monkeypatch.setattr(asyncio, "sleep", _s)
     await wa_senders.send_delayed_text("4474", "hello", wait_time=0)
@@ -97,6 +96,13 @@ async def test_kitchen_receipt_starts_with_instruction_then_order_number(order_t
 
     food = FoodOrder.model_construct(order_id="ABCD-1", order_number="ELAS-ABCD-1", recipient="4474",
                                      total_price=60, small_order_fee=0, notes=None)
+    async def disclosure(_):
+        return SimpleNamespace(
+            customer_owner="restaurant", customer_label=None, notes=None,
+            location_url_allowed=True,
+        )
+
+    monkeypatch.setattr(wa_senders, "restaurant_customer_disclosure", disclosure)
     monkeypatch.setattr(wa_senders.FoodOrder, "from_order_id", lambda _: food)
     # Eight items exercise a substantial receipt using the real food receipt formatter.
     monkeypatch.setattr(food_order_reciept, "_fetch_order_items", lambda _: [
@@ -124,6 +130,131 @@ async def test_kitchen_receipt_starts_with_instruction_then_order_number(order_t
     assert sent["reply_to_message_id"] == "wamid.card"
     assert len(sent["text"]) <= 1024, len(sent["text"])
     assert sent["text"].count("Chicken Shawarma") == 8
+
+
+@pytest.mark.parametrize("owner", ["restaurant", "ordelo"])
+async def test_delivery_receipt_customer_disclosure(owner, patch_async_wa_client, monkeypatch):
+    from utils_common.order_management.food_order_pymodel import FoodOrder
+    from utils_common.order_management import food_order_reciept
+
+    food = FoodOrder.model_construct(
+        order_id="ABCD-1", order_number="ELAS-ABCD-1", recipient="447400000000",
+        total_price=10, small_order_fee=0, notes="Kitchen note; leave at secret door",
+    )
+    calls = []
+
+    async def disclosure(order_number):
+        calls.append(order_number)
+        return SimpleNamespace(
+            customer_owner=owner,
+            customer_label="W-123 · BR6" if owner == "ordelo" else None,
+            location_url_allowed=owner == "restaurant",
+            notes="Kitchen note; leave at secret door" if owner == "restaurant" else "Kitchen note",
+        )
+
+    async def base_url(**kwargs):
+        return "https://rider.example.com"
+
+    monkeypatch.setattr(wa_senders, "restaurant_customer_disclosure", disclosure)
+    monkeypatch.setattr(wa_senders, "get_restaurant_base_url_async", base_url)
+    monkeypatch.setattr(wa_senders.FoodOrder, "from_order_id", lambda _: food)
+    monkeypatch.setattr(food_order_reciept, "_fetch_order_items", lambda _: [
+        {"quantity": 1, "product_name": "Burger", "price": 10, "modifications": []}
+    ])
+    monkeypatch.setattr(wa_senders.RestaurantMaster, "from_rest_ref", lambda _: SimpleNamespace(
+        rest_name="Elai", get_admins=lambda: ["A1", "A2"],
+    ))
+    pickup = "2026-11-17T23:14:00Z"
+    await wa_senders.admin_order_reciept(
+        SimpleNamespace(
+            order_number=food.order_number, rest_ref="ELAS", pickup_time=pickup,
+            rest_confirmation_code=47, customer_address="1 Secret Street",
+            customer_id="447400000000", restaurant_msg_id="wamid.card",
+        ),
+        {"rider_name": "Sam", "rider_id": "RIDER01"},
+    )
+
+    assert calls == ["ELAS-ABCD-1"]
+    assert food.notes == "Kitchen note; leave at secret door"
+    text = patch_async_wa_client.sent[-1].kwargs["text"]
+    if owner == "restaurant":
+        expected_delivery = """
+Delivery Details:
+  ⏰ Pickup Time - *@11:14 PM*
+  💰 Rider - *Sam - RIDER01*
+  🛣️ Confirmation Code - *47*
+  🏠 Customer - *1 Secret Street* - *447400000000*
+    Live Location (once order picked up):
+    https://rider.example.com/location-hooks/live-location-map/ELAS-ABCD-1
+    """
+        header, body = food_order_reciept.build_wa_order_reciept_for_rest(food_order=food)
+        go = wa_senders.kitchen_instructions.start("delivery", pickup)
+        assert text == f"*{go.detail}*\n{header}\n{body}\n{expected_delivery}"
+        assert "_Kitchen note; leave at secret door_" in text
+    else:
+        assert "1 Secret Street" not in text
+        assert "447400000000" not in text
+        assert "live-location-map" not in text
+        assert "🏠 Customer: W-123 · BR6" in text
+        assert "🛵 Delivered by Ordelo rider" in text
+        assert "_Kitchen note_" in text
+        assert "leave at secret door" not in text
+
+
+@pytest.mark.parametrize("owner", ["restaurant", "ordelo"])
+async def test_takeaway_receipt_callback_disclosure(owner, patch_async_wa_client, monkeypatch):
+    import json
+    from utils_common.order_management.food_order_pymodel import FoodOrder
+    from utils_common.order_management import food_order_reciept
+
+    food = FoodOrder.model_construct(
+        order_id="ABCD-1", order_number="ELAS-ABCD-1", recipient="447400000000",
+        total_price=10, small_order_fee=0, notes="Kitchen note; secret delivery note",
+    )
+    calls = []
+
+    async def disclosure(order_number):
+        calls.append(order_number)
+        return SimpleNamespace(
+            customer_owner=owner,
+            customer_label="W-123" if owner == "ordelo" else None,
+            notes="Kitchen note; secret delivery note" if owner == "restaurant" else "Kitchen note",
+        )
+
+    monkeypatch.setattr(wa_senders, "restaurant_customer_disclosure", disclosure)
+    monkeypatch.setattr(wa_senders.FoodOrder, "from_order_id", lambda _: food)
+    monkeypatch.setattr(food_order_reciept, "_fetch_order_items", lambda _: [
+        {"quantity": 1, "product_name": "Burger", "price": 10, "modifications": []}
+    ])
+    await wa_senders.takeaway_admin_order_receipt(
+        food.order_number, "2026-11-17T23:14:00Z", "Elai", ["A1"], "wamid.card", "ELAS",
+    )
+    assert calls == [food.order_number]
+    assert food.notes == "Kitchen note; secret delivery note"
+    sent = patch_async_wa_client.sent[-1].kwargs
+    callback = json.loads(sent["buttons"][0].callback_data)
+    assert callback["action"] == "/AdminTakeawayReady"
+    assert callback["order_number"] == food.order_number
+    assert callback["rest_ref"] == "ELAS"
+    if owner == "restaurant":
+        assert sent["buttons"][0].callback_data == (
+            '{"action":"/AdminTakeawayReady","recipient":"447400000000",'
+            '"order_number":"ELAS-ABCD-1","rest_ref":"ELAS"}'
+        )
+        header, body = food_order_reciept.build_wa_order_reciept_for_rest(food_order=food)
+        go = wa_senders.kitchen_instructions.start("takeaway", "2026-11-17T23:14:00Z")
+        legacy_details = """
+Takeaway Details:
+  🍽️ Restaurant - *Elai*
+  ⏰ Pickup Time - *@11:14 PM*
+    """
+        assert sent["text"] == f"*{go.detail}*\n{header}\n{body}\n{legacy_details}"
+        assert "_Kitchen note; secret delivery note_" in sent["text"]
+    else:
+        assert "recipient" not in callback
+        assert "🏠 Customer: W-123" in sent["text"]
+        assert "_Kitchen note_" in sent["text"]
+        assert "secret delivery note" not in sent["text"]
 
 
 async def test_admin_delivery_completed_messages_the_restaurants_admins(patch_async_wa_client: FakeAsyncWhatsApp, monkeypatch):

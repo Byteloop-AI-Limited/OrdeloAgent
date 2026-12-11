@@ -28,7 +28,7 @@ SET config_value = EXCLUDED.config_value,
     updated_at = CURRENT_TIMESTAMP;
 
 INSERT INTO ordelo_config (config_key, config_value, description)
-VALUES ('STRK_RESTAURANT_CONFIRMATION_TIMEOUT_TIME', '3', 'Minutes since order creation before unanswered delivery or collection confirmation (including accepted orders without a pickup time) is marked restaurant_timedout; checked every 10 seconds') ON CONFLICT (config_key) DO
+VALUES ('STRK_RESTAURANT_CONFIRMATION_TIMEOUT_TIME', '2', 'Minutes since order creation before unanswered delivery or collection confirmation becomes eligible for the timeout sweep; checked every 10 seconds') ON CONFLICT (config_key) DO
 UPDATE
 SET config_value = EXCLUDED.config_value,
     description = EXCLUDED.description,
@@ -44,7 +44,7 @@ SET config_value = EXCLUDED.config_value,
 
 
 INSERT INTO public.ordelo_config (config_key, config_value, description)
-VALUES ('STRK_TGRAM_ORDER_ALERT_OFFSETS_SECS', '0,15,30,45,60,75,85', 'Seconds after order creation to send or refresh the Telegram admin order card while restaurant confirmation is unanswered; stops on decision or timeout; checked every 5 seconds')
+VALUES ('STRK_TGRAM_ORDER_ALERT_OFFSETS_SECS', '0,10,25,40,60,80,95,105,115', 'Seconds after order creation to send or refresh the Telegram admin order card while restaurant confirmation is unanswered; stops on decision or timeout; checked every 5 seconds')
 -- VALUES ('STRK_TGRAM_ORDER_ALERT_OFFSETS_SECS', '0', 'STRK override: seconds after a new order at which the Telegram order card is (re)sent.')
 ON CONFLICT (config_key)
 DO UPDATE SET config_value = EXCLUDED.config_value,

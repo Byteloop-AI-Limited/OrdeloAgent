@@ -56,6 +56,17 @@ script's STAGE 0-2b, then its STAGE 1-8d: offer, Accept, job card, agent chat, c
 | 9b | Same, but already accepted by an admin with no pickup time | wait for the sweep | always auto-accepted (notice and card include the delivery hold), whatever the action key says |
 | 10 | Restaurant feedback | run the `curl` in the script | feedback notice, no reply target |
 
+For the prepared nine-checkpoint STRK schedule, use a **fresh** unanswered stage 1 order
+or a storefront TEST3100 order, not stage 9: stage 9 starts older than the
+timeout. Confirm STRK's effective policy is two minutes / decline and its
+override is `0,10,25,40,60,80,95,105,115`. Tap nothing and inspect
+`t_order_alerts` by exact order number. Nine rows should have those offsets,
+`n=1..9`, `of_n=9`, and due times relative to order `dtts`. Five-second alert
+and ten-second timeout sweeps introduce jitter; overdue checkpoints can be
+superseded, and a decision cancels pending rows on the next alert sweep. The
+115-second checkpoint is best-effort; `sent` means hook acceptance, not confirmed
+delivery.
+
 The script's bottom section (**WATCH IT**) has ready-made queries for Ready bookkeeping, every Telegram copy
 (`t_sent_messages`), copies waiting for the sweep (`t_receipts_stale`), customer events, your taps (`t_inbox`) and who is linked.
 

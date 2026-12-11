@@ -72,6 +72,8 @@ MIGRATION_FILES = [
     "t_order_alerts.sql",
     # Restaurant demo guard (plans/telegram-restaurant-demo-plan.md section 6): reads t_order_card_status, so after t_order_alerts.sql.
     "t_admin_awaiting_order.sql",
+    "customer_master.sql",
+    "restaurant_customer_disclosure.sql",
     "restaurant_ready_adjust_notices.sql",
     "t_housekeeping.sql",
     # Rider bot phase R1 (docs/telegram-layer.md): rider_master is created in its target shape by minimal_schema.sql.
@@ -221,6 +223,9 @@ GRANT USAGE ON SCHEMA net TO service_role;
 def migration_sql(name: str) -> str:
     path = DATAMODELS / name if name.startswith("migrations/") else sql_path(name)
     text = path.read_text()
+    if name == "restaurant_customer_disclosure.sql":
+        # Both sql_env and the independent migration test use the minimal food_order.
+        text = "ALTER TABLE public.food_order ADD COLUMN IF NOT EXISTS storefront text, ADD COLUMN IF NOT EXISTS kitchen_note text;\n" + text
     if _PGCRYPTO_STATEMENT in text:
         text = text.replace(_PGCRYPTO_STATEMENT, "")
     return text

@@ -142,6 +142,9 @@ def test_awaiting_view():
 def test_reminder_suffix_only_after_first():
     assert "reminder" not in card(reminder=(1, 4)).view(ADA_V).text
     assert "· reminder 2 of 4" in card(reminder=(2, 4)).view(ADA_V).text
+    assert "reminder" not in card(reminder=(1, 9)).view(ADA_V).text
+    assert "· reminder 3 of 9" in card(reminder=(3, 9)).view(ADA_V).text
+    assert "· reminder 9 of 9" in card(reminder=(9, 9)).view(ADA_V).text
 
 
 def test_accepted_decider_vs_other():

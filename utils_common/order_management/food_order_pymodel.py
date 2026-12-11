@@ -34,6 +34,7 @@ import requests
 from pydantic import BaseModel, Field
 from config import client_ordelo, logger, ms_settings
 from ordelo_datamodels.restaurant_master_pymodel import RestaurantMaster
+from utils_common.order_management.customer_disclosure import restaurant_customer_disclosure
 
 
 # %%
@@ -285,7 +286,7 @@ class FoodOrder(BaseModel):
             # food_order_update = {k: v for k, v in food_order_update.items() if v is not None}
 
             # 4. Update database
-            update_response = (
+            (
                 client_ordelo.table("food_order")
                 .update(food_order_update)
                 .eq("order_id", self.order_id)
@@ -361,6 +362,7 @@ class FoodOrder(BaseModel):
         Returns:
             dict: A payload with action, payment_mode, rest_payout, and total_amount.
         """
+        disclosure = await restaurant_customer_disclosure(self.order_number)
         order_summary = await self.generate_product_order_summary()
         ordelo_take = round((self.final_order_value or 0) - (self.rest_cost or 0), 2)
         logger.info(
@@ -374,7 +376,7 @@ class FoodOrder(BaseModel):
             "payment_mode": "capture",
             "rest_payout": self.rest_cost,
             "total_amount": self.final_order_value,
-            "notes": self.notes,
+            "notes": disclosure.notes,
             "restRef": self.rest_ref,
         }
 
@@ -471,13 +473,14 @@ class FoodOrder(BaseModel):
         Returns:
             dict: The intent payload for Stripe payment intent creation.
         """
+        disclosure = await restaurant_customer_disclosure(self.order_number)
         order_summary = await self.generate_order_summary_for_payment_intent()
         intent_payload = {
             "items": order_summary.get("items"),
             "currency": "GBP",
             "action": "delivery",
             "manual_mode_capture": True,
-            "notes": self.notes,
+            "notes": disclosure.notes,
             "restRef": self.rest_ref,
         }
         return intent_payload

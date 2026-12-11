@@ -404,6 +404,7 @@ def card_copy(db, tcid, mid, state="live", reason=None, number=ORDER):
 
 def test_receipt_snapshot_fields_and_reply_to(db):
     delivery(db, rest_confirmation_code=57, customer_address="9 Elm Road")
+    db.execute("UPDATE public.food_order SET storefront = 'direct' WHERE order_number = %s", (ORDER,))
     did = rider(db)
     link(db)
     link(db, phone=BOB, uid=222, first="Bob")
@@ -427,6 +428,31 @@ def test_receipt_snapshot_fields_and_reply_to(db):
     assert f["ready_by"] == {"label": "Ada", "phone": ADA} and f["ready_at"] is not None
     assert f["pickup_adjusted_by"] is None and "accepted_by" in f
     assert [(d["tcid"], d["reply_to"]) for d in snap["destinations"]] == [(111, 11), (222, 20)]
+
+
+@pytest.mark.parametrize("storefront", ["direct", "ordelo", None])
+@pytest.mark.parametrize("kind", ["delivery", "takeaway"])
+@pytest.mark.parametrize("kitchen_note", [None, "No onions"])
+def test_snapshot_disclosure(db, storefront, kind, kitchen_note):
+    number = ORDER if kind == "delivery" else TAKE
+    if kind == "delivery":
+        delivery(db, customer_address="9 Secret Road", customer_name="Alice")
+    else:
+        takeaway(db)
+        db.execute("UPDATE public.takeaway_summary SET customer_name = 'Alice' WHERE order_number = %s", (number,))
+    db.execute("INSERT INTO public.customer_master (cust_id, cust_name, postcode) VALUES ('W-TEST', 'W7K2ABCDEFGH', 'BR6 6DN') ON CONFLICT (cust_id) DO UPDATE SET cust_name = EXCLUDED.cust_name, postcode = EXCLUDED.postcode")
+    db.execute("UPDATE public.food_order SET recipient = 'W-TEST', storefront = %s, notes = 'Kitchen and secret delivery instructions', kitchen_note = %s WHERE order_number = %s", (storefront, kitchen_note, number))
+    f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, %s, NULL)", (BOT, number, kind))["facts"]
+    direct = storefront == "direct"
+    assert f["customer_owner"] == ("restaurant" if direct else "ordelo")
+    assert f["customer_label"] == ("Alice" if direct else "W7K2ABCDEFGH · BR6" if kind == "delivery" else "W7K2ABCDEFGH")
+    assert f["ordelo_rider_line"] is (not direct and kind == "delivery")
+    assert f["notes"] == ("Kitchen and secret delivery instructions" if direct else kitchen_note)  # Ordelo: kitchen note only
+    if kind == "delivery":
+        assert f["customer"] == {"address": "9 Secret Road" if direct else None,
+                                 "phone": "447700900099" if direct else None}
+    else:
+        assert f["customer"] is None
 
 
 def test_receipt_snapshot_accepted_by_and_time(db):

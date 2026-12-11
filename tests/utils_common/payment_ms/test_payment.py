@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import httpx
+import pytest
 import respx
 
 from utils_common.payment_ms import payment
 
 
+@pytest.fixture(autouse=True)
+def mock_disclosure(monkeypatch):
+    async def disclose(order_number):
+        return SimpleNamespace(notes="No onions")
+
+    monkeypatch.setattr(payment, "restaurant_customer_disclosure", disclose)
+
+
 class _TakeawayOrder:
     payment_uri = "https://payment.example.com/payment-url"
+    order_number = "ELAS-ABCD-1"
     notes = "No onions"
     rest_ref = "ELAS"
 
@@ -73,6 +84,44 @@ async def test_generate_takeaway_manual_payment_url_uses_collection_manual_captu
         "printonlyjob": False,
         "restRef": "ELAS",
     }
+
+
+@pytest.mark.parametrize(
+    ("owner", "disclosed_notes"),
+    [
+        ("restaurant", "No onions; leave at the blue door"),
+        ("ordelo", "No onions"),
+        ("ordelo", None),
+    ],
+)
+@pytest.mark.parametrize("mode", ["manual", "automatic", "print_only"])
+@respx.mock
+async def test_takeaway_payload_notes_use_restaurant_disclosure(
+    monkeypatch, owner, disclosed_notes, mode
+) -> None:
+    order = _TakeawayOrder()
+    order.notes = "No onions; leave at the blue door"
+    calls = []
+
+    async def disclose(order_number):
+        calls.append(order_number)
+        return SimpleNamespace(customer_owner=owner, notes=disclosed_notes)
+
+    monkeypatch.setattr(payment, "restaurant_customer_disclosure", disclose)
+    route = respx.post(order.payment_uri).mock(
+        return_value=httpx.Response(200, json={"url": "https://pay.example.com/result"})
+    )
+
+    if mode == "manual":
+        await payment.generate_takeaway_manual_payment_url(order)
+    else:
+        await payment.generate_automatic_payment_url(order, is_print_only=mode == "print_only")
+
+    payload = json.loads(route.calls[0].request.content)
+    assert payload["notes"] == disclosed_notes
+    assert payload["printonlyjob"] is (mode == "print_only")
+    assert calls == [order.order_number]
+    assert order.notes == "No onions; leave at the blue door"
 
 
 _RETURN_URLS = {

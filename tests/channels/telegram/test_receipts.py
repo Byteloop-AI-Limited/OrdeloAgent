@@ -91,6 +91,19 @@ async def test_send_posts_a_receipt_to_every_destination_as_a_reply_to_the_card(
     assert len(store.live()) == 2 and all(r["status"] == "open@13:00" for r in store.live())
 
 
+async def test_snapshot_fake_exposes_direct_disclosure_facts(env):
+    _, store, _, _, _, _ = env
+    snapshot = await store.snapshot(DELIVERY, 10)
+    assert snapshot.facts.customer_owner == "restaurant"
+    assert snapshot.facts.customer_label == "Customer"
+    assert snapshot.facts.ordelo_rider_line is False
+    assert snapshot.facts.customer_address == "1 Test Street, Orpington"
+    assert snapshot.facts.customer_phone == "447448440754"
+    takeaway = await store.snapshot(TAKEAWAY, None)
+    assert takeaway.facts.customer_owner == "restaurant"
+    assert takeaway.facts.customer_address is None
+
+
 async def test_a_new_riders_receipt_replaces_the_old_one_in_each_chat(env):
     receipts, store, session, db, *_ = env
     await receipts.send(DELIVERY, 10)

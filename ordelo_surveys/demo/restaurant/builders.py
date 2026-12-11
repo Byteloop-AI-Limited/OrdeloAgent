@@ -139,6 +139,7 @@ def receipt_view(dummy: dict, name: str, phone: str, kind: str, pickup_at: datet
         items=tuple(m.Line(i["qty"], i["name"], float(i["line_total"])) for i in _dummy_items(dummy)),
         small_order_fee=None, total=float(dummy["total"]), notes=None, pay_at_restaurant=False,
         completed_at=completed_at if kind == "done" else None, accepted_by=m.Actor(name, phone), accepted_at=None,
+        customer_owner="restaurant",  # the practice order shows the direct-storefront customer line (ADR 0022)
     )
     status = f"open@{_london_hhmi(pickup_at)}" if kind == "open" else kind
     return m.Receipt(status, facts).view(m.Viewer(phone))

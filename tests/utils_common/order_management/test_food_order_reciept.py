@@ -111,3 +111,22 @@ def test_build_restaurant_receipt_uses_food_total_and_order_items_models() -> No
     assert "Service charge" not in text
     assert "Delivery fee" not in text
     assert "   ↳ _No onions_" in text
+
+
+def test_restaurant_receipt_notes_override_can_replace_or_suppress_notes(monkeypatch) -> None:
+    from utils_common.order_management import food_order_reciept
+
+    monkeypatch.setattr(food_order_reciept, "_fetch_order_items", lambda _: [
+        {"quantity": 1, "product_name": "Burger", "price": 5.0, "modifications": []}
+    ])
+    order = _food_order(notes="Kitchen note; private delivery instruction")
+
+    _, default_text = build_wa_order_reciept_for_rest(food_order=order)
+    _, safe_text = build_wa_order_reciept_for_rest(food_order=order, notes_override="Kitchen note")
+    _, no_notes_text = build_wa_order_reciept_for_rest(food_order=order, notes_override=None)
+
+    assert "_Kitchen note; private delivery instruction_" in default_text
+    assert "_Kitchen note_" in safe_text
+    assert "private delivery instruction" not in safe_text
+    assert "*Notes:*" not in no_notes_text
+    assert "private delivery instruction" not in no_notes_text

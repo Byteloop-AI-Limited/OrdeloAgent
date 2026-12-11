@@ -1,6 +1,8 @@
 -- Operator rollout. Run the preview SELECT first and keep its output for rollback.
 -- Run the transaction only in the agreed quiet window after checking staff coverage
 -- and effective Telegram reminder offsets (all should be below 120 seconds).
+-- Use telegram_order_alert_offsets_rollout.sql for CRDO, CRMS and STRK offsets;
+-- do not rerun this policy rollout just to change offsets.
 SELECT r.rest_ref, r.auto_accept, p.timeout_minutes, p.timeout_action,
        c.config_key, c.config_value, c.description
 FROM public.restaurant_master AS r

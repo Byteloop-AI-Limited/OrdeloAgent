@@ -22,6 +22,7 @@ Payment microservice utilities for Stripe integration
 import httpx
 from config import ms_settings, logger
 from utils_common.order_management.food_order_pymodel import FoodOrder
+from utils_common.order_management.customer_disclosure import restaurant_customer_disclosure
 
 
 # %%
@@ -96,6 +97,7 @@ async def _generate_takeaway_payment_url(
 ):
     """Posts the shared product-only takeaway payment payload."""
     payment_uri = food_order.payment_uri
+    disclosure = await restaurant_customer_disclosure(food_order.order_number)
     order_summary = await food_order.generate_product_order_summary()
 
     intent_payload = {
@@ -105,7 +107,7 @@ async def _generate_takeaway_payment_url(
         "action": "collection",
         "restaurant_confirmation_code": "N/A",
         "manual_mode_capture": manual_mode_capture,
-        "notes": food_order.notes,
+        "notes": disclosure.notes,
         "printonlyjob": is_print_only,
         "restRef": food_order.rest_ref,
     }

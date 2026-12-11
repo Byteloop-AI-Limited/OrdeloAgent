@@ -61,6 +61,7 @@ import asyncio
 from utils_common.order_management.delivery_pymodels import (
     DeliverySummary,
 )
+from utils_common.order_management.customer_disclosure import restaurant_customer_disclosure
 from utils_common.order_management.food_order_pymodel import FoodOrder
 from utils_common.order_management.food_order_reciept import (
     build_wa_order_reciept_for_rest,
@@ -250,8 +251,12 @@ async def admin_order_reciept(
     order_number = delivery_summary.order_number
     order_id = "-".join(order_number.split("-")[1:])
 
+    disclosure = await restaurant_customer_disclosure(order_number)
     food_order = await asyncio.to_thread(FoodOrder.from_order_id, order_id)
-    rest_header, rest_text = await asyncio.to_thread(build_wa_order_reciept_for_rest, food_order=food_order)
+    rest_header, rest_text = await asyncio.to_thread(
+        build_wa_order_reciept_for_rest, food_order=food_order,
+        notes_override=disclosure.notes,
+    )
 
     # Construct delivery instructions
     ordelo_base_url = await get_restaurant_base_url_async(rest_ref="ORDELO")
@@ -259,15 +264,22 @@ async def admin_order_reciept(
     pickup_time = fmt_uk_time(delivery_summary.pickup_time)
     go = kitchen_instructions.start("delivery", delivery_summary.pickup_time)
 
+    if disclosure.customer_owner == "restaurant":
+        customer_line = f"  🏠 Customer - *{delivery_summary.customer_address}* - *{delivery_summary.customer_id}*\n"
+    else:
+        customer_line = (
+            f"  🏠 Customer: {disclosure.customer_label}\n" if disclosure.customer_label else ""
+        ) + "  🛵 Delivered by Ordelo rider\n"
+    location_lines = (
+        f"    Live Location (once order picked up):\n    {ordelo_base_url}/location-hooks/live-location-map/{delivery_summary.order_number}\n"
+        if disclosure.location_url_allowed else ""
+    )
     delivery_instructions = f"""
 Delivery Details:
   ⏰ Pickup Time - *@{pickup_time}*
   💰 Rider - *{rider_master["rider_name"]} - {rider_master["rider_id"]}*
   🛣️ Confirmation Code - *{delivery_summary.rest_confirmation_code}*
-  🏠 Customer - *{delivery_summary.customer_address}* - *{delivery_summary.customer_id}*
-    Live Location (once order picked up):
-    {ordelo_base_url}/location-hooks/live-location-map/{delivery_summary.order_number}
-    """
+{customer_line}{location_lines}    """
     # Send notifications to restaurant and customer; ToDo - need to add callback to notifications.
     # temp_admins = ["447448440754"]
 
@@ -344,21 +356,29 @@ async def takeaway_admin_order_receipt(
     order_id = "-".join(order_parts[1:]) if len(order_parts) > 1 else order_number
     resolved_rest_ref = rest_ref or order_parts[0]
 
+    disclosure = await restaurant_customer_disclosure(order_number)
     food_order = await asyncio.to_thread(FoodOrder.from_order_id, order_id)
-    rest_header, rest_text = await asyncio.to_thread(build_wa_order_reciept_for_rest, food_order=food_order)
+    rest_header, rest_text = await asyncio.to_thread(
+        build_wa_order_reciept_for_rest, food_order=food_order,
+        notes_override=disclosure.notes,
+    )
 
     pickup_time_display = fmt_uk_time(pickup_time)
     go = kitchen_instructions.start("takeaway", pickup_time)
+    customer_line = (
+        f"  🏠 Customer: {disclosure.customer_label}\n"
+        if disclosure.customer_owner == "ordelo" and disclosure.customer_label else ""
+    )
     takeaway_instructions = f"""
 Takeaway Details:
   🍽️ Restaurant - *{rest_name}*
   ⏰ Pickup Time - *@{pickup_time_display}*
-    """
+{customer_line}    """
 
     for admin in admins:
         notify_customer = CallbackButtonData(
             action="/AdminTakeawayReady",
-            recipient=food_order.recipient,
+            **({"recipient": food_order.recipient} if disclosure.customer_owner == "restaurant" else {}),
             order_number=order_number,
             rest_ref=resolved_rest_ref,
         )
@@ -512,7 +532,7 @@ async def send_catalog(
 ) -> Optional[dict]:
     await _async_wa_client.send_message(
         to=recipient,
-        text=waba_cat_settings.cat_link,
+        text=waba_cat_settings.cat_link,  # noqa: F821 - legacy catalog integration is disabled
         preview_url=True,
     )
     return
@@ -571,7 +591,7 @@ async def send_product_sections(
     """
     await _async_wa_client.send_products(
         to=recipient,
-        catalog_id=waba_cat_settings.cat_id,
+        catalog_id=waba_cat_settings.cat_id,  # noqa: F821 - legacy catalog integration is disabled
         title=f"{food_item_query}",
         body=body,
         product_sections=product_sections[:30],
@@ -678,7 +698,7 @@ async def send_restaurant_order_confirmation(
         order_time=order_time,
         order_type=order_type,
     )
-    decline_button = CallbackButtonData(
+    CallbackButtonData(
         action="/RestaurantOrder-Decline",
         order_number=order_number,
         order_time=order_time,

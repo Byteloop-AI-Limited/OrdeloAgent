@@ -469,7 +469,7 @@ START → riderAgent → toolNode → riderAgent → respondNode → END
 
 | # | Tool | Arguments | Description |
 |---|------|-----------|-------------|
-| 1 | `send_delivery_instructions` | *(none)* | Sends pickup/dropoff delivery details and sets `reply_to_msg_id` in state. |
+| 1 | `send_delivery_instructions` | *(none)* | Sends pickup/dropoff delivery details, with the customer's delivery notes (`food_order.notes` minus the kitchen note), and sets `reply_to_msg_id` in state. |
 | 2 | `notify_food_ready_for_pickup` | `restaurant_name: str` | Notifies the rider that food is ready for pickup at the restaurant and sends the pickup location. |
 | 3 | `notify_pickup_time_adjusted` | *(none)* | Notifies the rider that the restaurant has updated the pickup time. Reads the new `pickup_time` from agent state (patched in by the webhook handler before invocation) and sends it formatted to UK local time. |
 | 4 | `send_pickup_location` | *(none)* | Re-sends the pickup (restaurant) location to the rider via WhatsApp. |

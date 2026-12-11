@@ -1,4 +1,6 @@
 -- Historical rollout. For the current policy use web_storefront_confirmation_policy.sql.
+-- DO NOT RUN block B: it overwrites current timeout policy and Telegram offsets,
+-- including BNAT. For current offsets use telegram_order_alert_offsets_rollout.sql.
 -- Web-only restaurants (STRK, CRDO, CRMS, BNAT): silence means DECLINE, a longer answer time, more admin reminders.
 -- Plan: plans/restaurant-confirmation-timeout-action-plan.md.   Run block by block in the Supabase SQL editor.
 -- ORDER: 1) apply ordelo_datamodels/migrations/restaurant_confirmation_timeout_action.sql  2) deploy the code

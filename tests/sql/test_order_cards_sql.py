@@ -405,6 +405,78 @@ def test_sweep_takeaway_orders_and_per_restaurant_offsets(db):
     assert calls(db)[0][1]["reminders"][0]["order_type"] == "takeaway"
 
 
+NINE_OFFSETS = [0, 10, 25, 40, 60, 80, 95, 105, 115]
+
+
+def nine_offset_override(db):
+    db.execute(
+        "INSERT INTO public.ordelo_config (config_key, config_value) VALUES "
+        "('ELAS_TGRAM_ORDER_ALERT_OFFSETS_SECS', '0,10,25,40,60,80,95,105,115')"
+    )
+
+
+@pytest.mark.parametrize("decision", ["restaurant_accept", "restaurant_decline", "auto_decline"])
+def test_nine_checkpoints_due_times_and_cancel_on_decision(db, decision):
+    link(db)
+    nine_offset_override(db)
+    order(db, age="2 seconds")
+    assert sweep(db) is True
+    assert [(x[1], x[2], x[3]) for x in alerts(db)] == [
+        (offset, n, 9) for n, offset in enumerate(NINE_OFFSETS, 1)
+    ]
+    assert db.execute(
+        "SELECT a.offset_secs, EXTRACT(EPOCH FROM (a.due_at - d.dtts)) "
+        "FROM public.t_order_alerts a JOIN public.delivery_summary d USING (order_number) "
+        "ORDER BY a.offset_secs"
+    ).fetchall() == [(offset, offset) for offset in NINE_OFFSETS]
+    assert calls(db)[0][1]["reminders"] == [
+        {"order_number": ORDER, "order_type": "delivery", "n": 1, "of": 9}
+    ]
+    db.execute("UPDATE public.delivery_summary SET restaurant_confirmation_status = %s", (decision,))
+    sweep(db)
+    assert [x[4] for x in alerts(db)] == ["sent"] + ["cancelled"] * 8
+
+
+def test_nine_checkpoints_cancel_after_timeout_job(db):
+    link(db)
+    nine_offset_override(db)
+    db.execute(
+        "INSERT INTO public.ordelo_config (config_key, config_value) VALUES "
+        "('ELAS_RESTAURANT_CONFIRMATION_TIMEOUT_TIME', '2'), "
+        "('ELAS_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION', 'decline') "
+        "ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value"
+    )
+    order(db, age="2 seconds")
+    sweep(db)
+    db.execute("UPDATE public.delivery_summary SET dtts = now() - interval '121 seconds'")
+    db.execute("SELECT * FROM public.process_restaurant_confirmation()")
+    assert fetch_one(db, "SELECT restaurant_confirmation_status FROM public.delivery_summary") == "auto_decline"
+    sweep(db)
+    assert [x[4] for x in alerts(db)] == ["sent"] + ["cancelled"] * 8
+
+
+def test_nine_checkpoints_collapse_overdue(db):
+    link(db)
+    nine_offset_override(db)
+    order(db, age="42 seconds")
+    assert sweep(db) is True
+    assert [x[4] for x in alerts(db)] == ["superseded"] * 3 + ["sent"] + ["pending"] * 5
+    assert calls(db)[0][1]["reminders"] == [
+        {"order_number": ORDER, "order_type": "delivery", "n": 4, "of": 9}
+    ]
+
+
+def test_blank_crms_override_inherits_global(db):
+    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('CRMS', 'CRMS', %s)", ([ADA],))
+    link(db, rest="CRMS")
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('CRMS_TGRAM_ORDER_ALERT_OFFSETS_SECS', '')")
+    order(db, "CRMS-TK-1", "takeaway", age="1 second")
+    sweep(db)
+    assert [(x[1], x[2], x[3]) for x in alerts(db)] == [
+        (0, 1, 4), (15, 2, 4), (30, 3, 4), (45, 4, 4)
+    ]
+
+
 def test_sweep_blank_offsets_turns_reminders_off(db):
     link(db)
     db.execute("UPDATE public.ordelo_config SET config_value = '' WHERE config_key = 'TGRAM_ORDER_ALERT_OFFSETS_SECS'")

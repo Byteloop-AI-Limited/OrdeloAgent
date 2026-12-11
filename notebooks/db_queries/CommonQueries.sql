@@ -519,3 +519,12 @@ select count(*) from t_inbox limit 10;
 select * from t_inbox order by received_at desc limit 10;
 select * from t_inbox_claim;
 SELECT restaurant_order_collected('STRK-RRAQ-31', NULL, 'manual');
+
+
+SELECT
+    sender_phone,
+    wa_name,
+    first_seen_at
+FROM public.ordelo_wa_hold_interaction
+WHERE campaign_key = 'pre-launch-interactions'
+ORDER BY first_seen_at DESC, sender_phone;

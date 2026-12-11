@@ -2,10 +2,11 @@
 -- ordelo_datamodels/ordering/create_food_order_with_items.sql
 -- Create an order (food_order) and its lines (order_item) atomically, choosing the payment environment from the items.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    matches the live database (2026-12-11): kitchen_note insertion applied and compared with the live body.
 -- OBJECTS       fn     create_food_order_with_items(p_order jsonb, p_items jsonb) -> jsonb
 --                   Insert one food_order row and its order_item rows in one transaction and return {order, item_count}.
--- REQUIRES      ordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)
+-- REQUIRES      ordering/food_order_additions.sql (kitchen_note)
+--               ordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  Each call inserts one food_order row and one order_item row per item (when the file is applied: none).
@@ -17,7 +18,7 @@
 --                   -> payment link; the payment callback records the authorisation (record_payment_authorised)
 --                   -> /payment-hooks/payment-complete -> init_delivery() or init_takeaway() starts fulfilment.
 --                 food_order and order_item are defined by restaurant-agents; OrdeloAgent adds columns to food_order in
---                 ordering/food_order_additions.sql (origin_channel, storefront, payment_mode, idempotency_key).
+--                 ordering/food_order_additions.sql (origin_channel, storefront, payment_mode, idempotency_key, kitchen_note).
 -- LIFECYCLE     food_order.payment_status starts at the caller's value (default 'requires_payment'); payment moves it on.
 -- CALLED BY     create_food_order_with_items:
 --                 python    utils_common/order_management/order_service.py: _insert_order_rpc()
@@ -41,7 +42,7 @@
 -- ---------------------------------------------------------------------------------------------
 -- function create_food_order_with_items(p_order jsonb, p_items jsonb) -> jsonb
 --   Insert one food_order row and its order_item rows in one transaction and return {order, item_count}.
---   p_order: {order_id, order_number, seq_id, recipient, notes, thread_id, action, total_price, payment_status?,
+--   p_order: {order_id, order_number, seq_id, recipient, notes, kitchen_note?, thread_id, action, total_price, payment_status?,
 --             origin_channel?, storefront?, idempotency_key?}
 --   p_items: [{product_name, sku, quantity, price, modifications?}, ...] (must be a non-empty array, else RAISE).
 --   Any failure, including a duplicate order_id, raises and rolls back both inserts.
@@ -73,8 +74,8 @@ BEGIN
         RAISE EXCEPTION 'order_refused: hidden_items' USING ERRCODE = 'P0C02', DETAIL = v_block::text;
     END IF;
 
-    INSERT INTO public.food_order (order_id, order_number, seq_id, recipient, notes, thread_id, action, total_price, payment_status, origin_channel, storefront, payment_mode, idempotency_key)
-        VALUES (p_order ->> 'order_id', p_order ->> 'order_number', (p_order ->> 'seq_id')::integer, p_order ->> 'recipient', p_order ->> 'notes', p_order ->> 'thread_id', p_order ->> 'action', (p_order ->> 'total_price')::double precision, COALESCE(p_order ->> 'payment_status', 'requires_payment'), COALESCE(p_order ->> 'origin_channel', 'whatsapp'), COALESCE(p_order ->> 'storefront', 'direct'), CASE WHEN EXISTS (
+    INSERT INTO public.food_order (order_id, order_number, seq_id, recipient, notes, kitchen_note, thread_id, action, total_price, payment_status, origin_channel, storefront, payment_mode, idempotency_key)
+        VALUES (p_order ->> 'order_id', p_order ->> 'order_number', (p_order ->> 'seq_id')::integer, p_order ->> 'recipient', p_order ->> 'notes', p_order ->> 'kitchen_note', p_order ->> 'thread_id', p_order ->> 'action', (p_order ->> 'total_price')::double precision, COALESCE(p_order ->> 'payment_status', 'requires_payment'), COALESCE(p_order ->> 'origin_channel', 'whatsapp'), COALESCE(p_order ->> 'storefront', 'direct'), CASE WHEN EXISTS (
                 SELECT
                     1
                 FROM

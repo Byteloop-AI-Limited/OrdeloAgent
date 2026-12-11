@@ -120,7 +120,7 @@ co tg-read $WIN OrdeloRestaurantBot --tail 20
 | Pickup fallback | Accept, leave the time buttons | About 15 s + one 10 s sweep later: `auto_accept`, `after_order` = default minutes |
 | Explicit pickup | Accept, **wait 5 s**, then `tg-tap ... '^11:00 AM$'` before 15 s have passed | `restaurant_accept` stays; the chosen time survives the sweep. The window is tight: read the time buttons in the same command sequence as the Accept, or the fallback wins (it did on 7 December). A revised time (`+10 min`) after the fallback is a valid way to test a pickup change |
 | Decline | `'Decline$'` | `declined` / `restaurant_decline`; shared "couldn't accept" copy |
-| Silence | Tap nothing; `watch-page $STORE 110` (repeat) | Countdown, "Checking with…" at zero, then `auto_decline` within one sweep; seven alerts sent |
+| Silence | Tap nothing; `watch-page $STORE 110` (repeat) | With the nine-offset STRK override applied: nine checkpoints seeded, observe Telegram cards where possible, then `auto_decline` after the two-minute threshold plus sweep jitter. `sent` means hook acceptance, not confirmed delivery. |
 | Ready | `'Ready'` | `ready_at` set; the rider is told (delivery) |
 
 `watch-page` prints the tracking page's wording as it changes. Keep one call under two minutes.

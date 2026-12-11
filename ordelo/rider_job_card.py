@@ -11,10 +11,13 @@ pickup, a completion or a cancel.
 Database objects (REST reads through client_ordelo, in asyncio.to_thread; no SQL file, no writes)
     . delivery_dispatch: status, status_update_dtts, rider_payout, distance, reason_for_decline, order_number
     . delivery_summary: pickup_time, rest_name, rest_address
+    . food_order: notes, kitchen_note (the rider's Customer notes, job_card.rider_note; also read by
+      ordelo/agent_app_handlers._send_delivery_instructions through read_rider_note)
 (end of database objects)
 
   Classes/Functions:
-    . load_details - the two reads, as JobCardDetails (None when the dispatch row is gone)
+    . read_rider_note - sync read of food_order notes for one order, as the rider should see them (None on any failure)
+    . load_details - the three reads, as JobCardDetails (None when the dispatch row is gone)
     . redraw - read, build, update the card
 """
 
@@ -26,7 +29,7 @@ from typing import Any
 
 from loguru import logger
 
-from ordelo.rider_messaging.job_card import JobCardDetails, JobCardPhase, job_card_view, phase_of
+from ordelo.rider_messaging.job_card import JobCardDetails, JobCardPhase, job_card_view, phase_of, rider_note
 from ordelo.rider_messaging.models import MsgRef
 from ordelo.rider_messaging.port import RiderMessenger
 from utils_common.tz_utils import parse_db_iso
@@ -44,7 +47,26 @@ def _as_naive_utc(value: Any) -> datetime | None:
     return dt  # naive stays naive (R15: the view treats it as UTC)
 
 
-def _read(dispatch_id: int) -> tuple[dict, dict] | None:
+def read_rider_note(order_number: str) -> str | None:
+    """Sync (wrap in asyncio.to_thread): food_order.notes minus the kitchen note. None when there is nothing to show or
+    the read fails; a missing note must never block the card."""
+    from config import client_ordelo
+
+    try:
+        row = _first_row(
+            client_ordelo.table("food_order")
+            .select("notes,kitchen_note")
+            .eq("order_number", order_number)
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:  # noqa: BLE001 - the card still goes out without the note
+        logger.warning(f"job card: notes for {order_number} not read: {type(e).__name__}: {e}")
+        return None
+    return rider_note(row.get("notes"), row.get("kitchen_note")) if row else None
+
+
+def _read(dispatch_id: int) -> tuple[dict, dict, str | None] | None:
     from config import client_ordelo
 
     dispatch = _first_row(
@@ -63,15 +85,15 @@ def _read(dispatch_id: int) -> tuple[dict, dict] | None:
         .limit(1)
         .execute()
     )
-    return dispatch, summary or {}
+    return dispatch, summary or {}, read_rider_note(dispatch["order_number"])
 
 
 async def load_details(dispatch_id: int, *, rider_name: str | None = None) -> JobCardDetails | None:
-    """Two REST reads (delivery_dispatch, delivery_summary). None when the dispatch row does not exist."""
+    """Three REST reads (delivery_dispatch, delivery_summary, food_order). None when the dispatch row does not exist."""
     rows = await asyncio.to_thread(_read, dispatch_id)
     if rows is None:
         return None
-    dispatch, summary = rows
+    dispatch, summary, note = rows
     return JobCardDetails(
         dispatch_id=dispatch_id,
         order_number=dispatch["order_number"],
@@ -84,6 +106,7 @@ async def load_details(dispatch_id: int, *, rider_name: str | None = None) -> Jo
         distance=dispatch.get("distance"),
         reason_for_decline=dispatch.get("reason_for_decline"),
         rider_name=rider_name,
+        rider_note=note,
     )
 
 

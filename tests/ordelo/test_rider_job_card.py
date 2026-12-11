@@ -89,3 +89,23 @@ async def test_redraw_cancelled_card_has_no_buttons_and_show_cancel_works(db):
     db(status="assigned")
     await rider_job_card.redraw(fake, "fake:9", 10, show_cancel=True)
     assert fake.calls[-1][1]["view"].rows[-1][0].action == "cx"
+
+
+async def test_redraw_keeps_the_customer_notes_without_the_kitchen_note(db, patch_supabase_client):
+    patch_supabase_client.register(table="food_order", verb="select", response=FakeSupabaseResponse(data=[
+        {"notes": "Make it spicy\nDelivery instructions: ring doorbell twice", "kitchen_note": "Make it spicy"}]))
+    fake = RecordingRiderMessenger()
+    db(status="pickedup")
+    await rider_job_card.redraw(fake, "fake:9", 10)
+    text = fake.calls[-1][1]["view"].text
+    assert "Customer notes*\n  Delivery instructions: ring doorbell twice" in text and "spicy" not in text
+    details = await rider_job_card.load_details(10)
+    assert details.rider_note == "Delivery instructions: ring doorbell twice"
+
+
+async def test_notes_read_failure_still_draws_the_card(db, patch_supabase_client):
+    patch_supabase_client.register(table="food_order", verb="select", response=RuntimeError("food_order down"))
+    fake = RecordingRiderMessenger()
+    await rider_job_card.redraw(fake, "fake:9", 10)
+    view = fake.calls[-1][1]["view"]
+    assert view.phase == "assigned" and "Customer notes" not in view.text

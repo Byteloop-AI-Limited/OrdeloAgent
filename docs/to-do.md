@@ -294,3 +294,20 @@ something is due" rule in `agents.md`. Each minute adds one HTTP request and one
 - **Drop `ordelo_wa_entry.claimed_thread_id` (added 8 Dec 2026).** Every checkout now claims a shopping link through `ordelo_wa_entry_checkout` (ADR-0030 in restaurant-agents). The old column is still written on the first claim for compatibility. Drop it, and its UNIQUE constraint, once the claim table has been live for 24 hours and nothing reads the column (grep `claimed_thread_id`, including `job_terminate_stale_active_threads.sql`).
 - **Clear `retain_thread` when an order event is dropped for an expired subscription (added 8 Dec 2026).** A late re-claim of a shopping link can lose its subscription (it expires 23 h 50 m after the link was created) before the order finishes. The chat then stays retained and blocks new links until the 24 h idle cap. Accepted risk in ADR-0030.
 - **Warm the peer's own WhatsApp number at startup (added 8 Dec 2026).** `/entry-status` allows 0.5 s for the number; the first block after a peer restart came back without `whatsapp_url`, so the notice had no Back to WhatsApp button (later requests were fine). Fetch it once in the peer lifespan without failing startup. [Release report](releases/in-progress-block-and-saved-details-2026-12-08.md)
+
+## Storefront customer privacy (ADR 0022, added 11 Dec 2026)
+
+Plan and ledger: [`plans/storefront-privacy-alerts-live-orders/`](../plans/storefront-privacy-alerts-live-orders/STATUS.md).
+
+- [ ] **Deploy the rider notes before production routing.** Ordelo restaurants now see the kitchen note only (live since
+  11 Dec 2026), and delivery instructions go to the rider job card (`ordelo/rider_messaging/job_card.py` `rider_note`).
+  The deployed backend predates that card change, so on production routing no rider sees delivery instructions. Done when
+  the backend is deployed before routing is restored.
+- [ ] **Collection receipt still shows the restaurant code.** The owner chose "order number only" for collection handover,
+  but Ordelo collection receipts still print `🔑 Restaurant code`. Done when Ordelo collection receipts (Telegram, WhatsApp,
+  `/manage`) omit it and direct receipts are unchanged.
+- [ ] **Phone digits inside order references.** Some order references and thread ids embed customer phone digits; they
+  still reach restaurants. Done when restaurant surfaces use a neutral reference.
+- [ ] **Free text is not scrubbed.** Kitchen notes and item modifications can contain a phone number or address. Done when
+  the owner decides whether to filter them.
+- [ ] **Messages already sent are not remediated.** Receipts sent before 11 Dec 2026 keep customer phone and address.

@@ -64,6 +64,7 @@ class FakeReceiptStore:
             "ready_at": o["ready_at"], "ready_by": label(o["ready_by"]),
             "rider": {"id": "RIDER01", "name": "Sam"} if delivery else None,
             "customer": {"address": "1 Test Street, Orpington", "phone": "447448440754"} if delivery else None,
+            "customer_owner": "restaurant", "customer_label": "Customer", "ordelo_rider_line": False,
             "items": [{"qty": 2, "name": "Chicken Shawarma", "line_total": 17.0, "mods": ["extra garlic sauce"]},
                       {"qty": 1, "name": "Fries", "line_total": 3.5, "mods": []}],
             "small_order_fee": 1.0, "total": 21.5, "notes": "Please ring the bell twice",

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from html import escape
+import subprocess
+import sys
+import types
 
 import pytest
 
@@ -28,6 +31,7 @@ def snap(status="open@13:00", order_type="delivery", **facts):
         "ready_at": None, "ready_by": None,
         "rider": {"id": "RIDER01", "name": "Sam"} if order_type == "delivery" else None,
         "customer": {"address": "1 Test Street", "phone": "4474"} if order_type == "delivery" else None,
+        "customer_owner": "restaurant", "customer_label": "Customer", "ordelo_rider_line": False,
         "items": [{"qty": 2, "name": "Chicken Shawarma", "line_total": 17.0, "mods": ["extra garlic sauce"]},
                   {"qty": 1, "name": "Fries", "line_total": 3.5, "mods": []}],
         "small_order_fee": 1.0, "total": 21.5, "notes": "Please ring the bell twice",
@@ -58,6 +62,90 @@ def test_open_delivery_has_everything_the_kitchen_needs():
                  "🏠 Customer: 1 Test Street — 4474"):
         assert part in t, part
     assert t.splitlines()[5].startswith("🔑")  # no status line in the head until something happened
+
+
+@pytest.mark.parametrize("order_type", ["delivery", "takeaway"])
+@pytest.mark.parametrize("status", ["open@13:00", "picked_up"])
+def test_direct_output_byte_for_byte_against_head(order_type, status):
+    source = subprocess.check_output(["git", "show", "HEAD:channels/telegram/rest_admin/receipts/model.py"], text=True)
+    name = "channels.telegram.rest_admin.receipts._baseline_model"
+    module = types.ModuleType(name)
+    sys.modules[name] = module
+    try:
+        exec(compile(source, name, "exec"), module.__dict__)
+        current = snap(status, order_type)
+        from dataclasses import asdict
+        facts = asdict(current.facts)
+        for key in ("customer_owner", "customer_label", "ordelo_rider_line"):
+            facts.pop(key)
+        facts["items"] = tuple(module.Line(**item) for item in facts["items"])
+        old_snapshot = module.ReceiptSnapshot(status, "ELAS", 10, module.ReceiptFacts(**facts))
+        viewer = Viewer("447700900001")
+        before = module.Receipt.from_snapshot(old_snapshot).view(viewer)
+        after = Receipt.from_snapshot(current).view(viewer)
+        assert after.text.encode() == before.text.encode()
+        assert after.rich.model_dump_json().encode() == before.rich.model_dump_json().encode()
+    finally:
+        del sys.modules[name]
+
+
+@pytest.mark.parametrize("status", ["open@13:00", "picked_up"])
+def test_ordelo_delivery_disclosure_in_html_and_rich(status):
+    v = view(
+        status,
+        customer_owner="ordelo",
+        customer_label="W-123 <name> · BR6",
+        ordelo_rider_line=True,
+        customer={"address": "Secret Street", "phone": "447700900999"},
+        notes="No onions",
+    )
+    rich = rich_text(v.rich)
+    assert "🏠 Customer: W-123 &lt;name&gt; · BR6" in v.text
+    assert "🏠 Customer: W-123 <name> · BR6" in rich
+    for rendered in (v.text, rich):
+        assert "🛵 Delivered by Ordelo rider" in rendered
+        assert "No onions" in rendered
+        assert "Secret Street" not in rendered
+        assert "447700900999" not in rendered
+
+
+def test_ordelo_takeaway_disclosure_in_html_and_rich():
+    v = view(
+        order_type="takeaway",
+        customer_owner="ordelo",
+        customer_label="W-123",
+        ordelo_rider_line=False,
+        notes="No onions",
+    )
+    for rendered in (v.text, rich_text(v.rich)):
+        assert "🏠 Customer: W-123" in rendered
+        assert "No onions" in rendered
+        assert "🛵 Delivered by Ordelo rider" not in rendered
+        assert "1 Test Street" not in rendered
+        assert "4474" not in rendered
+
+
+def test_ordelo_null_label_omits_customer_line_but_keeps_delivery_line():
+    v = view(customer_owner="ordelo", customer_label=None, ordelo_rider_line=True)
+    for rendered in (v.text, rich_text(v.rich)):
+        assert "🏠 Customer:" not in rendered
+        assert "🛵 Delivered by Ordelo rider" in rendered
+        assert "1 Test Street" not in rendered
+        assert "4474" not in rendered
+
+
+def test_missing_owner_fails_closed():
+    s = snap(customer_owner=None, customer_label=None, ordelo_rider_line=False)
+    assert s.facts.customer_owner == "ordelo"
+    assert s.facts.customer_address is None and s.facts.customer_phone is None
+    assert s.facts.notes is None
+
+
+def test_old_snapshot_shape_is_safe():
+    raw = {"order_number": "X", "order_type": "delivery", "customer": {"address": "Secret", "phone": "123"}, "notes": "ring the bell"}
+    s = ReceiptSnapshot.from_json({"status": "open@13:00", "rest_ref": "X", "dispatch_id": None, "facts": raw, "destinations": []})
+    assert s.facts.customer_owner == "ordelo"
+    assert s.facts.customer_address is None and s.facts.customer_phone is None and s.facts.notes is None
 
 
 def test_open_delivery_buttons_are_ready_then_plus_ten_and_twenty():

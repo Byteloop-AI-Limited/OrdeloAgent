@@ -88,7 +88,7 @@ The webhook route does not contain business logic. Per-bot objects are created i
 | | `channels/telegram/rider_links.py` | `link`, `set_profile`, `choices`, `profile`: thin wrappers over the `t_rider_*` RPCs |
 | | `channels/telegram/callbacks.py`, `keyboards.py` | `RiderSignup` (`rsu:t\|v:<value>`), `RiderOffer` (`ro1:<dispatch_id>:a\|d`), `RiderJobAction` (`rj1:<dispatch_id>:pk\|dr\|cc\|cx`), `RiderCancelConfirm` (`rc1:<d>:<token>:y\|n`), `RiderCancelReason` (`rr1:<d>:<code>`, tests `tests/channels/telegram/test_rider_jobs.py`); `rider_choice_kb`, `rider_offer_kb`, `rider_job_card_markup(view)`, `rider_cancel_confirm_kb`, `rider_cancel_reason_kb(dispatch_id, reasons)`, `location_request_kb` |
 | Rider messaging | `ordelo/rider_messaging/` | `RiderMessenger` interface (`say`, `send_place`, `request_location`, `send_contact`, `mark`, `job_card(view)`, `update_job_card(ref, view, resend)`, `ask_cancel_reason(dispatch_id, order_number, reasons)`, `confirm_cancel`, `offer_job`, `offer_closed`), WhatsApp adapter (byte-identical pywa calls), Telegram adapter (HTML, reactions, edit-in-place: it edits the job card in place; WhatsApp cannot edit the card, so `update_job_card` is a no-op there; `ask_cancel_reason` sends ONE new message with the reason buttons / list), `for_rider()`, `for_dispatch()` / `dispatch_channel()` (the dispatch's channel, D44), `for_thread()`, `use_messenger()`, recording fake. The rider agent's run context holds a messenger instead of `wa_client` (R3) |
-| | `ordelo/rider_messaging/job_card.py` | the job card as a pure view per phase (assigned, confirm, picked_up, cancelled, reason_given, delivered): text and buttons, no I/O. `tests/ordelo/test_job_card.py` |
+| | `ordelo/rider_messaging/job_card.py` | the job card as a pure view per phase (assigned, confirm, picked_up, cancelled, reason_given, delivered): text and buttons, no I/O. `rider_note` turns `food_order.notes` into the rider's Customer notes (kitchen note removed). `tests/ordelo/test_job_card.py` |
 | | `ordelo/rider_job_card.py` | `redraw` / `load_details`: read the dispatch, pick the phase and call `update_job_card`; never raises. `tests/ordelo/test_rider_job_card.py` |
 | | `ordelo/cancel_reasons.py` | `reasons()` / `record()` over `rider_cancel_reasons` / `rider_cancel_reason_set` (no agent, no thread). `tests/ordelo/test_cancel_reasons.py` |
 | | `channels/telegram/replies.py` | `is_not_modified`, `is_gone`: tell a harmless "message is not modified" or a deleted message from a real edit failure |
@@ -207,7 +207,9 @@ When you add, rename or change an RPC, update **all three** in the same change.
 | RPC `t_order_ready(p_bot_key, p_tuid, p_order_number, p_order_type)` | `restaurant_ready_adjust_notices.sql` | `restaurant_actions.ready` | Telegram Ready (`Receipts.tap`) | `test_receipts.py`, SQL test (D14 authorisation) |
 | RPC `t_order_adjust_pickup(p_bot_key, p_tuid, p_order_number, p_minutes)` | `restaurant_ready_adjust_notices.sql` | `restaurant_actions.adjust_pickup` | Telegram +10 / +20 (`Receipts.tap`) | `test_receipts.py`, SQL test (relative to the original pickup) |
 | function `t_receipt_status(p_order_number, p_order_type, p_dispatch_id)` | `restaurant_ready_adjust_notices.sql` | none (used by the functions below) | n/a | SQL test; keys match `receipts/model.py` |
-| RPC `t_receipt_snapshot(p_bot_key, p_order_number, p_order_type, p_dispatch_id)` | `restaurant_ready_adjust_notices.sql` | `ReceiptStore.snapshot` | `Receipts.send`, `refresh` | `test_receipts.py`, SQL test |
+| functions `restaurant_owns_customer`, `outward_postcode`, RPC `restaurant_customer_disclosure(p_order_number)` | `restaurant_admin/restaurant_customer_disclosure.sql` | `customer_disclosure.restaurant_customer_disclosure`; SQL callers `t_receipt_snapshot`, `v_admin_orders` | storefront-based customer disclosure (ADR 0022) | disclosure SQL and wrapper tests |
+| RPC `t_receipt_snapshot(p_bot_key, p_order_number, p_order_type, p_dispatch_id)` | `restaurant_ready_adjust_notices.sql` | `ReceiptStore.snapshot` | `Receipts.send`, `refresh`; customer fields come from `restaurant_customer_disclosure` | `test_receipts.py`, `test_receipt_model.py`, SQL test |
+| view `v_admin_orders` | `admin_dashboard/v_admin_orders.sql` | frontend restaurant-admin orders routes | customer name is direct name or disclosed Ordelo label | dashboard view SQL tests |
 | RPC `t_receipt_sent(...)` | `restaurant_ready_adjust_notices.sql` | `ReceiptStore.receipt_sent` | `Receipts.send` | `test_receipts.py`, SQL test (a newer receipt deletes only older ones) |
 | functions `t_receipts_stale`, RPC `t_receipts_take(p_bot_key, p_order_number, p_order_type)` | `restaurant_ready_adjust_notices.sql` | `ReceiptStore.take_for_refresh` | `Receipts.refresh` | `test_receipts.py`, SQL test (claims, 30 s re-offer, receipts older than 3 days left alone) |
 | RPC `t_notice_targets(p_bot_key, p_rest_ref, p_order_number, p_reply_kind)` | `restaurant_ready_adjust_notices.sql` | `NoticeStore.targets` | `Notices.send` | `test_notices.py`, SQL test |
@@ -436,10 +438,14 @@ Source: `ordelo_datamodels/telegram/t_order_alerts.sql` (`job_t_order_alerts`, e
 How it works: the job seeds one `t_order_alerts` row per offset, only for orders from the last 15 minutes that are `restaurant_unconfirmed` and have at least one destination in `t_alert_destinations`. Any pending row is cancelled as soon as `t_order_card_row` no longer reports `restaurant_unconfirmed` (decided on Telegram or WhatsApp). After an outage only the latest due reminder is sent. Paused admins and admins whose channels exclude Telegram are skipped.
 The offsets are due times relative to the order's `dtts`, not intervals between
 cards; the job sweeps every 5 seconds, so sends can be later than their due
-times. STRK's `0,15,30,45,60,75,85` schedules up to seven cards in the first
-85 seconds. An admin's decision cancels remaining reminders immediately; if
-still undecided after the 2-minute restaurant confirmation timeout, that
-timeout also cancels them. Neither event is extended by the card offsets.
+times. The CRDO, CRMS and STRK overrides are
+`0,10,25,40,60,80,95,105,115`: nine checkpoints before the two-minute
+decline threshold (applied and verified live 11 December 2026). A decision
+or timeout causes the next alert sweep to cancel pending checkpoints. Neither
+event is extended by the offsets. The 115-second checkpoint is best-effort.
+A 2xx hook response marks a checkpoint sent; it does not prove Telegram delivery.
+These overrides affect Telegram cards for all eligible orders at those restaurants,
+including WhatsApp-origin orders; WhatsApp reminder transport is unchanged.
 
 Operator controls (`ordelo_config`): `TGRAM_ORDER_ALERT_OFFSETS_SECS` is the global schedule (default `0,15,30,45`) and `<REF>_TGRAM_ORDER_ALERT_OFFSETS_SECS` overrides it for one restaurant. `parse_alert_offsets()` returns NULL for an absent, blank or unparseable value and the job does `COALESCE(per-restaurant, global)`.
 
@@ -449,7 +455,7 @@ Operator controls (`ordelo_config`): `TGRAM_ORDER_ALERT_OFFSETS_SECS` is the glo
 | `0` | **One card only** at order time, no repeats |
 | a list, e.g. `0,30,60` | Cards at exactly those seconds after the order (sorted, distinct; junk entries skipped) |
 
-Only a blank or unparseable **global** value turns reminders off, for every restaurant without its own override. There is no per-restaurant "off"; use `0`. Changes apply to new orders; orders already scheduled keep their reminders. Example (STRK):
+Only a blank or unparseable **global** value turns reminders off, for every restaurant without its own override. There is no per-restaurant "off"; use `0`. The sweep re-seeds unconfirmed orders every run: a change can add new rows while old rows remain, with mixed `n`/`of_n` values. Switch in a quiet window. Example (STRK):
 
 ```sql
 INSERT INTO public.ordelo_config (config_key, config_value, description)
@@ -460,6 +466,10 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 Status: derived from the SQL; not yet confirmed live with an auto-accept restaurant (place a test order on one and check the card arrives once).
 
 ## Change log
+
+- 2026-12-11: Rider job card shows 📝 Customer notes: the order's notes minus the kitchen note (delivery instructions and the map-pin warning), on the assigned, confirm and picked-up cards, never on the offer (`job_card.rider_note`, read by `rider_job_card.read_rider_note`). Riders had never received delivery instructions before.
+- 2026-12-11: Kitchen receipt snapshots and `/manage` use storefront-based customer disclosure; Ordelo delivery shows an identifier and outward postcode, rider line and kitchen note only. Direct receipts are unchanged. Old snapshots fail closed, including notes. Applied and verified live (STRK-NJSP-22 delivery, STRK-HHHY-23 collection; direct receipts compared unchanged); [ADR 0022](adr/0022-the-storefront-decides-who-sees-customer-details.md).
+- 2026-12-11: Applied and verified live (STRK-BSXS-20: 9 alerts at 0..115 s, auto-decline at 2 min): nine Telegram admin-card checkpoints for CRDO, CRMS and STRK; [rollout and rollback](../notebooks/db_queries/restaurant_queries/telegram_order_alert_offsets_rollout.sql). Global and BNAT schedules are unchanged.
 
 - 2026-12-10: The rider practice delivery displays £10.43 for the 2-mile trip.
 - 2026-12-10: Both guided `/demo` journeys put the card content first, followed by a divider, italic demo help and an explicit next action. The rider’s code prompts and retries end with the number to type and send. The restaurant’s rich receipts and HTML fallbacks use the same instructions.
