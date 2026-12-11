@@ -151,11 +151,15 @@ def build_wa_order_reciept_for_cust(
 # Restaurant-facing receipt (no service or delivery charge, total = total_price)
 # --------------------------------------------------------------------------------------
 
+_NOTES_UNSET = object()
+
 
 def build_wa_order_reciept_for_rest(
     order_id: str = None,
     food_order: FoodOrder = None,
     order_items: List[OrderItem] = None,
+    *,
+    notes_override: str | None | object = _NOTES_UNSET,
 ) -> Tuple[str, str]:
     """Build WhatsApp receipt text for the restaurant.
 
@@ -168,6 +172,7 @@ def build_wa_order_reciept_for_rest(
         order_id: Order ID to fetch order details (used if food_order not provided).
         food_order: FoodOrder Pydantic model (should be provided with order_items).
         order_items: List of OrderItem Pydantic models (should be provided with food_order).
+        notes_override: Restaurant-safe notes; explicit None suppresses notes.
     """
     if not food_order:
         order = FoodOrder.from_order_id(order_id)
@@ -213,8 +218,9 @@ def build_wa_order_reciept_for_rest(
     if charges_block:
         text_parts.extend(["", charges_block])
     text_parts.extend(["", total_line])
-    if order.notes:
-        text_parts.extend(["", "*Notes:*", f"_{order.notes}_"])
+    notes = order.notes if notes_override is _NOTES_UNSET else notes_override
+    if notes:
+        text_parts.extend(["", "*Notes:*", f"_{notes}_"])
 
     return header, "\n".join(text_parts).strip()
 

@@ -615,8 +615,9 @@ async def test_admin_collection_ready_legacy_button_without_order_number(monkeyp
     assert calls[0]["recipient"] == "RIDER01" and "Elai" in calls[0]["human_msg"]
 
 
+@pytest.mark.parametrize("legacy_recipient", [False, True])
 @respx.mock
-async def test_admin_takeaway_ready_validates_and_posts_webhook(monkeypatch, inline_notifier, actions_db) -> None:
+async def test_admin_takeaway_ready_validates_and_posts_webhook(monkeypatch, inline_notifier, actions_db, legacy_recipient) -> None:
     invalid = _FakeCallback(data=json.dumps({"action": "/AdminTakeawayReady", "order_number": "BAD"}))
     await handler.admin_takeaway_ready(FakeAsyncWhatsApp(), invalid)
     assert invalid.replies == ["Missing order number in callback. Please retry."]
@@ -629,7 +630,10 @@ async def test_admin_takeaway_ready_validates_and_posts_webhook(monkeypatch, inl
     inline_notifier.recipient = "4474"
     actions_db.add("ELAS-ABCD-1", "takeaway", rider=None, recipient="4474")
     route = respx.post("https://rest.example.com/takeaway-ready/ABCD-1").mock(return_value=httpx.Response(200, json={"ok": True}))
-    callback = _FakeCallback(data=json.dumps({"action": "/AdminTakeawayReady", "order_number": "ELAS-ABCD-1", "recipient": "4474"}), sender="ADMIN01")
+    data = {"action": "/AdminTakeawayReady", "order_number": "ELAS-ABCD-1"}
+    if legacy_recipient:
+        data["recipient"] = "stale-untrusted-recipient"
+    callback = _FakeCallback(data=json.dumps(data), sender="ADMIN01")
 
     await handler.admin_takeaway_ready(FakeAsyncWhatsApp(), callback)
 

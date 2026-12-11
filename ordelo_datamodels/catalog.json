@@ -177,7 +177,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "function": "job_t_receipt_refresh",
    "job": "job_t_receipt_refresh",
-   "line": 1213,
+   "line": 1214,
    "schedule": "5 seconds"
   },
   {
@@ -485,7 +485,7 @@
     "file_schedule": "5 seconds",
     "function": "job_t_receipt_refresh",
     "job": "job_t_receipt_refresh",
-    "line": 1213,
+    "line": 1214,
     "live_active": true,
     "live_schedule": "6 seconds",
     "purpose": "POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due."
@@ -1890,8 +1890,8 @@
    },
    "cron": [],
    "folder": "admin_dashboard",
-   "header_lines": 53,
-   "lines": 195,
+   "header_lines": 56,
+   "lines": 202,
    "objects": [
     {
      "description": "Delivery and takeaway orders as one list for the admin dashboard, with money and London-local day columns.",
@@ -1922,6 +1922,7 @@
    "path_line": "ordelo_datamodels/admin_dashboard/v_admin_orders.sql",
    "requires": [
     "delivery/delivery_summary.sql",
+    "restaurant_admin/restaurant_customer_disclosure.sql",
     "restaurant-agents: food_order",
     "takeaway/takeaway_summary.sql",
     "restaurant-agents: order_item"
@@ -1944,24 +1945,26 @@
    ],
    "sections": {
     "CALLED BY": "v_admin_orders:\n  sql       v_admin_orders_daily\n  frontend  restaurant-frontend/app/api/rest-admin/orders/route.ts\n  frontend  restaurant-frontend/app/rest-admin/orders/_lib/server-fetcher.ts\nv_admin_order_items:\n  frontend  restaurant-frontend/app/api/rest-admin/orders/[order_number]/items/route.ts\nv_admin_orders_daily:\n  sql       v_admin_orders_monthly\n  frontend  restaurant-frontend/app/api/rest-admin/orders/summary/route.ts\n  frontend  restaurant-frontend/app/rest-admin/orders/_lib/server-fetcher.ts\nv_admin_orders_monthly:\n  nothing found (no code, trigger, cron job or other SQL refers to it)",
-    "GOTCHAS": "v_admin_orders_daily and v_admin_orders_monthly had no file in the repo before 16 Oct 2026; captured from live.\nThe views have server-only grants below (not applied): anon can read every restaurant's orders unless the frontend filters (security review).",
-    "HOW IT FITS": "restaurant-frontend's restaurant-admin pages read these views directly (app/api/... routes, lib/rest-admin-session.ts),\n  filtered by rest_ref:\n    v_admin_orders           delivery_summary + takeaway_summary as one list, with food_order money columns and\n                             London-local day columns (sort_time / sort_day_local) for paging and date filters\n    v_admin_order_items      order_item lines joined to their order\n    v_admin_orders_daily     per restaurant, day and type: count, gross, your_cut\n    v_admin_orders_monthly   the daily view rolled up by month\n  The keyset / day indexes live with the tables (delivery/delivery_summary.sql, takeaway/takeaway_summary.sql,\n  ordering/food_order_additions.sql idx_order_item_order_id).",
+    "GOTCHAS": "v_admin_orders_daily and v_admin_orders_monthly had no file in the repo before 16 Oct 2026; captured from live.\nThe views have server-only grants below (not applied): anon can read every restaurant's orders unless the frontend filters (security review).\nDisclosure helpers are service-only; any other view reader needs EXECUTE or equivalent inline disclosure.",
+    "HOW IT FITS": "restaurant-frontend's restaurant-admin pages read these views directly (app/api/... routes, lib/rest-admin-session.ts),\n  filtered by rest_ref:\n    v_admin_orders           delivery_summary + takeaway_summary as one list, with food_order money columns and\n                             London-local day columns (sort_time / sort_day_local) for paging and date filters;\n                             direct customer name or restaurant_customer_disclosure label\n    v_admin_order_items      order_item lines joined to their order\n    v_admin_orders_daily     per restaurant, day and type: count, gross, your_cut\n    v_admin_orders_monthly   the daily view rolled up by month\n  The keyset / day indexes live with the tables (delivery/delivery_summary.sql, takeaway/takeaway_summary.sql,\n  ordering/food_order_additions.sql idx_order_item_order_id).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).",
+    "LIVE CHECK": "2026-12-11: storefront customer disclosure in v_admin_orders applied and compared live; dashboard access restrictions/revocation still pending (2026-10-26).",
     "OBJECTS": "view   v_admin_orders\n    Delivery and takeaway orders as one list for the admin dashboard, with money and London-local day columns.\nview   v_admin_order_items\n    Order lines (order_item) with their order number and restaurant, for the dashboard order detail.\nview   v_admin_orders_daily\n    Per restaurant, local day and type: order count, gross and the restaurant's cut.\nview   v_admin_orders_monthly\n    v_admin_orders_daily rolled up by month.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "delivery/delivery_summary.sql\nrestaurant-agents: food_order\ntakeaway/takeaway_summary.sql\nrestaurant-agents: order_item",
+    "REQUIRES": "delivery/delivery_summary.sql\nrestaurant_admin/restaurant_customer_disclosure.sql\nrestaurant-agents: food_order\ntakeaway/takeaway_summary.sql\nrestaurant-agents: order_item",
     "SECURITY": "v_admin_orders: server-only grants below (not applied)\nv_admin_order_items: server-only grants below (not applied)\nv_admin_orders_daily: server-only grants below (not applied)\nv_admin_orders_monthly: server-only grants below (not applied)",
     "SEE ALSO": "migrations/admin_orders_views.sql, migrations/admin_orders_indexes.sql (history)\nrestaurant-frontend lib/rest-admin-session.ts",
     "SIDE EFFECTS": "none",
-    "TESTS": "none"
+    "TESTS": "tests/sql/test_admin_dashboard_sql.py (disclosure, column names/types/order and dependent replacement)"
    },
    "see_also": [
     "migrations/admin_orders_views.sql, migrations/admin_orders_indexes.sql (history)",
     "restaurant-frontend lib/rest-admin-session.ts"
    ],
-   "tests": [],
+   "tests": [
+    "tests/sql/test_admin_dashboard_sql.py (disclosure, column names/types/order and dependent replacement)"
+   ],
    "title": "Order views for the restaurant admin dashboard: delivery + takeaway orders, their items, and daily / monthly totals."
   },
   {
@@ -7045,8 +7048,8 @@
    },
    "cron": [],
    "folder": "ordering",
-   "header_lines": 39,
-   "lines": 119,
+   "header_lines": 40,
+   "lines": 120,
    "objects": [
     {
      "description": "Insert one food_order row and its order_item rows in one transaction and return {order, item_count}.",
@@ -7058,6 +7061,7 @@
    "path": "ordering/create_food_order_with_items.sql",
    "path_line": "ordelo_datamodels/ordering/create_food_order_with_items.sql",
    "requires": [
+    "ordering/food_order_additions.sql (kitchen_note)",
     "ordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)"
    ],
    "role": "definition",
@@ -7079,13 +7083,13 @@
    "sections": {
     "CALLED BY": "create_food_order_with_items:\n  python    utils_common/order_management/order_service.py: _insert_order_rpc()\n  python    utils_common/web_ordering/web_checkout.py: create()",
     "GOTCHAS": "A new order is refused (nothing written) with SQLSTATE P0C01 'order_refused: closed_date' or P0C02\n  'order_refused: hidden_items' (DETAIL = the guard's JSON) when order_intake_block() says so; callers map them.\npayment_mode is never chosen by the caller: any item named 'TEST3100' makes the order 'test' (Stripe test keys),\n  otherwise 'live'. See docs/adr/0010-test-payments-selected-by-order-items.md.\nFour frozen copies of this function live in migrations/ (ordelo_agg_r1, r1_test_payment, r3, test3100); they are history.\n  This file is the current definition.",
-    "HOW IT FITS": "Order creation, both channels:\n  WhatsApp: restaurant-agents builds the basket -> utils_common/order_management/order_service.py\n  Web:      utils_common/web_ordering/web_checkout.py (restaurant-frontend checkout)\n    -> get_next_daily_seq() (restaurant-agents) for the order number\n    -> create_food_order_with_items(): food_order + order_item in one transaction\n    -> payment link; the payment callback records the authorisation (record_payment_authorised)\n    -> /payment-hooks/payment-complete -> init_delivery() or init_takeaway() starts fulfilment.\n  food_order and order_item are defined by restaurant-agents; OrdeloAgent adds columns to food_order in\n  ordering/food_order_additions.sql (origin_channel, storefront, payment_mode, idempotency_key).",
+    "HOW IT FITS": "Order creation, both channels:\n  WhatsApp: restaurant-agents builds the basket -> utils_common/order_management/order_service.py\n  Web:      utils_common/web_ordering/web_checkout.py (restaurant-frontend checkout)\n    -> get_next_daily_seq() (restaurant-agents) for the order number\n    -> create_food_order_with_items(): food_order + order_item in one transaction\n    -> payment link; the payment callback records the authorisation (record_payment_authorised)\n    -> /payment-hooks/payment-complete -> init_delivery() or init_takeaway() starts fulfilment.\n  food_order and order_item are defined by restaurant-agents; OrdeloAgent adds columns to food_order in\n  ordering/food_order_additions.sql (origin_channel, storefront, payment_mode, idempotency_key, kitchen_note).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "food_order.payment_status starts at the caller's value (default 'requires_payment'); payment moves it on.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "matches the live database (2026-12-11): kitchen_note insertion applied and compared with the live body.",
     "OBJECTS": "fn     create_food_order_with_items(p_order jsonb, p_items jsonb) -> jsonb\n    Insert one food_order row and its order_item rows in one transaction and return {order, item_count}.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "ordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)",
+    "REQUIRES": "ordering/food_order_additions.sql (kitchen_note)\nordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)",
     "SECURITY": "create_food_order_with_items(): executable by PUBLIC (default)",
     "SEE ALSO": "ordering/food_order_additions.sql\nordering/order_has_test_item.sql\ndocs/test-orders.md\ndocs/web-ordering-playground.md",
     "SIDE EFFECTS": "Each call inserts one food_order row and one order_item row per item (when the file is applied: none).",
@@ -7114,11 +7118,11 @@
    },
    "cron": [],
    "folder": "ordering",
-   "header_lines": 40,
-   "lines": 122,
+   "header_lines": 43,
+   "lines": 130,
    "objects": [
     {
-     "description": "columns     origin_channel, storefront, idempotency_key, payment_mode constraints food_order_origin_channel_chk, food_order_storefront_chk, food_order_payment_mode_chk indexes     food_order_idempotency_key_uq",
+     "description": "columns     origin_channel, storefront, idempotency_key, payment_mode, kitchen_note constraints food_order_origin_channel_chk, food_order_storefront_chk, food_order_payment_mode_chk indexes     food_order_idempotency_key_uq",
      "kind": "alter",
      "name": "food_order",
      "signature": "food_order (table owned by restaurant-agents)"
@@ -7167,11 +7171,11 @@
    "sections": {
     "CALLED BY": "forbid_food_order_origin_change:\n  trigger   food_order_origin_immutable on food_order",
     "GOTCHAS": "If restaurant-agents ever adds a column with the same name, its definition must match this one.\nDefined first in migrations/ordelo_agg_r1.sql and ordelo_agg_r1_test_payment.sql (history).",
-    "HOW IT FITS": "food_order and order_item are created by restaurant-agents (services/order_management/food_order.sql there).\n  OrdeloAgent's web ordering needs extra columns, so they are added here with idempotent ALTERs instead of copying\n  the restaurant-agents DDL:\n    origin_channel  'whatsapp' | 'web'      where the order began; immutable (trigger below)\n    storefront      'direct' | 'ordelo'     which storefront sold it; immutable\n    payment_mode    'live' | 'test'         Stripe environment, set by create_food_order_with_items()\n    idempotency_key                          web create-order retries return the same order (unique when set)\n  idx_order_item_order_id serves the admin dashboard views (admin_dashboard/v_admin_orders.sql).",
+    "HOW IT FITS": "food_order and order_item are created by restaurant-agents (services/order_management/food_order.sql there).\n  OrdeloAgent's web ordering needs extra columns, so they are added here with idempotent ALTERs instead of copying\n  the restaurant-agents DDL:\n    origin_channel  'whatsapp' | 'web'      where the order began; immutable (trigger below)\n    storefront      'direct' | 'ordelo'     which storefront sold it; immutable\n    payment_mode    'live' | 'test'         Stripe environment, set by create_food_order_with_items()\n    idempotency_key                          web create-order retries return the same order (unique when set)\n    kitchen_note                             nullable customer preparation note, separate from delivery instructions\n                                             (the rider job card shows notes minus this leading note:\n                                             ordelo/rider_job_card.py read_rider_note)\n  idx_order_item_order_id serves the admin dashboard views (admin_dashboard/v_admin_orders.sql).",
     "HOW TO RUN": "Supabase SQL editor, whole file, AFTER restaurant-agents has created food_order and order_item.\nSafe to re-run: ADD COLUMN IF NOT EXISTS, DROP/ADD CONSTRAINT, CREATE INDEX IF NOT EXISTS, CREATE OR REPLACE.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).",
-    "OBJECTS": "alter  food_order (table owned by restaurant-agents)\n    columns     origin_channel, storefront, idempotency_key, payment_mode\n    constraints food_order_origin_channel_chk, food_order_storefront_chk, food_order_payment_mode_chk\n    indexes     food_order_idempotency_key_uq\nalter  order_item (table owned by restaurant-agents)\n    indexes     idx_order_item_order_id\nfn     forbid_food_order_origin_change() -> trigger\n    Trigger function: RAISE if an UPDATE changes food_order.origin_channel or storefront.\ntrg    food_order_origin_immutable on food_order -> forbid_food_order_origin_change()\n    BEFORE UPDATE OF origin_channel, storefront on food_order: runs forbid_food_order_origin_change().",
+    "LIVE CHECK": "kitchen_note column applied live 2026-12-11; dashboard access restrictions/revocation still pending application.",
+    "OBJECTS": "alter  food_order (table owned by restaurant-agents)\n    columns     origin_channel, storefront, idempotency_key, payment_mode, kitchen_note\n    constraints food_order_origin_channel_chk, food_order_storefront_chk, food_order_payment_mode_chk\n    indexes     food_order_idempotency_key_uq\nalter  order_item (table owned by restaurant-agents)\n    indexes     idx_order_item_order_id\nfn     forbid_food_order_origin_change() -> trigger\n    Trigger function: RAISE if an UPDATE changes food_order.origin_channel or storefront.\ntrg    food_order_origin_immutable on food_order -> forbid_food_order_origin_change()\n    BEFORE UPDATE OF origin_channel, storefront on food_order: runs forbid_food_order_origin_change().",
     "PYTHON MODEL": "none",
     "REQUIRES": "restaurant-agents: food_order\nrestaurant-agents: order_item",
     "SECURITY": "forbid_food_order_origin_change(): executable by PUBLIC (default)",
@@ -9873,6 +9877,81 @@
    "title": "What silence means for one restaurant: how long admins have to answer a new order, and what happens if nobody does."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "restaurant_admin",
+   "header_lines": 40,
+   "lines": 177,
+   "objects": [
+    {
+     "description": "True only for a direct storefront.",
+     "kind": "function",
+     "name": "restaurant_owns_customer",
+     "signature": "restaurant_owns_customer(p_storefront text) -> boolean"
+    },
+    {
+     "description": "Return the normalized outward postcode or NULL.",
+     "kind": "function",
+     "name": "outward_postcode",
+     "signature": "outward_postcode(p_postcode text) -> text"
+    },
+    {
+     "description": "Return the restaurant-safe customer fields for one order; missing orders fail closed.",
+     "kind": "function",
+     "name": "restaurant_customer_disclosure",
+     "signature": "restaurant_customer_disclosure(p_order_number varchar) -> jsonb"
+    }
+   ],
+   "path": "restaurant_admin/restaurant_customer_disclosure.sql",
+   "path_line": "ordelo_datamodels/restaurant_admin/restaurant_customer_disclosure.sql",
+   "requires": [
+    "ordering/food_order_additions.sql (food_order.kitchen_note)",
+    "restaurant-agents: food_order",
+    "core/customer_master.sql",
+    "delivery/delivery_summary.sql",
+    "takeaway/takeaway_summary.sql"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "t_receipt_snapshot (restaurant_admin/restaurant_ready_adjust_notices.sql)\nv_admin_orders (admin_dashboard/v_admin_orders.sql)\npython    utils_common/order_management/customer_disclosure.py: restaurant_customer_disclosure(), used by\n          utils_common/waba_utils/wa_senders.py (WhatsApp kitchen receipts, Ready callback),\n          utils_common/order_management/food_order_reciept.py (restaurant receipt text),\n          utils_common/order_management/food_order_pymodel.py (capture / payment-intent payload notes),\n          utils_common/payment_ms/payment.py (collection payment and print payload notes)",
+    "GOTCHAS": "W-id customer_master rows are per checkout order. Kitchen notes are not scrubbed for personal data.\nApply the column before creating this SQL function and before deploying callers.",
+    "HOW IT FITS": "ADR 0022: only a direct storefront owns the customer. The order's recipient joins the customer\nsnapshot; delivery_summary supplies the existing direct-delivery address, phone and name.\nOrdelo orders expose only a non-phone identifier, delivery outward postcode and kitchen note.",
+    "HOW TO RUN": "Apply the REQUIRES objects first, then run this whole file in the Supabase SQL editor.\nSafe to rerun: CREATE OR REPLACE, REVOKE and GRANT.",
+    "LIFECYCLE": "Missing orders and unknown or NULL storefronts fail closed as Ordelo-owned.",
+    "LIVE CHECK": "matches the live database (2026-12-11): all three functions applied and compared with the live bodies.\nThe overnight delivery-notes stopgap was ended the same morning (Ordelo orders: kitchen note only; the rider\njob card shows the delivery instructions, ordelo/rider_messaging/job_card.py rider_note).",
+    "OBJECTS": "fn     restaurant_owns_customer(p_storefront text) -> boolean\n    True only for a direct storefront.\nfn     outward_postcode(p_postcode text) -> text\n    Return the normalized outward postcode or NULL.\nfn     restaurant_customer_disclosure(p_order_number varchar) -> jsonb\n    Return the restaurant-safe customer fields for one order; missing orders fail closed.",
+    "PYTHON MODEL": "utils_common/order_management/customer_disclosure.py CustomerDisclosure",
+    "REQUIRES": "ordering/food_order_additions.sql (food_order.kitchen_note)\nrestaurant-agents: food_order\ncore/customer_master.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql",
+    "SECURITY": "SECURITY DEFINER disclosure with fixed search_path; all functions are executable only by service_role.",
+    "SEE ALSO": "ADR 0022 (storefront decides who sees customer details; pending integration)\nordering/create_food_order_with_items.sql",
+    "SIDE EFFECTS": "None when applied; calls read order, customer and summary data.",
+    "TESTS": "tests/sql/test_restaurant_customer_disclosure_sql.py"
+   },
+   "see_also": [
+    "ADR 0022 (storefront decides who sees customer details; pending integration)",
+    "ordering/create_food_order_with_items.sql"
+   ],
+   "tests": [
+    "tests/sql/test_restaurant_customer_disclosure_sql.py"
+   ],
+   "title": "Restaurant-facing customer disclosure, determined by the order's storefront."
+  },
+  {
    "called_by": {
     "restaurant_admin_label": [
      {
@@ -10196,13 +10275,13 @@
      "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
      "function": "job_t_receipt_refresh",
      "job": "job_t_receipt_refresh",
-     "line": 1213,
+     "line": 1214,
      "schedule": "5 seconds"
     }
    ],
    "folder": "restaurant_admin",
-   "header_lines": 140,
-   "lines": 1259,
+   "header_lines": 143,
+   "lines": 1260,
    "objects": [
     {
      "description": "Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).",
@@ -10294,6 +10373,7 @@
    "requires": [
     "dispatch/delivery_dispatch.sql",
     "notifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)",
+    "restaurant_admin/restaurant_customer_disclosure.sql",
     "dispatch/delivery_inflight.sql",
     "delivery/delivery_summary.sql",
     "takeaway/takeaway_summary.sql",
@@ -10319,13 +10399,13 @@
    "sections": {
     "CALLED BY": "restaurant_order_ready:\n  sql       t_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: ready()\nrestaurant_order_adjust_pickup:\n  sql       t_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nrestaurant_order_collected:\n  sql       t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql)\n  python    utils_common/order_management/restaurant_actions.py: collected()\nt_order_collected:\n  python    utils_common/order_management/restaurant_actions.py: collected()\nt_order_ready:\n  python    utils_common/order_management/restaurant_actions.py: ready()\nt_order_adjust_pickup:\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nt_receipt_status:\n  sql       t_receipt_sent() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipt_snapshot() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_stale() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipt_snapshot:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.snapshot()\nt_receipt_sent:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.receipt_sent()\nt_receipts_stale:\n  sql       job_t_receipt_refresh() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_take() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipts_take:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.take_for_refresh()\nt_notice_targets:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.targets()\nt_notice_sent:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.notice_sent()\njob_t_receipt_refresh:\n  cron      'job_t_receipt_refresh' 5 seconds\n  python    watomation/routers/telegram_order_alerts.py (module-level SQL)",
     "GOTCHAS": "The kitchen columns live in delivery/delivery_summary.sql and takeaway/takeaway_summary.sql, and t_sent_messages.dispatch_id in\n  telegram/t_sent_messages.sql (Gate 1 decision Q6). Re-running this file does not add them.\nNot yet done: takeaway adjust-pickup; group chats (D27); restaurants whose orders use an\n  alias prefix (config/params.py _REST_REF_ALIAS_MAP).",
-    "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'\n           customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still\n           ready 2 h after ready_at (channel 'auto').\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
+    "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'\n           customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still\n           ready 2 h after ready_at (channel 'auto').\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Receipt customer fields and notes use restaurant_customer_disclosure: direct is unchanged, Ordelo is restricted.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_ready:          ok | already_ready | not_ready_state | not_found\n  restaurant_order_adjust_pickup:  ok | unchanged | not_ready_state | not_found\n  restaurant_order_collected:      ok | already_collected | not_ready_state (progress not_ready | not_in_progress) | not_found\n  t_order_ready / t_order_adjust_pickup / t_order_collected: the same, plus not_authorised (checked right after not_found)\nReceipt status keys (must match channels/telegram/rest_admin/receipts/model.py ReceiptStatus):\n  delivery: gone | done | picked_up | ready@HH:MI | open@HH:MI | rider_cancelled ; takeaway: gone | done | ready@HH:MI | open@HH:MI",
-    "LIVE CHECK": "2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and\nt_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
+    "LIVE CHECK": "2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.\n2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and\nt_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
     "OBJECTS": "fn     restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb\n    Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).\nfn     restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing.\nfn     restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb\n    Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.\nfn     t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb\n    Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().\nfn     t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb\n    Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().\nfn     t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb\n    Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().\nfn     t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text\n    Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).\nfn     t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb\n    Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.\nfn     t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb\n    Record a sent receipt copy and take OLDER receipt copies in that chat for deletion (D35).\nfn     t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)\n    List receipt copies whose status key no longer matches the database (read-only).\nfn     t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb\n    Claim one order's stale receipt copies for one refresh pass (state 'taken').\nfn     t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)\n    Return the destinations and reply target for a plain notice to a restaurant's Telegram admins (D36).\nfn     t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void\n    Write an audit row for a sent notice, closed at once (nothing to edit or delete later).\nfn     job_t_receipt_refresh() -> boolean\n    POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "dispatch/delivery_dispatch.sql\nnotifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)\ndispatch/delivery_inflight.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\ntelegram/t_order_alerts.sql\ntelegram/t_sent_messages.sql",
+    "REQUIRES": "dispatch/delivery_dispatch.sql\nnotifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)\nrestaurant_admin/restaurant_customer_disclosure.sql\ndispatch/delivery_inflight.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\ntelegram/t_order_alerts.sql\ntelegram/t_sent_messages.sql",
     "SECURITY": "Every function is revoked from PUBLIC/anon/authenticated: only the service key can call them.\nConcurrency: one conditional UPDATE decides each tap; receipt copies are claimed in SQL (state 'taken', FOR UPDATE SKIP LOCKED);\n  a claim not finished within 30 s is offered again; a newer receipt only deletes OLDER ones (id <).",
     "SEE ALSO": "restaurant_admin/restaurant_order_decision.sql\ntakeaway/job_takeaway_auto_collected.sql\ntelegram/t_sent_messages.sql\ntelegram/t_order_alerts.sql\ndocs/telegram-layer.md\ndocs/live-order-test-harness.md",
     "SIDE EFFECTS": "none when applied (functions + cron). The cron job POSTs stale receipts to /telegram/rest-admin/order-alerts every 5 s.",
@@ -13456,7 +13536,7 @@
    "file": "ordering/create_food_order_with_items.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 50,
+   "line": 51,
    "role": "definition",
    "signature": "create_food_order_with_items(p_order jsonb, p_items jsonb) -> jsonb"
   },
@@ -14179,7 +14259,7 @@
    "file": "ordering/food_order_additions.sql",
    "folder": "ordering",
    "kind": "trigger",
-   "line": 102,
+   "line": 110,
    "role": "definition",
    "signature": "food_order_origin_immutable on food_order -> forbid_food_order_origin_change()"
   },
@@ -14194,7 +14274,7 @@
    "file": "ordering/food_order_additions.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 81,
+   "line": 89,
    "role": "definition",
    "signature": "forbid_food_order_origin_change() -> trigger"
   },
@@ -14687,7 +14767,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 1154,
+   "line": 1155,
    "role": "definition",
    "signature": "job_t_receipt_refresh() -> boolean"
   },
@@ -15852,6 +15932,16 @@
    "role": "definition",
    "signature": "order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),"
   },
+  "outward_postcode": {
+   "called_by": [],
+   "description": "Return the normalized outward postcode or NULL.",
+   "file": "restaurant_admin/restaurant_customer_disclosure.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 61,
+   "role": "definition",
+   "signature": "outward_postcode(p_postcode text) -> text"
+  },
   "overwatch_view": {
    "called_by": [
     {
@@ -16420,6 +16510,16 @@
    "role": "orphan",
    "signature": "restaurant_confirmation_whook() -> trigger"
   },
+  "restaurant_customer_disclosure": {
+   "called_by": [],
+   "description": "Return the restaurant-safe customer fields for one order; missing orders fail closed.",
+   "file": "restaurant_admin/restaurant_customer_disclosure.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 88,
+   "role": "definition",
+   "signature": "restaurant_customer_disclosure(p_order_number varchar) -> jsonb"
+  },
   "restaurant_default_pickup_minutes": {
    "called_by": [],
    "description": "The effective default pickup minutes (restaurant key, else global), as order creation resolves them.",
@@ -16548,7 +16648,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 287,
+   "line": 290,
    "role": "definition",
    "signature": "restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -16571,7 +16671,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 457,
+   "line": 460,
    "role": "definition",
    "signature": "restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -16613,7 +16713,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 159,
+   "line": 162,
    "role": "definition",
    "signature": "restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -16635,6 +16735,16 @@
    "line": 257,
    "role": "definition",
    "signature": "restaurant_order_set_pickup(p_order_number text, p_order_type text, p_pickup_time timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb"
+  },
+  "restaurant_owns_customer": {
+   "called_by": [],
+   "description": "True only for a direct storefront.",
+   "file": "restaurant_admin/restaurant_customer_disclosure.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 46,
+   "role": "definition",
+   "signature": "restaurant_owns_customer(p_storefront text) -> boolean"
   },
   "restaurant_setting_change": {
    "called_by": [
@@ -17596,7 +17706,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 1124,
+   "line": 1125,
    "role": "definition",
    "signature": "t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void"
   },
@@ -17611,7 +17721,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 1073,
+   "line": 1074,
    "role": "definition",
    "signature": "t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)"
   },
@@ -17626,7 +17736,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 399,
+   "line": 402,
    "role": "definition",
    "signature": "t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb"
   },
@@ -17851,7 +17961,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 528,
+   "line": 531,
    "role": "definition",
    "signature": "t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb"
   },
@@ -17889,7 +17999,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 354,
+   "line": 357,
    "role": "definition",
    "signature": "t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb"
   },
@@ -17927,7 +18037,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 846,
+   "line": 847,
    "role": "definition",
    "signature": "t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb"
   },
@@ -17942,7 +18052,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 647,
+   "line": 651,
    "role": "definition",
    "signature": "t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb"
   },
@@ -17965,7 +18075,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 567,
+   "line": 570,
    "role": "definition",
    "signature": "t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text"
   },
@@ -17984,7 +18094,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 935,
+   "line": 936,
    "role": "definition",
    "signature": "t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)"
   },
@@ -17999,7 +18109,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 995,
+   "line": 996,
    "role": "definition",
    "signature": "t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb"
   },
@@ -18640,7 +18750,7 @@
    "file": "admin_dashboard/v_admin_orders.sql",
    "folder": "admin_dashboard",
    "kind": "view",
-   "line": 128,
+   "line": 135,
    "role": "definition",
    "signature": "v_admin_order_items"
   },
@@ -18663,7 +18773,7 @@
    "file": "admin_dashboard/v_admin_orders.sql",
    "folder": "admin_dashboard",
    "kind": "view",
-   "line": 59,
+   "line": 62,
    "role": "definition",
    "signature": "v_admin_orders"
   },
@@ -18686,7 +18796,7 @@
    "file": "admin_dashboard/v_admin_orders.sql",
    "folder": "admin_dashboard",
    "kind": "view",
-   "line": 145,
+   "line": 152,
    "role": "definition",
    "signature": "v_admin_orders_daily"
   },
@@ -18701,7 +18811,7 @@
    "file": "admin_dashboard/v_admin_orders.sql",
    "folder": "admin_dashboard",
    "kind": "view",
-   "line": 164,
+   "line": 171,
    "role": "definition",
    "signature": "v_admin_orders_monthly"
   },
@@ -18930,5 +19040,5 @@
   }
  },
  "source": "ordelo_datamodels/**/*.sql (except _archive/); built by scripts/datamodels/build_guide.py",
- "stamp": "Checked against the live database on 2026-11-27"
+ "stamp": "Checked against the live database on 2026-12-11"
 }

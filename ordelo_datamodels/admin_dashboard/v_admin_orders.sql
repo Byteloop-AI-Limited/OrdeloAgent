@@ -2,7 +2,7 @@
 -- ordelo_datamodels/admin_dashboard/v_admin_orders.sql
 -- Order views for the restaurant admin dashboard: delivery + takeaway orders, their items, and daily / monthly totals.
 -- =============================================================================================
--- LIVE CHECK    Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).
+-- LIVE CHECK    2026-12-11: storefront customer disclosure in v_admin_orders applied and compared live; dashboard access restrictions/revocation still pending (2026-10-26).
 -- OBJECTS       view   v_admin_orders
 --                   Delivery and takeaway orders as one list for the admin dashboard, with money and London-local day columns.
 --               view   v_admin_order_items
@@ -12,6 +12,7 @@
 --               view   v_admin_orders_monthly
 --                   v_admin_orders_daily rolled up by month.
 -- REQUIRES      delivery/delivery_summary.sql
+--               restaurant_admin/restaurant_customer_disclosure.sql
 --               restaurant-agents: food_order
 --               takeaway/takeaway_summary.sql
 --               restaurant-agents: order_item
@@ -21,7 +22,8 @@
 -- HOW IT FITS   restaurant-frontend's restaurant-admin pages read these views directly (app/api/... routes, lib/rest-admin-session.ts),
 --                 filtered by rest_ref:
 --                   v_admin_orders           delivery_summary + takeaway_summary as one list, with food_order money columns and
---                                            London-local day columns (sort_time / sort_day_local) for paging and date filters
+--                                            London-local day columns (sort_time / sort_day_local) for paging and date filters;
+--                                            direct customer name or restaurant_customer_disclosure label
 --                   v_admin_order_items      order_item lines joined to their order
 --                   v_admin_orders_daily     per restaurant, day and type: count, gross, your_cut
 --                   v_admin_orders_monthly   the daily view rolled up by month
@@ -45,9 +47,10 @@
 --               v_admin_order_items: server-only grants below (not applied)
 --               v_admin_orders_daily: server-only grants below (not applied)
 --               v_admin_orders_monthly: server-only grants below (not applied)
--- TESTS         none
+-- TESTS         tests/sql/test_admin_dashboard_sql.py (disclosure, column names/types/order and dependent replacement)
 -- GOTCHAS       v_admin_orders_daily and v_admin_orders_monthly had no file in the repo before 16 Oct 2026; captured from live.
 --               The views have server-only grants below (not applied): anon can read every restaurant's orders unless the frontend filters (security review).
+--               Disclosure helpers are service-only; any other view reader needs EXECUTE or equivalent inline disclosure.
 -- SEE ALSO      migrations/admin_orders_views.sql, migrations/admin_orders_indexes.sql (history)
 --               restaurant-frontend lib/rest-admin-session.ts
 -- =============================================================================================
@@ -65,7 +68,11 @@ SELECT
     existing.rest_confirmation_code,
     existing.pickup_time,
     existing.created_at,
-    existing.customer_name,
+    CASE WHEN public.restaurant_owns_customer (fo.storefront) THEN
+        existing.customer_name
+    ELSE
+        (public.restaurant_customer_disclosure (existing.order_number::varchar) ->> 'customer_label')::text
+    END AS customer_name,
     existing.pickup_day_local,
     existing.created_day_local,
     existing.sort_time,

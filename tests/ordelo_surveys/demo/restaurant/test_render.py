@@ -148,7 +148,8 @@ def real_receipt(kind):
         pickup_initial=PICKUP, pickup_adjusted_by=None, ready_at=None, ready_by=None, rider_id=None, rider_name=d["rider_name"],
         customer_address=d["customer_address"], customer_phone=None, items=(Line(2, "Margherita Pizza", 19.0),),
         small_order_fee=None, total=19.0, notes=None, pay_at_restaurant=False,
-        completed_at=ORDERED + timedelta(minutes=30) if kind == "done" else None, accepted_by=Actor("Ada", PHONE))
+        completed_at=ORDERED + timedelta(minutes=30) if kind == "done" else None, accepted_by=Actor("Ada", PHONE),
+        customer_owner="restaurant")
     status = "open@09:59" if kind == "open" else kind
     return Receipt(status, facts).view(Viewer(PHONE))
 

@@ -131,3 +131,47 @@ async def test_changed_basket_is_still_a_conflict_after_payment(replay):
     with pytest.raises(WebError) as caught:
         await replay("requires_capture", changed)
     assert caught.value.body["error"] == "idempotency_conflict"
+
+
+async def test_create_sends_kitchen_note_separately(monkeypatch, checkout_session):
+    captured = {}
+
+    class StopAfterPayload(Exception):
+        pass
+
+    class Cursor:
+        sql = ""
+
+        async def execute(self, sql, params=()):
+            self.sql = sql
+            if "SELECT create_food_order_with_items" in sql:
+                captured.update(params[0].obj)
+                raise StopAfterPayload
+
+        async def fetchone(self):
+            if "count(*) AS n" in self.sql:
+                return {"n": 0}
+            if "get_next_daily_seq" in self.sql:
+                return {"seq": 1}
+            return None
+
+    @asynccontextmanager
+    async def context(value=None, **kwargs):
+        yield value
+
+    cursor = Cursor()
+    conn = SimpleNamespace(
+        transaction=lambda: context(),
+        cursor=lambda **kwargs: context(cursor),
+    )
+    pool = SimpleNamespace(connection=lambda: context(conn))
+    monkeypatch.setattr(
+        checkout, "pg_settings",
+        SimpleNamespace(get_pool=AsyncMock(return_value=pool)),
+    )
+
+    with pytest.raises(StopAfterPayload):
+        await checkout.create(request(notes="No onions"), "new-key")
+
+    assert captured["kitchen_note"] == "No onions"
+    assert captured["notes"] == "No onions"

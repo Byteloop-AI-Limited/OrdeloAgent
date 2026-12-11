@@ -66,6 +66,7 @@ from utils_common.lg_utils import (
     get_state_values,
     shorten_state_messages,
 )
+from ordelo import rider_job_card
 from ordelo.rider_messaging.job_card import JobCardDetails, job_card_view
 from utils_common.tz_utils import fmt_uk_time
 from supabase._sync.client import Client
@@ -433,6 +434,7 @@ async def _send_delivery_instructions(
     logger.info(f"Summary: {summary}")
 
     pickup_display = fmt_uk_time(summary["pickup_time"])
+    note = await asyncio.to_thread(rider_job_card.read_rider_note, order_number)  # delivery instructions (ADR 0022)
 
     view = job_card_view(
         JobCardDetails(
@@ -446,6 +448,7 @@ async def _send_delivery_instructions(
             rider_payout=dispatch["rider_payout"],
             distance=dispatch["distance"],
             rider_name=rider_name,
+            rider_note=note,
         ),
         "assigned",
     )

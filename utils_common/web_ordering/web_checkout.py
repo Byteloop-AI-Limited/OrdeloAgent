@@ -515,6 +515,7 @@ async def create(req, key):
                     "storefront": "ordelo",
                     "idempotency_key": key,
                     "notes": notes,
+                    "kitchen_note": req.notes,
                 }
                 try:
                     await cur.execute(

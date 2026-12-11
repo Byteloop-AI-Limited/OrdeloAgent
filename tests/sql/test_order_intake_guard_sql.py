@@ -25,7 +25,7 @@ WEEK = {d: [["00:00", "24:00"]] for d in ("mon", "tue", "wed", "thu", "fri", "sa
 @pytest.fixture(autouse=True)
 def setup(db):
     # create_food_order_with_items writes these live columns; the minimal schema only has some of them
-    for col in ("seq_id integer", "thread_id text", "storefront text", "payment_mode text", "idempotency_key text"):
+    for col in ("seq_id integer", "thread_id text", "storefront text", "payment_mode text", "idempotency_key text", "kitchen_note text"):
         db.execute(f"ALTER TABLE public.food_order ADD COLUMN IF NOT EXISTS {col}")
     db.execute("ALTER TABLE public.order_item ADD COLUMN IF NOT EXISTS sku text")
     db.execute(sql_path("create_food_order_with_items.sql").read_text())
@@ -104,6 +104,17 @@ def test_a_menu_refresh_keeps_the_hidden_state(db):
 def test_orders_are_created_as_before_without_overrides_or_hidden_items(db):
     out = order(db, 1, ["Chicken Biryani", "Naan"])
     assert out["item_count"] == 2 and out["order"]["payment_mode"] == "live"
+
+
+def test_create_persists_kitchen_note_separately(db):
+    result = fetch_one(db, "SELECT public.create_food_order_with_items(%s::jsonb, %s::jsonb)", (
+        json.dumps({"order_id": "GARD-99", "order_number": "GARD-X-99", "seq_id": 99,
+                    "recipient": "W-123", "action": "delivery", "total_price": 10,
+                    "notes": "No onions\nDelivery instructions: ring bell", "kitchen_note": "No onions"}),
+        json.dumps([{"product_name": "Lassi", "quantity": 1, "price": 3}]),
+    ))
+    assert result["order"]["kitchen_note"] == "No onions"
+    assert result["order"]["notes"] == "No onions\nDelivery instructions: ring bell"
 
 
 def test_hidden_item_refuses_the_order_and_writes_nothing(db):

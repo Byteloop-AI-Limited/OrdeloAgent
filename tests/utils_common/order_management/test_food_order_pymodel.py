@@ -19,8 +19,21 @@ Key Functions:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
+
+from utils_common.order_management import food_order_pymodel
 from utils_common.order_management.food_order_pymodel import FoodOrder
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
+
+
+@pytest.fixture(autouse=True)
+def mock_disclosure(monkeypatch):
+    async def disclose(order_number):
+        return SimpleNamespace(notes="Ring bell")
+
+    monkeypatch.setattr(food_order_pymodel, "restaurant_customer_disclosure", disclose)
 
 
 def _food_order_row(**overrides):
@@ -175,6 +188,37 @@ async def test_gen_capture_and_payment_intent_payloads(patch_supabase_client) ->
         "Delivery Fee",
         "Small Order Fee",
     }
+
+
+@pytest.mark.parametrize(
+    ("owner", "disclosed_notes"),
+    [
+        ("restaurant", "No onions; leave at the blue door"),
+        ("ordelo", "No onions"),
+        ("ordelo", None),
+    ],
+)
+async def test_payment_payload_notes_use_restaurant_disclosure(
+    monkeypatch, patch_supabase_client, owner, disclosed_notes
+) -> None:
+    order = _food_order(notes="No onions; leave at the blue door")
+    calls = []
+
+    async def disclose(order_number):
+        calls.append(order_number)
+        return SimpleNamespace(customer_owner=owner, notes=disclosed_notes)
+
+    monkeypatch.setattr(food_order_pymodel, "restaurant_customer_disclosure", disclose)
+    patch_supabase_client.register(
+        table="order_item",
+        verb="select",
+        response=FakeSupabaseResponse(data=[{"product_name": "Burger", "quantity": 1, "price": 10.0, "modifications": []}]),
+    )
+
+    assert (await order.gen_capture_payload())["notes"] == disclosed_notes
+    assert (await order.gen_payment_intent_payload())["notes"] == disclosed_notes
+    assert calls == [order.order_number, order.order_number]
+    assert order.notes == "No onions; leave at the blue door"
 
 
 async def test_takeaway_capture_payload_uses_collection_product_items(

@@ -177,6 +177,24 @@ async def test_send_delivery_instructions_composes_buttons_and_returns_message_i
     assert [button.title for button in sent.kwargs["buttons"]] == ["Pickup Location", "Dropoff Location", "Contact Customer"]
     assert sent.kwargs["to"] == "RIDER01"
     assert len(fake_async_wa.sent) == 2  # the job card, then the timing heads-up
+    assert "Customer notes" not in body  # no food_order row: no notes block
+
+
+async def test_send_delivery_instructions_shows_the_customer_notes(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    patch_supabase_client.register(
+        table="delivery_dispatch",
+        verb="select",
+        response=FakeSupabaseResponse(data=[{"dispatch_id": 10, "order_number": "ELAS-ABCD-1", "rider_payout": 5.5, "distance": 2.3}]),
+    )
+    patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_delivery_summary_row()]))
+    patch_supabase_client.register(table="food_order", verb="select", response=FakeSupabaseResponse(
+        data=[{"notes": "Make it spicy\nDelivery instructions: ring doorbell twice", "kitchen_note": "Make it spicy"}]))
+
+    _, body = await agent_app_handlers._send_delivery_instructions(
+        10, "RIDER01", "Bas", patch_supabase_client, WhatsAppRiderMessenger(fake_async_wa, "RIDER01"))
+
+    assert "📝 *Customer notes*\n  Delivery instructions: ring doorbell twice" in body and "spicy" not in body
+    assert "ring doorbell twice" in fake_async_wa.sent[0].kwargs["text"]
 
 
 @respx.mock

@@ -6,12 +6,13 @@ script proves the rows; create_food_order_with_items derives the mode). These of
   * delivery capture / cancel on such an order fail softly (the test service has no such thread -> HTTP 4xx, caught, None);
   * takeaway 'test_no_payment' returns before ANY HTTP call (one overwatch reconciliation message);
   * takeaway 'pay_at_rest' makes exactly ONE request, a print-only job, to the TEST service;
-  * generate_product_order_summary / gen_capture_payload read order_item only (no outside call).
+  * product summaries read order_item; capture payloads also request restaurant disclosure.
 respx raises on any request that has no registered route, so an unexpected host fails the test."""
 
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -22,7 +23,18 @@ from config import ms_settings
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
 from utils_common.order_management import food_order_pymodel
 from utils_common.order_management.food_order_pymodel import FoodOrder
+from utils_common.payment_ms import payment
 from watomation.routers import delivery_hooks, takeaway_hooks
+
+
+@pytest.fixture(autouse=True)
+def mock_disclosure(monkeypatch):
+    async def disclose(order_number):
+        return SimpleNamespace(notes="STRK test order")
+
+    monkeypatch.setattr(food_order_pymodel, "restaurant_customer_disclosure", disclose)
+    monkeypatch.setattr(payment, "restaurant_customer_disclosure", disclose)
+
 
 TEST_BASE = ms_settings.stripe_url_test
 LIVE_BASE = ms_settings.stripe_url

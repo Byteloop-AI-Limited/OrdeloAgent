@@ -9,6 +9,7 @@ Phones are in Ofcom's drama range 07700 900xxx (never a real person).
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import subprocess
 
 import psycopg
 import pytest
@@ -61,6 +62,37 @@ def activate(db, role, token, cookie, ip="203.0.113.7"):
 
 def touch(db, role, cookie, ua=UA):
     return q(db, "SELECT public.admin_dashboard_touch(%s, %s, %s)", role, cookie, ua)
+
+
+@pytest.mark.parametrize("storefront,expected", [("direct", "Alice"), ("ordelo", "W7K2ABCDEFGH · BR6"), (None, "W7K2ABCDEFGH · BR6")])
+@pytest.mark.parametrize("kind", ["delivery", "takeaway"])
+def test_orders_view_customer_disclosure(db, storefront, expected, kind):
+    db.execute("BEGIN")
+    try:
+        db.execute("INSERT INTO public.customer_master (cust_id, cust_name, postcode) VALUES ('W-VIEW', 'W7K2ABCDEFGH', 'BR6 6DN') ON CONFLICT (cust_id) DO UPDATE SET cust_name = EXCLUDED.cust_name, postcode = EXCLUDED.postcode")
+        db.execute("INSERT INTO public.food_order (order_id, order_number, recipient, storefront, rest_cost, commission_rate) VALUES ('ADA1-VIEW', 'ADA1-VIEW', 'W-VIEW', %s, 10, 0.1)", (storefront,))
+        table = "delivery_summary" if kind == "delivery" else "takeaway_summary"
+        db.execute(f"INSERT INTO public.{table} (order_number, customer_name, customer_id) VALUES ('ADA1-VIEW', 'Alice', '447700900099')")
+        label = q(db, "SELECT customer_name FROM public.v_admin_orders WHERE order_number = 'ADA1-VIEW'")
+        assert label == (expected if kind == "delivery" or storefront == "direct" else "W7K2ABCDEFGH")
+    finally:
+        db.execute("ROLLBACK")
+
+
+def test_orders_view_columns_match_head_and_dependent_views_replace(db):
+    original = subprocess.check_output(["git", "show", "HEAD:ordelo_datamodels/admin_dashboard/v_admin_orders.sql"], text=True)
+    statement = original[original.index("CREATE OR REPLACE VIEW public.v_admin_orders AS"):].split(";", 1)[0]
+    db.execute("BEGIN")
+    try:
+        db.execute(statement.replace("public.v_admin_orders AS", "public.v_admin_orders_baseline AS", 1))
+        columns = lambda name: db.execute(  # noqa: E731
+            "SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum", (name,)).fetchall()
+        assert columns("public.v_admin_orders") == columns("public.v_admin_orders_baseline")
+        # Replacing the changed view while dependent views exist must remain possible.
+        from .conftest import migration_sql
+        db.execute(migration_sql("v_admin_orders.sql"))
+    finally:
+        db.execute("ROLLBACK")
 
 
 # ---- is_overwatch ---------------------------------------------------------------------------------------------------

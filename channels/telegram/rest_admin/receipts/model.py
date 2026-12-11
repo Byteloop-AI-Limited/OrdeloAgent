@@ -110,6 +110,9 @@ class ReceiptFacts:
     accepted_auto: bool = False
     # P5: a ready takeaway can be marked Collected. Defaults to False so a database without the key shows no button.
     can_collect: bool = False
+    customer_owner: str = "ordelo"
+    customer_label: str | None = None
+    ordelo_rider_line: bool = False
 
 
 @dataclass(frozen=True)
@@ -145,6 +148,7 @@ class ReceiptSnapshot:
             return None
         f = data["facts"]
         rider = f.get("rider") or {}
+        owner = "restaurant" if f.get("customer_owner") == "restaurant" else "ordelo"
         customer = f.get("customer") or {}
         facts = ReceiptFacts(
             order_number=f["order_number"],
@@ -158,21 +162,25 @@ class ReceiptSnapshot:
             ready_by=_actor(f.get("ready_by")),
             rider_id=rider.get("id"),
             rider_name=rider.get("name"),
-            customer_address=customer.get("address"),
-            customer_phone=customer.get("phone"),
+            customer_address=customer.get("address") if owner == "restaurant" else None,
+            customer_phone=customer.get("phone") if owner == "restaurant" else None,
             items=tuple(
                 Line(i.get("qty") or 1, i.get("name") or "", i.get("line_total"), tuple(i.get("mods") or ()))
                 for i in f.get("items") or ()
             ),
             small_order_fee=f.get("small_order_fee"),
             total=f.get("total"),
-            notes=f.get("notes"),
+            # Old snapshots contain combined delivery instructions: their owner is unknown.
+            notes=f.get("notes") if f.get("customer_owner") in ("restaurant", "ordelo") else None,
             pay_at_restaurant=bool(f.get("pay_at_restaurant")),
             completed_at=_when(f.get("completed_at")),
             accepted_by=_actor(f.get("accepted_by")),
             accepted_at=_when(f.get("accepted_at")),
             accepted_auto=bool(f.get("accepted_auto")),
             can_collect=bool(f.get("can_collect")),
+            customer_owner=owner,
+            customer_label=f.get("customer_label"),
+            ordelo_rider_line=bool(f.get("ordelo_rider_line")),
         )
         return cls(
             status=data["status"] or "gone",
@@ -312,9 +320,15 @@ class Receipt:
             note = f.notes.strip()
             note = note[:NOTES_LIMIT] + "…" if len(note) > NOTES_LIMIT else note
             parts.append(f"📝 <b>Notes</b>\n<i>{escape(note)}</i>")
-        if f.order_type == "delivery" and (f.customer_address or f.customer_phone):
-            bits = [escape(b) for b in (f.customer_address, f.customer_phone) if b]
-            parts.append("🏠 Customer: " + " — ".join(bits))
+        if f.customer_owner == "restaurant":
+            if f.order_type == "delivery" and (f.customer_address or f.customer_phone):
+                bits = [escape(b) for b in (f.customer_address, f.customer_phone) if b]
+                parts.append("🏠 Customer: " + " — ".join(bits))
+        else:
+            if f.customer_label:
+                parts.append("🏠 Customer: " + escape(f.customer_label))
+            if f.ordelo_rider_line and f.order_type == "delivery":
+                parts.append("🛵 Delivered by Ordelo rider")
         return "\n\n".join(parts)
 
     def _fit(self, viewer: Viewer) -> tuple[str, int]:
@@ -570,10 +584,16 @@ class Receipt:
             note = f.notes.strip()
             note = note[:NOTES_LIMIT] + "…" if len(note) > NOTES_LIMIT else note
             blocks.append(InputRichBlockParagraph(text=[RichTextBold(text="📝 Notes"), "\n", RichTextItalic(text=note)]))
-        if f.order_type == "delivery" and (f.customer_address or f.customer_phone):
-            blocks.append(InputRichBlockParagraph(
-                text="🏠 Customer: " + " — ".join(b for b in (f.customer_address, f.customer_phone) if b)
-            ))
+        if f.customer_owner == "restaurant":
+            if f.order_type == "delivery" and (f.customer_address or f.customer_phone):
+                blocks.append(InputRichBlockParagraph(
+                    text="🏠 Customer: " + " — ".join(b for b in (f.customer_address, f.customer_phone) if b)
+                ))
+        else:
+            if f.customer_label:
+                blocks.append(InputRichBlockParagraph(text="🏠 Customer: " + f.customer_label))
+            if f.ordelo_rider_line and f.order_type == "delivery":
+                blocks.append(InputRichBlockParagraph(text="🛵 Delivered by Ordelo rider"))
         return blocks
 
     def _rich(self, viewer: Viewer, shown: int) -> InputRichMessage:

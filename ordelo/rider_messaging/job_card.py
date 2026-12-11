@@ -8,11 +8,16 @@ Text is written once in WhatsApp style (*bold*); the Telegram adapter converts i
 Phases (plans/telegram-rider-cancel-job-card-plan.md section 3.3): assigned, confirm, picked_up, cancelled, reason_given,
 delivered. The assigned text is byte-identical to the delivery instructions sent before this module existed.
 
-Database objects (none; JobCardDetails mirrors delivery_dispatch and delivery_summary columns)
+Customer notes for the rider: rider_note() keeps food_order.notes minus the leading kitchen note (web checkout writes
+notes = kitchen_note, then "Delivery instructions: ...", then the map-pin note). The note shows on the assigned, confirm and
+picked_up cards only; the job offer before accepting never carries it (ADR 0022 correction, 11 Dec 2026).
+
+Database objects (none; JobCardDetails mirrors delivery_dispatch, delivery_summary and food_order columns)
 (end of database objects)
 
   Classes/Functions:
     . JobCardDetails, JobCardButton, JobCardView
+    . rider_note - the customer notes a rider should see (no kitchen note, no markup, capped)
     . phase_of - the phase a dispatch status means
     . job_card_view - the view for one phase
 """
@@ -37,6 +42,8 @@ JobCardPhase = Literal["assigned", "confirm", "picked_up", "cancelled", "reason_
 JobCardAction = Literal["pk", "dr", "cc", "cx", "cy", "cn", "rr"]  # cy/cn = confirm yes/no, rr = reason
 
 NOT_GIVEN_PREFIX = "not given"
+RIDER_NOTE_LIMIT = 300  # a WhatsApp interactive body is capped at 1024 characters; the card text is about 450
+_MARKUP = str.maketrans("", "", "*_~`")
 
 
 class ReasonLike(Protocol):
@@ -59,6 +66,7 @@ class JobCardDetails:
     distance: Any
     reason_for_decline: str | None = None
     rider_name: str | None = None  # only the agent knows it (state); greeting line only
+    rider_note: str | None = None  # rider_note(food_order.notes, food_order.kitchen_note); None shows no notes line
 
 
 @dataclass(frozen=True)
@@ -80,6 +88,34 @@ class JobCardView:
 def has_real_reason(reason: str | None) -> bool:
     text = (reason or "").strip()
     return bool(text) and not text.lower().startswith(NOT_GIVEN_PREFIX)
+
+
+def rider_note(notes: str | None, kitchen_note: str | None) -> str | None:
+    """The customer notes a rider should see: delivery instructions and the map-pin warning, not the kitchen note.
+
+    Web checkout stores notes as kitchen_note, then the delivery lines, joined by newlines. A null kitchen_note (direct
+    orders, web orders before 11 Dec 2026) keeps the notes whole; notes that do not start with the kitchen note are kept
+    whole too, so a rider never loses an instruction. Markup characters are removed and the text is capped.
+    """
+    text = (notes or "").strip()
+    kitchen = (kitchen_note or "").strip()
+    if kitchen and text.startswith(kitchen):
+        text = text[len(kitchen):].strip()
+    lines = [" ".join(line.translate(_MARKUP).split()) for line in text.splitlines()]
+    text = "\n".join(line for line in lines if line)
+    if not text:
+        return None
+    if len(text) > RIDER_NOTE_LIMIT:
+        text = text[: RIDER_NOTE_LIMIT - 1].rstrip() + "…"
+    return text
+
+
+def _notes_block(d: JobCardDetails) -> str:
+    """'\n\n  📝 *Customer notes*\n  <line>...' or '' (no note keeps every card byte-identical to before)."""
+    if not d.rider_note:
+        return ""
+    lines = "\n".join(f"  {line}" for line in d.rider_note.splitlines())
+    return f"\n\n  📝 *Customer notes*\n{lines}"
 
 
 def phase_of(d: JobCardDetails) -> JobCardPhase:
@@ -113,14 +149,15 @@ def _details_block(d: JobCardDetails) -> str:
 
 
 def _assigned_body(d: JobCardDetails) -> str:
-    """Today's delivery-instructions text, byte for byte (leading newline and trailing indent included)."""
+    """Today's delivery-instructions text, byte for byte when there is no rider note (leading newline and trailing indent
+    included); a rider note adds the Customer notes block after the distance line."""
     return f"""
 Hi {d.rider_name}, here are the Delivery details:
   ⏰ Pickup Time - *@{fmt_uk_time(d.pickup_time)}*
   🏠 Pickup location - *{d.rest_name}* {d.rest_address}
 
   💰 Earning - *£{d.rider_payout}*
-  🛣️ Distance - *{d.distance} miles*
+  🛣️ Distance - *{d.distance} miles*{_notes_block(d)}
 
 🔑 After pickup, send me the 2-digit *Restaurant* confirmation code
 
@@ -161,7 +198,7 @@ def job_card_view(
     elif phase == "picked_up":
         at = _clock(d.status_at)
         status = f"*📦 Picked up {at}*" if at else "*📦 Picked up*"
-        text = f"{status}\n\n{_details_block(d)}"
+        text = f"{status}\n\n{_details_block(d)}{_notes_block(d)}"
         rows = ((_btn("dr"), _btn("cc")),)
     elif phase == "cancelled":
         text = f"*🚫 You cancelled this job*\n\n{_details_block(d)}"  # no buttons: the reason is asked in a new message

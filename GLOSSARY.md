@@ -13,8 +13,12 @@ The way an order was placed: WhatsApp or web. Following the order elsewhere does
 _Avoid_: channel without qualification
 
 **Storefront**:
-The seller-facing identity and terms under which an order is placed, such as Ordelo or a restaurant's direct offering.
+The seller-facing identity and terms under which an order is placed, such as Ordelo or a restaurant's direct offering. The storefront decides who owns the customer relationship, and therefore whether the restaurant may see customer details: an Ordelo-storefront customer is Ordelo's, a direct-storefront customer is the restaurant's. How the order was placed never decides this.
 _Avoid_: origin channel
+
+**Customer ownership**:
+Which party holds an order's customer as its own relationship and data: Ordelo for the Ordelo storefront, the restaurant for its direct storefront. Customer details are shared with the restaurant only when it owns the customer.
+_Avoid_: origin channel, customer contact
 
 **Collection**:
 Fulfilment in which the customer collects food from the restaurant. Takeaway is the existing internal name for this mode.
@@ -274,7 +278,7 @@ One fixed code chosen by button on a new message sent after a pre-pickup cancel 
 A repeat prompt to a rider who has yet to answer an offer.
 
 **Job card**:
-The assigned rider's message with pickup details and job actions, including Cancel before pickup; redrawn in place on Telegram.
+The assigned rider's message with pickup details, the customer's delivery notes (never the kitchen note) and job actions, including Cancel before pickup; redrawn in place on Telegram.
 
 **Rider thread**:
 The rider agent's conversation for an assignment; it closes when the job completes or is cancelled.
@@ -336,6 +340,14 @@ A repeated prompt to restaurant admins while an order is waiting for a decision.
 
 **Kitchen instruction**:
 A direction to hold preparation, start preparing, or stop because the order was cancelled.
+
+**Kitchen note**:
+The customer's preparation note for the restaurant, kept apart from delivery instructions. On Ordelo-storefront orders it is the only note the restaurant sees; delivery instructions go to the rider's job card.
+_Avoid_: order notes (the full text, which also holds delivery instructions)
+
+**Live order**:
+A restaurant's order for today that is still in progress: awaiting confirmation, awaiting or with a rider, or accepted for collection and not yet collected. An order that is completed, declined or timed out, or that belongs to an earlier day, is not live.
+_Avoid_: active order, open order
 
 **Kitchen receipt**:
 The preparation instruction sent to restaurant staff. For delivery it follows a rider assignment, and its arrival tells staff to start preparing the food.

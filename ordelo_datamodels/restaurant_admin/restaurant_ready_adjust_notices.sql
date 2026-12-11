@@ -2,7 +2,8 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
 -- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices.
 -- =============================================================================================
--- LIVE CHECK    2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and
+-- LIVE CHECK    2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.
+--               2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and
 --               t_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.
 --               Python defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).
 --               2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,
@@ -41,6 +42,7 @@
 --                   POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.
 -- REQUIRES      dispatch/delivery_dispatch.sql
 --               notifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)
+--               restaurant_admin/restaurant_customer_disclosure.sql
 --               dispatch/delivery_inflight.sql
 --               delivery/delivery_summary.sql
 --               takeaway/takeaway_summary.sql
@@ -60,6 +62,7 @@
 --                          the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.
 --                 Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is
 --                 not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.
+--                 Receipt customer fields and notes use restaurant_customer_disclosure: direct is unchanged, Ordelo is restricted.
 --                 Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt
 --                 status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider
 --                 alerts, delivered, feedback) are recorded as kind 'notice' for audit.
@@ -628,7 +631,7 @@ REVOKE ALL ON FUNCTION public.t_receipt_status (text, text, integer) FROM PUBLIC
 -- ---------------------------------------------------------------------------------------------
 -- function t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb
 --   Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.
---   Data: reads delivery_dispatch, delivery_inflight, delivery_summary, food_order, order_customer_event, order_item, rider_master, t_sent_messages, takeaway_summary; calls restaurant_admin_label(), t_alert_destinations(), t_receipt_status().
+--   Data: reads delivery_dispatch, delivery_inflight, delivery_summary, food_order, order_customer_event, order_item, rider_master, t_sent_messages, takeaway_summary; calls restaurant_admin_label(), restaurant_customer_disclosure(), t_alert_destinations(), t_receipt_status().
 -- ---------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------
 -- 6. t_receipt_snapshot(bot_key, order_number, order_type, dispatch_id): everything needed to draw ONE receipt.
@@ -637,7 +640,8 @@ REVOKE ALL ON FUNCTION public.t_receipt_status (text, text, integer) FROM PUBLIC
 --      {status, rest_ref, dispatch_id,
 --       facts:{order_number, order_type, rest_name, rest_code, pickup_at, pickup_initial, pickup_adjusted_by:{label,phone}|null,
 --              ready_at, ready_by:{label,phone}|null, rider:{id,name}|null, customer:{address, phone}|null,
---              items:[{qty, name, line_total, mods[]}], small_order_fee, total, notes, pay_at_restaurant, completed_at,
+--              customer_owner, customer_label, ordelo_rider_line, items:[{qty, name, line_total, mods[]}],
+--              small_order_fee, total, notes, pay_at_restaurant, completed_at,
 --              accepted_by, accepted_at, accepted_auto, can_collect},
 --    can_collect (P5): takeaway that is pickup_confirmed and ready, so the receipt offers Collected. completed_at for a takeaway is
 --    the 'collected' customer event's time (web orders; NULL for a WhatsApp-origin order).
@@ -659,8 +663,7 @@ DECLARE
     v_adj_by text;
     v_ready_at timestamptz;
     v_ready_by text;
-    v_cust_addr text;
-    v_cust_phone text;
+    v_disclosure jsonb;
     v_dispatch integer := p_dispatch_id;
     v_rider jsonb;
     v_completed timestamptz;
@@ -683,8 +686,6 @@ BEGIN
             s.pickup_adjusted_by,
             s.ready_at,
             s.ready_by,
-            s.customer_address,
-            s.customer_id,
             s.restaurant_admin,
             s.restaurant_update_dtts,
             s.pickup_adjusted_at,
@@ -696,8 +697,6 @@ BEGIN
             v_adj_by,
             v_ready_at,
             v_ready_by,
-            v_cust_addr,
-            v_cust_phone,
             v_acc_by,
             v_acc_at,
             v_adj_at,
@@ -776,6 +775,8 @@ BEGIN
         RAISE EXCEPTION 't_receipt_snapshot: bad order type %', p_order_type;
     END IF;
 
+    v_disclosure := public.restaurant_customer_disclosure (p_order_number::varchar);
+
     SELECT
         * INTO f
     FROM
@@ -799,10 +800,10 @@ BEGIN
             ELSE
                 jsonb_build_object('label', public.restaurant_admin_label (v_ready_by), 'phone', v_ready_by)
             END, 'rider', v_rider, 'customer', CASE WHEN p_order_type = 'delivery' THEN
-                jsonb_build_object('address', v_cust_addr, 'phone', v_cust_phone)
+                jsonb_build_object('address', v_disclosure -> 'address', 'phone', v_disclosure -> 'phone')
             ELSE
                 NULL
-            END, 'items', v_items, 'small_order_fee', f.small_order_fee, 'total', f.total_price, 'notes', f.notes, 'pay_at_restaurant', (p_order_type = 'takeaway'
+            END, 'customer_owner', v_disclosure -> 'customer_owner', 'customer_label', v_disclosure -> 'customer_label', 'ordelo_rider_line', v_disclosure -> 'ordelo_rider_line', 'items', v_items, 'small_order_fee', f.small_order_fee, 'total', f.total_price, 'notes', v_disclosure -> 'notes', 'pay_at_restaurant', (p_order_type = 'takeaway'
                 AND f.payment_status = 'pay_at_rest'), 'completed_at', v_completed, 'accepted_by', CASE WHEN v_acc_by IS NULL THEN
                 NULL
             ELSE

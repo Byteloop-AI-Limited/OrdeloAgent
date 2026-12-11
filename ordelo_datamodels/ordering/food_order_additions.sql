@@ -2,9 +2,9 @@
 -- ordelo_datamodels/ordering/food_order_additions.sql
 -- Columns, constraints, an index and a guard trigger that OrdeloAgent adds to restaurant-agents' food_order / order_item.
 -- =============================================================================================
--- LIVE CHECK    Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).
+-- LIVE CHECK    kitchen_note column applied live 2026-12-11; dashboard access restrictions/revocation still pending application.
 -- OBJECTS       alter  food_order (table owned by restaurant-agents)
---                   columns     origin_channel, storefront, idempotency_key, payment_mode
+--                   columns     origin_channel, storefront, idempotency_key, payment_mode, kitchen_note
 --                   constraints food_order_origin_channel_chk, food_order_storefront_chk, food_order_payment_mode_chk
 --                   indexes     food_order_idempotency_key_uq
 --               alter  order_item (table owned by restaurant-agents)
@@ -26,6 +26,9 @@
 --                   storefront      'direct' | 'ordelo'     which storefront sold it; immutable
 --                   payment_mode    'live' | 'test'         Stripe environment, set by create_food_order_with_items()
 --                   idempotency_key                          web create-order retries return the same order (unique when set)
+--                   kitchen_note                             nullable customer preparation note, separate from delivery instructions
+--                                                            (the rider job card shows notes minus this leading note:
+--                                                            ordelo/rider_job_card.py read_rider_note)
 --                 idx_order_item_order_id serves the admin dashboard views (admin_dashboard/v_admin_orders.sql).
 -- LIFECYCLE     none
 -- CALLED BY     forbid_food_order_origin_change:
@@ -49,6 +52,11 @@ ALTER TABLE public.food_order
 
 ALTER TABLE public.food_order
     ADD COLUMN IF NOT EXISTS payment_mode text;
+
+ALTER TABLE public.food_order
+    ADD COLUMN IF NOT EXISTS kitchen_note text;
+
+COMMENT ON COLUMN public.food_order.kitchen_note IS 'Customer kitchen note, separate from delivery instructions.';
 
 ALTER TABLE public.food_order
     DROP CONSTRAINT IF EXISTS food_order_origin_channel_chk;
