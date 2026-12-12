@@ -17,6 +17,7 @@
 --                   Close exactly this thread (never every thread of the phone).
 -- REQUIRES      dispatch/delivery_dispatch.sql (thread_id, channel columns)
 --               core/rider_master.sql (tcid)
+--               dispatch/delivery_inflight.sql (rider_thread_describe reads it)
 --               restaurant-agents: thread
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
@@ -44,7 +45,8 @@
 --                 rider_thread_active:   active | none (+ snapshot)
 --                 rider_thread_describe: found | not_found (+ snapshot)
 --                 rider_thread_close:    closed | not_active
---               Snapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid.
+--               Snapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid;
+--                 rider_thread_describe also returns inflight (boolean: delivery_inflight has this dispatch for this rider).
 --               Closing another thread on open (D47) records its missing cancel reason as 'not given (next job started)'.
 --               That stamp applies only to threads this function closes itself. Since 2026-12-08 a cancel closes its thread at once,
 --               so a reason never given stays NULL (NULL means not given; see dispatch/rider_cancel_reason.sql).
@@ -58,6 +60,8 @@
 --                 python    ordelo/agents/rider_threads.py: active_for_rider()
 --               rider_thread_describe:
 --                 python    ordelo/agents/rider_threads.py: describe(), for_dispatch()
+--                           (the inflight field is read by channels/telegram/rider/jobs.py: _job_actor() and
+--                            watomation/on_callback_wa_handler.py: rider_request_location(), rider_cancel_confirm())
 --               rider_thread_close:
 --                 python    ordelo/agents/rider_threads.py: close()
 -- PYTHON MODEL  ordelo/agents/rider_threads.py (RiderThread)
@@ -95,7 +99,9 @@ REVOKE ALL ON FUNCTION public.rider_thread_id (text, bigint) FROM PUBLIC, anon, 
 -- ---------------------------------------------------------------------------------------------
 -- function rider_thread_describe(p_thread_id text, p_dispatch_id bigint) -> jsonb
 --   Read-only snapshot by thread id, or (when p_thread_id is NULL) by the dispatch's recorded thread.
---   Data: reads thread, delivery_dispatch, rider_master.
+--   Snapshot field 'inflight' (additive, 2026-12): TRUE when delivery_inflight holds this dispatch for this thread's rider, i.e.
+--   the job is still assigned to that rider. Rider taps on a job card or a cancel confirmation are refused when it is FALSE.
+--   Data: reads thread, delivery_dispatch, rider_master, delivery_inflight.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.rider_thread_describe (p_thread_id text DEFAULT NULL, p_dispatch_id bigint DEFAULT NULL)
     RETURNS jsonb
@@ -106,7 +112,13 @@ CREATE OR REPLACE FUNCTION public.rider_thread_describe (p_thread_id text DEFAUL
     SELECT
         coalesce((
             SELECT
-                jsonb_build_object('result', 'found', 'thread_id', t.thread_id, 'rider_id', t.recipient, 'is_active', coalesce(t.is_active, FALSE), 'dispatch_id', d.dispatch_id, 'order_number', d.order_number, 'dispatch_status', d.status, 'channel', coalesce(d.channel, 'whatsapp'), 'tcid', rm.tcid)
+                jsonb_build_object('result', 'found', 'thread_id', t.thread_id, 'rider_id', t.recipient, 'is_active', coalesce(t.is_active, FALSE), 'dispatch_id', d.dispatch_id, 'order_number', d.order_number, 'dispatch_status', d.status, 'channel', coalesce(d.channel, 'whatsapp'), 'tcid', rm.tcid, 'inflight', EXISTS (
+                    SELECT
+                        1
+                    FROM delivery_inflight di
+                    WHERE
+                        di.dispatch_id = d.dispatch_id
+                        AND di.rider_id = t.recipient))
             FROM thread t
             LEFT JOIN delivery_dispatch d ON d.thread_id = t.thread_id
             LEFT JOIN rider_master rm ON rm.rider_id = t.recipient

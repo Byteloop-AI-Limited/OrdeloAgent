@@ -122,7 +122,7 @@ async def dispatch_response(wa: WhatsApp, msg: Message):
     The rules live in ordelo.dispatch_actions.respond_to_offer (shared with the Telegram rider bot, D48); this handler only
     parses the WhatsApp payload and sends the same texts as before.
     """
-    recipient = msg.sender
+    recipient = msg.sender  # the actual sender; the offer must be theirs (respond_to_offer refuses another rider's offer)
 
     # Callback created in @delivery_hooks (/delivery-dispatch) -> wa_send_delivery_dispatch_request ->
     logger.info("Callback data: {}, recipient: {}".format(msg.data, recipient))
@@ -139,6 +139,7 @@ async def dispatch_response(wa: WhatsApp, msg: Message):
 
 
 # %%
+NOT_ASSIGNED_TEXT = "This delivery is no longer assigned to you."
 IS_LOCATION_REQUEST = filters.contains("/riderLocationRequest", ignore_case=False)
 
 
@@ -147,6 +148,8 @@ async def rider_request_location(wa: WhatsApp, msg: Message):
     Rider's request for location. This is a blocking operation. Entry point into the graph.
     """
     # Callback created in _send_delivery_instructions, in agent_app_handlers
+    # The actor is the real sender; the phone in the payload is never trusted (a mismatch is refused).
+    from ordelo.agents import rider_threads
     callback_data: dict = json.loads(msg.data)
     dispatch_id = callback_data.get("dispatch_id")
     try:
@@ -154,15 +157,24 @@ async def rider_request_location(wa: WhatsApp, msg: Message):
     except ValueError:
         logger.warning(f"Dispatch {dispatch_id} not found, skipping location request")
         return
+    if callback_data.get("recipient") != msg.sender or dispatch.rider_id != msg.sender:
+        logger.warning(f"Location request for dispatch {dispatch_id} refused: sender is not the payload recipient / dispatch rider")
+        await wa.send_message(to=msg.sender, text=NOT_ASSIGNED_TEXT)
+        return
     if dispatch.status == "completed":
         await wa.send_message(
-            to=callback_data["recipient"],
+            to=msg.sender,
             text="This job is expired.",
         )
         logger.info("Dispatch is complete, skipping location request")
+        return
+    thread = await rider_threads.for_dispatch(int(dispatch_id))
+    if thread is None or thread.rider_id != msg.sender or not thread.inflight:  # missing field = not inflight (fail closed)
+        await wa.send_message(to=msg.sender, text=NOT_ASSIGNED_TEXT)
+        logger.info(f"Dispatch {dispatch_id} is not inflight for {msg.sender}, skipping location request")
     else:
         await run_rider_agent_w_custom_msg(
-            recipient=callback_data["recipient"],
+            recipient=msg.sender,
             human_msg=callback_data["human_msg"],
             dispatch_id=int(dispatch_id),
         )
@@ -180,6 +192,9 @@ async def rider_cancel_confirm(wa: WhatsApp, msg: Message):
     thread = await rider_threads.for_dispatch(dispatch_id)
     if thread is None or thread.rider_id != msg.sender or not thread.is_active or thread.dispatch_status == "completed":
         await wa.send_message(to=msg.sender, text="This job is expired.")
+        return
+    if not thread.inflight:  # missing field = not inflight (fail closed)
+        await wa.send_message(to=msg.sender, text=NOT_ASSIGNED_TEXT)
         return
     await run_rider_agent_w_custom_msg(recipient=msg.sender, human_msg=data["human_msg"], thread_id=thread.thread_id, cancel_tap=True)
 

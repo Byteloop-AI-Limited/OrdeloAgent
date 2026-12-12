@@ -5,7 +5,9 @@ ORDELO_TEST_DB_URI is set. They reset the `public` schema, so they refuse to run
 is not a local server (host localhost/127.0.0.1/::1 or a unix-socket directory). Never point this at the
 shared Supabase database; preparing SQL does not authorise applying it (database-operations skill).
 
-    ORDELO_TEST_DB_URI=postgresql://postgres@localhost:5432/postgres pytest tests/sql -q
+    ORDELO_TEST_DB_URI=postgresql://postgres@localhost:5544/postgres pytest tests/sql -q
+
+The port must be 5544 (the ordelo-sql-test-db cluster) unless PGTEST_PORT names another throwaway port.
 """
 
 from __future__ import annotations
@@ -39,6 +41,15 @@ def _assert_local(uri: str) -> None:
     host = parsed.hostname or parse_qs(parsed.query).get("host", [""])[0]
     if host not in ("localhost", "127.0.0.1", "::1") and not host.startswith("/"):
         raise RuntimeError(f"ORDELO_TEST_DB_URI must be a local throwaway database, got host {host!r}")
+    # The suite runs DROP SCHEMA public CASCADE, so only the disposable cluster
+    # on port 5544 (ordelo-sql-test-db skill) is accepted, never an everyday
+    # Postgres on 5432. PGTEST_PORT may name another throwaway port explicitly.
+    port = parsed.port or int((parse_qs(parsed.query).get("port", ["0"])[0]) or 0)
+    expected = int(os.environ.get("PGTEST_PORT") or 5544)
+    if port != expected:
+        raise RuntimeError(
+            f"ORDELO_TEST_DB_URI must use the disposable cluster on port {expected} (PGTEST_PORT), got port {port!r}"
+        )
 
 
 def pytest_collection_modifyitems(config, items):

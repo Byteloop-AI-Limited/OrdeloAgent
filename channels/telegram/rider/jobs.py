@@ -13,7 +13,8 @@
                             LLM turn never hits the 25 s webhook limit); open thread on WhatsApp -> "please reply there"
                             (D44); no open thread -> a fixed line. No AI is used to guess what text means outside a job.
 Authorisation (ADR 0011 decision 5): the tapping person's from_user.id -> rider_master.tuid -> rider_id, and the dispatch must
-be that rider's. Callback data is never trusted; a chat id authorises nothing. Every decision is re-read from the database.
+be that rider's, and for job-card (rj1) and cancel-confirm (rc1) taps the job must still be inflight for that rider
+(rider_thread_describe 'inflight'; a missing field counts as not inflight). Callback data is never trusted; a chat id authorises nothing. Every decision is re-read from the database.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from ..replies import answer_quietly, is_gone, is_not_modified
 
 NOT_LINKED = "Please send /start first to link your rider account."
 NOT_YOURS = "This offer isn't for you."
+NOT_ASSIGNED = "This delivery is no longer assigned to you."
 EXPIRED = "This job is expired."
 NO_JOB = "No active job right now. New offers will arrive in this chat."
 TROUBLE = "Sorry, something went wrong on our side. Please try again in a minute."
@@ -155,6 +157,9 @@ async def _job_actor(query, dispatch_id, tgram_settings):
     if not thread.is_active or thread.dispatch_status == "completed":
         await _strip_quietly(query)
         await answer_quietly(query, EXPIRED)
+        return
+    if not thread.inflight:  # ADR owner decision 5: the job must still be this rider's inflight job (missing = not inflight)
+        await answer_quietly(query, NOT_ASSIGNED, show_alert=True)
         return
     return rider_id, thread
 

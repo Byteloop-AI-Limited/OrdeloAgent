@@ -2,7 +2,8 @@
 Dispatch actions: what happens when a rider answers a job offer, on any channel (D48), and closing offers (D49).
     . respond_to_offer(rider_id, dispatch_id, order_number, accept) -> OfferOutcome. The rules that lived inside the WhatsApp
       handler (watomation/on_callback_wa_handler.dispatch_response + agent_app_handlers.initial_handle_of_rider_response),
-      unchanged and in the same order:
+      unchanged and in the same order (step 0 added 2026-12: the offer must belong to the rider):
+        0. no delivery_dispatch row for the dispatch -> gone; the row is another rider's -> not_yours (nothing is written)
         1. no delivery_summary row for the order                                  -> gone
         2. the order is inflight:
              with this rider, and this is NOT a decline of the same dispatch       -> already_on_this_job
@@ -25,7 +26,7 @@ Dispatch actions: what happens when a rider answers a job offer, on any channel 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . delivery_summary (table, ordelo_datamodels/delivery/delivery_summary.sql): reads (status)
   . delivery_inflight (table, ordelo_datamodels/dispatch/delivery_inflight.sql): reads
-  . delivery_dispatch (table, ordelo_datamodels/dispatch/delivery_dispatch.sql): reads, updates (status, channel_msg_ref)
+  . delivery_dispatch (table, ordelo_datamodels/dispatch/delivery_dispatch.sql): reads (rider_id owner check), updates (status, channel_msg_ref)
 (end of database objects)
 """
 
@@ -41,6 +42,7 @@ from config import client_ordelo, logger
 GONE = "gone"
 ALREADY_ON_THIS_JOB = "already_on_this_job"
 TAKEN = "taken"
+NOT_YOURS = "not_yours"  # the offer (dispatch row) belongs to another rider
 CANCEL_OWN_JOB = "cancel_own_job"
 DECLINED = "declined"
 ACCEPTED = "accepted"
@@ -59,6 +61,7 @@ class OfferOutcome:
 _WHATSAPP_TEXTS = {
     GONE: "Sorry, This job is no longer available",
     TAKEN: "Sorry, this job was picked up by another rider.",
+    NOT_YOURS: "This offer isn't for you.",
 }
 
 
@@ -84,6 +87,14 @@ async def respond_to_offer(rider_id: str, dispatch_id: int, order_number: str, a
 
     def outcome(result: str, inflight_order: str | None = None) -> OfferOutcome:
         return OfferOutcome(result, order_number, dispatch_id, inflight_order)
+
+    owner = await _select("delivery_dispatch", "rider_id", dispatch_id=dispatch_id)
+    if not owner:
+        logger.warning(f"Offer {dispatch_id} tapped by {rider_id} has no dispatch row")
+        return outcome(GONE)
+    if owner[0].get("rider_id") != rider_id:
+        logger.warning(f"Offer {dispatch_id} belongs to {owner[0].get('rider_id')}, tapped by {rider_id}; refused")
+        return outcome(NOT_YOURS)
 
     summary = await _select("delivery_summary", "status", order_number=order_number)
     if not summary:

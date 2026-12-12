@@ -353,3 +353,25 @@ the same change. The items below are older and unrelated; the owner decides whet
   hand after a rebuild, or make them part of the files.
 - [ ] **Local drift runs cannot check `documents`, `elaivec`, `match_documents` and `search_documents`** (the local
   cluster has no `vector` extension). Compare them on a scratch database that has pgvector.
+
+## WhatsApp customer support run (wa-support phase 0, 12 Dec 2026)
+
+Found while planning and reviewing the WhatsApp customer support release (`plans/ordelo-wa-support-release/`). Recorded,
+not fixed live.
+
+- [ ] **A stale WhatsApp offer Decline starts the cancel flow.** `ordelo/dispatch_actions.py` (the Decline branch, about
+  lines 97-105) treats a Decline on an old offer as a cancellation of the current assignment. Done when a Decline on an
+  offer that is no longer open only answers "this offer has closed".
+- [ ] **A failed delivery payment capture leaves no record.** `capture_delivery_payment`
+  (`watomation/routers/delivery_hooks.py`, about lines 217-257) logs and returns: no `payment_event`, no status change, no
+  alert. Local simulated orders stay "authorised" after pickup because of this (not because of the W-id gate), and a
+  non-storefront order with a phone-number recipient would never show as captured. Done when a failed capture writes a
+  `payment_event` and alerts Overwatch.
+- [ ] **Restaurant phones are a hard-coded registry.** `RESTAURANTS` in `utils_common/web_ordering/common.py` (about lines
+  10-17) is keyed by order prefix, with a copy in restaurant-agents `apps/elas/.../identity.py`, and `restaurant_master`
+  has no public phone column. Done when the public restaurant phone lives in one database column that both repositories
+  read.
+- [ ] **The ORDELO_WA peer's inbound de-duplication is in memory only.** restaurant-agents
+  `apps/ordelo_agg/src/ordelo_wa_agent/inbound.py` (about lines 21, 32-34) marks a message seen before the run, so Meta's
+  retry after a crash or restart is ignored and the customer gets no reply. A durable fix needs a new table (owner
+  decision: list it, do not add it in this release).

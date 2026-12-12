@@ -17,7 +17,8 @@ ORDER = "ELAS-ABCD-1"
 R = "447700900601"
 
 
-def _db(fake, *, summary=({"status": "unassigned"},), inflight=(), assigned_rows=()):
+def _db(fake, *, summary=({"status": "unassigned"},), inflight=(), assigned_rows=(), owner=(R,)):
+    fake.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": o} for o in owner]))
     fake.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=list(summary)))
     fake.register(table="delivery_inflight", verb="select", response=FakeSupabaseResponse(data=list(inflight)))
 
@@ -42,6 +43,21 @@ def agent_runs(monkeypatch):
 
     monkeypatch.setattr("ordelo.agents.agent_runner.run_rider_agent_w_custom_msg", fake_run)
     return runs
+
+
+async def test_offer_of_another_rider_is_refused_and_nothing_is_written(patch_supabase_client, agent_runs):
+    _db(patch_supabase_client, owner=("447700900999",))
+    for accept in (True, False):
+        out = await da.respond_to_offer(R, 10, ORDER, accept)
+        assert out == da.OfferOutcome(da.NOT_YOURS, ORDER, 10)
+    assert da.whatsapp_reply(out) == "This offer isn't for you."
+    assert _updates(patch_supabase_client) == [] and agent_runs == []
+
+
+async def test_offer_with_no_dispatch_row_is_gone(patch_supabase_client, agent_runs):
+    _db(patch_supabase_client, owner=())
+    assert (await da.respond_to_offer(R, 10, ORDER, True)).result == da.GONE
+    assert _updates(patch_supabase_client) == []
 
 
 async def test_no_summary_row_is_gone(patch_supabase_client, agent_runs):

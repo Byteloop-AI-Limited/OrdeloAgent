@@ -167,7 +167,7 @@ def test_touch_refreshes_only_an_open_thread(db):
     snap = call(db, "rider_thread_touch", tid)
     assert snap == {"result": "active", "thread_id": tid, "rider_id": R1, "is_active": True, "dispatch_id": d,
                     "order_number": "STRK-TEST-T1", "dispatch_status": "assigned", "channel": "telegram",
-                    "tcid": 999000000601}
+                    "tcid": 999000000601, "inflight": False}
     assert fetch_one(db, "SELECT last_access_dtts > now() - interval '1 minute' FROM public.thread WHERE thread_id = %s", (tid,))
     call(db, "rider_thread_close", tid)
     db.execute("UPDATE public.thread SET last_access_dtts = now() - interval '2 hours' WHERE thread_id = %s", (tid,))
@@ -203,6 +203,21 @@ def test_describe_by_thread_or_by_dispatch(db):
     by_dispatch = call(db, "rider_thread_describe", None, d)
     assert by_tid == by_dispatch and by_tid["result"] == "found" and by_tid["dispatch_id"] == d
     assert call(db, "rider_thread_describe", None, dispatch(db, order="STRK-TEST-T9")) == {"result": "not_found"}
+
+
+def test_describe_inflight_is_true_only_for_this_riders_inflight_row(db):
+    d = dispatch(db)
+    tid = call(db, "rider_thread_open", AGENT, R1, d)["thread_id"]
+    assert call(db, "rider_thread_describe", tid, None)["inflight"] is False
+    db.execute("INSERT INTO public.delivery_inflight (dispatch_id, order_number, rider_id) VALUES (%s, 'STRK-TEST-T1', %s)", (d, R1))
+    try:
+        assert call(db, "rider_thread_describe", tid, None)["inflight"] is True
+        assert call(db, "rider_thread_describe", None, d)["inflight"] is True
+        db.execute("UPDATE public.delivery_inflight SET rider_id = %s WHERE dispatch_id = %s", (R2, d))  # reassigned elsewhere
+        assert call(db, "rider_thread_describe", tid, None)["inflight"] is False
+    finally:
+        db.execute("DELETE FROM public.delivery_inflight WHERE dispatch_id = %s", (d,))
+    assert call(db, "rider_thread_describe", tid, None)["inflight"] is False
 
 
 def test_close_closes_exactly_one_thread(db):

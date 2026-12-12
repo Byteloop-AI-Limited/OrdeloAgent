@@ -2367,7 +2367,7 @@
     ],
     "rider_thread_describe": [
      {
-      "text": "ordelo/agents/rider_threads.py: describe(), for_dispatch()",
+      "text": "ordelo/agents/rider_threads.py: describe(), for_dispatch() (the inflight field is read by channels/telegram/rider/jobs.py: _job_actor() and watomation/on_callback_wa_handler.py: rider_request_location(), rider_cancel_confirm())",
       "via": "python"
      }
     ],
@@ -2392,8 +2392,8 @@
    },
    "cron": [],
    "folder": "agent_threads",
-   "header_lines": 78,
-   "lines": 352,
+   "header_lines": 82,
+   "lines": 364,
    "objects": [
     {
      "description": "The thread id of a dispatch: '<agent>-dispatch-<dispatch_id>' (e.g. ORDELO-dispatch-84217).",
@@ -2437,6 +2437,7 @@
    "requires": [
     "dispatch/delivery_dispatch.sql (thread_id, channel columns)",
     "core/rider_master.sql (tcid)",
+    "dispatch/delivery_inflight.sql (rider_thread_describe reads it)",
     "restaurant-agents: thread"
    ],
    "role": "definition",
@@ -2456,15 +2457,15 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "rider_thread_id:\n  sql       rider_thread_open() (agent_threads/rider_threads.sql)\nrider_thread_open:\n  python    ordelo/agents/rider_threads.py: open_for_dispatch()\nrider_thread_touch:\n  python    ordelo/agents/rider_threads.py: touch()\nrider_thread_active:\n  python    ordelo/agents/rider_threads.py: active_for_rider()\nrider_thread_describe:\n  python    ordelo/agents/rider_threads.py: describe(), for_dispatch()\nrider_thread_close:\n  python    ordelo/agents/rider_threads.py: close()",
+    "CALLED BY": "rider_thread_id:\n  sql       rider_thread_open() (agent_threads/rider_threads.sql)\nrider_thread_open:\n  python    ordelo/agents/rider_threads.py: open_for_dispatch()\nrider_thread_touch:\n  python    ordelo/agents/rider_threads.py: touch()\nrider_thread_active:\n  python    ordelo/agents/rider_threads.py: active_for_rider()\nrider_thread_describe:\n  python    ordelo/agents/rider_threads.py: describe(), for_dispatch()\n            (the inflight field is read by channels/telegram/rider/jobs.py: _job_actor() and\n             watomation/on_callback_wa_handler.py: rider_request_location(), rider_cancel_confirm())\nrider_thread_close:\n  python    ordelo/agents/rider_threads.py: close()",
     "GOTCHAS": "thread.recipient is varchar(15) (widened for the Ordelo WhatsApp peer): the rider_id (phone) fits.\nPeer fence: describe, touch and close never see an ORDELO_WA row (agent or id prefix), so an arbitrary id\n  cannot read, touch or close a peer conversation (they answer not_found / not_active).\nrider_thread_open() serialises per rider with pg_advisory_xact_lock(hashtext('rider_thread:' || rider_id)), so two\n  assignments for one rider at the same moment cannot both stay open.\nA dispatch id is never reused (serial), so a closed dispatch thread is never reopened.",
     "HOW IT FITS": "D46 / D47 (ADR 0012 Amendment 1). The thread table belongs to restaurant-agents and is shared with customer and WEB\n  threads; its functions (create_thread, get_or_create_thread, make_threads_inactive, ...) are NOT changed. New\n  rider threads are ordinary rows whose id is computed from the dispatch, so the id keeps the '<agent>-<suffix>'\n  shape that job_terminate_stale_active_threads_new() reads with split_part(thread_id, '-', 1).\nNothing parses the id: rider_thread_open() writes it to delivery_dispatch.thread_id, and every lookup joins\n  thread.thread_id = delivery_dispatch.thread_id to get the dispatch, its order, its channel (D44) and the rider's\n  Telegram chat (rider_master.tcid).\nFlow: delivery_inflight INSERT -> /delivery-hooks/delivery-inflight-graph-init -> rider_threads.open_for_dispatch()\n  -> rider_thread_open() 'opened' -> the graph is initialised once ('existing' -> nothing, the hook re-fired).\n  Every run of the rider graph first calls rider_thread_touch() (or rider_thread_active() for a message that\n  names no dispatch): a closed thread is never run and never re-created, and last_access_dtts stays fresh for the\n  stale-thread close job (job_close_thread).\n  Completion / termination tools close exactly their own thread (rider_thread_close()).\nThreads that were open before R2 (ids 'ORDELO-<uuid>', no delivery_dispatch.thread_id) are still found by\n  rider_thread_active() (dispatch fields NULL, channel 'whatsapp') and close the old way.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rider_thread_open:     opened | existing (already open) | closed (this dispatch's thread already finished:\n                         never reopened) | not_found (no such dispatch, or it is another rider's)\n                         + thread_id, closed (array of the rider's other threads closed now)\n  rider_thread_touch:    active | inactive | not_found (+ snapshot)\n  rider_thread_active:   active | none (+ snapshot)\n  rider_thread_describe: found | not_found (+ snapshot)\n  rider_thread_close:    closed | not_active\nSnapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid.\nClosing another thread on open (D47) records its missing cancel reason as 'not given (next job started)'.\nThat stamp applies only to threads this function closes itself. Since 2026-12-08 a cancel closes its thread at once,\nso a reason never given stays NULL (NULL means not given; see dispatch/rider_cancel_reason.sql).",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rider_thread_open:     opened | existing (already open) | closed (this dispatch's thread already finished:\n                         never reopened) | not_found (no such dispatch, or it is another rider's)\n                         + thread_id, closed (array of the rider's other threads closed now)\n  rider_thread_touch:    active | inactive | not_found (+ snapshot)\n  rider_thread_active:   active | none (+ snapshot)\n  rider_thread_describe: found | not_found (+ snapshot)\n  rider_thread_close:    closed | not_active\nSnapshot: thread_id, rider_id, is_active, dispatch_id, order_number, dispatch_status, channel, tcid;\n  rider_thread_describe also returns inflight (boolean: delivery_inflight has this dispatch for this rider).\nClosing another thread on open (D47) records its missing cancel reason as 'not given (next job started)'.\nThat stamp applies only to threads this function closes itself. Since 2026-12-08 a cancel closes its thread at once,\nso a reason never given stays NULL (NULL means not given; see dispatch/rider_cancel_reason.sql).",
     "LIVE CHECK": "Live since 2026-10-22 (migrations/rider_telegram_r2_r4.sql step 3; ADR 0012 Amendment 1); tested live with a rider job.",
     "OBJECTS": "fn     rider_thread_id(p_agent text, p_dispatch_id bigint) -> text\n    The thread id of a dispatch: '<agent>-dispatch-<dispatch_id>' (e.g. ORDELO-dispatch-84217).\nfn     rider_thread_open(p_agent text, p_rider_id text, p_dispatch_id bigint) -> jsonb\n    Open the thread of an assigned dispatch (idempotent) and close the rider's other rider threads (D47).\nfn     rider_thread_touch(p_thread_id text) -> jsonb\n    Mark an open thread as just used (last_access_dtts) and return its snapshot; refuses closed threads.\nfn     rider_thread_active(p_agent text, p_rider_id text, p_touch boolean) -> jsonb\n    The rider's open rider thread (newest), with its dispatch and channel; optionally touches it.\nfn     rider_thread_describe(p_thread_id text, p_dispatch_id bigint) -> jsonb\n    Read-only snapshot of one thread, found by thread id or by dispatch id (debug, close-threads, hooks).\nfn     rider_thread_close(p_thread_id text) -> jsonb\n    Close exactly this thread (never every thread of the phone).",
     "PYTHON MODEL": "ordelo/agents/rider_threads.py (RiderThread)",
-    "REQUIRES": "dispatch/delivery_dispatch.sql (thread_id, channel columns)\ncore/rider_master.sql (tcid)\nrestaurant-agents: thread",
+    "REQUIRES": "dispatch/delivery_dispatch.sql (thread_id, channel columns)\ncore/rider_master.sql (tcid)\ndispatch/delivery_inflight.sql (rider_thread_describe reads it)\nrestaurant-agents: thread",
     "SECURITY": "Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; called through the psycopg pool (as ThreadHandler is).",
     "SEE ALSO": "dispatch/delivery_dispatch.sql\nagent_threads/job_close_thread.sql\ndocs/adr/0012-rider-threads-follow-dispatch-assignments.md",
     "SIDE EFFECTS": "none when applied (functions only).",
@@ -17941,7 +17942,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 265,
+   "line": 277,
    "role": "definition",
    "signature": "rider_thread_active(p_agent text, p_rider_id text, p_touch boolean) -> jsonb"
   },
@@ -17956,14 +17957,14 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 302,
+   "line": 314,
    "role": "definition",
    "signature": "rider_thread_close(p_thread_id text) -> jsonb"
   },
   "rider_thread_describe": {
    "called_by": [
     {
-     "text": "ordelo/agents/rider_threads.py: describe(), for_dispatch()",
+     "text": "ordelo/agents/rider_threads.py: describe(), for_dispatch() (the inflight field is read by channels/telegram/rider/jobs.py: _job_actor() and watomation/on_callback_wa_handler.py: rider_request_location(), rider_cancel_confirm())",
      "via": "python"
     }
    ],
@@ -17971,7 +17972,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 100,
+   "line": 106,
    "role": "definition",
    "signature": "rider_thread_describe(p_thread_id text, p_dispatch_id bigint) -> jsonb"
   },
@@ -17986,7 +17987,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 84,
+   "line": 88,
    "role": "definition",
    "signature": "rider_thread_id(p_agent text, p_dispatch_id bigint) -> text"
   },
@@ -18001,7 +18002,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 138,
+   "line": 150,
    "role": "definition",
    "signature": "rider_thread_open(p_agent text, p_rider_id text, p_dispatch_id bigint) -> jsonb"
   },
@@ -18016,7 +18017,7 @@
    "file": "agent_threads/rider_threads.sql",
    "folder": "agent_threads",
    "kind": "function",
-   "line": 228,
+   "line": 240,
    "role": "definition",
    "signature": "rider_thread_touch(p_thread_id text) -> jsonb"
   },
