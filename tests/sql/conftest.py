@@ -147,6 +147,7 @@ MIGRATION_FILES = [
     # The projection must exist when Postgres validates the chat adapter's SQL body.
     "order_progress.sql",
     "ordelo_wa_progress.sql",
+    "ordelo_wa_support_case.sql",  # wa-support phase 3: Overwatch support cases (reads subscriptions and admin_roster)
     # S1a saved details: the checkout session table it reads, the entry claims its link proof reads
     # (ordelo_wa_profile_session is LANGUAGE sql, validated at create time), then the profile file.
     "web_session_meta.sql",

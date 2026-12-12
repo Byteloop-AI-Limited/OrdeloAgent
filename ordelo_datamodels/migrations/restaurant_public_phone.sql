@@ -1,16 +1,11 @@
--- =============================================================================================
--- ordelo_datamodels/migrations/restaurant_public_phone.sql
--- One-off backfill of restaurant_master.public_phone from the hard-coded registry (wa-support phase 2, 12 Dec 2026).
--- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-12 (wa-support phase 2)
--- OBJECTS       none (data only: restaurant_master.public_phone)
--- REQUIRES      core/restaurant_master.sql (public_phone column)
--- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: only fills NULL values, never overwrites a number set later.
--- SIDE EFFECTS  updates restaurant_master.public_phone for the six restaurants below
--- HOW IT FITS   Source: utils_common/web_ordering/common.py RESTAURANTS (the phones used by the web ordering pages and
---                 restaurant-agents apps/elas identity.py). After this backfill the column is the source for the
---                 Ordelo WhatsApp chat (ordelo_wa_status restaurant_phone); see docs/to-do.md for moving the Python copies.
--- =============================================================================================
+-- MIGRATION (history; do not edit the statements below)
+-- Applied to live: Applied 2026-12-12 (wa-support phase 2): public_phone filled for ELAS, SFCS, BNAT, CRMS, CRDO, STRK.
+-- Current definitions now live in: core/restaurant_master.sql
+-- Purpose: One-off backfill of restaurant_master.public_phone from the hard-coded registry
+--   (utils_common/web_ordering/common.py RESTAURANTS). Read by ordelo_wa_status as restaurant_phone.
+-- The feature files above are the current truth; this file only records the one-off change.
+-- Safe to re-run: only fills NULL values, never overwrites a number set later.
+
 UPDATE public.restaurant_master m
 SET public_phone = v.phone
 FROM (VALUES ('ELAS', '01722656888'), ('SFCS', '01722433714'), ('BNAT', '01689637476'),

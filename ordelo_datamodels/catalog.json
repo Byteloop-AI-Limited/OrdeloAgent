@@ -6119,16 +6119,18 @@
    "cron": [],
    "folder": "migrations",
    "header_lines": 0,
-   "lines": 20,
+   "lines": 15,
    "migration": {
-    "applied": "",
-    "current": [],
-    "purpose": ""
+    "applied": "Applied 2026-12-12 (wa-support phase 2): public_phone filled for ELAS, SFCS, BNAT, CRMS, CRDO, STRK.",
+    "current": [
+     "core/restaurant_master.sql"
+    ],
+    "purpose": "One-off backfill of restaurant_master.public_phone from the hard-coded registry (utils_common/web_ordering/common.py RESTAURANTS). Read by ordelo_wa_status as restaurant_phone."
    },
    "objects": [],
    "path": "migrations/restaurant_public_phone.sql",
    "role": "migration",
-   "title": "migrations/restaurant_public_phone.sql"
+   "title": "One-off backfill of restaurant_master.public_phone from the hard-coded registry (utils_common/web_ordering/common.py RESTAURANTS). Read by ordelo_wa_status as restaurant_phone."
   },
   {
    "cron": [],
@@ -6915,6 +6917,104 @@
     "ticket and redeem, unpaid redeem); tests/sql/test_ordelo_wa_sql.py (grant fence)."
    ],
    "title": "Ordelo WhatsApp payment receipt: at most one receipt per paid web order, claimed by the order-event ticket or the invitation redeem, whichever comes first."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "notifications",
+   "header_lines": 57,
+   "lines": 390,
+   "objects": [
+    {
+     "description": "One row per escalation: case_key, order_number (NULL for a chat with no order), destination, category, summary, status open|closed, reminder clock, the one-time alert ticket, delivery counters. index  ordelo_wa_support_case_open_uq UNIQUE (case_key) WHERE status = 'open': one open case per key; a closed case allows a new one.",
+     "kind": "table",
+     "name": "ordelo_wa_support_case",
+     "signature": "ordelo_wa_support_case"
+    },
+    {
+     "description": "internal: overwatch admins with a linked Telegram chat and the telegram channel, read fresh.",
+     "kind": "function",
+     "name": "ordelo_wa_support_recipients",
+     "signature": "ordelo_wa_support_recipients() -> TABLE(name text, tcid bigint)"
+    },
+    {
+     "description": "result: raised | reminded | recent | unavailable | no_access | invalid",
+     "kind": "function",
+     "name": "ordelo_wa_support_raise",
+     "signature": "ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text) -> jsonb"
+    },
+    {
+     "description": "result: claimed (case + recipients) | not_found. One-time.",
+     "kind": "function",
+     "name": "ordelo_wa_support_claim",
+     "signature": "ordelo_wa_support_claim(p_ticket uuid) -> jsonb"
+    },
+    {
+     "description": "result: recorded | not_found",
+     "kind": "function",
+     "name": "ordelo_wa_support_record",
+     "signature": "ordelo_wa_support_record(p_case_id uuid, p_ok int, p_failed int) -> jsonb"
+    },
+    {
+     "description": "result: closed | not_open",
+     "kind": "function",
+     "name": "ordelo_wa_support_close",
+     "signature": "ordelo_wa_support_close(p_case_id uuid) -> jsonb"
+    },
+    {
+     "description": "delete cases older than 30 days; returns the number deleted.",
+     "kind": "function",
+     "name": "ordelo_wa_support_purge",
+     "signature": "ordelo_wa_support_purge() -> integer"
+    }
+   ],
+   "path": "notifications/ordelo_wa_support_case.sql",
+   "path_line": "ordelo_datamodels/notifications/ordelo_wa_support_case.sql",
+   "requires": [
+    "restaurant_admin/admin_roster.sql (restaurant_admin, is_overwatch), core/ordelo_config.sql,",
+    "core/restaurant_master.sql, notifications/ordelo_wa_progress.sql (ordelo_wa_subscription),",
+    "notifications/order_progress.sql (order_progress; plpgsql, resolved at run time),",
+    "extension pg_net (net.http_post)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "ordelo_wa_support_raise: restaurant-agents peer support_tools.py (escalate_to_overwatch), directly over RPC.\nordelo_wa_support_claim, ordelo_wa_support_record: utils_common/ordelo_wa/support.py (OrdeloAgent).\nordelo_wa_support_close, ordelo_wa_support_purge: operator SQL; no Python caller yet.",
+    "GOTCHAS": "No retry if the pg_net POST is lost: the customer can ask again after 5 minutes and gets a reminder.\nRetention follows ordelo_wa_subscription (docs/ordelo-wa-operations.md: 30 days).\nSummary is stored trimmed to 300 characters and is customer text: send it as plain text only.\nPurge has no cron schedule yet (listed in the phase 3 report).",
+    "HOW IT FITS": "Peer tool escalate_to_overwatch -> ordelo_wa_support_raise (service role, direct RPC) -> records or reminds\n  the case and queues the alert -> OrdeloAgent /customer-support/overwatch-alert answers 204 at once ->\n  background task ordelo_wa_support_claim(ticket) -> one Telegram message per recipient with the rest_admin\n  bot (@OrdeloRestaurantBot) -> ordelo_wa_support_record(case_id, ok, failed).\nThe random one-time ticket is the only authority (same as X-Ordelo-Event); there is no signing scheme.\nDeviation from the shared brief: app_hook_post() cannot set a header, so the POST uses net.http_post like\n  order_progress_changed(), with the same base URL rule as app_hook_post (ORDELO_APP_URL, default\n  https://agent.ordelo.app).",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nApply before the peer code and the OrdeloAgent route that call it.",
+    "LIFECYCLE": "case: open -> closed (operator SQL via ordelo_wa_support_close); deleted by ordelo_wa_support_purge.\nA reminder is allowed when coalesce(last_reminder_at, raised_at) is 5 minutes old; sooner is 'recent'.",
+    "LIVE CHECK": "New 2026-12 (plans/ordelo-wa-support-release, phase 3). Not applied to live yet.",
+    "OBJECTS": "table  ordelo_wa_support_case\n           One row per escalation: case_key, order_number (NULL for a chat with no order), destination,\n           category, summary, status open|closed, reminder clock, the one-time alert ticket, delivery counters.\nindex  ordelo_wa_support_case_open_uq\n           UNIQUE (case_key) WHERE status = 'open': one open case per key; a closed case allows a new one.\nfn     ordelo_wa_support_recipients() -> TABLE(name text, tcid bigint)\n           internal: overwatch admins with a linked Telegram chat and the telegram channel, read fresh.\nfn     ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text) -> jsonb\n           result: raised | reminded | recent | unavailable | no_access | invalid\nfn     ordelo_wa_support_claim(p_ticket uuid) -> jsonb\n           result: claimed (case + recipients) | not_found. One-time.\nfn     ordelo_wa_support_record(p_case_id uuid, p_ok int, p_failed int) -> jsonb\n           result: recorded | not_found\nfn     ordelo_wa_support_close(p_case_id uuid) -> jsonb\n           result: closed | not_open\nfn     ordelo_wa_support_purge() -> integer\n           delete cases older than 30 days; returns the number deleted.",
+    "PYTHON MODEL": "utils_common/ordelo_wa/support.py (claim and record wrappers; raise is the peer's).",
+    "REQUIRES": "restaurant_admin/admin_roster.sql (restaurant_admin, is_overwatch), core/ordelo_config.sql,\ncore/restaurant_master.sql, notifications/ordelo_wa_progress.sql (ordelo_wa_subscription),\nnotifications/order_progress.sql (order_progress; plpgsql, resolved at run time),\nextension pg_net (net.http_post).",
+    "SECURITY": "RLS on, no policies; table and functions revoked from PUBLIC, anon, authenticated; EXECUTE to service_role.\nordelo_wa_support_recipients is for the owner only. The alert carries no phone number, link, address,\ncode or transcript. Functions are SECURITY DEFINER with a pinned search_path.",
+    "SEE ALSO": "notifications/ordelo_wa_progress.sql, notifications/order_progress.sql (the pg_net header pattern),\nplatform/app_hook_post.sql, docs/ordelo-wa-operations.md",
+    "SIDE EFFECTS": "(re-alert: while recipients_ok = 0 a repeat raise re-alerts after 1 minute instead of 5; a failed POST keeps the case.)\nraise / reminder queue one pg_net POST to {ORDELO_APP_URL}/customer-support/overwatch-alert (header\nX-Ordelo-Support: <ticket>, empty JSON body); pg_net sends it after the transaction commits, so the ticket\nis always visible to the claim. ordelo_wa_support_purge() deletes rows; no cron job in this phase.",
+    "TESTS": "tests/sql/test_ordelo_wa_support_case_sql.py"
+   },
+   "see_also": [
+    "notifications/ordelo_wa_progress.sql, notifications/order_progress.sql (the pg_net header pattern),",
+    "platform/app_hook_post.sql, docs/ordelo-wa-operations.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_support_case_sql.py"
+   ],
+   "title": "Ordelo WhatsApp support: a customer's escalation to overwatch, one open case per order (or chat) and category."
   },
   {
    "called_by": {
@@ -16300,6 +16400,76 @@
    "line": 120,
    "role": "definition",
    "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
+  },
+  "ordelo_wa_support_case": {
+   "called_by": [],
+   "description": "One row per escalation: case_key, order_number (NULL for a chat with no order), destination, category, summary, status open|closed, reminder clock, the one-time alert ticket, delivery counters. index  ordelo_wa_support_case_open_uq UNIQUE (case_key) WHERE status = 'open': one open case per key; a closed case allows a new one.",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "table",
+   "line": 64,
+   "role": "definition",
+   "signature": "ordelo_wa_support_case"
+  },
+  "ordelo_wa_support_claim": {
+   "called_by": [],
+   "description": "result: claimed (case + recipients) | not_found. One-time.",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 257,
+   "role": "definition",
+   "signature": "ordelo_wa_support_claim(p_ticket uuid) -> jsonb"
+  },
+  "ordelo_wa_support_close": {
+   "called_by": [],
+   "description": "result: closed | not_open",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 337,
+   "role": "definition",
+   "signature": "ordelo_wa_support_close(p_case_id uuid) -> jsonb"
+  },
+  "ordelo_wa_support_purge": {
+   "called_by": [],
+   "description": "delete cases older than 30 days; returns the number deleted.",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 367,
+   "role": "definition",
+   "signature": "ordelo_wa_support_purge() -> integer"
+  },
+  "ordelo_wa_support_raise": {
+   "called_by": [],
+   "description": "result: raised | reminded | recent | unavailable | no_access | invalid",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 141,
+   "role": "definition",
+   "signature": "ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text) -> jsonb"
+  },
+  "ordelo_wa_support_recipients": {
+   "called_by": [],
+   "description": "internal: overwatch admins with a linked Telegram chat and the telegram channel, read fresh.",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 101,
+   "role": "definition",
+   "signature": "ordelo_wa_support_recipients() -> TABLE(name text, tcid bigint)"
+  },
+  "ordelo_wa_support_record": {
+   "called_by": [],
+   "description": "result: recorded | not_found",
+   "file": "notifications/ordelo_wa_support_case.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 309,
+   "role": "definition",
+   "signature": "ordelo_wa_support_record(p_case_id uuid, p_ok int, p_failed int) -> jsonb"
   },
   "ordelo_wa_thread_close": {
    "called_by": [],

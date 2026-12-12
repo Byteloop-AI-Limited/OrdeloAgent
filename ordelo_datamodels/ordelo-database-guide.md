@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**175 SQL files · 418 objects** 306 functions · 83 tables · 20 triggers · 9 views · 28 cron jobs
+**176 SQL files · 425 objects** 312 functions · 84 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -14,7 +14,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`core/`](core/) | Core master data | 9 | 19 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
 | [`ordering/`](ordering/) | Ordering and web checkout | 19 | 53 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
-| [`notifications/`](notifications/) | Customer notifications | 8 | 47 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
+| [`notifications/`](notifications/) | Customer notifications | 9 | 54 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
@@ -297,6 +297,13 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_receipt.sql`](notifications/ordelo_wa_receipt.sql) | `ordelo_wa_receipt` | table | invitation), kind 'full' \| 'summary', claimed_at. One row = sent once. |
 | [`ordelo_wa_receipt.sql`](notifications/ordelo_wa_receipt.sql) | `ordelo_wa_receipt_take` | function | build the payload, or NULL when unpaid or already claimed. |
 | [`ordelo_wa_receipt.sql`](notifications/ordelo_wa_receipt.sql) | `ordelo_wa_receipt_claim` | function | already_sent \| not_paid \| dropped \| missing. |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_case` | table | One row per escalation: case_key, order_number (NULL for a chat with no order), destination, category, summary, status open\|closed, reminder clock, the one-time alert ticket, delivery counters. index  ordelo_wa_support_case_open_uq UNIQUE (case_key) WHERE status = 'open': one open case per key; a closed case allows a new one. |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_recipients` | function | internal: overwatch admins with a linked Telegram chat and the telegram channel, read fresh. |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_raise` | function | result: raised \| reminded \| recent \| unavailable \| no_access \| invalid |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_claim` | function | result: claimed (case + recipients) \| not_found. One-time. |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_record` | function | result: recorded \| not_found |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_close` | function | result: closed \| not_open |
+| [`ordelo_wa_support_case.sql`](notifications/ordelo_wa_support_case.sql) | `ordelo_wa_support_purge` | function | delete cases older than 30 days; returns the number deleted. |
 | [`order_customer_event.sql`](notifications/order_customer_event.sql) | `order_customer_event` | table | One progress fact per order and event_key (e.g. 'payment_authorised', 'rider_assigned:<dispatch_id>'), with a safe data payload. |
 | [`order_notification_subscription.sql`](notifications/order_notification_subscription.sql) | `order_notification_subscription` | table | Subscription of a destination to an order's events. channel: whatsapp_restaurant \| whatsapp_agg \| web_page; detail_level: full \| status_only. |
 | [`order_progress.sql`](notifications/order_progress.sql) | `order_progress` | function | (page, 13 values), payment, cancel_reason, pickup_time, confirmation, timeline, timing, and milestone (the chat state; never depends on p_at). |
@@ -713,7 +720,7 @@ Admin dashboard reads and platform helpers.
 | [`migrations/restaurant_accept_pickup_grace.sql`](migrations/restaurant_accept_pickup_grace.sql) | NOT YET (prepared 2026-11-17; the owner applies it himself) | restaurant_admin/process_restaurant_confirmation.sql |
 | [`migrations/restaurant_confirmation_timeout_action.sql`](migrations/restaurant_confirmation_timeout_action.sql) | 2026-11-16 (owner-confirmed) | restaurant_admin/restaurant_confirmation_policy.sql, restaurant_admin/process_restaurant_confirmation.sql,, delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, delivery/process_delivery.sql, telegram/t_order_alerts.sql |
 | [`migrations/restaurant_mode_p1.sql`](migrations/restaurant_mode_p1.sql) | 2026-12-12 02:27 UTC via scripts/restaurant_mode/live_apply.sql | core/restaurant_master.sql, restaurant_admin/admin_roster.sql,, restaurant_admin/admin_membership.sql and restaurant_admin/restaurant_mode.sql. |
-| [`migrations/restaurant_public_phone.sql`](migrations/restaurant_public_phone.sql) |  |  |
+| [`migrations/restaurant_public_phone.sql`](migrations/restaurant_public_phone.sql) | Applied 2026-12-12 (wa-support phase 2): public_phone filled for ELAS, SFCS, BNAT, CRMS, CRDO, STRK. | core/restaurant_master.sql |
 | [`migrations/restaurant_settings_p1.sql`](migrations/restaurant_settings_p1.sql) | 2026-11-19 (agent, owner-authorised implementation run, during the owner's verification window) | restaurant_admin/restaurant_settings.sql |
 | [`migrations/rider_dashboard_cutover.sql`](migrations/rider_dashboard_cutover.sql) | 2026-10-26 (owner-confirmed). | admin_dashboard/auth_sessions.sql, admin_dashboard/get_rider_jobs.sql, agent_threads/rider_job_history_access.sql, core/rider_master.sql, core/rider_registrations.sql, core/ordelo_config.sql, core/restaurant_master.sql, dispatch/delivery_dispatch.sql, delivery/delivery_summary.sql, delivery/delivery_detail.sql, dispatch/delivery_inflight.sql, ordering/food_order_additions.sql, admin_dashboard/v_admin_orders.sql, admin_dashboard/get_rider_payout_report.sql |
 | [`migrations/rider_offer_alerts.sql`](migrations/rider_offer_alerts.sql) | 2026-10-27 (owner-confirmed; cron job_rider_offer_alerts scheduled, every 5 seconds). | dispatch/rider_offer_alert.sql, dispatch/job_rider_offer_alerts.sql |

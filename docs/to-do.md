@@ -378,3 +378,9 @@ not fixed live.
   `apps/ordelo_agg/src/ordelo_wa_agent/inbound.py` (about lines 21, 32-34) marks a message seen before the run, so Meta's
   retry after a crash or restart is ignored and the customer gets no reply. A durable fix needs a new table (owner
   decision: list it, do not add it in this release).
+- [ ] **`ordelo_wa_support_purge()` is not scheduled.** Support cases (`notifications/ordelo_wa_support_case.sql`, wa-support
+  phase 3) keep the verified chat number and the customer's summary until purged. Done when a pg_cron job runs the purge
+  with the same retention as `ordelo_wa_subscription`.
+- [ ] **Overwatch support alerts have no automatic retry.** If OrdeloAgent is down or every Telegram send fails, the case
+  stays with `recipients_ok = 0` and is re-alerted only when the customer asks again (after 1 minute). Done when a
+  scheduled sweep re-alerts unalerted open cases.
