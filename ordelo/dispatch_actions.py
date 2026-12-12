@@ -93,7 +93,7 @@ async def respond_to_offer(rider_id: str, dispatch_id: int, order_number: str, a
         logger.warning(f"Offer {dispatch_id} tapped by {rider_id} has no dispatch row")
         return outcome(GONE)
     if owner[0].get("rider_id") != rider_id:
-        logger.warning(f"Offer {dispatch_id} belongs to {owner[0].get('rider_id')}, tapped by {rider_id}; refused")
+        logger.warning(f"Offer {dispatch_id} belongs to another rider, tapped by …{str(rider_id)[-3:]}; refused")
         return outcome(NOT_YOURS)
 
     summary = await _select("delivery_summary", "status", order_number=order_number)

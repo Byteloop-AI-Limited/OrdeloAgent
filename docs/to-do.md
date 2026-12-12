@@ -402,3 +402,18 @@ not fixed live.
 - [ ] **Rider notes drop the characters `* _ ~` and backticks** (`utils_common/web_ordering/delivery_notes.py`, as
   `job_card.rider_note` already does), so "press * then 0123" loses the star. Done when notes keep literal text and
   each transport escapes it.
+- [ ] **WhatsApp support: open points from the whole-branch review (12 Dec 2026), for owner review.** Each is in
+  restaurant-agents `apps/ordelo_agg` unless named.
+  - A support reply about order B can quote A's receipt when B has no stored receipt (decision 39).
+  - With two linked open orders and no reference, an instruction or escalation silently targets the selected order;
+    an order-specific concern with no selection can become an orderless case. Ask which order instead.
+  - Fresh facts are marked authoritative while the prompt still says the pickup time comes only from `order_status`;
+    the existing on-its-way wording says "will be with you shortly" with no arrival estimate; post-pickup payment
+    wording can sound like capture is confirmed.
+  - Escalation policy: "cancel my order" while assigned and preparing escalates at once (restaurant-first rule says
+    otherwise); a redispatch is not exposed as `rider_changed`; every wrong or missing item report escalates instead
+    of restaurant first.
+  - `ordelo_wa_support_raise` answers `raised` even when its POST failed, and a repeat within a minute says support
+    "already has it" while no recipient was reached.
+  - `no_access` from the new tools does not show the Find order button.
+  - A repeated save in the same inbound turn creates a second revision (no per-turn de-duplication).

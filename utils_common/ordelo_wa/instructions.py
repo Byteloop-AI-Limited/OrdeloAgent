@@ -20,7 +20,7 @@ one-time ticket to /customer-support/rider-instructions (watomation/routers/cust
 Database objects (ordelo_datamodels/ordering/rider_instruction_update.sql):
   . rider_instruction_update (table): one row per revision (read and written only through the RPCs)
   . rider_instruction_claim (function): claim -> {result: claimed|not_found, ...}
-  . rider_instruction_apply (function): apply -> {result: applied|stale|kitchen_changed}
+  . rider_instruction_apply (function): apply -> {result: applied|stale|kitchen_changed|too_late|not_found}
   . rider_instruction_mark_notified (function): mark_notified -> {result: marked|not_found}
   . delivery_inflight (table, dispatch/delivery_inflight.sql): read for the inflight dispatch id
 (end of database objects)
@@ -75,7 +75,7 @@ async def claim(ticket: str) -> InstructionClaim:
 
 
 async def apply(order_number: str, revision: int, notes: str, expected_kitchen: str | None) -> str:
-    """Store the rebuilt notes; 'applied' | 'stale' | 'kitchen_changed'."""
+    """Store the rebuilt notes; 'applied' | 'stale' | 'kitchen_changed' | 'too_late' | 'not_found'."""
     d = await _rpc(
         "rider_instruction_apply",
         {"p_order_number": order_number, "p_revision": revision, "p_notes": notes, "p_expected_kitchen": expected_kitchen},

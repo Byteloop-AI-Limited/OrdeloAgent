@@ -307,8 +307,11 @@ async def send_updated_delivery_instructions(
     """
     ctx = runtime.context
     dispatch_id = state.get("dispatch_id", None)
+    cue = state.get("instruction_revision", None)
     ref = None
-    if dispatch_id is not None:
+    # Trusted only when the system seeded this exact revision: the tool is also visible to the rider model, and a
+    # model-made call must not send a card with an arbitrary acknowledgement revision (branch review 12 Dec).
+    if dispatch_id is not None and cue is not None and int(cue) == int(revision):
         ref = await rider_job_card.resend_updated(
             ctx.messenger, dispatch_id, int(revision), rider_name=state.get("rider_name", None)
         )

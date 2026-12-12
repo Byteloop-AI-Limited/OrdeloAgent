@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -36,17 +35,27 @@ HERE = Path(__file__).parent
 pytestmark = pytest.mark.skipif(not URI, reason="ORDELO_TEST_DB_URI not set (isolated Postgres required)")
 
 
+def _expected_port() -> int:
+    port = int(os.environ.get("PGTEST_PORT") or 5544)
+    if port == 5432:
+        raise RuntimeError("PGTEST_PORT may not name the everyday Postgres port 5432")
+    return port
+
+
 def _assert_local(uri: str) -> None:
-    parsed = urlparse(uri)
-    host = parsed.hostname or parse_qs(parsed.query).get("host", [""])[0]
+    """Checks the parameters libpq will actually use (query parameters override the URI authority), not a URL view.
+    The suite runs DROP SCHEMA public CASCADE, so only the disposable cluster on port 5544 (ordelo-sql-test-db skill),
+    or the throwaway port PGTEST_PORT names, is accepted; _connect then checks the server's own port."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    params = conninfo_to_dict(uri)
+    host, port = str(params.get("host") or ""), str(params.get("port") or "")
+    if "," in host or "," in port or params.get("hostaddr") or params.get("service"):
+        raise RuntimeError("ORDELO_TEST_DB_URI must name exactly one local endpoint (no host lists, hostaddr or service)")
     if host not in ("localhost", "127.0.0.1", "::1") and not host.startswith("/"):
         raise RuntimeError(f"ORDELO_TEST_DB_URI must be a local throwaway database, got host {host!r}")
-    # The suite runs DROP SCHEMA public CASCADE, so only the disposable cluster
-    # on port 5544 (ordelo-sql-test-db skill) is accepted, never an everyday
-    # Postgres on 5432. PGTEST_PORT may name another throwaway port explicitly.
-    port = parsed.port or int((parse_qs(parsed.query).get("port", ["0"])[0]) or 0)
-    expected = int(os.environ.get("PGTEST_PORT") or 5544)
-    if port != expected:
+    expected = _expected_port()
+    if not port.isdigit() or int(port) != expected:
         raise RuntimeError(
             f"ORDELO_TEST_DB_URI must use the disposable cluster on port {expected} (PGTEST_PORT), got port {port!r}"
         )
@@ -63,6 +72,10 @@ def _connect(autocommit: bool = True):
     import psycopg
 
     conn = psycopg.connect(URI, autocommit=autocommit)
+    served = int(conn.execute("SELECT current_setting('port')").fetchone()[0])
+    if served != _expected_port():  # the server we reached, whatever the URI said
+        conn.close()
+        raise RuntimeError(f"connected server listens on port {served}, not the disposable {_expected_port()}")
     conn.execute("SET TIME ZONE 'UTC'")  # tests compare ISO strings; do not depend on the server or PGTZ
     return conn
 

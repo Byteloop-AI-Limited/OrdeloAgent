@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -64,10 +65,26 @@ def render_alert(case: SupportCase) -> str:
         f"Stage: {case.stage or 'unknown'}",
         f"Category: {CATEGORY_WORDS.get(case.category, case.category)}",
     ]
-    if case.summary and case.summary.strip():
-        lines.append(f"Customer says: {case.summary.strip()}")
+    summary = scrub_summary(case.summary)
+    if summary:
+        lines.append(f"Customer says: {summary}")
     lines.append(f"Raised: {_uk_time(case.raised_at)} UK time")
     return "\n".join(lines)
+
+
+_LINK = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+_DIGITS = re.compile(r"(?:\+?\d[\d\s().-]{2,}\d)")  # phone numbers, door/gate codes, card or account numbers
+_POSTCODE = re.compile(r"(?i)\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b")
+
+
+def scrub_summary(summary: str | None) -> str:
+    """The model-written summary can echo what the customer typed (a door code, an address, a link). The alert carries
+    no links, numbers or addresses (branch review 12 Dec), so those become [removed]; the order line names the order."""
+    text = " ".join((summary or "").split())
+    for pattern in (_LINK, _EMAIL, _POSTCODE, _DIGITS):
+        text = pattern.sub("[removed]", text)
+    return text
 
 
 async def send_alerts(bot: Bot | None, case: SupportCase, recipients: list[SupportRecipient] | tuple[SupportRecipient, ...]) -> tuple[int, int]:

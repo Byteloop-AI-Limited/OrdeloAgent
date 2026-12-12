@@ -105,7 +105,8 @@ def _runtime(messenger):
 async def test_tool_resends_the_card_and_disarms_the_cue(db):
     fake = RecordingRiderMessenger("telegram")
     result = await rider_agent.send_updated_delivery_instructions(
-        3, {"dispatch_id": 10, "rider_name": "Bas", "reply_to_msg_id": "old"}, "tool-1", _runtime(fake))
+        3, {"dispatch_id": 10, "rider_name": "Bas", "reply_to_msg_id": "old", "instruction_revision": 3}, "tool-1",
+        _runtime(fake))
     assert fake.methods == ["job_card"]
     assert result.update["instruction_revision"] is None and result.update["reply_to_msg_id"] == "fake:1"
     assert isinstance(result.update["messages"][0], ToolMessage)
@@ -115,10 +116,20 @@ async def test_tool_resends_the_card_and_disarms_the_cue(db):
 async def test_tool_reports_not_sent_and_still_disarms(db):
     db(status="completed")
     fake = RecordingRiderMessenger()
-    result = await rider_agent.send_updated_delivery_instructions(3, {"dispatch_id": 10}, "tool-1", _runtime(fake))
+    result = await rider_agent.send_updated_delivery_instructions(
+        3, {"dispatch_id": 10, "instruction_revision": 3}, "tool-1", _runtime(fake))
     assert fake.calls == [] and result.update["instruction_revision"] is None
     assert result.update["messages"][-1].content == rider_agent.INSTRUCTIONS_NOT_SENT
     assert rider_instructions._SENT_MARK not in rider_agent.INSTRUCTIONS_NOT_SENT
+
+
+@pytest.mark.parametrize("cue", [None, 2])
+async def test_a_model_made_call_without_the_matching_cue_sends_nothing(db, cue):
+    """Branch review 12 Dec: the tool is visible to the rider model; only the seeded revision may send a card."""
+    fake = RecordingRiderMessenger("telegram")
+    result = await rider_agent.send_updated_delivery_instructions(
+        3, {"dispatch_id": 10, "instruction_revision": cue}, "tool-1", _runtime(fake))
+    assert fake.methods == [] and result.update["messages"][-1].content == rider_agent.INSTRUCTIONS_NOT_SENT
 
 
 def test_the_tool_is_registered_and_documented():

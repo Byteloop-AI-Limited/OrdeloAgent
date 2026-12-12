@@ -8369,7 +8369,7 @@
    "cron": [],
    "folder": "ordering",
    "header_lines": 70,
-   "lines": 471,
+   "lines": 481,
    "objects": [
     {
      "description": "One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time, applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket. index  rider_instruction_update_ticket_uq UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once.",
@@ -17970,7 +17970,7 @@
    "file": "ordering/rider_instruction_update.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 412,
+   "line": 422,
    "role": "definition",
    "signature": "rider_instruction_acknowledge(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb"
   },
@@ -17980,7 +17980,7 @@
    "file": "ordering/rider_instruction_update.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 297,
+   "line": 298,
    "role": "definition",
    "signature": "rider_instruction_apply(p_order_number text, p_revision int, p_notes text, p_expected_kitchen text) -> jsonb"
   },
@@ -18000,7 +18000,7 @@
    "file": "ordering/rider_instruction_update.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 379,
+   "line": 389,
    "role": "definition",
    "signature": "rider_instruction_mark_notified(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb"
   },

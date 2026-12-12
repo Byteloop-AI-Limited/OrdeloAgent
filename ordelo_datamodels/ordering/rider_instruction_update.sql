@@ -292,6 +292,7 @@ COMMENT ON FUNCTION public.rider_instruction_claim (uuid) IS 'Claim a one-time i
 --   result  applied          notes set, applied_at set
 --           stale            a newer revision exists; nothing written
 --           kitchen_changed  food_order.kitchen_note IS DISTINCT FROM p_expected_kitchen; nothing written
+--           too_late         the save-time late rule now holds (pickup, finished order, or a late customer event)
 --           not_found        no such revision or order
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.rider_instruction_apply (p_order_number text, p_revision integer, p_notes text, p_expected_kitchen text)
@@ -350,7 +351,16 @@ BEGIN
                 public.delivery_dispatch dd
             WHERE
                 dd.order_number = p_order_number
-                AND dd.status IN ('pickedup', 'completed')) THEN
+                AND dd.status IN ('pickedup', 'completed'))
+        OR EXISTS (
+            SELECT
+                1
+            FROM
+                public.order_customer_event e
+            WHERE
+                e.order_number = p_order_number
+                AND e.event_type IN ('food_collected', 'delivered', 'restaurant_declined', 'no_rider_found', 'payment_released')
+                AND NOT e.is_estimate) THEN
         RETURN jsonb_build_object('result', 'too_late');
     END IF;
     UPDATE

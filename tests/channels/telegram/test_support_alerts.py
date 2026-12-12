@@ -130,7 +130,7 @@ async def test_send_plain_text_per_recipient_markup_verbatim(db, recording_bot):
     assert (ok, failed) == (2, 0)
     assert [s.chat_id for s in session.sends] == [11, 22]
     assert all(s.parse_mode is None for s in session.sends)
-    assert all("<b>hi</b> *x* [a](http://e.com)" in s.text for s in session.sends)
+    assert all("<b>hi</b> *x* [a]([removed]" in s.text and "e.com" not in s.text for s in session.sends)  # markup verbatim, link removed
 
 
 async def test_per_recipient_failure_does_not_stop_others(db, recording_bot):
@@ -191,3 +191,13 @@ def test_route_swallows_rpc_failure(db, recording_bot, monkeypatch):
     monkeypatch.setattr(support, "claim", boom)
     r = _client(monkeypatch, bot).post("/customer-support/overwatch-alert", headers={"X-Ordelo-Support": str(uuid.uuid4())}, json={})
     assert r.status_code == 204 and session.sends == []
+
+
+def test_summary_scrubbed_of_links_numbers_addresses():
+    """Branch review 12 Dec: the summary may echo a door code, phone, postcode, email or link the customer typed."""
+    from channels.telegram.support_alerts import scrub_summary
+    out = scrub_summary("Gate 4821, call 07700 900123, BR6 6DN, a@b.co, see https://x.y/z about STRK-ZSGK-31 at 21:33")
+    for secret in ("4821", "07700", "900123", "BR6 6DN", "a@b.co", "https://"):
+        assert secret not in out
+    assert "STRK-ZSGK-31" in out and "21:33" in out
+    assert scrub_summary(None) == ""
