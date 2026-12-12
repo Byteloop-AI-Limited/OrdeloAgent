@@ -30,7 +30,6 @@ JOB_CARD_ACTIONS: dict[str, tuple[str, str]] = {
 
 JOB_CARD_CANCEL_TITLE = "🚫 Cancel job"
 GOT_IT_TITLE = "👍 Got it"  # optional acknowledgement under updated delivery instructions (Telegram only)
-UPDATED_INSTRUCTIONS_LINE = "📝 Delivery instructions updated"
 CANCEL_CONFIRM_LINE = "Cancel this job? It will go to other riders."
 CANCEL_REQUEST_TEXT = "I want to cancel this job."
 REASON_THANKS = "Thanks, noted."

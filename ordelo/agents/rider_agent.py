@@ -21,8 +21,9 @@ LangGraph agent implementation for rider delivery workflow
     . AgentState - TypedDict for agent state management
     . notify_food_ready_for_pickup - Notifies rider about food readiness
     . notify_pickup_time_adjusted - Notifies rider of an adjusted pickup time (reads state pickup_time)
-    . send_updated_delivery_instructions - Phase 4: resends the job card with the customer's updated delivery instructions
-      (and, on Telegram, the optional 👍 Got it button); forced by instruction_revision in state, no LLM choice
+    . send_updated_delivery_instructions - Phase 4: redraws the job card in place and sends a new "📝 Heads up" message with
+      the customer's updated delivery instructions (on Telegram with the optional 👍 Got it button); forced by
+      instruction_revision in state, no LLM choice
     . notify_pickup_reminder - Reminds the rider at a pickup or delivery checkpoint, cued by pickup_alert_offset in state
     . send_pickup_location - Sends restaurant location to rider
     . send_dropoff_location - Sends customer location to rider
@@ -293,17 +294,18 @@ async def send_updated_delivery_instructions(
     runtime: ToolRuntime[ContextSchema],
 ) -> dict:
     """
-    Resends the job card with the customer's updated delivery instructions.
+    Tells the rider the customer updated the delivery instructions: the job card is redrawn in place and a new
+    "📝 Heads up" message with the latest notes is sent under it (ordelo/rider_job_card.announce_updated).
 
     Driven by ordelo/rider_instructions.notify_rider, which seeds instruction_revision into state; the graph then calls
-    this tool without asking the model. The latest notes are read from the order when the card is built. On Telegram the
-    card carries an optional "Got it" button for this revision; WhatsApp riders get the updated text only.
+    this tool without asking the model. The latest notes are read from the order now. On Telegram the new message carries
+    an optional "Got it" button for this revision; WhatsApp riders get the text only.
 
     Args:
         revision (int): The delivery-instruction revision being sent.
 
     Returns:
-        dict: Command with ToolMessage and an AIMessage that stops the turn (the card is already sent).
+        dict: Command with ToolMessage and an AIMessage that stops the turn (the message is already sent).
     """
     ctx = runtime.context
     dispatch_id = state.get("dispatch_id", None)
@@ -312,12 +314,11 @@ async def send_updated_delivery_instructions(
     # Trusted only when the system seeded this exact revision: the tool is also visible to the rider model, and a
     # model-made call must not send a card with an arbitrary acknowledgement revision (branch review 12 Dec).
     if dispatch_id is not None and cue is not None and int(cue) == int(revision):
-        ref = await rider_job_card.resend_updated(
-            ctx.messenger, dispatch_id, int(revision), rider_name=state.get("rider_name", None)
+        ref = await rider_job_card.announce_updated(
+            ctx.messenger, state.get("reply_to_msg_id", None), dispatch_id, int(revision),
+            rider_name=state.get("rider_name", None),
         )
-    update: dict[str, Any] = {"instruction_revision": None}  # always disarm the cue
-    if ref is not None:
-        update["reply_to_msg_id"] = ref  # later card redraws edit the newest card
+    update: dict[str, Any] = {"instruction_revision": None}  # always disarm the cue; reply_to_msg_id stays the card
     update["messages"] = [
         ToolMessage("Updated delivery instructions sent." if ref else "Updated delivery instructions not sent.",
                     tool_call_id=tool_call_id),

@@ -388,7 +388,7 @@ not fixed live.
   wa-support phase 4). The chat says "updated for your rider" once the revision is saved; a lost pg_net POST, a
   `kitchen_changed` or `too_late` apply, or a failed rider-agent run is only logged, and the consumed ticket cannot be
   retried. Done when a sweep retries unapplied latest revisions or the customer hears the later outcome.
-- [ ] **A 👍 Got it tap in the moment between the card arriving and `notified_at` being stamped is answered as stale**
+- [ ] **A 👍 Got it tap in the moment between the Heads up message arriving and `notified_at` being stamped is answered as stale**
   (`ordelo/rider_instructions.py` stamps after the agent run). Done when the stamp is taken with the send, or an
   in-progress notification is told apart from a stale revision.
 - [ ] **The rider-instruction cue lives in shared checkpoint state.** `instruction_revision` is seeded with

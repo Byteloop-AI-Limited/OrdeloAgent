@@ -7,9 +7,9 @@ This module owns the rider side only:
     notify_rider(order_number, revision) -> 'sent' | 'no_rider' | 'failed'     never raises
         finds the inflight dispatch (delivery_progress.check_delivery_progress), seeds instruction_revision into the rider
         graph state and runs the RIDER AGENT on that dispatch's thread (ordelo/agents/agent_runner). The graph forces the
-        tool send_updated_delivery_instructions (no LLM choice), which resends the job card with the latest notes and, on
-        Telegram, the optional "👍 Got it" button (callback ri1:<dispatch_id>:<revision>). WhatsApp riders get the updated
-        text without a button. On 'sent' it records rider_instruction_mark_notified (idempotent; the route need not).
+        tool send_updated_delivery_instructions (no LLM choice), which redraws the job card in place and sends a NEW
+        "📝 Heads up" message with the latest notes under it and, on Telegram, the optional "👍 Got it" button (callback
+        ri1:<dispatch_id>:<revision>). WhatsApp riders get the text without a button. On 'sent' it records rider_instruction_mark_notified (idempotent; the route need not).
     acknowledge(order_number, revision, dispatch_id) -> AckOutcome
         the Telegram tap (channels/telegram/rider/jobs.py, ri1) -> rider_instruction_acknowledge.
     publish_acknowledged(order_number, revision)
@@ -126,7 +126,7 @@ async def notify_rider(order_number: str, revision: int) -> str:
                 dispatch_id=dispatch_id,
                 system_msg=(
                     f"The customer updated the delivery instructions for order {order_number} (revision {revision}). "
-                    "The system resends the job card with the latest notes."
+                    "The system redraws the job card and sends the rider a new message with the latest notes."
                 ),
                 state_update_dict={"instruction_revision": revision},
             )

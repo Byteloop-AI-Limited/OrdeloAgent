@@ -19,7 +19,8 @@ Database objects (REST reads through client_ordelo, in asyncio.to_thread; no SQL
     . read_rider_note - sync read of food_order notes for one order, as the rider should see them (None on any failure)
     . load_details - the three reads, as JobCardDetails (None when the dispatch row is gone)
     . redraw - read, build, update the card
-    . resend_updated - phase 4: send the card again, as a NEW message, after the customer updated the delivery instructions
+    . announce_updated - phase 4: after the customer updated the delivery instructions, redraw the card in place and send
+      a NEW "📝 Heads up" message under it (so the rider sees it at the bottom of the chat)
 """
 
 from __future__ import annotations
@@ -30,7 +31,9 @@ from typing import Any
 
 from loguru import logger
 
-from ordelo.rider_messaging.job_card import JobCardDetails, JobCardPhase, job_card_view, phase_of, rider_note
+from ordelo.rider_messaging.job_card import (
+    JobCardDetails, JobCardPhase, instructions_update_view, job_card_view, phase_of, rider_note,
+)
 from ordelo.rider_messaging.models import MsgRef
 from ordelo.rider_messaging.port import RiderMessenger
 from utils_common.tz_utils import parse_db_iso
@@ -138,14 +141,16 @@ async def redraw(
         return None
 
 
-async def resend_updated(
-    messenger: RiderMessenger, dispatch_id: int, revision: int, *, rider_name: str | None = None
+async def announce_updated(
+    messenger: RiderMessenger, card_ref: MsgRef | None, dispatch_id: int, revision: int, *, rider_name: str | None = None
 ) -> MsgRef | None:
-    """Phase 4: the customer updated the delivery instructions. Send the card again as a NEW message (the old one stays
-    where it is), with the latest notes read now and, on Telegram, the optional 👍 Got it button for this revision.
-    Only an assigned or picked-up job gets it; any other phase, an unknown dispatch or a failure returns None (logged,
-    never raised). Called from the rider agent tool send_updated_delivery_instructions only (the agent graph owns every
-    rider-facing send)."""
+    """Phase 4: the customer updated the delivery instructions. The job card is redrawn IN PLACE with the latest notes
+    (Telegram; WhatsApp cannot edit), then a NEW "📝 Heads up" message with those notes is sent as a reply to the card,
+    with the optional 👍 Got it button for this revision on Telegram. The card is usually scrolled out of view on a phone,
+    so the new message is what the rider actually sees (owner, 12 Dec 2026). Only an assigned or picked-up job gets it.
+    Returns the new message's ref, or None when nothing was sent (any other phase, an unknown dispatch, a failure; logged,
+    never raised). A failed card edit does not stop the message. Called from the rider agent tool
+    send_updated_delivery_instructions only (the agent graph owns every rider-facing send)."""
     try:
         details = await load_details(dispatch_id, rider_name=rider_name)
         if details is None:
@@ -155,7 +160,12 @@ async def resend_updated(
         if phase not in ("assigned", "picked_up"):
             logger.info(f"job card: dispatch {dispatch_id} is {phase}; updated instructions not sent")
             return None
-        return await messenger.job_card(job_card_view(details, phase, instruction_revision=revision))
+        if card_ref is not None:
+            try:
+                await messenger.update_job_card(card_ref, job_card_view(details, phase))
+            except Exception as e:  # noqa: BLE001 - the new message below still carries the notes
+                logger.warning(f"job card: in-place update of dispatch {dispatch_id} failed: {type(e).__name__}: {e}")
+        return await messenger.instructions_updated(instructions_update_view(details, revision), reply_to=card_ref)
     except Exception as e:  # noqa: BLE001 - the tool reports 'not sent'
         logger.error(f"job card: updated instructions for dispatch {dispatch_id} not sent: {type(e).__name__}: {e}")
         return None

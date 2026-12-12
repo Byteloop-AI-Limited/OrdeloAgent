@@ -15,7 +15,7 @@ from ordelo import rider_instructions, rider_job_card
 from ordelo.agents import rider_agent
 from ordelo.delivery_progress import DeliveryProgress
 from ordelo.rider_messaging.fake import RecordingRiderMessenger
-from ordelo.rider_messaging.job_card import JobCardDetails, job_card_view
+from ordelo.rider_messaging.job_card import JobCardDetails, instructions_update_view, job_card_view
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
 
 ORDER = "ELAS-ABCD-1"
@@ -32,28 +32,29 @@ def details(**kw) -> JobCardDetails:
     return JobCardDetails(**{**base, **kw})
 
 
-# ---- the view ------------------------------------------------------------------------------------------------------
-def test_updated_assigned_card_has_the_got_it_button_and_an_updated_line():
-    view = job_card_view(details(rider_note="Delivery instructions: gate code 4321"), "assigned", instruction_revision=3)
-    assert view.text.startswith("*📝 Delivery instructions updated*\n")
+# ---- the views ------------------------------------------------------------------------------------------------------
+def test_update_message_is_a_heads_up_with_the_latest_notes_and_the_got_it_button():
+    view = instructions_update_view(details(rider_note="Delivery instructions: gate code 4321"), 3)
+    assert view.header == f"🌟 {ORDER} 🌟"
+    assert view.text.startswith("📝 *Heads up Bas, the customer has updated the delivery instructions:*")
     assert "gate code 4321" in view.text
-    assert [[(b.action, b.value) for b in row] for row in view.rows] == [
-        [("pk", ""), ("dr", "")], [("cc", "")], [("ri", "3")], [("cx", "")]]  # existing buttons kept, Cancel stays last
+    assert [[(b.action, b.value) for b in row] for row in view.rows] == [[("ri", "3")]]
     data = [b.callback_data for row in rider_job_card_markup(view).inline_keyboard for b in row]
-    assert data == ["rj1:84217:pk", "rj1:84217:dr", "rj1:84217:cc", "ri1:84217:3", "rj1:84217:cx"]
+    assert data == ["ri1:84217:3"]
 
 
-def test_updated_picked_up_card_has_the_button_too():
-    view = job_card_view(details(dispatch_status="pickedup"), "picked_up", instruction_revision=2)
-    assert view.rows[-1][0].action == "ri" and view.text.startswith("*📝 Delivery instructions updated*")
+def test_update_message_without_a_rider_name_or_notes():
+    view = instructions_update_view(details(rider_name=None, dispatch_status="pickedup"), 2)
+    assert view.text == "📝 *Heads up, the customer has updated the delivery instructions:*" and view.phase == "picked_up"
 
 
-def test_cards_without_a_revision_are_unchanged():
-    view = job_card_view(details(), "assigned")
-    assert all(b.action != "ri" for row in view.rows for b in row) and "updated" not in view.text
+def test_cards_carry_no_got_it_button():
+    for status, phase in (("assigned", "assigned"), ("pickedup", "picked_up")):
+        view = job_card_view(details(dispatch_status=status), phase)
+        assert all(b.action != "ri" for row in view.rows for b in row) and "Heads up" not in view.text
 
 
-# ---- resend_updated ------------------------------------------------------------------------------------------------
+# ---- announce_updated ----------------------------------------------------------------------------------------------
 @pytest.fixture
 def db(patch_supabase_client):
     def put(**dispatch_overrides):
@@ -66,28 +67,47 @@ def db(patch_supabase_client):
     return put
 
 
-async def test_resend_sends_a_new_card_with_the_latest_notes_and_the_revision(db):
+async def test_announce_edits_the_card_in_place_then_sends_a_new_heads_up_under_it(db):
     fake = RecordingRiderMessenger("telegram")
-    ref = await rider_job_card.resend_updated(fake, 10, 3, rider_name="Bas")
-    method, kw = fake.calls[-1]
-    assert ref == "fake:1" and method == "job_card"  # a NEW message, not an edit
-    assert "Delivery instructions: gate code 4321" in kw["view"].text and "spicy" not in kw["view"].text
-    assert kw["view"].rows[-2][0].value == "3"  # the Got it button carries the revision (Cancel is the last row)
+    ref = await rider_job_card.announce_updated(fake, "card", 10, 3, rider_name="Bas")
+    assert fake.methods == ["update_job_card", "instructions_updated"]
+    (_, edit), (_, sent) = fake.calls
+    assert edit["ref"] == "card" and "gate code 4321" in edit["view"].text and edit["resend"] is False
+    assert all(b.action != "ri" for row in edit["view"].rows for b in row)
+    assert ref == "fake:1" and sent["reply_to"] == "card"  # a NEW message, threaded under the card
+    assert "Delivery instructions: gate code 4321" in sent["view"].text and "spicy" not in sent["view"].text
+    assert sent["view"].rows == ((sent["view"].rows[0][0],),) and sent["view"].rows[0][0].value == "3"
+
+
+async def test_announce_without_a_card_ref_still_sends_the_message(db):
+    fake = RecordingRiderMessenger("telegram")
+    assert await rider_job_card.announce_updated(fake, None, 10, 3) == "fake:1"
+    assert fake.methods == ["instructions_updated"]
+
+
+async def test_a_failed_card_edit_does_not_stop_the_message(db):
+    class EditBoom(RecordingRiderMessenger):
+        async def update_job_card(self, ref, view, *, resend=False):
+            raise RuntimeError("edit failed")
+
+    fake = EditBoom("telegram")
+    assert await rider_job_card.announce_updated(fake, "card", 10, 3) is not None
+    assert fake.methods == ["instructions_updated"]
 
 
 @pytest.mark.parametrize("overrides", [{"status": "completed"}, {"status": "declined"}])
-async def test_resend_skips_finished_jobs(db, overrides):
+async def test_announce_skips_finished_jobs(db, overrides):
     db(**overrides)
     fake = RecordingRiderMessenger()
-    assert await rider_job_card.resend_updated(fake, 10, 3) is None and fake.calls == []
+    assert await rider_job_card.announce_updated(fake, "card", 10, 3) is None and fake.calls == []
 
 
-async def test_resend_never_raises(db, monkeypatch):
+async def test_announce_never_raises(db):
     class Boom(RecordingRiderMessenger):
-        async def job_card(self, view):
+        async def instructions_updated(self, view, *, reply_to=None):
             raise RuntimeError("telegram down")
 
-    assert await rider_job_card.resend_updated(Boom(), 10, 3) is None
+    assert await rider_job_card.announce_updated(Boom(), "card", 10, 3) is None
 
 
 async def test_a_newly_assigned_rider_reads_the_latest_notes(db, patch_supabase_client):
@@ -102,13 +122,14 @@ def _runtime(messenger):
     return SimpleNamespace(context=SimpleNamespace(messenger=messenger, recipient="RIDER01", thread_id="t", dispatch_id=10))
 
 
-async def test_tool_resends_the_card_and_disarms_the_cue(db):
+async def test_tool_edits_the_card_sends_the_heads_up_and_disarms_the_cue(db):
     fake = RecordingRiderMessenger("telegram")
     result = await rider_agent.send_updated_delivery_instructions(
-        3, {"dispatch_id": 10, "rider_name": "Bas", "reply_to_msg_id": "old", "instruction_revision": 3}, "tool-1",
+        3, {"dispatch_id": 10, "rider_name": "Bas", "reply_to_msg_id": "card", "instruction_revision": 3}, "tool-1",
         _runtime(fake))
-    assert fake.methods == ["job_card"]
-    assert result.update["instruction_revision"] is None and result.update["reply_to_msg_id"] == "fake:1"
+    assert fake.methods == ["update_job_card", "instructions_updated"]
+    assert fake.calls[1][1]["reply_to"] == "card"
+    assert result.update["instruction_revision"] is None and "reply_to_msg_id" not in result.update  # still the card
     assert isinstance(result.update["messages"][0], ToolMessage)
     assert result.update["messages"][-1].content == rider_agent.INSTRUCTIONS_SENT  # /dontRespond: no second message
 

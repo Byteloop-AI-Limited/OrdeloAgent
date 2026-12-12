@@ -132,6 +132,12 @@ class TelegramRiderMessenger:
             logger.warning(f"telegram[rider]: job card {ref} edit failed: {e}")
             return None
 
+    async def instructions_updated(self, view: JobCardView, *, reply_to: MsgRef | None = None) -> MsgRef:
+        sent = await self.bot.send_message(
+            self.tcid, self._card_body(view), reply_parameters=self._reply(reply_to), reply_markup=rider_job_card_markup(view)
+        )
+        return tg_ref(self.tcid, sent.message_id)
+
     async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef | None:
         sent = await self.bot.send_message(
             self.tcid, wa_to_html(cancel_reason_prompt(order_number)), reply_markup=rider_cancel_reason_kb(dispatch_id, reasons)
