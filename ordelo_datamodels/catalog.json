@@ -123,7 +123,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "function": "ordelo_wa_purge",
    "job": "job_ordelo_wa_purge",
-   "line": 1266,
+   "line": 1271,
    "schedule": "40 3 * * *"
   },
   {
@@ -401,7 +401,7 @@
     "file_schedule": "40 3 * * *",
     "function": "ordelo_wa_purge",
     "job": "job_ordelo_wa_purge",
-    "line": 1266,
+    "line": 1271,
     "live_active": true,
     "live_schedule": "40 3 * * *",
     "purpose": "Ordelo WhatsApp progress: one-time invitations, order-scoped chat subscriptions, a peer-only order-event queue, retention."
@@ -3582,7 +3582,7 @@
    "cron": [],
    "folder": "core",
    "header_lines": 79,
-   "lines": 161,
+   "lines": 165,
    "objects": [
     {
      "description": "Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.",
@@ -6119,6 +6119,21 @@
    "cron": [],
    "folder": "migrations",
    "header_lines": 0,
+   "lines": 20,
+   "migration": {
+    "applied": "",
+    "current": [],
+    "purpose": ""
+   },
+   "objects": [],
+   "path": "migrations/restaurant_public_phone.sql",
+   "role": "migration",
+   "title": "migrations/restaurant_public_phone.sql"
+  },
+  {
+   "cron": [],
+   "folder": "migrations",
+   "header_lines": 0,
    "lines": 376,
    "migration": {
     "applied": "2026-11-19 (agent, owner-authorised implementation run, during the owner's verification window)",
@@ -6580,13 +6595,13 @@
      "file": "notifications/ordelo_wa_progress.sql",
      "function": "ordelo_wa_purge",
      "job": "job_ordelo_wa_purge",
-     "line": 1266,
+     "line": 1271,
      "schedule": "40 3 * * *"
     }
    ],
    "folder": "notifications",
-   "header_lines": 111,
-   "lines": 1281,
+   "header_lines": 112,
+   "lines": 1286,
    "objects": [
     {
      "description": "",
@@ -6776,7 +6791,8 @@
     "takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,",
     "ordering/web_session_meta.sql and web_order_request (claim 'town'),",
     "notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),",
-    "notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first)."
+    "notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first),",
+    "core/restaurant_master.sql (public_phone, read by ordelo_wa_status)."
    ],
    "role": "definition",
    "section_order": [
@@ -6802,8 +6818,8 @@
     "LIFECYCLE": "invitation: issued -> redeemed | expired -> purged after 7 days.\nsubscription: active -> stopped | expired -> destination cleared after 30 days (row kept).\nmilestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |\n  looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->\n  collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |\n  refund_pending | released | refunded, paid orders only). An unpaid draft stays silent.\norder event: pending -> superseded | dropped | attempted -> accepted | unconfirmed; purged after 90 days.\nrich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked\n  (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).\nprivate proof: verified -> link sent (once) -> handover code sent per current dispatch (assigned or picked\n  up, summary 'assigned', delivery only); deleted with the chat number. Chat-issued grant: expires at the\n  earlier of the source grant and the binding, or at once on STOP, replacement or purge.",
     "LIVE CHECK": "Progress, retention and rich details matched live on 7 Dec 2026. ADR-0029 queue and chat links:\n  SQL applied live 7 Dec 2026 22:4x UTC (ADR-0029 cutover), with migrations/ordelo_wa_order_event_cleanup.sql.\n8 Dec 2026: ordelo_wa_order_event_claim 'town' key applied live.\n8 Dec 2026 (P2): ordelo_wa_redeem_invitation 'receipt' key in the repo, NOT yet applied live; apply\n  notifications/ordelo_wa_receipt.sql first (redeem calls ordelo_wa_receipt_take).\n8 Dec 2026 (P4): ordelo_wa_progress_state and ordelo_wa_status read order_progress(); NOT yet applied\n  live. Apply notifications/order_progress.sql first and run its cutover guard (0 rows).",
     "OBJECTS": "table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.\ntable  ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window.\ntable  ordelo_wa_order_event   versioned milestones and customer events for an explicit chat thread.\nalter  ordelo_wa_subscription.event_version, sent_state; legacy chat_thread_id columns remain nullable.\ntable  ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash).\ntable  ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot.\ntable  ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover\n                               code (source grant, link sent, dispatch whose code was released).\nalter  ordelo_wa_rich_check.page_grant_id (the full grant that started the check).\nalter  order_access_grant.source_grant_id, subscription_id (lineage of a chat-issued full grant).\ntrig   ordelo_wa_subscription_expire_chat_grants: a stopped or purged binding expires its chat grants.\nalter  ordelo_wa_subscription.destination DROP NOT NULL (NULL once purged).\nalter  ordelo_wa_invitation / ordelo_wa_subscription order_number FK -> food_order (was ordelo_wa_order; S5).\nfn     ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec).\nfn     ordelo_wa_progress_state(text) -> jsonb       order_progress(n)->'milestone' (P4 adapter): state,\n                               pickup, collection, rider (current dispatch), rider_changed, reason, payment.\nfn     ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean\nfn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid\n                               order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).\nfn     ordelo_wa_stop(text) -> void\nfn     ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details.\nfn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.\nfn     ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;\n                               claimed carries 'town' (storefront slug from web_session_meta, or null).\nfn     ordelo_wa_order_event_finish(uuid, boolean) -> void\nfn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.\nfn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;\n                               true = private link and handover code (false: summary only).\nfn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.\nfn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.\nfn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.\nfn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.\nfn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).\nfn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.\nfn     ordelo_wa_expire_chat_grants() -> trigger       internal.\nfn     ordelo_wa_purge() -> jsonb                       retention, daily.",
-    "PYTHON MODEL": "none",
-    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,\n  ordering/web_session_meta.sql and web_order_request (claim 'town'),\n  notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),\n  notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first).",
+    "PYTHON MODEL": "ordelo_wa_status JSON is read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py (timing.rider_picked_up_at, payment_state, restaurant_phone).",
+    "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,\n  ordering/web_session_meta.sql and web_order_request (claim 'town'),\n  notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),\n  notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first),\n  core/restaurant_master.sql (public_phone, read by ordelo_wa_status).",
     "SECURITY": "RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and\n  destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.\n  ordelo_wa_purge: no role but the owner (pg_cron). The random order-event ticket is an operation-specific claim.",
     "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md",
     "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after\n  stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),\n  and deletes order-event rows older than 90 days. It never touches ordelo_wa_order (Sales credit).",
@@ -7065,8 +7081,8 @@
    },
    "cron": [],
    "folder": "notifications",
-   "header_lines": 79,
-   "lines": 433,
+   "header_lines": 80,
+   "lines": 438,
    "objects": [
     {
      "description": "(page, 13 values), payment, cancel_reason, pickup_time, confirmation, timeline, timing, and milestone (the chat state; never depends on p_at).",
@@ -7126,7 +7142,7 @@
     "LIFECYCLE": "none (stateless projection and signal; the ticket lifecycle is in notifications/ordelo_wa_progress.sql).",
     "LIVE CHECK": "New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P3, P4). NOT yet applied live.\n  Apply this file BEFORE notifications/ordelo_wa_progress.sql (its ordelo_wa_progress_state adapter\n  calls order_progress), and run the cutover guard at the end of this file in between (0 rows).",
     "OBJECTS": "fn     order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status\n                                 (page, 13 values), payment, cancel_reason, pickup_time, confirmation,\n                                 timeline, timing, and milestone (the chat state; never depends on p_at).\nfn     order_progress_changed() -> trigger   at commit: stage the chat ticket(s) for a web order with\n                                 a live chat binding, and POST each one to the peer with pg_net.\ntrg    order_progress_changed_insert   AFTER INSERT, deferred, on order_customer_event,\n                                 delivery_dispatch and web_payment_release.\ntrg    order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),\n                                 delivery_summary (status, restaurant_confirmation_status, pickup_time,\n                                 redispatch_dtts), takeaway_summary (status,\n                                 restaurant_confirmation_status, pickup_time, ready_at), delivery_dispatch\n                                 (status) and web_payment_release (completed_at).",
-    "PYTHON MODEL": "none (get_view() copies the page keys into its dict DTO).",
+    "PYTHON MODEL": "none (get_view() copies the page keys into its dict DTO). timing.rider_picked_up_at and payment.state reach the chat through\n  ordelo_wa_status, read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py.",
     "REQUIRES": "food_order (origin_channel, payment_status), order_customer_event, delivery_summary, takeaway_summary,\n  delivery_dispatch, ordering/web_payment_release.sql, restaurant_admin/restaurant_confirmation_policy.sql,\n  ordelo_config ('ORDELO_WA_APP_URL'), extension pg_net (net.http_post; 0.14.0 on live).\nAt run time only (plpgsql): notifications/ordelo_wa_progress.sql (ordelo_wa_subscription,\n  ordelo_wa_stage_order_events).",
     "SECURITY": "order_progress: SECURITY DEFINER, STABLE, search_path pinned; EXECUTE for service_role only (revoked\n  from PUBLIC, anon, authenticated). Output carries no address, notes, contact or handover code.\norder_progress_changed: SECURITY DEFINER (writes the revoked ordelo_wa_* queue and calls pg_net),\n  search_path pinned, lock_timeout 200ms; EXECUTE revoked from PUBLIC, anon, authenticated and\n  service_role (triggers only). Warnings carry the table name and SQLSTATE only: never a phone, URL\n  or error text.",
     "SEE ALSO": "docs/adr/0020-order-progress-is-one-projection-woken-by-a-database-signal.md,\n  notifications/ordelo_wa_progress.sql, notifications/job_customer_outbox_sweep.sql,\n  docs/ordelo-wa-operations.md",
@@ -15766,7 +15782,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1195,
+   "line": 1200,
    "role": "definition",
    "signature": "ordelo_wa_expire_chat_grants() -> trigger       internal."
   },
@@ -15776,7 +15792,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 770,
+   "line": 775,
    "role": "definition",
    "signature": "ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only)."
   },
@@ -15786,7 +15802,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 751,
+   "line": 756,
    "role": "definition",
    "signature": "ordelo_wa_full_grant_id(text, bytea) -> bigint  internal."
   },
@@ -15796,7 +15812,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1093,
+   "line": 1098,
    "role": "definition",
    "signature": "ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch."
   },
@@ -15871,7 +15887,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 112,
+   "line": 113,
    "role": "definition",
    "signature": "ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime."
   },
@@ -15881,7 +15897,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 309,
+   "line": 310,
    "role": "definition",
    "signature": "ordelo_wa_issue_invitation(text, bytea, bytea) -> boolean"
   },
@@ -15911,7 +15927,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 195,
+   "line": 196,
    "role": "definition",
    "signature": "ordelo_wa_order_event   versioned milestones and customer events for an explicit chat thread."
   },
@@ -15921,7 +15937,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 622,
+   "line": 627,
    "role": "definition",
    "signature": "ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;"
   },
@@ -15931,7 +15947,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 730,
+   "line": 735,
    "role": "definition",
    "signature": "ordelo_wa_order_event_finish(uuid, boolean) -> void"
   },
@@ -15941,7 +15957,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 261,
+   "line": 262,
    "role": "definition",
    "signature": "ordelo_wa_private       ADR-0027: proof per binding for the full order-page link and the handover"
   },
@@ -15951,7 +15967,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1023,
+   "line": 1028,
    "role": "definition",
    "signature": "ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once."
   },
@@ -16101,7 +16117,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 287,
+   "line": 288,
    "role": "definition",
    "signature": "ordelo_wa_progress_enabled(text) -> boolean   true for every web order (no switch, owner 7 Dec)."
   },
@@ -16121,7 +16137,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 304,
+   "line": 305,
    "role": "definition",
    "signature": "ordelo_wa_progress_state(text) -> jsonb       order_progress(n)->'milestone' (P4 adapter): state,"
   },
@@ -16131,7 +16147,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 1223,
+   "line": 1228,
    "role": "definition",
    "signature": "ordelo_wa_purge() -> jsonb                       retention, daily."
   },
@@ -16171,7 +16187,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 354,
+   "line": 355,
    "role": "definition",
    "signature": "ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid"
   },
@@ -16181,7 +16197,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 234,
+   "line": 235,
    "role": "definition",
    "signature": "ordelo_wa_rich          S3: a chat's unlocked details (items, total, restaurant, phone), backend snapshot."
   },
@@ -16191,7 +16207,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 220,
+   "line": 221,
    "role": "definition",
    "signature": "ordelo_wa_rich_check    S3: one code check per 'Show order details in WhatsApp' press (ticket, code hash)."
   },
@@ -16201,7 +16217,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 858,
+   "line": 863,
    "role": "definition",
    "signature": "ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary."
   },
@@ -16211,7 +16227,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 783,
+   "line": 788,
    "role": "definition",
    "signature": "ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet."
   },
@@ -16221,7 +16237,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 816,
+   "line": 821,
    "role": "definition",
    "signature": "ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;"
   },
@@ -16231,7 +16247,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 947,
+   "line": 952,
    "role": "definition",
    "signature": "ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof."
   },
@@ -16241,7 +16257,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 498,
+   "line": 503,
    "role": "definition",
    "signature": "ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets."
   },
@@ -16261,7 +16277,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 457,
+   "line": 459,
    "role": "definition",
    "signature": "ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details."
   },
@@ -16271,7 +16287,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 439,
+   "line": 440,
    "role": "definition",
    "signature": "ordelo_wa_stop(text) -> void"
   },
@@ -16281,7 +16297,7 @@
    "file": "notifications/ordelo_wa_progress.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 119,
+   "line": 120,
    "role": "definition",
    "signature": "ordelo_wa_subscription  order -> chat (destination); one active per order; 23 h 50 m window."
   },
@@ -16467,7 +16483,7 @@
    "file": "notifications/order_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 94,
+   "line": 98,
    "role": "definition",
    "signature": "order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status"
   },
@@ -16482,7 +16498,7 @@
    "file": "notifications/order_progress.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 284,
+   "line": 289,
    "role": "definition",
    "signature": "order_progress_changed() -> trigger   at commit: stage the chat ticket(s) for a web order with"
   },
@@ -16492,7 +16508,7 @@
    "file": "notifications/order_progress.sql",
    "folder": "notifications",
    "kind": "trigger",
-   "line": 347,
+   "line": 352,
    "role": "definition",
    "signature": "order_progress_changed_insert   AFTER INSERT, deferred, on order_customer_event,"
   },
@@ -16502,7 +16518,7 @@
    "file": "notifications/order_progress.sql",
    "folder": "notifications",
    "kind": "trigger",
-   "line": 354,
+   "line": 359,
    "role": "definition",
    "signature": "order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),"
   },
@@ -17238,7 +17254,7 @@
    "file": "core/restaurant_master.sql",
    "folder": "core",
    "kind": "table",
-   "line": 88,
+   "line": 89,
    "role": "definition",
    "signature": "restaurant_master"
   },

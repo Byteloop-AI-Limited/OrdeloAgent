@@ -81,7 +81,8 @@
 -- ---------------------------------------------------------------------------------------------
 -- table restaurant_master
 --   Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.
---   admins: derived roster (digits, no +; see ADR 0023). auto_accept: new orders skip the admin prompt.
+--   public_phone: the restaurant's public contact number for customers (read by ordelo_wa_status; backfill in
+--     migrations/restaurant_public_phone.sql). admins: derived roster (digits, no +; see ADR 0023). auto_accept: new orders skip the admin prompt.
 --   delivery_/takeaway_order_cutoff_minutes: stop taking orders this many minutes before closing.
 --   rest_stale_active_threads_minutes: idle minutes before job_terminate_stale_active_threads_new() closes an agent thread.
 -- ---------------------------------------------------------------------------------------------
@@ -116,7 +117,8 @@ ALTER TABLE public.restaurant_master
     ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'live' CHECK (mode IN ('live', 'test', 'closed')),
     ADD COLUMN IF NOT EXISTS mode_since timestamptz, -- time of the last mode change
     ADD COLUMN IF NOT EXISTS regular_hours_json jsonb, -- saved hours independent of mode
-    ADD COLUMN IF NOT EXISTS regular_city text; -- saved city independent of mode
+    ADD COLUMN IF NOT EXISTS regular_city text, -- saved city independent of mode
+    ADD COLUMN IF NOT EXISTS public_phone text; -- the restaurant's public contact number shown to customers (wa-support phase 2)
 
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
@@ -133,6 +135,8 @@ COMMENT ON COLUMN public.restaurant_master.mode_since IS 'Timestamp of the last 
 COMMENT ON COLUMN public.restaurant_master.regular_hours_json IS 'Saved regular opening hours, independent of mode.';
 
 COMMENT ON COLUMN public.restaurant_master.regular_city IS 'Saved regular city, independent of mode.';
+
+COMMENT ON COLUMN public.restaurant_master.public_phone IS 'Public contact number customers may call (shown in the Ordelo WhatsApp chat); never an admin phone.';
 
 COMMENT ON COLUMN public.restaurant_master.auto_accept IS 'true: new orders are accepted with the configured default pickup time, no admin prompt';
 

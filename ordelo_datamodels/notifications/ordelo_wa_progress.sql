@@ -49,7 +49,8 @@
 --                 takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,
 --                 ordering/web_session_meta.sql and web_order_request (claim 'town'),
 --                 notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),
---                 notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first).
+--                 notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first),
+--                 core/restaurant_master.sql (public_phone, read by ordelo_wa_status).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
 --                 DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).
 -- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after
@@ -90,7 +91,7 @@
 --                 after an order event for an assigned rider or a delivery on its way).
 --               utils_common/web_ordering/order_access.py verify() reads source_grant_id (chat_issued).
 --               ordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.
--- PYTHON MODEL  none
+-- PYTHON MODEL  ordelo_wa_status JSON is read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py (timing.rider_picked_up_at, payment_state, restaurant_phone).
 -- SECURITY      RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and
 --                 destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.
 --                 ordelo_wa_purge: no role but the owner (pg_cron). The random order-event ticket is an operation-specific claim.
@@ -452,7 +453,8 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_stop (p_sender text)
 $$;
 
 -- Read up to five current subscriptions for p_sender, optionally filtered by order number.
--- Timing is a read-only projection. The milestone used by the queue keeps its existing shape.
+-- Additive keys: timing.rider_picked_up_at (delivery only, from order_progress), top-level payment_state
+-- (order_progress payment.state; absent when null) and restaurant_phone (restaurant_master.public_phone; absent when null). Timing is a read-only projection. The milestone used by the queue keeps its existing shape.
 -- Use the first recorded instant for each event type. A completion timestamp also needs the current terminal state.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_number text)
     RETURNS jsonb
@@ -482,11 +484,14 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_numbe
         coalesce(jsonb_agg(m.state || jsonb_build_object('order_number', s.order_number)
                 || CASE WHEN r.subscription_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('details', r.details) END
                 || CASE WHEN timing.facts = '{}'::jsonb THEN '{}'::jsonb ELSE jsonb_build_object('timing', timing.facts) END
+                || CASE WHEN p.progress->'payment'->>'state' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('payment_state', p.progress->'payment'->>'state') END
+                || CASE WHEN rm.public_phone IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('restaurant_phone', rm.public_phone) END
                 ORDER BY s.order_number), '[]'::jsonb)
     FROM
         scoped s
     JOIN food_order f USING (order_number)
     LEFT JOIN ordelo_wa_rich r ON r.subscription_id = s.id
+    LEFT JOIN restaurant_master rm ON rm.rest_ref = split_part(s.order_number, '-', 1)
     CROSS JOIN LATERAL (SELECT public.order_progress(s.order_number) AS progress) p
     CROSS JOIN LATERAL (SELECT p.progress->'milestone' AS state) m
     CROSS JOIN LATERAL (SELECT p.progress->'timing' AS facts) timing;

@@ -367,7 +367,10 @@ not fixed live.
   alert. Local simulated orders stay "authorised" after pickup because of this (not because of the W-id gate), and a
   non-storefront order with a phone-number recipient would never show as captured. Done when a failed capture writes a
   `payment_event` and alerts Overwatch.
-- [ ] **Restaurant phones are a hard-coded registry.** `RESTAURANTS` in `utils_common/web_ordering/common.py` (about lines
+- [ ] **Restaurant phones are a hard-coded registry (column added, Python copies remain).** Since wa-support phase 2,
+  `restaurant_master.public_phone` holds the public number (backfilled by `migrations/restaurant_public_phone.sql`; CHKS,
+  ELAB, INDI and WREN have none) and the WhatsApp chat reads it through `ordelo_wa_status`. Still to do: make the Python
+  registry below read the column, and add a value check (public number, never an admin phone). `RESTAURANTS` in `utils_common/web_ordering/common.py` (about lines
   10-17) is keyed by order prefix, with a copy in restaurant-agents `apps/elas/.../identity.py`, and `restaurant_master`
   has no public phone column. Done when the public restaurant phone lives in one database column that both repositories
   read.

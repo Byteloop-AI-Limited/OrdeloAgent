@@ -46,7 +46,8 @@
 --               order_progress_changed:
 --                 trigger   order_progress_changed_insert, order_progress_changed_update (this file); no RPC caller.
 --               Rollback: ALTER TABLE ... DISABLE TRIGGER order_progress_changed_{insert,update} (operations runbook).
--- PYTHON MODEL  none (get_view() copies the page keys into its dict DTO).
+-- PYTHON MODEL  none (get_view() copies the page keys into its dict DTO). timing.rider_picked_up_at and payment.state reach the chat through
+--                 ordelo_wa_status, read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py.
 -- SECURITY      order_progress: SECURITY DEFINER, STABLE, search_path pinned; EXECUTE for service_role only (revoked
 --                 from PUBLIC, anon, authenticated). Output carries no address, notes, contact or handover code.
 --               order_progress_changed: SECURITY DEFINER (writes the revoked ordelo_wa_* queue and calls pg_net),
@@ -88,7 +89,10 @@
 -- milestone {state, pickup, collection, rider, rider_changed, reason, payment}, last_event_id, updated_at, placed_at,
 -- timeline [{type, at}], payment {state, captured}, cancel_reason, pickup_time {at, is_estimate, updated},
 -- confirmation {deadline_at, on_timeout} (decline policy only), timing {placed_at, pickup_at, ready_at,
--- payment_authorised_at, payment_captured_at, delivered_at, collected_at}.
+-- payment_authorised_at, payment_captured_at, rider_picked_up_at, delivered_at, collected_at}.
+-- rider_picked_up_at: delivery orders only, min(occurred_at) of the food_collected event (insert time, publish can fail
+-- silently: approximate). payment.state values: pending, authorised, captured, not_completed, release_pending,
+-- refund_pending, released, refunded.
 -- Union vocabulary (Q15): reasons no_rider, not_answered, restaurant_declined, cancelled_by_restaurant; payment
 -- release_pending, refund_pending, released, refunded. p_at only moves the 35-minute unpaid window of display_status.
 CREATE OR REPLACE FUNCTION public.order_progress(p_order_number text, p_at timestamptz DEFAULT now())
@@ -223,7 +227,7 @@ FROM
         coalesce(r.completed_at IS NOT NULL OR ev.released,false) AS released,
         coalesce(ev.captured,false) AS captured, coalesce(ev.handoff,false) AS handoff,
         coalesce(ev.last_id,0) AS last_id, coalesce(ev.timeline,'[]'::jsonb) AS timeline,
-        ev.authorised_at,ev.captured_at,ev.delivered_at,ev.collected_at,
+        ev.authorised_at,ev.captured_at,ev.delivered_at,ev.collected_at,ev.picked_up_at,
         m.jsonb_strip_nulls AS milestone
  FROM food_order f
  LEFT JOIN delivery_summary d USING(order_number)
@@ -239,6 +243,7 @@ FROM
           min(occurred_at) FILTER (WHERE event_type='payment_captured') AS captured_at,
           min(occurred_at) FILTER (WHERE event_type='delivered') AS delivered_at,
           min(occurred_at) FILTER (WHERE event_type='collected') AS collected_at,
+          min(occurred_at) FILTER (WHERE event_type='food_collected') AS picked_up_at,
           jsonb_agg(jsonb_build_object('type',event_type,'at',occurred_at) ORDER BY id)
             FILTER (WHERE event_type IN ('payment_authorised','restaurant_accepted','pickup_time_set','pickup_time_updated','rider_assigned','food_collected','rider_near_customer','delivered','no_rider_found','restaurant_declined','ready_for_collection','collected','payment_captured','payment_released')) AS timeline
    FROM order_customer_event WHERE order_number=f.order_number
@@ -266,7 +271,7 @@ SELECT jsonb_strip_nulls(jsonb_build_object(
  'cancel_reason',CASE WHEN display_status='cancelled' THEN coalesce(milestone->>'reason','cancelled_by_restaurant') END,
  'pickup_time',CASE WHEN pickup IS NOT NULL THEN jsonb_build_object('at',pickup,'is_estimate',coalesce(confirmation NOT IN ('restaurant_accept','auto_accept','restaurant_pickuptime_adjusted'),true),'updated',coalesce(confirmation='restaurant_pickuptime_adjusted',false)) END,
  'confirmation',CASE WHEN display_status='waiting_for_restaurant' AND confirmation='restaurant_unconfirmed' AND summary_at IS NOT NULL AND policy.timeout_action='decline' THEN jsonb_build_object('deadline_at',summary_at + policy.timeout_minutes * interval '1 minute','on_timeout','decline') END,
- 'timing',jsonb_strip_nulls(jsonb_build_object('placed_at',order_dtts,'pickup_at',pickup,'ready_at',ready_at,'payment_authorised_at',authorised_at,'payment_captured_at',captured_at,'delivered_at',CASE WHEN action='delivery' AND display_status='delivered' THEN delivered_at END,'collected_at',CASE WHEN action='takeaway' AND display_status='collected' THEN collected_at END))
+ 'timing',jsonb_strip_nulls(jsonb_build_object('placed_at',order_dtts,'pickup_at',pickup,'ready_at',ready_at,'payment_authorised_at',authorised_at,'payment_captured_at',captured_at,'rider_picked_up_at',CASE WHEN action='delivery' THEN picked_up_at END,'delivered_at',CASE WHEN action='delivery' AND display_status='delivered' THEN delivered_at END,'collected_at',CASE WHEN action='takeaway' AND display_status='collected' THEN collected_at END))
 )) FROM projected LEFT JOIN LATERAL public.restaurant_confirmation_policy(split_part(order_number,'-',1)) policy ON true;
 $$;
 COMMENT ON FUNCTION public.order_progress (text, timestamptz) IS 'One order progress projection: page display_status and facts plus the chat milestone (independent of p_at); no contact or code.';

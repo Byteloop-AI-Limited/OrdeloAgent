@@ -55,7 +55,7 @@ def test_one_use_grant_and_chat_scope(order):
     bind(order)
     assert call(order, "redeem_invitation", INVITE.hex(), "447700900002") is None
     assert call(order, "status", "447700900002", ORDER) == []
-    assert set(call(order, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing"}
+    assert set(call(order, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing", "payment_state"}
     assert call(order, "status", CHAT, "STRK-NONE-47") == []
     order.execute("UPDATE ordelo_wa_subscription SET expires_at = now()")
     assert call(order, "status", CHAT, None) == []
@@ -68,7 +68,7 @@ def test_status_without_timestamps_retains_legacy_shape(order):
     bind(order)
     order.execute("UPDATE food_order SET order_dtts = NULL WHERE order_number = %s", (ORDER,))
     assert call(order, "status", CHAT, ORDER) == [
-        {"order_number": ORDER, "state": "awaiting_payment", "collection": False},
+        {"order_number": ORDER, "state": "awaiting_payment", "collection": False, "payment_state": "pending"},
     ]
 
 
@@ -108,7 +108,8 @@ def test_delivery_timing_uses_committed_events_and_current_dispatch(order):
     status, = call(order, "status", CHAT, ORDER)
     assert status["state"] == "on_its_way"
     expected = {"placed_at": instant(placed), "pickup_at": instant(pickup),
-                "payment_authorised_at": instant(authorised), "payment_captured_at": instant(captured)}
+                "payment_authorised_at": instant(authorised), "payment_captured_at": instant(captured),
+                "rider_picked_up_at": instant(captured)}
     assert status_times(status) == expected
 
     order.execute("UPDATE delivery_dispatch SET status = 'declined' WHERE dispatch_id = %s", (dispatch,))
@@ -315,7 +316,7 @@ def test_plain_order_progress_never_writes_credit(plain):
     ticket = call(plain, "stage_order_events", PLAIN)
     assert call(plain, "order_event_claim", ticket)["milestone"]["state"] == "waiting_for_restaurant"
     call(plain, "order_event_finish", ticket, True)
-    assert set(call(plain, "status", CHAT, PLAIN)[0]) == {"order_number", "state", "collection", "timing"}
+    assert set(call(plain, "status", CHAT, PLAIN)[0]) == {"order_number", "state", "collection", "timing", "payment_state"}
     assert not plain.execute("SELECT 1 FROM ordelo_wa_order WHERE order_number=%s", (PLAIN,)).fetchone()
     assert plain.execute("SELECT count,gross,your_cut FROM v_admin_sales_daily WHERE rest_ref='STRK'").fetchone() == before
     assert plain.execute("SELECT count(*) FROM v_ordelo_wa_sales_daily").fetchone()[0] == wa_before

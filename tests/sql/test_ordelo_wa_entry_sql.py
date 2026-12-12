@@ -58,7 +58,7 @@ def test_via_wa_checkout_claims_and_order_is_subscribed_silently(db_tx):
     ticket = db_tx.execute(stage, (ORDER,)).fetchone()[0]
     claimed = fn(db_tx, "order_event_claim", ticket)
     assert claimed["milestone"]["state"] == "waiting_for_restaurant" and claimed["destination"] == CHAT
-    assert set(fn(db_tx, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing"}
+    assert set(fn(db_tx, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing", "payment_state"}
 
 
 def test_subscribe_refusals(db_tx):
