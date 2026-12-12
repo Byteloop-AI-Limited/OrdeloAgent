@@ -44,6 +44,9 @@ _Avoid_: restaurant admin, kitchen
 The operations audience responsible for monitoring fulfilment and investigating escalations. Membership also gives access to the system dashboard, never restaurant rights.
 _Avoid_: all admins, restaurant staff
 
+**Human takeover**:
+An Overwatch member takes responsibility for a customer conversation and replies personally. Alerting Overwatch alone does not constitute a takeover.
+
 **Overwatch rider**:
 A rider who is also a member of overwatch. Membership does not by itself establish availability for a delivery.
 _Avoid_: every operations contact, the ordering customer
