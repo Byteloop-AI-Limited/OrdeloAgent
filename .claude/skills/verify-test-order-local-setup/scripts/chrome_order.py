@@ -18,6 +18,12 @@ press or set-value on one freshly found element; tg-tab and wa-tab only select o
   chrome_order.py watch-page WIN SECONDS                    print the tracking page's wording as it changes
   chrome_order.py tg-read WIN BOT [--tail 30]
   chrome_order.py tg-tap WIN BOT ORDER LABEL_RE             press a button belonging to ORDER in the open bot chat
+  chrome_order.py tg-buttons WIN BOT [--order ORDER] [--match RE]
+                                                            token saving: only the buttons in the bot chat, one line each
+                                                            ("ORDER | label"), optionally for one order / matching RE
+  chrome_order.py buttons WIN [--match RE]                  token saving: only the buttons of the single page in WIN
+  chrome_order.py tabs [WIN]                                token saving: one line per Chrome tab (ref, selected, title)
+  chrome_order.py tab-select WIN TITLE_RE                   press the one tab whose title matches (e.g. a split-view pane)
   chrome_order.py tg-say WIN BOT TEXT                       type TEXT into the open bot chat and send it
   chrome_order.py tg-tab BOT [--account N]                  bring the owner's EXISTING Telegram Web tab for BOT to the front
                                                             (re-points a Telegram tab of that account if none shows BOT)
@@ -495,6 +501,57 @@ def cmd_tg_tap(a):
     ad("click", hits[-1]["ref_id"])
 
 
+def cmd_tg_buttons(a):
+    """Token saving: list the chat's buttons with the order they belong to, instead of a full snapshot or tg-read."""
+    focus(a.win)
+    current = None
+    for n in chat(a.win, a.bot):
+        if n["role"] != "button":
+            found = ORDER_RE.search(text(n))
+            current = found[0] if found else current
+            continue
+        label = text(n).strip()
+        if label in CHAT_CHROME or (a.order and current != a.order) or (a.match and not re.search(a.match, label)):
+            continue
+        print(f"{current or '-'} | {label[:100]}")
+
+
+def cmd_buttons(a):
+    """Token saving: the buttons (and links) of the single page in WIN, one line each."""
+    focus(a.win)
+    nodes, where = page(a.win)
+    print("URL", where)
+    for n in nodes:
+        if n.get("role") in ("button", "link") and text(n) and (not a.match or re.search(a.match, text(n))):
+            print(n["role"], text(n)[:100])
+
+
+def _tabs(win=None):
+    wins = [win] if win else windows()
+    out = []
+    for w in wins:
+        found = ad("find", "--window-id", w, "--role", "radiobutton", check=False).get("matches") or []
+        out += [(w, m) for m in found if m.get("path") and "tablist" in m["path"]]
+    return out
+
+
+def cmd_tabs(a):
+    for w, m in _tabs(a.win):
+        print(w, "*" if "selected" in (m.get("states") or []) else " ", m.get("name", "")[:80])
+
+
+def cmd_tab_select(a):
+    hits = [m for _, m in _tabs(a.win) if re.search(a.title, m.get("name") or "")]
+    if len(hits) != 1:
+        die(f"{len(hits)} tabs match {a.title!r}: {[m.get('name') for m in hits]}")
+    ad("click", hits[0]["ref_id"])
+    print("selected:", hits[0].get("name"))
+
+
+# Telegram's own controls, never a bot button.
+CHAT_CHROME = {"Cancel", "Send", "Send Voice Messages", "Close This View", "Close", "Search", "Red Heart"}
+
+
 def cmd_tg_say(a):
     focus(a.win)
     box = [n for n in chat(a.win, a.bot) if n["role"] == "textfield" and n.get("ref_id")]
@@ -544,6 +601,14 @@ def main():
     add("tg-read", cmd_tg_read, "win", "bot").add_argument("--tail", type=int, default=30)
     add("tg-tap", cmd_tg_tap, "win", "bot", "order", "label").add_argument("--wait", type=float, default=15)
     add("tg-say", cmd_tg_say, "win", "bot", "text")
+    s = add("tg-buttons", cmd_tg_buttons, "win", "bot")
+    s.add_argument("--order")
+    s.add_argument("--match")
+    add("buttons", cmd_buttons, "win").add_argument("--match")
+    s = sub.add_parser("tabs")
+    s.add_argument("win", nargs="?")
+    s.set_defaults(fn=cmd_tabs)
+    add("tab-select", cmd_tab_select, "win", "title")
     add("tg-tab", cmd_tg_tab, "bot").add_argument("--account", type=int, default=1)
     add("wa-tab", cmd_wa_tab)
     a = p.parse_args()

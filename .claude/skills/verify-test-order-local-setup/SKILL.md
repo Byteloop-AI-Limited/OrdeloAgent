@@ -30,6 +30,24 @@ Run cheaper evidence first, and note failures that already existed before your c
 2. isolated SQL (`ordelo-sql-test-db` skill)
 3. this live run. For kitchen and rider journeys that need no storefront order, the fake `STRK-TEST-*` rows in [live-order-test-harness.md](../../../docs/live-order-test-harness.md) are lighter.
 
+## Keep runs token-efficient (owner, 12 December 2026)
+
+Every helper prints trimmed text from the accessibility tree. Screen recording is off, so no screenshots are taken or needed. Don't switch to Claude in Chrome (the Chrome MCP) for these steps: screenshots and full page text cost far more than a few filtered lines.
+
+- **Prove outcomes from the database and logs first.** Use the browser only for the step that needs a real tap, a real WhatsApp message, or to check what a person actually sees. Then check the screen once, at the end of the scenario, not after every step.
+  - Taps: `t_inbox` status for each callback.
+  - Progress messages: `ordelo_wa_order_event` `outcome`.
+  - Order state: `db_evidence.py order`.
+  - Local code: the hook log line.
+- **Never take a raw `agent-desktop snapshot` or `find` and filter it yourself.** It pulls in bookmarks, every tab and old chat history. Use these instead:
+  - `co tg-buttons WIN BOT [--order O] [--match RE]` for a bot chat's buttons, one `ORDER | label` line each. Use `CO_TG_ACCOUNT=2` for the rider pane.
+  - `co buttons WIN [--match RE]` for a single page's buttons and links.
+  - `co tabs` for one line per tab, and `co tab-select WIN 'right view'` to bring a split-view pane or tab forward.
+  - `co dump WIN --grep RE` only when you need page text.
+- **Send WhatsApp messages in batches.** Use `wa say-many "Ordelo Agg" "msg 1" "msg 2" … --gap 30`. It waits `--gap` seconds for each reply and reads once at the end. `say` and `say-many` print only from the sent text onwards. Use `wa read --since "TEXT"` for the same on a read, and `--width N` to shorten lines.
+- **Keep exactly one WhatsApp Web tab.** With two, `say` refuses because it can't tell which tab holds the session. Ask the owner to close the extra tab rather than working around it.
+- **Cap anything else you print.** Use `| tail -N` or `| cut -c1-300`. Never paste whole dumps, snapshots or logs into the chat.
+
 ## 1. Preflight
 
 ```zsh

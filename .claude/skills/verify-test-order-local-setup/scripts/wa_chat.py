@@ -11,6 +11,10 @@ Phone numbers, ORDELO-INV invitation tokens, codes and /o/ order links are maske
                                                        (no keystrokes), confirm the box, press Send, then read
   wa_chat.py send-invite "CHAT NAME" [--wait 10]        press Send once on a prefilled ORDELO-INV message, then read
   wa_chat.py send-prefill "CHAT NAME" [--wait 10]       same, for any prefilled ORDELO-INV or ORDELO-ME (saved details) message
+  wa_chat.py say-many "CHAT NAME" TEXT [TEXT ...] [--gap 30]
+                                                       send each TEXT in turn (waiting --gap s for the reply between them),
+                                                       then read ONCE from the first sent TEXT onwards (token saving)
+  say/say-many print only the lines from the sent text onwards; read takes --since TEXT for the same; --width N caps lines
   (any command) --win WIN                               use this window when more than one has a WhatsApp tab
 
 `say` refuses the Ordelo alert chat (ByteLoop Ai): that chat is read-only.
@@ -99,14 +103,20 @@ def box(ns, chat):
     return hit[0]
 
 
-def read(win, chat, tail):
+def read(win, chat, tail, since=None, width=220):
+    """Print the chat's last TAIL lines, or (token saving) only the lines from the LAST message equal to SINCE onwards."""
     ns = nodes(win)
     box(ns, chat)
     texts = [(n.get("name") or n.get("value") or "").replace("\n", " ") for n in ns
              if n.get("role") == "statictext" and (n.get("name") or n.get("value"))]
     end = texts.index("Contact info") if "Contact info" in texts else len(texts)
-    for s in texts[max(0, end - tail):end]:
-        print(mask(s)[:220])
+    start = max(0, end - tail)
+    if since:
+        hits = [i for i, t in enumerate(texts[:end]) if _squash(t) == _squash(since)]
+        if hits:
+            start = hits[-1]
+    for s in texts[start:end]:
+        print(mask(s)[:width])
 
 
 def _squash(s):
@@ -205,26 +215,41 @@ def send_invite(win, chat):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("read", "say", "send-invite", "send-prefill"))
+    p.add_argument("cmd", choices=("read", "say", "say-many", "send-invite", "send-prefill"))
     p.add_argument("chat")
-    p.add_argument("text", nargs="?")
+    p.add_argument("text", nargs="*")
+    p.add_argument("--since", help="read: print only from the last message equal to this text")
+    p.add_argument("--gap", type=float, default=30, help="say-many: seconds to wait for the reply after each message")
+    p.add_argument("--width", type=int, default=220, help="characters printed per line")
     p.add_argument("--tail", type=int, default=14)
     p.add_argument("--wait", type=float, default=10)
     p.add_argument("--win", help="the Chrome window to use when more than one has a WhatsApp tab")
     p.add_argument("--phone", help="say: the chat's WhatsApp number (default: the local peer's /web-chat number)")
     a = p.parse_args()
-    if (a.cmd == "say") != bool(a.text):
-        die("say needs TEXT; read takes none")
+    if (a.cmd in ("say", "say-many")) != bool(a.text):
+        die("say / say-many need TEXT; read takes none")
+    if a.cmd == "say" and len(a.text) != 1:
+        die("say takes one TEXT (quote it); use say-many for several messages")
     if a.cmd != "read" and a.chat in READ_ONLY:
         die(f"'{a.chat}' is read-only")
     win = find_window(a.win)
     before = [t.get("name") for t in tabs(win) if "selected" in (t.get("states") or [])]
     select(win, is_web_tab)
     try:
-        if a.cmd != "read":
-            say(win, a.chat, a.text, a.phone) if a.cmd == "say" else send_invite(win, a.chat)  # send-prefill = send-invite
+        since = a.since
+        if a.cmd == "say-many":
+            for i, msg in enumerate(a.text):
+                say(win, a.chat, msg, a.phone)
+                time.sleep(a.gap if i < len(a.text) - 1 else a.wait)
+            # Read once, from the first message of the batch (falls back to --tail if it scrolled away).
+            since, tail = a.text[0], max(a.tail, 6 * len(a.text) + 8)
+        elif a.cmd != "read":
+            say(win, a.chat, a.text[0], a.phone) if a.cmd == "say" else send_invite(win, a.chat)  # send-prefill = send-invite
             time.sleep(a.wait)
-        read(win, a.chat, a.tail)
+            since, tail = (a.text[0] if a.cmd == "say" else None), a.tail
+        else:
+            tail = a.tail
+        read(win, a.chat, tail, since=since, width=a.width)
     finally:
         if before and "WhatsApp" not in before[0]:
             select(win, lambda t: t.get("name") == before[0])
