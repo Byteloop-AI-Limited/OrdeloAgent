@@ -119,7 +119,7 @@ async def test_refresh_closes_terminal_copies_and_is_idempotent(cards):
     await oc.remind(order, 1, 4)
     store.set_status(order.order_number, "pickup_set", Actor("Ada", ADA), datetime(2026, 1, 15, 12, 15, tzinfo=timezone.utc))
     await oc.refresh(order)
-    assert session.edits[-1].text.startswith("✅ You accepted · pickup 12:15 PM")
+    assert session.edits[-1].text.startswith("✅ <b>Pickup time set for 12:15 PM</b>")
     assert store.ledger[0]["state"] == "closed" and store.ledger[0]["close_reason"] == "edited"
     n = len(session.calls)
     await oc.refresh(order)

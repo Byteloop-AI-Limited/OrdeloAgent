@@ -6,6 +6,7 @@ Telegram order cards: the order alert an admin sees, its reminders, and keeping 
     . io.py      TelegramIO: send / edit / delete with Telegram error mapping
     . The database is authoritative and checked before every send (D24); the ledger (t_sent_messages) only
       remembers where copies live so they can be tidied up. Nothing is held in process (up to 3 workers).
+    . After displaying pickup buttons, recheck for a selection made while the copies were claimed.
     . Callers: watomation/routers/telegram_order_alerts.py (remind, refresh), the rest-admin orders router (tap)
     . Overview: docs/telegram-layer.md
   Classes/Functions:
@@ -22,8 +23,8 @@ from loguru import logger
 from ...callbacks import OrderAction
 from ...replies import answer_quietly
 from .io import TelegramIO
-from .model import TROUBLE, Card, Facts, OrderRef, Reminded, Viewer, toast
-from .store import CardStore
+from .model import TROUBLE, Card, Facts, OrderRef, Reminded, Snapshot, Viewer, toast
+from .store import CardCopy, CardStore
 
 __all__ = ["OrderCards", "OrderRef"]
 
@@ -64,9 +65,21 @@ class OrderCards:
     async def refresh(self, order: OrderRef) -> None:
         """Bring every stale copy of the order's card in line with the database."""
         snap = await self._store.snapshot(order)
-        card = Card.from_snapshot(snap) if snap is not None and snap.facts is not None else None
         rows = await self._store.take_for_refresh(order)
-        # Copies live in different chats: redraw them at once so the pass costs one slow call, not the sum.
+        if not rows:
+            return
+        await self._redraw(order, snap, rows)
+        # Telegram may expose the buttons before mark() releases the Accept claims. A pickup
+        # tap in that window saves the time but cannot claim those copies. Check once after
+        # release. SQL returns only stale copies and still excludes other workers' claims.
+        if snap and snap.status == "accepted":
+            latest = await self._store.snapshot(order)
+            if latest is None or latest.status != "accepted":
+                logger.info(f"telegram[{self._bot_key}]: {order.order_number} changed during Accept redraw")
+                await self._redraw(order, latest, await self._store.take_for_refresh(order))
+
+    async def _redraw(self, order: OrderRef, snap: Snapshot | None, rows: list[CardCopy]) -> None:
+        card = Card.from_snapshot(snap) if snap is not None and snap.facts is not None else None
         await asyncio.gather(*(self._refresh_one(order, snap, card, row) for row in rows))
 
     async def _refresh_one(self, order: OrderRef, snap, card: Card | None, row) -> None:
@@ -81,6 +94,8 @@ class OrderCards:
                 Viewer(row.viewer_phone, row.authorised, shared=row.tuid is None)
             )
             edited = await self._io.edit(row, view)
+            if snap and snap.status == "pickup_set":
+                logger.info(f"telegram[{self._bot_key}]: pickup card {order.order_number} copy {row.id} edit={edited}")
             if edited != "retry":
                 await self._store.mark(row.id, edited, snap.status if snap else "gone", view.terminal or edited == "gone")
         except Exception:

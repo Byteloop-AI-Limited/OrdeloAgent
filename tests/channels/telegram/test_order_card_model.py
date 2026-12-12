@@ -162,7 +162,7 @@ def test_accepted_decider_vs_other():
 
 def test_pickup_set_and_declined_and_auto():
     p = card("pickup_set", decided_by=ADA, pickup_at=T0 + timedelta(minutes=15))
-    assert p.view(ADA_V).text.startswith("✅ You accepted · pickup 12:15 PM")
+    assert p.view(ADA_V).text.startswith("✅ <b>Pickup time set for 12:15 PM</b>")
     assert p.view(BOB_V).text.startswith("✅ Accepted by Ada · pickup 12:15 PM")
     d = card("declined", decided_by=ADA)
     assert d.view(ADA_V).text.startswith("❌ You declined this order")
@@ -246,7 +246,7 @@ def test_takeaway_card_never_holds(status):
     [
         (TapOutcome("ok", "acc"), ("Accepted — pick a time", False)),
         (TapOutcome("ok", "dec"), ("Declined", False)),
-        (TapOutcome("ok", "pk", pickup_at=T0 + timedelta(minutes=15)), ("Pickup 12:15 PM", False)),
+        (TapOutcome("ok", "pk", pickup_at=T0 + timedelta(minutes=15)), ("Pickup time set for 12:15 PM", False)),
         (TapOutcome("already_decided", "acc", "accepted", ADA), ("Already accepted by Ada", False)),
         (TapOutcome("already_decided", "acc", "declined", ADA), ("Already declined by Ada", False)),
         (TapOutcome("already_decided", "acc", "auto_declined"), ("Already auto-declined", False)),

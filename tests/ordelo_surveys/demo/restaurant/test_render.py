@@ -117,7 +117,7 @@ def test_the_pickup_set_card_has_the_real_hold_text_and_the_demo_next_button():
     assert card_body(bubble.text) == real.text
     hold = kitchen_instructions.hold("delivery")
     assert f"<b>{escape(hold.headline)}</b>" in bubble.text and escape(hold.detail) in bubble.text
-    assert "✅ You accepted · pickup 9:59 AM" in bubble.text
+    assert "✅ <b>Pickup time set for 9:59 AM</b>" in bubble.text
     assert [[(b.text, b.callback_data) for b in row] for row in bubble.markup.inline_keyboard] == [[("Next ▶", f"dm1:{RUN}:finding:next")]]
 
 

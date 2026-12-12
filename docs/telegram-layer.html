@@ -204,6 +204,7 @@ SELECT status, start_time, return_message FROM cron.job_run_details
   </div>
   <div class="card">
     <h2>Change log</h2>
+    <p>2026-12-12 — Restaurant order cards recheck the order after showing pickup buttons. If a pickup was saved while Accept still held the cards, the handler refreshes stale copies immediately. The selecting admin sees the saved time in bold and in the callback confirmation. Delivery kitchens still wait for the kitchen receipt.</p>
     <p>2026-12-12: ADR 0023 applied to the live database. Regular admins come from membership; test restaurants use the global tester roster. Telegram still checks the roster in force. Operators edit memberships in the sys-admin page or through RPCs and change restaurant mode with ordelo_env.</p>
     <p>2026-12-06. Updated pickup reminders: riders at 7 and 2 minutes before pickup; restaurant admins at 10, 5 and 2 minutes before. The shared pickup-alert cron runs every minute. After-pickup offsets and message wording are unchanged; existing seeded deliveries retain their reminders. See <code>notebooks/db_queries/pickup_alert_timing_2026_12_06.sql</code>.</p>
     <p class="lead">Newest first. Add a line here and in the markdown file for every change.</p>

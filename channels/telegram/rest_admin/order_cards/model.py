@@ -6,7 +6,7 @@ text, button or toast is built. See plans/archive/telegram-rest-admin-scaffold-p
 
 `Status` keys are the SQL `t_order_card_status()` keys (ordelo_datamodels/telegram/t_order_alerts.sql). Change both
 together.
-Delivery cards with a pickup time carry kitchen_instructions.hold; the threaded receipt is the start signal.
+Pickup confirmations lead with the saved time. Delivery cards with a pickup time carry kitchen_instructions.hold; the threaded receipt is the start signal.
 """
 
 from dataclasses import dataclass, replace
@@ -293,6 +293,8 @@ class Card:
                     else f"✅ Accepted by {who} — waiting for pickup time"
                 )
             case "pickup_set":
+                if me and self.pickup_at:
+                    return f"✅ <b>Pickup time set for {fmt_uk_time(self.pickup_at)}</b>"
                 return f"✅ You accepted{pk}" if me else f"✅ Accepted by {who}{pk}"
             case "declined":
                 return "❌ You declined this order" if me else f"❌ Declined by {who}"
@@ -356,7 +358,7 @@ def toast(outcome: TapOutcome) -> tuple[str, bool]:
             return "Accepted — pick a time", False
         if outcome.action == "dec":
             return "Declined", False
-        return (f"Pickup {fmt_uk_time(outcome.pickup_at)}" if outcome.pickup_at else "Pickup time set"), False
+        return (f"Pickup time set for {fmt_uk_time(outcome.pickup_at)}" if outcome.pickup_at else "Pickup time set"), False
     if r == "already_decided":
         who = outcome.by.label if outcome.by else "an admin"
         word = {

@@ -102,8 +102,8 @@ async def test_pickup_closes_both_copies_with_the_time(env):
     await two_admins(cards, store)
     await tap(f"ord:{ORDER}:d:acc:0", 111)
     await tap(f"ord:{ORDER}:d:pk:15", 111)
-    assert session.answers[-1] == ("Pickup 12:15 PM", False)
-    assert edits_for(session, 111)[-1].text.startswith("✅ You accepted · pickup 12:15 PM")
+    assert session.answers[-1] == ("Pickup time set for 12:15 PM", False)
+    assert edits_for(session, 111)[-1].text.startswith("✅ <b>Pickup time set for 12:15 PM</b>")
     assert edits_for(session, 222)[-1].text.startswith("✅ Accepted by Ada · pickup 12:15 PM")
     for chat in (111, 222):
         assert "<b>⏳ Don&#x27;t start cooking yet — we&#x27;re finding a rider.</b>" in edits_for(session, chat)[-1].text
@@ -280,3 +280,27 @@ async def test_remind_sends_to_destinations_at_once(env):
     t0 = time.monotonic()
     await cards.remind(order, 1, 4)
     assert time.monotonic() - t0 < 0.35 and len(store.ledger) == 2
+
+
+async def test_pickup_during_accept_edit_finishes_without_second_tap(env, monkeypatch):
+    """Telegram can display the buttons before the Accept worker releases its claims."""
+    cards, store, session, tap = env
+    await two_admins(cards, store)
+    mark = store.mark
+    tapped = False
+
+    async def pick_before_mark(copy_id, outcome, card_status, close):
+        nonlocal tapped
+        if card_status == "accepted" and not tapped:
+            tapped = True
+            await tap(f"ord:{ORDER}:d:pk:15", 111)
+        await mark(copy_id, outcome, card_status, close)
+
+    monkeypatch.setattr(store, "mark", pick_before_mark)
+    await tap(f"ord:{ORDER}:d:acc:0", 111)
+    assert store.calls.count("set_pickup:15") == 1
+    for chat in (111, 222):
+        final = edits_for(session, chat)[-1]
+        assert "12:15 PM" in final.text
+        assert final.reply_markup is None
+    assert [r["state"] for r in store.ledger] == ["closed", "closed"]

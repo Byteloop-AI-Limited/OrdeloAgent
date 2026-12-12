@@ -245,7 +245,7 @@ async def test_each_pickup_button_advances_and_stores_the_matching_pickup_time(r
     from utils_common.tz_utils import fmt_uk_time
 
     at = fmt_uk_time(datetime.fromtimestamp(run["message_ids"]["pickup_ts"], timezone.utc))
-    assert f"✅ You accepted · pickup {at}" in edits(session)[-1].text
+    assert f"✅ <b>Pickup time set for {at}</b>" in edits(session)[-1].text
     first_button = edits(session)[-2].reply_markup.inline_keyboard[0]  # the time buttons shown before the tap include this time
     assert at in [b.text for b in first_button]
     await tap(bot, env, dm(rid, "finding", "next"), message_id=CARD)
@@ -263,7 +263,7 @@ async def test_accept_and_pickup_taps_show_the_real_cards_toasts(recording_bot, 
     assert session.answers[-1] == ("Accepted — pick a time", False)
     await tap(bot, env, dm(rid, "pickup", "p15"), message_id=CARD)
     at = fmt_uk_time(datetime.fromtimestamp(active(run_db)["message_ids"]["pickup_ts"], timezone.utc))
-    assert session.answers[-1] == (f"Pickup {at}", False)
+    assert session.answers[-1] == (f"Pickup time set for {at}", False)
 
 
 async def test_a_pickup_action_that_is_not_a_real_button_does_nothing(recording_bot, env, run_db):

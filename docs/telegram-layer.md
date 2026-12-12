@@ -471,6 +471,8 @@ Status: derived from the SQL; not yet confirmed live with an auto-accept restaur
 
 ## Change log
 
+- 2026-12-12 — Restaurant order cards recheck the order after showing pickup buttons. If a pickup was saved while Accept still held the cards, the handler refreshes stale copies immediately. The selecting admin sees the saved time in bold and in the callback confirmation. Delivery kitchens still wait for the kitchen receipt.
+
 - 2026-12-12: ADR 0023 applied to the live database. Regular admins come from membership; test restaurants use the global tester roster. Telegram still checks the roster in force. Operators edit memberships in the sys-admin page or through RPCs and change restaurant mode with ordelo_env. Guide: [restaurant-mode.md](restaurant-mode.md).
 
 - 2026-12-11: Rider job card shows 📝 Customer notes: the order's notes minus the kitchen note (delivery instructions and the map-pin warning), on the assigned, confirm and picked-up cards, never on the offer (`job_card.rider_note`, read by `rider_job_card.read_rider_note`). Riders had never received delivery instructions before.

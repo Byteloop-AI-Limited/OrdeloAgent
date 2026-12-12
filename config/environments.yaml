@@ -27,6 +27,11 @@ services:
     test: https://sfcs-agg-test.ordelo.app
     # Live value at G0 (12 Dec 2026); the legacy switch file's sfcs-agg.ordelo.app is stale.
     prod: https://sfcs-agent.fly.dev
+  bnat_agent:
+    kind: ordelo_config_url
+    config_key: BNAT_APP_URL
+    test: https://rest-agent-test.ordelo.app
+    prod: https://bnat-agent.fly.dev
   wren_agent:
     kind: ordelo_config_url
     config_key: WREN_APP_URL
