@@ -9,6 +9,8 @@
 --                   The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed).
 --               fn     menu_hidden_keys(p_rest_ref text) -> text[]
 --                   The hidden item keys of a restaurant (storefront and menu readers filter with it).
+--               fn     restaurant_menu_table(p_rest_ref text) -> regclass
+--                   The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).
 --               fn     rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb
 --                   The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item.
 --               fn     rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb

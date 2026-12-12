@@ -1,0 +1,174 @@
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from ordelo_env.adapters.ordelo_config_url import ConfigClient
+from ordelo_env.adapters.restaurant import RestaurantClient
+from ordelo_env.adapters.telegram_webhook import TelegramAdapter, TelegramClient
+from ordelo_env.adapters.waba_webhook import WabaAdapter, WabaClient
+from ordelo_env.cli import AuditClient, main
+from ordelo_env.model import load_environments
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.payload
+
+
+class FakeBotApi:
+    def __init__(self, values):
+        self.values = values
+        self.calls = []
+
+    async def get(self, url, **kw):
+        self.calls.append(("GET", url, kw))
+        token = url.split("/bot", 1)[1].split("/", 1)[0]
+        return FakeResponse({"ok": True, "result": {"url": self.values[token]}})
+
+    async def post(self, url, **kw):
+        self.calls.append(("POST", url, kw))
+        return FakeResponse({"ok": True, "result": True})
+
+
+@pytest.mark.asyncio
+async def test_telegram_get_webhook_info_and_set_use_the_individual_bot_secret():
+    rider, admin = (load_environments().services[name] for name in ("telegram_rider", "telegram_rest_admin"))
+    values = {"rider-token": rider.values["prod"], "admin-token": admin.values["test"]}
+    http = FakeBotApi(values)
+    settings = {
+        "tgram_rider_bot_token": "rider-token", "tgram_rest_admin_bot_token": "admin-token",
+        "tgram_rider_webhook_secret": "rider-secret", "tgram_rest_admin_webhook_secret": "admin-secret",
+    }
+    rider_adapter = TelegramAdapter(rider, TelegramClient("rider", http, lambda: settings))
+    admin_adapter = TelegramAdapter(admin, TelegramClient("rest_admin", http, lambda: settings))
+    assert await rider_adapter.read_actual() == "prod"
+    assert await admin_adapter.read_actual() == "test"
+    assert [c.destination for c in await rider_adapter.plan("test")] == [rider.values["test"]]
+    assert all(method == "GET" for method, *_ in http.calls)
+    assert (await rider_adapter.apply("test")).result == "ok"
+    assert http.calls[-1] == ("POST", "https://api.telegram.org/botrider-token/setWebhook", {
+        "timeout": 10, "json": {
+            "url": rider.values["test"], "secret_token": "rider-secret", "allowed_updates": ["message", "callback_query"],
+        },
+    })
+    assert http.calls[0][1].endswith("/botrider-token/getWebhookInfo")
+    assert http.calls[1][1].endswith("/botadmin-token/getWebhookInfo")
+    values["rider-token"] += "/"
+    assert await rider_adapter.read_actual() == "unknown"
+
+
+class FakeGraph:
+    phone_id = "10"
+    business_account_id = "20"
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.api = self
+        self.reads = []
+        self.writes = []
+
+    def get_waba_subscribed_apps(self, account):
+        self.reads.append(account)
+        return {"data": self.rows}
+
+    def override_waba_callback_url(self, **kwargs):
+        self.writes.append(kwargs)
+        return SimpleNamespace(success=True)
+
+
+@pytest.mark.asyncio
+async def test_waba_reads_only_the_named_app_override_and_writes_at_legacy_scope():
+    service = load_environments().services["waba"]
+    graph = FakeGraph([
+        {"whatsapp_business_api_data": {"id": "other"}, "override_callback_uri": service.values["test"]},
+        {"whatsapp_business_api_data": {"id": "30"}, "override_callback_uri": service.values["prod"]},
+    ])
+    env = {
+        "bloop_waa_phone_id": "10", "bloop_waa_account_id": "20", "bloop_waa_app_id": "30",
+        "bloop_waa_verify_token": "verify-token",
+    }
+    adapter = WabaAdapter(service, WabaClient(service.settings, lambda: (env, graph)))
+    assert await adapter.read_actual() == "prod"
+    assert (await adapter.apply("test")).result == "ok"
+    assert graph.writes == [{"callback_url": service.values["test"], "verify_token": "verify-token", "waba_id": "20"}]
+    assert all(account == "20" for account in graph.reads)
+    del graph.rows[1]["override_callback_uri"]
+    assert await adapter.read_actual() == "unknown"
+    assert (await adapter.apply("prod")).result == "unknown_actual_use_force"
+    graph.phone_id = "999"
+    assert await adapter.read_actual() == "unknown"
+    assert len(graph.writes) == 1
+
+
+class FakePostgrest:
+    def __init__(self):
+        self.calls = []
+        self.data = None
+
+    def __getattr__(self, method):
+        def call(*args, **kwargs):
+            self.calls.append((method, args, kwargs))
+            return SimpleNamespace(data=self.data) if method == "execute" else self
+
+        return call
+
+
+@pytest.mark.asyncio
+async def test_audit_is_service_client_table_crud_without_an_rpc():
+    db = FakePostgrest()
+    audit = AuditClient(lambda: db)
+    db.data = [{"at": "time", "result": "reset_failed", "to_value": "closed"}]
+    assert await audit.latest("restaurant", "STRK", committed_only=True) == db.data[0]
+    assert db.calls == [
+        ("table", ("ordelo_env_switch_log",), {}), ("select", ("at,to_value,result",), {}),
+        ("eq", ("target_kind", "restaurant"), {}), ("eq", ("name", "STRK"), {}),
+        ("in_", ("result", ["ok", "reset_failed"]), {}), ("order", ("id",), {"desc": True}),
+        ("limit", (1,), {}), ("execute", (), {}),
+    ]
+    db.calls.clear()
+    row = {"actor": "operator", "name": "STRK"}
+    await audit.append(row)
+    assert db.calls == [("table", ("ordelo_env_switch_log",), {}), ("insert", (row,), {}), ("execute", (), {})]
+
+
+@pytest.mark.asyncio
+async def test_config_replacement_compares_old_value_and_restaurant_uses_wrapper(monkeypatch):
+    db = FakePostgrest()
+    db.data = []
+    config = ConfigClient(lambda: db)
+    assert not await config.replace_url("ORDELO_APP_URL", "old", "new")
+    assert db.calls == [
+        ("table", ("ordelo_config",), {}), ("update", ({"config_value": "new"},), {}),
+        ("eq", ("config_key", "ORDELO_APP_URL"), {}), ("eq", ("config_value", "old"), {}), ("execute", (), {}),
+    ]
+    calls = []
+
+    async def set_mode(ref, mode, riders, *, by):
+        calls.append((ref, mode, riders, by))
+        return SimpleNamespace(result="ok", details={})
+
+    fake_module = ModuleType("ordelo.restaurant_mode")
+    fake_module.set_mode = set_mode
+    monkeypatch.setitem(sys.modules, fake_module.__name__, fake_module)
+    riders = [{"rider_id": "123", "vehicle_type": "car"}]
+    assert (await RestaurantClient(lambda: db).set_mode("STRK", "test", riders, "operator")).result == "ok"
+    assert calls == [("STRK", "test", riders, "operator")]
+
+
+@pytest.mark.parametrize("argv", [["--help"], ["plan", "--help"]])
+def test_help_does_not_load_environment_or_network(monkeypatch, capsys, argv):
+    monkeypatch.setitem(sys.modules, "aws_setting", None)
+    monkeypatch.setitem(sys.modules, "config", None)
+    monkeypatch.setitem(sys.modules, "httpx", None)
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 0
+    assert "usage: ordelo-env" in capsys.readouterr().out

@@ -6,6 +6,9 @@ every link result, channel change, pause, removal, a phone on two restaurants an
 behaves as described. It has not been run against any shared database. Written from a grilling session with the owner (decisions D1-D13 below) against
 OrdeloAgent `dev` at `d486b43`, restaurant-frontend `dfac2fc`. Nothing in this plan has been applied to any database.
 
+**Amended 12 Dec 2026:** [ADR 0023](../docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md) (proposed) supersedes D3 and parts of D4 and D13: admin
+memberships become the authority and `restaurant_master.admins` the derived roster. The rows below keep their original text.
+
 Glossary terms used here are defined in `CONTEXT.md` (Admin roster, Admin record, Admin link, Admin channels, Pause).
 Architecture vocabulary (module, interface, seam, adapter, depth) as in the codebase-design skill.
 
@@ -39,8 +42,8 @@ Architecture vocabulary (module, interface, seam, adapter, depth) as in the code
 |---|---|
 | D1 | Build the roster (candidate 1) and the contact-share link (candidate 2) together. |
 | D2 | Telegram admins prove their phone with Telegram's contact button, accepted only when `contact.user_id == from_user.id`, exactly like the rider bot (D39). Reverses ADR 0011 Amendment 1 (private invites). |
-| D3 | `restaurant_master.admins` stays the **authority** on who is an admin of which restaurant (edited in the sys-admin page). A person may be on several restaurants' lists; they are an admin while on at least one. |
-| D4 | New table `restaurant_admin`: **one row per phone** (the admin record): Telegram link and channels. No authority by itself. Created when the person first links. |
+| D3 | `restaurant_master.admins` stays the **authority** on who is an admin of which restaurant (edited in the sys-admin page). A person may be on several restaurants' lists; they are an admin while on at least one. **Superseded by ADR 0023 (proposed, 12 Dec 2026):** the authority moves to `restaurant_admin_membership`; `admins` stays as the derived admin roster (memberships in live and closed mode, testers in test mode), never edited directly, and every reader keeps reading it. |
+| D4 | New table `restaurant_admin`: **one row per phone** (the admin record): Telegram link and channels. No authority by itself. Created when the person first links. **Amended by ADR 0023 (proposed):** adds `name` (operator-typed) and `is_tester`; an operator adding a first membership creates the row with `channels = {whatsapp}`; linking still creates it if missing. Still no authority by itself. |
 | D5 | A shared number on no restaurant's list is refused (`not_on_roster`) and ops is told. Only operators enrol admins. |
 | D6 | Channels: `whatsapp`, `telegram` or both, never none, on the admin record. No record = WhatsApp only. **Linking sets channels to Telegram only** (owner, 24 Oct: "once the admin registers on Telegram he stops getting WhatsApp"). The operator (sys-admin page) and the admin (`/channels`) can change it. Channels decide where messages go, never what an admin may do. |
 | D7 | Clean cut-over: claimed invites are **not** migrated; invites are retired. |
@@ -49,7 +52,7 @@ Architecture vocabulary (module, interface, seam, adapter, depth) as in the code
 | D10 | Operator surface: the sys-admin restaurants page (status, channels, unlink, copy the fixed bot link). An automatic WhatsApp welcome is later work. |
 | D11 | Roster RPCs in `ordelo_datamodels/restaurant_admin/admin_roster.sql`; Python `ordelo/admin_roster.py` (channel-neutral) and `channels/telegram/admin_links.py` (mirrors `rider_links.py`). Existing `t_*` functions keep names and signatures; only bodies change. |
 | D12 | Phased: link early, WhatsApp honours channels, then cut-over (section 3). |
-| D13 | Defaults accepted with the summary: no `phone_verified` column (every record is created by a verified share); one digits-only phone rule shared by both sides; operator "Unlink Telegram"; ops alerts via the existing WhatsApp ops logger; group chats, Telegram dashboard login and restaurant-agents leftovers out of scope. |
+| D13 | **Partly superseded by ADR 0023 (proposed):** records are no longer created only by a verified share (operators create them with a membership), and operators may write `name` and `is_tester`; only linking writes the Telegram fields. Original text: Defaults accepted with the summary: no `phone_verified` column (every record is created by a verified share); one digits-only phone rule shared by both sides; operator "Unlink Telegram"; ops alerts via the existing WhatsApp ops logger; group chats, Telegram dashboard login and restaurant-agents leftovers out of scope. |
 
 ## 3. Phases
 

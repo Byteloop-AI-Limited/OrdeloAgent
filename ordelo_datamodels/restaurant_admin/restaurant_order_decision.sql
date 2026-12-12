@@ -2,10 +2,10 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_order_decision.sql
 -- Accept / decline and pickup-time rules shared by WhatsApp and Telegram, plus the Telegram wrappers that authorise first.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 --               restaurant_admin_label, t_order_admin_phone: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).
 -- OBJECTS       fn     restaurant_admin_label(p_phone text) -> text
---                   Return the 'by X' label for an admin phone: the Telegram first name of its latest claimed invite, else '...' + last 4 digits.
+--                   Admin label: operator name, Telegram first name, claimed invite name, then masked phone.
 --               fn     restaurant_order_decide(p_order_number text, p_order_type text, p_decision text, p_admin_phone text, p_channel text) -> jsonb
 --                   Accept or decline an undecided order once (first decision wins); a decline also makes the order terminal.
 --               fn     restaurant_order_set_pickup(p_order_number text, p_order_type text, p_pickup_time timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb
@@ -90,13 +90,12 @@
 
 -- ---------------------------------------------------------------------------------------------
 -- function restaurant_admin_label(p_phone text) -> text
---   Return the 'by X' label for an admin phone: the Telegram first name on its admin record (TRANSITION: else its latest claimed invite), else '...' + last 4 digits.
+--   Return the 'by X' label for an admin phone, preferring the operator name over Telegram names.
 --   Data: reads restaurant_admin, t_invites (TRANSITION).
 -- ---------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------
 -- 2. restaurant_admin_label(phone): the "by X" text (D19).
---    The Telegram first name of that phone's most recent claimed invite, else '...' + last 4 digits.
---    NULL for an empty phone. Reads t_invites (telegram/t_invites.sql).
+--    Operator name, Telegram first name, latest claimed invite name, then masked phone. NULL for an empty phone.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.restaurant_admin_label (p_phone text)
     RETURNS text
@@ -107,12 +106,11 @@ CREATE OR REPLACE FUNCTION public.restaurant_admin_label (p_phone text)
     SELECT
         coalesce((
             SELECT
-                ra.t_first_name
+                coalesce(ra.name, ra.t_first_name)
             FROM
                 public.restaurant_admin ra
             WHERE
-                ra.phone = public.admin_phone_digits (p_phone)
-                AND ra.t_first_name IS NOT NULL),
+                ra.phone = public.admin_phone_digits (p_phone)),
             -- TRANSITION (P3 removes)
             (
                 SELECT
@@ -487,7 +485,7 @@ REVOKE ALL ON FUNCTION public.t_order_set_pickup (text, bigint, text, text, int)
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
 -- shows them. Applied to live only with owner approval (plan Gate 2); until then they exist only in this file.
 -- ---------------------------------------------------------------------------------------------
-COMMENT ON FUNCTION public.restaurant_admin_label (p_phone text) IS 'Return the ''by X'' label for an admin phone: the Telegram first name of its latest claimed invite, else ''...'' + last 4 digits.';
+COMMENT ON FUNCTION public.restaurant_admin_label (p_phone text) IS 'Return the admin label: operator name, Telegram first name, latest claimed invite name, then masked phone.';
 
 COMMENT ON FUNCTION public.restaurant_order_decide (p_order_number text, p_order_type text, p_decision text, p_admin_phone text, p_channel text) IS 'Accept or decline an undecided order once (first decision wins); a decline also makes the order terminal.';
 

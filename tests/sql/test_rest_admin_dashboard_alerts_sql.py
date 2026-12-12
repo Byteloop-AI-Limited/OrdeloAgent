@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from .conftest import fetch_one
+from ._mode_helpers import pre_mode_roster_insert
+from .conftest import fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -49,7 +50,6 @@ def test_get_for_an_unlinked_admin_defaults_to_whatsapp(db):
 
 def test_channels_follow_the_admin_set_channels_rule_and_are_audited(db):
     sid = session(db)
-    assert fetch_one(db, "SELECT public.rest_admin_alerts_set_channels(%s, ARRAY['whatsapp'])", (sid,)) == {"result": "not_found"}
     link(db, ADA, 999000000941)
     out = fetch_one(db, "SELECT public.rest_admin_alerts_set_channels(%s, ARRAY['telegram','whatsapp'])", (sid,))
     assert out == {"result": "ok", "channels": ["telegram", "whatsapp"]}
@@ -59,8 +59,15 @@ def test_channels_follow_the_admin_set_channels_rule_and_are_audited(db):
     assert rows == [("alert_channels", ["telegram"], ["telegram", "whatsapp"], "dashboard")]
 
 
+def test_legacy_admin_without_person_record_cannot_set_channels(db):
+    db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'ALR1'")
+    db.execute("DELETE FROM public.restaurant_admin WHERE phone = %s", (ADA,))
+    with pre_mode_roster_insert(db):
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ALR1', 'Alerts', %s)", ([ADA],))
+    assert fetch_one(db, "SELECT public.rest_admin_alerts_set_channels(%s, ARRAY['whatsapp'])", (session(db),)) == {"result": "not_found"}
+
+
 def test_telegram_needs_a_link(db):
-    db.execute("INSERT INTO public.restaurant_admin (phone) VALUES (%s)", (ADA,))
     out = fetch_one(db, "SELECT public.rest_admin_alerts_set_channels(%s, ARRAY['telegram'])", (session(db),))
     assert out["result"] == "not_linked"
 
@@ -81,7 +88,7 @@ def test_pause_resume_and_last_admin_guard(db):
 
 def test_not_authorised_for_a_removed_admin(db):
     sid = session(db)
-    db.execute("UPDATE public.restaurant_master SET admins = %s WHERE rest_ref = 'ALR1'", ([BOB],))
+    set_admins(db, "ALR1", [BOB])
     for sql in ("SELECT public.rest_admin_alerts_get(%s)", "SELECT public.rest_admin_alerts_resume(%s)"):
         assert fetch_one(db, sql, (sid,)) == {"result": "not_authorised"}
     assert fetch_one(db, "SELECT public.rest_admin_alerts_pause(%s, '6h')", (sid,)) == {"result": "not_authorised"}

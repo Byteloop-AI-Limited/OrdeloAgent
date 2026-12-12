@@ -2,7 +2,7 @@
 -- ordelo_datamodels/core/restaurant_master.sql
 -- One row per restaurant: identity, address, admin phones, opening hours and order-acceptance settings.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 -- OBJECTS       table  restaurant_master
 --                   Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.
 -- REQUIRES      none
@@ -12,13 +12,20 @@
 -- HOW IT FITS   Every order table points back here through rest_ref (the 4-letter code, e.g. ELAS) or rest_id.
 --                 init_delivery() / init_takeaway() copy name, address and coordinates into the order summary row, and
 --                 resolve_initial_restaurant_acceptance() reads auto_accept to decide whether a new order skips the admin prompt.
---                 admins (text[] of phone numbers) is the authoritative admin list; each phone's Telegram link and channels live in
---                 restaurant_admin / admin_roster (restaurant_admin/admin_roster.sql).
+--                 admins (text[] of phone numbers) is the derived roster (see ADR 0023); each phone's Telegram link and
+--                 channels live in restaurant_admin / admin_roster (restaurant_admin/admin_roster.sql).
+--                 Restaurant mode (ADR 0023, docs/restaurant-mode.md): mode (live | test | closed) and mode_since say how the
+--                 restaurant runs; regular_hours_json and regular_city hold its real hours and city. admins, service_hours_json
+--                 and city are the values in force, projected by restaurant_admin/restaurant_mode.sql from the mode, the
+--                 regular values and restaurant_admin_membership. A direct UPDATE of admins, service_hours_json, city, mode
+--                 or mode_since is refused (P0001); use restaurant_set_mode, the admin_membership_* RPCs and the settings
+--                 writers (restaurant_setting_change, sysadmin_restaurant_save, rest_admin_hours_*).
 --                 The per-restaurant behaviour switches live in ordelo_config as '<REST_REF>_<KEY>' rows, not in this table.
 --                 restaurant-frontend reads it for the storefront and the admin dashboard; restaurant-agents reads it for menus,
 --                 service hours and agent routing.
--- LIFECYCLE     Rows are created by the onboarding process (.claude/skills/ordelo-restaurant-onboarding) and edited by hand.
---               Nothing deletes them.
+-- LIFECYCLE     Rows are created by the onboarding process (.claude/skills/ordelo-restaurant-onboarding) with an INSERT,
+--               which seeds regular_* and memberships and starts in mode live. Columns outside the derived set are still
+--               edited by hand. Existing rows were filled once by migrations/restaurant_mode_p1.sql. Nothing deletes them.
 -- CALLED BY     restaurant_master:
 --                 sql       enquire_admin_availability(), init_delivery(), init_takeaway(), insert_delivery_detail()
 --                           job_rider_pickup_alerts(), job_terminate_stale_active_threads_new()
@@ -74,7 +81,7 @@
 -- ---------------------------------------------------------------------------------------------
 -- table restaurant_master
 --   Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.
---   admins: WhatsApp admin phone numbers (digits, no +). auto_accept: new orders are accepted without asking an admin.
+--   admins: derived roster (digits, no +; see ADR 0023). auto_accept: new orders skip the admin prompt.
 --   delivery_/takeaway_order_cutoff_minutes: stop taking orders this many minutes before closing.
 --   rest_stale_active_threads_minutes: idle minutes before job_terminate_stale_active_threads_new() closes an agent thread.
 -- ---------------------------------------------------------------------------------------------
@@ -105,13 +112,27 @@ CREATE TABLE IF NOT EXISTS public.restaurant_master (
     CONSTRAINT restaurant_master_rest_id_key UNIQUE (rest_id)
 );
 
+ALTER TABLE public.restaurant_master
+    ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'live' CHECK (mode IN ('live', 'test', 'closed')),
+    ADD COLUMN IF NOT EXISTS mode_since timestamptz, -- time of the last mode change
+    ADD COLUMN IF NOT EXISTS regular_hours_json jsonb, -- saved hours independent of mode
+    ADD COLUMN IF NOT EXISTS regular_city text; -- saved city independent of mode
+
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
 -- shows them. Applied to live only with owner approval (plan Gate 2); until then they exist only in this file.
 -- ---------------------------------------------------------------------------------------------
 COMMENT ON TABLE public.restaurant_master IS 'Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.';
 
-COMMENT ON COLUMN public.restaurant_master.admins IS 'Authoritative admin phone numbers (digits, no +); the Telegram link and channels per phone live in restaurant_admin';
+COMMENT ON COLUMN public.restaurant_master.admins IS 'Derived roster of admin phone numbers (digits, no +); see ADR 0023.';
+
+COMMENT ON COLUMN public.restaurant_master.mode IS 'Restaurant mode: live, test or closed (ADR 0023).';
+
+COMMENT ON COLUMN public.restaurant_master.mode_since IS 'Timestamp of the last mode change.';
+
+COMMENT ON COLUMN public.restaurant_master.regular_hours_json IS 'Saved regular opening hours, independent of mode.';
+
+COMMENT ON COLUMN public.restaurant_master.regular_city IS 'Saved regular city, independent of mode.';
 
 COMMENT ON COLUMN public.restaurant_master.auto_accept IS 'true: new orders are accepted with the configured default pickup time, no admin prompt';
 

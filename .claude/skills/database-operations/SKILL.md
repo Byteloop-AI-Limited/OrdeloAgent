@@ -221,8 +221,9 @@ Day-to-day SOP for onboarding restaurant admins onto the Telegram restaurant-adm
 `plans/restaurant-admin-roster-onboarding-plan.md`; full detail in `docs/telegram-layer.md` under
 "Admin roster"). The invites below are the legacy path — do not create new ones.
 
-1. Add the admin's phone to `restaurant_master.admins` (sys-admin page; that list is the only
-   authority — `restaurant_admin` rows confer none).
+1. Add the admin's phone in the sys-admin page or with `admin_membership_add`. Memberships
+   supply the roster in `live` and `closed`; in `test` the roster is the global tester pool.
+   Telegram linking checks the roster in force (or overwatch), not membership alone.
 2. Send them the fixed bot link `t.me/<bot>?start=admin`, built from
    `ordelo_config.TGRAM_REST_ADMIN_BOT_USERNAME` (`OrdeloRestaurantBot` on live). Same link for
    every admin; not a secret.
@@ -234,6 +235,11 @@ Day-to-day SOP for onboarding restaurant admins onto the Telegram restaurant-adm
 Operator SQL (service role; all roster objects are service-role only):
 
 ```sql
+-- Inspect and maintain regular memberships (remove keeps history):
+SELECT admin_memberships('ELAS');
+SELECT admin_membership_add('ELAS', '447700900123', 'Example name', 'operator');
+-- SELECT admin_membership_remove('ELAS', '447700900123', 'operator');
+
 -- Who is on a restaurant's roster, linked or not, and their channels:
 SELECT admin_roster_status('ELAS');
 
@@ -248,11 +254,11 @@ SELECT admin_set_channels('447700900123', ARRAY['telegram','whatsapp'], 'operato
 ```
 
 Rules for agents:
-- Never insert or update `restaurant_admin` rows by hand: `t_admin_link` creates them,
-  `admin_unlink_telegram` clears the link, `admin_set_channels` changes channels. The row is the
-  audit of who linked.
-- Do not delete rows without explicit approval; unlink instead. The real off switch is removing
-  the phone from every `restaurant_master.admins` list.
+- Never insert or update `restaurant_admin` rows by hand. Membership add can create the person
+  record. `t_admin_link` writes Telegram link fields, `admin_unlink_telegram` clears the link,
+  and `admin_set_channels` changes channels.
+- Do not delete person or membership rows. Unlink to reset Telegram only. Use `admin_membership_remove`
+  to end regular access for a restaurant, and check tester or overwatch access separately.
 - Same phone + same Telegram account without an unlink returns `already_linked` (channels not
   reset) — unlink first to re-test the fresh-link path.
 
@@ -315,25 +321,21 @@ Rules for agents:
 
 ## Switching Test/Production Environments
 
-Use the unified deployment script to switch restaurants between test and prod safely:
+Use `python -m ordelo_env` with the prepared shell in the [local testing runbook](../../../docs/local-testing-runbook.md). Preview and apply only owner-approved changes:
 
 ```bash
-source .venv/bin/activate && python notebooks/prod_deployment_checker.py --mode prod --apply
+python -m ordelo_env status
+python -m ordelo_env plan --to test ordelo_api restaurant_frontend
+python -m ordelo_env apply --to test ordelo_api restaurant_frontend
 ```
 
-Handles all four steps: restaurant_master, rider_master, ordelo_config, and WABA webhook.
-
-For manual per-table switches, reference SQL files in `.claude/skills/database-operations/references/`:
-- `switch_test_prod_sfcs.sql`
-- `switch_test_prod_elas.sql`
-- `switch_test_prod_config.sql`
+Service routing uses `test` / `prod`; restaurant mode uses `live` / `test` / `closed`. Name one configured restaurant (for example `STRK`) per command to switch its mode; `all` means services only. The old switch files are retired. The database refuses direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since`. Use membership RPCs, settings writers and `restaurant_set_mode`, respectively. The first restaurant INSERT still seeds the regular values and memberships. Full guide: [docs/restaurant-mode.md](../../../docs/restaurant-mode.md).
 
 ## Reference Scripts
 
 | Script | Usage |
 |---|---|
 | `rider_payout.py` | Rider payout report for date range |
-| `switch_elas_test_prod.py` | Switch ELAS/CHKS between test/prod |
 
 **Order profit check** (read-only): when asked for the profit, margin or revenue split on an order, run
 `scripts/order_profit.py`. It reads `delivery_option.breakdown` (`profit`, `commission`, `driver_payout`,
@@ -363,4 +365,4 @@ PYTHONPATH=$(git rev-parse --show-toplevel) python3 \
 
 ## Admin roster (replaces Telegram invites for restaurant admins)
 
-Source of truth for membership is `restaurant_master.admins`. Link state and channels live in `restaurant_admin` (view `admin_roster`). Inspect with `SELECT * FROM admin_roster WHERE rest_ref = 'STRK'`; change channels with `admin_set_channels(...)`, remove a Telegram link with `admin_unlink_telegram(...)` (or the sys-admin page). Do not create new `t_invites` for admins; existing claimed invites keep working until P3. Never apply `ordelo_datamodels/migrations/admin_roster_p1.sql` without the owner's approval.
+`restaurant_admin_membership` is the source of truth for regular membership; `restaurant_master.admins` is the roster in force. Link state and channels live in `restaurant_admin` (view `admin_roster`). Inspect with `SELECT * FROM admin_roster WHERE rest_ref = 'STRK'`; change channels with `admin_set_channels(...)`, remove a Telegram link with `admin_unlink_telegram(...)` (or the sys-admin page). Do not create new `t_invites` for admins; existing claimed invites keep working until P3. Never apply `ordelo_datamodels/migrations/admin_roster_p1.sql` without the owner's approval.

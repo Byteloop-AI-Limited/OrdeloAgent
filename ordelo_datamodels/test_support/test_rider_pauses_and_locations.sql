@@ -1,28 +1,25 @@
 -- =============================================================================================
--- TEST HARNESS (not a migration): Telegram breaks and locations for riders, alert pauses for restaurant admins (phases
--- R5-R6 of docs/telegram-layer.md): /shift, /off, /on, the "ends soon" / "back on" messages, a location shared
--- in Telegram, the restaurant bot's /off and /on with the last-admin guard, and the WhatsApp side left as it was.
+-- ordelo_datamodels/test_support/test_rider_pauses_and_locations.sql
+-- Live test harness for Telegram rider breaks, location and restaurant-admin pauses (R5–R6).
 -- =============================================================================================
--- Run it ONE STAGE AT A TIME in the Supabase SQL editor; every stage can be repeated. Stages that say "you" are actions in
--- Telegram or WhatsApp; the queries only show what the database says afterwards. It works with test_rider_telegram_jobs.sql
--- (your rider row) and test_restaurant_notices.sql (the fake STRK-TEST orders) for the stages that need a job or an order.
---
--- WHAT IT TOUCHES
---   update        pauses: ONLY rows whose principal is your phone 447448440754: STAGE 0 and STAGE 10 end them ('operator'),
---                 STAGE 3 and STAGE 8 move the end of your open pause to 2 minutes from now (so the messages come quickly)
---   read          rider_master, restaurant_master, t_invites, pauses, ordelo_config, wa_location_request,
---                 wa_location_observation, delivery_dispatch, cron.job
--- It deletes and inserts nothing, and sends no message itself (the app and the pg_cron job 'job_pause_sweep' do).
---
--- PREREQUISITES (the check below shows each)
---   * migrations/rider_telegram_r5_r6.sql steps 1-6 applied (VERIFY true / 7 / true / true / 4 / 0, VERIFY 2: 1) and the R5-R6
---     code deployed; both command menus re-published (rider: /shift /off /on; restaurant: /off /on).
---   * Your rider row as for test_rider_telegram_jobs.sql: linked on Telegram, status 'active', town 'dummy', in overwatch_list.
---   * For STAGE 7-8: your phone in restaurant_master.admins for STRK and your Telegram chat linked to STRK (a claimed invite).
---     A restaurant with ONE admin can never pause that admin (the last-admin guard): with only you in STRK.admins, STAGE 7
---     shows the refusal; to see a pause succeed you need a second phone in STRK.admins (an owner decision; see STAGE 7).
---   * ORDELO_APP_URL pointing at the instance under test (the sweep POSTs /pause-hooks/sweep there).
--- Offline proof of this script: tests/sql/test_rider_pauses_and_locations_script_sql.py (isolated database).
+-- LIVE CHECK:   Owner-operated; uses the test rider, STRK and only STRK-TEST orders for job/location checks.
+-- OBJECTS       none (test harness, not a migration)
+-- REQUIRES      migrations/rider_telegram_r5_r6.sql, restaurant_admin/admin_roster.sql, restaurant_admin/restaurant_mode.sql
+-- HOW TO RUN    Run prerequisites then one stage at a time in the Supabase SQL editor. Follow the Telegram/WhatsApp
+--               steps between stages. For a test job, use test_rider_telegram_jobs.sql and test_restaurant_notices.sql.
+-- SIDE EFFECTS  Executable stages only update pauses for 447448440754: reset/cleanup ends open pauses,
+--               stages 3 and 8 shorten open pauses. Bot actions and job_pause_sweep send the messages.
+--               Optional, commented owner steps add/soft-remove a regular STRK membership, never person rows.
+-- HOW IT FITS   Exercises the last-admin guard, reminder and expiry messages, rider shift state and location source.
+-- LIFECYCLE     Start at stage 0; stage 10 ends remaining pauses. Undo an optional add only if it returned ok.
+-- CALLED BY     Owner/operator in the Supabase SQL editor, not by FastAPI or a database job.
+-- PYTHON MODEL  none
+-- SECURITY      Use only your own linked test accounts and owner-approved STRK configuration.
+-- TESTS         tests/sql/test_rider_pauses_and_locations_script_sql.py
+-- GOTCHAS       In test mode STRK uses global testers, so adding a regular member won't affect its active roster.
+--               Stage 7 needs two reachable admins on the effective roster for a successful pause; with one,
+--               verify the refusal only. Do not change the global tester pool just to test pauses.
+-- SEE ALSO      docs/live-order-test-harness.md, docs/telegram-layer.md, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md
 -- =============================================================================================
 
 -- ===== PREREQUISITES CHECK (read only) =====
@@ -34,8 +31,8 @@ SELECT
        FROM public.rider_master WHERE rider_id = '447448440754')                                       AS your_rider,        -- telegram / active / dummy / in_shift true
     (SELECT config_value FROM public.ordelo_config WHERE config_key = 'PAUSE_DURATIONS_RIDER')         AS rider_lengths,     -- 6h,1d,3d
     (SELECT coalesce(cardinality(admins), 0) FROM public.restaurant_master WHERE rest_ref = 'STRK')    AS strk_admins,       -- 1 = guard demo only; 2+ = pause can succeed
-    (SELECT count(*) FROM public.t_invites WHERE rest_ref = 'STRK' AND status = 'claimed'
-        AND phone_number = '447448440754')                                                             AS your_strk_link;    -- >= 1
+    (SELECT count(*) FROM public.admin_roster WHERE rest_ref = 'STRK' AND phone = '447448440754'
+        AND tuid IS NOT NULL AND tcid IS NOT NULL)                                                     AS your_strk_link;    -- 1
 
 -- ===== STAGE 0: RESET your open pauses (rider and restaurant admin; ends them, deletes nothing) =====
 UPDATE public.pauses
@@ -90,10 +87,13 @@ SELECT r.status, r.wa_request_message_id, o.source, o.wa_inbound_message_id
 
 -- ===== STAGE 7: the restaurant bot: /off and the last-admin guard (you, as STRK admin) =====
 -- With ONLY you in STRK.admins: tap any length -> "🔔 Strikers: not paused. You're the only admin left getting its alerts."
--- With a second phone in STRK.admins (owner decision; this script never changes restaurant_master), e.g.:
---   UPDATE public.restaurant_master SET admins = array_append(admins, '<second phone>') WHERE rest_ref = 'STRK' RETURNING admins;
--- tap "6 hours" -> "⏸ Strikers: paused until <time>"; then test_restaurant_notices.sql STAGE 0-1: NO new order card in your
--- Telegram (WhatsApp still gets the order), while a card already in your chat keeps updating and its buttons still work.
+-- For a successful pause, use an existing second reachable admin. If STRK is already closed (regular roster),
+-- the owner can optionally add an approved second phone via the membership RPC, then run STAGE 10's undo.
+--   SELECT public.admin_membership_add('STRK', '<second phone>', NULL, 'pause-harness')
+--     FROM public.restaurant_master WHERE rest_ref = 'STRK' AND mode = 'closed';
+-- Tap "6 hours" -> "⏸ Strikers: paused until <time>". In closed mode, check the pause using the SELECT below only.
+-- If STRK is in test mode and has two reachable testers, run test_restaurant_notices.sql STAGE 0–1: NO new order card in
+-- your Telegram, while the other admin still gets alerts and a card already in your chat can still update.
 SELECT (SELECT count(*) FROM public.t_alert_destinations('rest_admin', 'STRK') WHERE phone = '447448440754')       AS new_alerts_to_you,  -- 0 while paused
        (SELECT count(*) FROM public.t_order_card_destinations('rest_admin', 'STRK') WHERE phone = '447448440754')  AS may_see_and_tap,    -- >= 1
        public.is_paused('rest_admin', '447448440754', 'STRK')                                                       AS paused;             -- true while paused
@@ -113,11 +113,11 @@ SELECT rider_id, rider_name FROM public.rider_master WHERE status = 'active' AND
 -- You (a Telegram rider, no job) send "hi" to the Ordelo WhatsApp number -> "Your rider messages are on Telegram now: ..."
 -- A WhatsApp rider answering the shift question "Yes" / "No" gets the same texts as before.
 
--- ===== STAGE 10: CLEAN UP (ends your open pauses; restaurant_master is yours to restore if you changed it in STAGE 7) =====
+-- ===== STAGE 10: CLEAN UP (ends your open pauses; soft-remove only a membership you added in STAGE 7) =====
 UPDATE public.pauses
    SET ended_at = now(), end_reason = 'operator', announced_at = now()
  WHERE principal = '447448440754'
    AND ended_at IS NULL;
 SELECT count(*) AS your_open_pauses FROM public.pauses WHERE principal = '447448440754' AND ended_at IS NULL;  -- 0
--- If you added a second STRK admin in STAGE 7:
---   UPDATE public.restaurant_master SET admins = array_remove(admins, '<second phone>') WHERE rest_ref = 'STRK' RETURNING admins;
+-- Only if the optional add in STAGE 7 returned 'ok' (not 'already_member'):
+--   SELECT public.admin_membership_remove('STRK', '<second phone>', 'pause-harness');

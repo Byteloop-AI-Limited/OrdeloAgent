@@ -1,3 +1,8 @@
+-- First INSERT only: seeds regular hours, regular city and admin memberships.
+-- New restaurants start in live mode. Once the menu exists, use restaurant_set_mode for test.
+-- Do not re-run this upsert for an existing restaurant: changing admins, service_hours_json
+-- or city in ON CONFLICT DO UPDATE is refused. Use admin_membership_add/remove and
+-- the settings writers (or the sys-admin editor) instead.
 INSERT INTO restaurant_master (
   rest_ref,
   rest_id,
@@ -102,6 +107,7 @@ SET config_value = EXCLUDED.config_value,
 select * from restaurant_master where rest_ref like 'STR%';
 
 
-update restaurant_master 
-set admins = Array['447448440754', '447929843965']
-where rest_ref = 'STRK';
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins = Array['447448440754', '447929843965']
+-- where rest_ref = 'STRK';

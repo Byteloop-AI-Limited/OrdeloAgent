@@ -13,7 +13,8 @@ import threading
 import psycopg
 import pytest
 
-from .conftest import _connect, fetch_one
+from ._mode_helpers import link_admin, pre_mode_roster_insert
+from .conftest import _connect, fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -25,7 +26,7 @@ ADA, BOB = "447700900001", "447700900002"
 @pytest.fixture(autouse=True)
 def clean(db):
     db.execute(
-        "TRUNCATE public.delivery_summary, public.takeaway_summary, public.t_invites, public.restaurant_master, "
+        "TRUNCATE public.delivery_summary, public.takeaway_summary, public.t_invites, public.restaurant_master, public.restaurant_admin, "
         "public.t_order_alerts, public.t_sent_messages, public.t_inbox, public.food_order, public.order_item, "
         "public.http_calls CASCADE"
     )
@@ -37,7 +38,11 @@ def clean(db):
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s)", ([ADA, BOB],))
 
 
-def link(db, phone=ADA, uid=111, first="Ada", status="claimed", rest="ELAS"):
+def link(db, phone=ADA, uid=111, first="Ada"):
+    link_admin(db, phone, uid, first)
+
+
+def legacy_invite(db, phone=ADA, uid=111, first="Ada", status="claimed", rest="ELAS"):
     db.execute(
         "INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id, telegram_first_name) "
         "VALUES (%s, %s, %s, now(), %s, %s, %s)", (rest, phone, status, uid, uid, first))
@@ -99,22 +104,32 @@ def dests(db, rest="ELAS"):
     return db.execute("SELECT tcid, tuid, phone, label FROM public.t_order_card_destinations(%s, %s) ORDER BY tcid", (BOT, rest)).fetchall()
 
 
-def test_destinations_need_claimed_invite_and_admin_phone(db):
-    link(db, ADA, 111)
-    link(db, BOB, 222, "Bob", status="pending")  # not claimed
-    link(db, "447700900099", 333, "Eve")  # claimed but not in admins
+@pytest.fixture
+def legacy_roster(db):
+    db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'ELAS'")
+    db.execute("DELETE FROM public.restaurant_admin WHERE phone IN (%s, %s)", (ADA, BOB))
+    with pre_mode_roster_insert(db):
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s)", ([ADA, BOB],))
+
+
+def test_destinations_need_claimed_invite_and_admin_phone_for_legacy_rosters(db, legacy_roster):
+    legacy_invite(db, ADA, 111)
+    legacy_invite(db, BOB, 222, "Bob", status="pending")
+    legacy_invite(db, "447700900099", 333, "Eve")
     assert dests(db) == [(111, 111, ADA, "Ada")]
 
 
-def test_destinations_admins_compared_by_digits(db):
-    db.execute("UPDATE public.restaurant_master SET admins = %s", (["+44 7700 900001"],))
+def test_destinations_accept_members_added_with_formatted_phones(db):
+    set_admins(db, "ELAS", [BOB])
+    assert fetch_one(db, "SELECT public.admin_membership_add('ELAS', '+44 7700 900001', NULL, 'test')")["result"] == "ok"
     link(db, ADA, 111)
     assert [d[0] for d in dests(db)] == [111]
 
 
 def test_destinations_other_restaurant_excluded(db):
+    set_admins(db, "ELAS", [BOB])
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('WREN', 'Wren', %s)", ([ADA],))
-    link(db, ADA, 111, rest="WREN")
+    link(db, ADA, 111)
     assert dests(db, "ELAS") == [] and len(dests(db, "WREN")) == 1
 
 
@@ -222,8 +237,8 @@ def test_terminal_mark_closes(db):
     assert ledger(db) == [(1, "closed", None, "declined", "edited")]
 
 
-def test_revoked_viewer_is_taken_unauthorised(db):
-    link(db)
+def test_revoked_viewer_is_taken_unauthorised(db, legacy_roster):
+    legacy_invite(db)
     order(db)
     sent(db, 111, 1)
     db.execute("UPDATE public.t_invites SET status = 'revoked'")
@@ -235,7 +250,7 @@ def test_admin_removed_from_restaurant_is_unauthorised(db):
     link(db)
     order(db)
     sent(db, 111, 1)
-    db.execute("UPDATE public.restaurant_master SET admins = '{}'")
+    set_admins(db, "ELAS", [BOB])
     assert take(db)[0]["authorised"] is False
 
 
@@ -387,7 +402,7 @@ def test_sweep_cancels_when_order_decided(db):
 
 
 def test_sweep_does_not_seed_without_destination_or_for_old_or_decided_orders(db):
-    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('WREN', 'Wren', %s)", ([ADA],))
+    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('WREN', 'Wren', %s)", ([BOB],))
     order(db, "WREN-A-1", age="2 seconds")  # nobody linked to WREN
     link(db)
     order(db, "ELAS-B-1", age="20 minutes")  # too old
@@ -468,7 +483,7 @@ def test_nine_checkpoints_collapse_overdue(db):
 
 def test_blank_crms_override_inherits_global(db):
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('CRMS', 'CRMS', %s)", ([ADA],))
-    link(db, rest="CRMS")
+    link(db)
     db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('CRMS_TGRAM_ORDER_ALERT_OFFSETS_SECS', '')")
     order(db, "CRMS-TK-1", "takeaway", age="1 second")
     sweep(db)

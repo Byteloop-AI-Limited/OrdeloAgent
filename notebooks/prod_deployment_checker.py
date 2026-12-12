@@ -1,7 +1,7 @@
 """Deployment checklist + mode switcher for Ordelo.
 . Dependencies based on imports: argparse, config.client_ordelo, config.waba_setting
 . Checks restaurant_master, rider_master, ordelo_config, and WABA webhook readiness for test/prod
-. Applies environment-specific restaurant city updates for a selected rest_ref and rider town updates while preserving the existing checklist flow
+. Restaurant and rider writes are retired. Use python -m ordelo_env for switching.
 . Skips restaurant-specific apply/check/cache reset when rest_ref is ORDELO because it is a backend ref
 Functions/Classes
   . _normalize_admins
@@ -14,9 +14,7 @@ Functions/Classes
   . _print_step
   . _get_single_row
   . check_restaurant_master
-  . apply_restaurant_master
   . check_rider_master
-  . apply_rider_master
   . check_ordelo_app_url
   . apply_ordelo_app_url
   . check_waba_webhook
@@ -177,12 +175,13 @@ def check_restaurant_master(mode: str, rest_ref: str) -> Tuple[bool, str]:
     return ok, details
 
 
-def apply_restaurant_master(mode: str, rest_ref: str) -> None:
-    payload = RESTAURANT_UPDATES[mode]
-    normalized_rest_ref = _normalize_rest_ref(rest_ref)
-    client_ordelo.table("restaurant_master").update(payload).eq(
-        "rest_ref", normalized_rest_ref
-    ).execute()
+# RETIRED 12 Dec 2026: restaurant mode (ADR 0023) replaced this file; use `python -m ordelo_env` (see docs/local-testing-runbook.md). Direct UPDATEs of admins, service_hours_json and city are refused by the database.
+# def apply_restaurant_master(mode: str, rest_ref: str) -> None:
+#     payload = RESTAURANT_UPDATES[mode]
+#     normalized_rest_ref = _normalize_rest_ref(rest_ref)
+#     client_ordelo.table("restaurant_master").update(payload).eq(
+#         "rest_ref", normalized_rest_ref
+#     ).execute()
 
 
 def check_rider_master(mode: str) -> Tuple[bool, str]:
@@ -228,15 +227,16 @@ def check_rider_master(mode: str) -> Tuple[bool, str]:
     return ok, details
 
 
-def apply_rider_master(mode: str) -> None:
-    if mode == "test":
-        client_ordelo.table("rider_master").update({"town": RIDER_DUMMY_TOWN}).eq(
-            "rider_name", RIDER_EXCLUDED_NAME
-        ).execute()
-    else:
-        client_ordelo.table("rider_master").update({"town": RIDER_TARGET_TOWN}).eq(
-            "town", RIDER_DUMMY_TOWN
-        ).execute()
+# RETIRED 12 Dec 2026: restaurant mode (ADR 0023) replaced this file; use `python -m ordelo_env` (see docs/local-testing-runbook.md). Direct UPDATEs of admins, service_hours_json and city are refused by the database.
+# def apply_rider_master(mode: str) -> None:
+#     if mode == "test":
+#         client_ordelo.table("rider_master").update({"town": RIDER_DUMMY_TOWN}).eq(
+#             "rider_name", RIDER_EXCLUDED_NAME
+#         ).execute()
+#     else:
+#         client_ordelo.table("rider_master").update({"town": RIDER_TARGET_TOWN}).eq(
+#             "town", RIDER_DUMMY_TOWN
+#         ).execute()
 
 
 def check_ordelo_app_url(mode: str) -> Tuple[bool, str]:
@@ -360,13 +360,14 @@ def run_check(mode: str, skip_waba: bool, rest_ref: str) -> bool:
 
 def run_apply(mode: str, skip_waba: bool, rest_ref: str) -> None:
     normalized_rest_ref = _normalize_rest_ref(rest_ref)
-    if _should_handle_restaurant(normalized_rest_ref):
-        apply_restaurant_master(mode, normalized_rest_ref)
-    else:
-        print(
-            f"Skipping restaurant-specific apply for backend rest_ref={normalized_rest_ref}"
-        )
-    apply_rider_master(mode)
+    # RETIRED 12 Dec 2026: restaurant mode (ADR 0023) replaced this file; use `python -m ordelo_env` (see docs/local-testing-runbook.md). Direct UPDATEs of admins, service_hours_json and city are refused by the database.
+    # if _should_handle_restaurant(normalized_rest_ref):
+    #     apply_restaurant_master(mode, normalized_rest_ref)
+    # else:
+    #     print(
+    #         f"Skipping restaurant-specific apply for backend rest_ref={normalized_rest_ref}"
+    #     )
+    # apply_rider_master(mode)
     apply_ordelo_app_url(mode)
     if not skip_waba:
         apply_waba_webhook(mode)

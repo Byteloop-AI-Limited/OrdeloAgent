@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from ._mode_helpers import link_admin
 from .conftest import _connect, fetch_one
 
 pytestmark = pytest.mark.usefixtures("sql_env")
@@ -21,16 +22,19 @@ ADA, CAT = "447700900001", "447700900003"  # CAT is not in restaurant_master.adm
 @pytest.fixture(autouse=True)
 def clean(db):
     db.execute(
-        "TRUNCATE public.takeaway_summary, public.t_invites, public.restaurant_master, public.food_order, public.order_item, "
+        "TRUNCATE public.takeaway_summary, public.t_invites, public.restaurant_master, public.restaurant_admin, public.food_order, public.order_item, "
         "public.order_customer_event RESTART IDENTITY CASCADE"
     )
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s)", ([ADA],))
 
 
 def link(db, phone=ADA, uid=111, first="Ada"):
-    db.execute(
-        "INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id, telegram_first_name) "
-        "VALUES ('ELAS', %s, 'claimed', now(), %s, %s, %s)", (phone, uid, uid, first))
+    if phone == ADA:
+        link_admin(db, phone, uid, first)
+    else:
+        db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, "
+                   "telegram_chat_id, telegram_first_name) VALUES ('ELAS', %s, 'claimed', now(), %s, %s, %s)",
+                   (phone, uid, uid, first))
 
 
 def takeaway(db, number=TAKE, status="pickup_confirmed", origin="web", ready_ago: str | None = None):

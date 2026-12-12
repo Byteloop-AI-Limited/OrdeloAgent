@@ -291,8 +291,9 @@ VALUES
 -- Optional: seed a restaurant_master row for the sys-admin editor
 -- ===========================================================================
 -- Run after activating the sys-admin token. Visit /sys-admin/restaurants,
--- pick the row, edit admins / city / service_hours_json, click Save, then
--- re-run the SELECT below to confirm the PATCH persisted.
+-- pick the row, edit membership, city or hours in the sys-admin page and click Save
+-- (sysadmin_restaurant_save). Re-run the SELECT below to confirm. The initial INSERT
+-- seeds regular values and membership. Direct UPDATEs of derived columns are refused.
 
 /*
 INSERT INTO restaurant_master (

@@ -12,7 +12,7 @@ import json
 import psycopg
 import pytest
 
-from .conftest import fetch_one
+from .conftest import fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -495,12 +495,18 @@ def admins(db):
     A3  linked (TA3) but on NO restaurant's list  -> an ops-only person: no roster row, so not_linked
     A4  linked with tuid T1 (Ann the rider's id)  -> a person who is both a rider and an admin
     """
-    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('DEM1', 'Demo One', %s), ('DEM2', 'Demo Two', %s)",
-               ([A1, A2, A4], [A1]))
     db.execute("INSERT INTO public.restaurant_admin (phone, channels, tuid, tcid, t_first_name) VALUES"
                " (%s, ARRAY['telegram'], %s, %s, 'Asha'), (%s, ARRAY['whatsapp'], NULL, NULL, NULL),"
                " (%s, ARRAY['telegram'], %s, %s, 'Olu'), (%s, ARRAY['telegram'], %s, %s, 'Dual')",
                (A1, TA1, TA1 + 1, A2, A3, TA3, TA3 + 1, A4, T1, T1 + 1))
+    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('DEM1', 'Demo One', %s), ('DEM2', 'Demo Two', %s)",
+               ([A1, A2, A4], [A1]))
+
+
+def remove_demo_admin(db):
+    """Take A1 off both rosters without leaving either live restaurant unattended."""
+    set_admins(db, "DEM1", [A2, A4])
+    set_admins(db, "DEM2", [A2])
 
 
 def rstart(db, tuid=TA1, definition=RDEMO, slug=RSLUG, sha=SHA):
@@ -540,9 +546,9 @@ def test_identity_rest_admin_needs_a_link_and_a_roster_row(db, admins):
     assert identity(db, "rest_admin", TA1) == [(A1, "Asha", TA1 + 1)]        # one row although the phone is on two restaurants
     assert identity(db, "rest_admin", TA3) == []                             # linked but on no admin list: confers no authority
     assert identity(db, "rest_admin", TA9) == []
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref IN ('DEM1', 'DEM2')")
+    remove_demo_admin(db)
     assert identity(db, "rest_admin", TA1) == []                             # taken off every list
-    db.execute("UPDATE public.restaurant_master SET admins = %s WHERE rest_ref = 'DEM2'", (["+44 7700 900111"],))
+    assert rpc(db, "SELECT public.admin_membership_add('DEM2', '+44 7700 900111', NULL, 'test')")["result"] == "ok"
     assert identity(db, "rest_admin", TA1) == [(A1, "Asha", TA1 + 1)]        # the roster normalises the phone to digits
 
 
@@ -607,7 +613,7 @@ def test_admin_start_not_linked_when_the_record_has_no_link(db, admins):
 
 def test_admin_start_not_linked_once_taken_off_every_list(db, admins):
     assert rstart(db)["result"] == "started"
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref IN ('DEM1', 'DEM2')")
+    remove_demo_admin(db)
     assert rstart(db) == {"result": "not_linked"}
 
 
@@ -674,7 +680,7 @@ def test_admin_active_results(db, admins):
 
 def test_admin_active_name_is_null_once_unlinked_but_ref_stays(db, admins):
     rstarted(db)
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref IN ('DEM1', 'DEM2')")
+    remove_demo_admin(db)
     out = active(db, TA1, slug=RSLUG)
     assert out["result"] == "active" and out["ref"] == A1 and out["name"] is None
 
@@ -794,7 +800,7 @@ def test_admin_report_ignores_an_invite_survey(db, admins):
 
 def test_admin_report_name_is_null_for_a_person_no_longer_on_a_list(db, admins):
     rstarted(db)
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref IN ('DEM1', 'DEM2')")
+    remove_demo_admin(db)
     out = rreport(db)
     assert (out["riders"][0]["ref"], out["riders"][0]["name"], out["riders"][0]["runs"]) == (A1, None, 1)
 

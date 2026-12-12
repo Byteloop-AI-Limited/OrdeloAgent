@@ -2,9 +2,9 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_service_hours.sql
 -- Service hours with one-date overrides (closed all day, early close, special hours) and the restaurant-dashboard editor.
 -- =============================================================================================
--- LIVE CHECK    Live since 19 Nov 2026 (applied with migrations/order_intake_guard_p1.sql; live body compared with this file).
+-- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 --               Dashboard writes stay OFF until the readers are deployed: ordelo_config REST_DASHBOARD_HOURS_EDITS (see
---               GOTCHAS). Owner decision (closures as date overrides): docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
+--               GOTCHAS). Owner decision (date overrides): docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
 -- OBJECTS       fn     service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb
 --                   The interval list that applies on one London date: its override (marker = []) or the weekday's.
 --               fn     service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean
@@ -16,7 +16,11 @@
 --               fn     hours_edits_enabled(p_rest_ref text) -> boolean
 --                   The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS).
 --               fn     rest_admin_hours_get(p_session_id uuid) -> jsonb
---                   Weekly hours, upcoming date overrides and whether editing is enabled, for the signed-in admin's restaurant.
+--                   Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.
+--               fn     rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)
+--                   Lock the restaurant and recheck the session before a dashboard hours write.
+--               fn     rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb
+--                   Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.
 --               fn     rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb
 --                   Close all day (p_from NULL) or from a local time on one date.
 --               fn     rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb
@@ -24,7 +28,7 @@
 --               fn     rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb
 --                   Remove a date override: the weekly hours apply again.
 --               fn     rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb
---                   Change one weekday's regular hours.
+--                   Change one weekday's editable hours.
 -- REQUIRES      core/restaurant_master.sql, core/ordelo_config.sql
 --               admin_dashboard/auth_sessions.sql (rest_admin_session_actor)
 --               restaurant_admin/restaurant_settings.sql (restaurant_setting_change: settings hours_date / hours_weekly)
@@ -45,7 +49,8 @@
 --               so a closed date also refuses an order from a stale screen. The guard only refuses what an override closed:
 --               it never adds the weekly-hours check the database has never made.
 --               Early close: keep the earlier intervals of that date, cut the one containing the time, drop later ones.
---               Every write goes through restaurant_setting_change() (audited, sys-admin undo).
+--               The editor uses regular hours in live/closed, and the in-force hours in test. The order guard still
+--               reads only the in-force hours. Every write goes through restaurant_setting_change() (audited undo).
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 rest_admin_hours_get:          ok | not_authorised
 --                 rest_admin_hours_close_date / _set_date / _clear_date / _set_weekly:
@@ -65,8 +70,8 @@
 --                 schedule.py is deployed. The gate REST_DASHBOARD_HOURS_EDITS ('all' or a comma list of rest_refs; absent =
 --                 off) must list only restaurants whose every reader is upgraded. The old frontend ignores "dates" (no crash,
 --                 but shows weekly hours), so deploy the frontend too before enabling.
---               The sys-admin restaurant editor (restaurant-frontend app/api/sys-admin/restaurants/[rest_ref]/route.ts)
---                 keeps the stored "dates" when it saves weekly hours.
+--               sysadmin_restaurant_save keeps the editable target's stored "dates" when it replaces weekly hours.
+--               The restaurant lock keeps an early-close calculation on the same mode and schedule as its write.
 -- SEE ALSO      ordering/order_intake_guard.sql, restaurant_admin/restaurant_settings.sql
 -- =============================================================================================
 
@@ -203,12 +208,14 @@ CREATE OR REPLACE FUNCTION public.rest_admin_hours_get (p_session_id uuid)
 DECLARE
     a record;
     v_hours jsonb;
+    v_mode text;
     v_today date := (now() AT TIME ZONE 'Europe/London')::date;
 BEGIN
     SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
-    SELECT coalesce(service_hours_json, '{}'::jsonb) INTO v_hours FROM restaurant_master WHERE rest_ref = a.rest_ref;
+    SELECT CASE WHEN mode = 'test' THEN service_hours_json ELSE regular_hours_json END, mode
+        INTO v_hours, v_mode FROM restaurant_master WHERE rest_ref = a.rest_ref;
     RETURN jsonb_build_object(
-        'result', 'ok', 'rest_ref', a.rest_ref, 'today', v_today, 'editable', hours_edits_enabled (a.rest_ref),
+        'result', 'ok', 'rest_ref', a.rest_ref, 'mode', v_mode, 'today', v_today, 'editable', hours_edits_enabled (a.rest_ref),
         'weekly', (SELECT coalesce(jsonb_object_agg(d, coalesce(v_hours -> d, '[]'::jsonb)), '{}'::jsonb)
                    FROM unnest(ARRAY['mon','tue','wed','thu','fri','sat','sun']) d),
         'dates', (SELECT coalesce(jsonb_object_agg(k, v ORDER BY k), '{}'::jsonb)
@@ -220,7 +227,28 @@ EXCEPTION
 END;
 $$;
 
--- shared checks for a date write: actor, gate, date window. Returns NULL when allowed, else the refusal.
+COMMENT ON FUNCTION public.rest_admin_hours_get (uuid) IS 'Read the session restaurant mode, editable hours, and edit gate.';
+
+-- Resolve a dashboard writer and serialize with mode, roster and hours edits before rechecking access.
+-- Returns the authorised actor or raises 28000, which the dashboard RPCs map to not_authorised.
+CREATE OR REPLACE FUNCTION public.rest_admin_hours_write_actor (p_session_id uuid)
+    RETURNS TABLE (phone text, rest_ref text)
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    a record;
+BEGIN
+    SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
+    PERFORM 1 FROM restaurant_master rm WHERE rm.rest_ref = a.rest_ref FOR UPDATE;
+    RETURN QUERY SELECT s.phone, s.rest_ref FROM rest_admin_session_actor (p_session_id) s;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.rest_admin_hours_write_actor (uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rest_admin_hours_write_actor (uuid) TO service_role;
+COMMENT ON FUNCTION public.rest_admin_hours_write_actor (uuid) IS 'Lock the restaurant and recheck dashboard access before a service-hours change.';
+
+-- Shared checks for a date write: gate and date window. Returns NULL when allowed, else the refusal.
 CREATE OR REPLACE FUNCTION public.rest_admin_hours_check (p_rest_ref text, p_date date)
     RETURNS jsonb
     LANGUAGE plpgsql
@@ -249,7 +277,7 @@ DECLARE
     v_refusal jsonb;
     v_value jsonb := CASE WHEN p_intervals = '[]'::jsonb THEN '[["00:00","00:01"]]'::jsonb ELSE p_intervals END;
 BEGIN
-    SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
+    SELECT * INTO a FROM rest_admin_hours_write_actor (p_session_id);
     v_refusal := rest_admin_hours_check (a.rest_ref, p_date);
     IF v_refusal IS NOT NULL THEN
         RETURN v_refusal;
@@ -282,7 +310,7 @@ DECLARE
     e int;
     v_out jsonb := '[]'::jsonb;
 BEGIN
-    SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
+    SELECT * INTO a FROM rest_admin_hours_write_actor (p_session_id);
     v_refusal := rest_admin_hours_check (a.rest_ref, p_date);
     IF v_refusal IS NOT NULL THEN
         RETURN v_refusal;
@@ -292,7 +320,8 @@ BEGIN
             RETURN jsonb_build_object('result', 'bad_time');
         END IF;
         v_cut := split_part(p_from, ':', 1)::int * 60 + split_part(p_from, ':', 2)::int;
-        SELECT coalesce(service_hours_json, '{}'::jsonb) INTO v_hours FROM restaurant_master WHERE rest_ref = a.rest_ref;
+        SELECT CASE WHEN mode = 'test' THEN service_hours_json ELSE regular_hours_json END
+            INTO v_hours FROM restaurant_master WHERE rest_ref = a.rest_ref;
         FOR iv IN SELECT jsonb_array_elements(service_hours_day (v_hours, p_date, TRUE)) LOOP
             s := split_part(iv ->> 0, ':', 1)::int * 60 + split_part(iv ->> 0, ':', 2)::int;
             e := split_part(iv ->> 1, ':', 1)::int * 60 + split_part(iv ->> 1, ':', 2)::int;
@@ -318,7 +347,7 @@ DECLARE
     a record;
     v_refusal jsonb;
 BEGIN
-    SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
+    SELECT * INTO a FROM rest_admin_hours_write_actor (p_session_id);
     v_refusal := rest_admin_hours_check (a.rest_ref, p_date);
     IF v_refusal IS NOT NULL THEN
         RETURN v_refusal;
@@ -341,7 +370,7 @@ CREATE OR REPLACE FUNCTION public.rest_admin_hours_set_weekly (p_session_id uuid
 DECLARE
     a record;
 BEGIN
-    SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
+    SELECT * INTO a FROM rest_admin_hours_write_actor (p_session_id);
     IF NOT hours_edits_enabled (a.rest_ref) THEN
         RETURN jsonb_build_object('result', 'disabled');
     ELSIF p_day IS NULL OR p_day NOT IN ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun') THEN

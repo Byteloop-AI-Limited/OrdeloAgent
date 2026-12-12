@@ -11,6 +11,7 @@ import re
 
 import pytest
 
+from ._mode_helpers import pre_mode_roster_insert
 from .conftest import MIGRATIONS
 
 pytestmark = pytest.mark.usefixtures("sql_env")
@@ -46,9 +47,10 @@ def world(db):
     def wipe():
         db.execute("TRUNCATE public.restaurant_admin, public.t_invites, public.restaurant_master CASCADE")
     wipe()
-    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES"
-               " ('ELAS', 'Elas', %s), ('WREN', 'Wren', %s), ('ODDS', 'Odds', %s)",
-               (["+44 7700 900701", "447700900702", "447700900703"], ["447700900701"], ["12345", "", "447700900704"]))
+    with pre_mode_roster_insert(db):
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES"
+                   " ('ELAS', 'Elas', %s), ('WREN', 'Wren', %s), ('ODDS', 'Odds', %s)",
+                   (["+44 7700 900701", "447700900702", "447700900703"], ["447700900701"], ["12345", "", "447700900704"]))
     inv = [  # rest, phone, tuid, chat, name, status, claimed_at offset (minutes ago)
         ("ELAS", "447700900701", 1, 11, "Ada", "claimed", 30),
         ("ELAS", "447700900702", 2, 22, "Bob", "claimed", 20),

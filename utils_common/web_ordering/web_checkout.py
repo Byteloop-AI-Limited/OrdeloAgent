@@ -1,6 +1,7 @@
 """R3 web sessions and durable idempotent checkout using existing order/payment contracts.
 
 Order + request + address snapshot commit atomically before external payment I/O.
+Mode-check failures retain the restaurant_closed response and alert Overwatch after rollback.
 A transaction advisory lock serializes payment-URL retries across processes.
 Client unit prices/discounts remain the explicitly accepted D8 risk.
 
@@ -18,6 +19,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 import asyncio
 import hashlib
 import json
+from contextlib import AsyncExitStack
 from decimal import Decimal
 from datetime import timedelta
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
@@ -28,6 +30,7 @@ from psycopg.types.json import Jsonb
 from config.pg_setting import pg_settings
 from utils_common.order_management.customer_keys import new_web_customer_key
 from utils_common.order_management.order_reference import new_order_reference
+from utils_common.order_management.order_service import alert_mode_check_failed, refusal_detail_result
 from utils_common.order_management.food_order_pymodel import FoodOrder
 from utils_common.payment_ms.payment import (
     generate_payment_intent_url,
@@ -415,7 +418,7 @@ async def create(req, key):
         if total < Decimal(str(minimum)):
             raise WebError("below_minimum", min_order_value=minimum)
     pool = await pg_settings.get_pool()
-    async with pool.connection() as conn:
+    async with AsyncExitStack() as after_checkout, pool.connection() as conn:
         async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
             await cur.execute("SET LOCAL search_path = public")
             await cur.execute(
@@ -528,6 +531,9 @@ async def create(req, key):
                 except psycopg.Error as e:
                     # order_intake_block (ordering/order_intake_guard.sql): a stale open screen gets an actionable refusal
                     if e.sqlstate == "P0C01":
+                        if refusal_detail_result(e.diag.message_detail) == "mode_check_failed":
+                            # Alert after rollback and connection release, without holding checkout locks during I/O.
+                            after_checkout.push_async_callback(alert_mode_check_failed, req.rest_ref)
                         raise WebError("restaurant_closed") from None
                     if e.sqlstate == "P0C02":
                         detail = json.loads(getattr(e.diag, "message_detail", None) or "{}")

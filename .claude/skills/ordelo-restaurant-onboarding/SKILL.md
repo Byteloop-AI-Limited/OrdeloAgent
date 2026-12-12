@@ -41,7 +41,15 @@ reference rather than replacing its CRMS table for a new restaurant.
 Use standalone statements with `RETURNING` or verification `SELECT`s for manual
 SQL. Do not copy the CRMS transaction wrappers or routine `DO` blocks. Clearly
 label incomplete drafts; never execute unresolved values. Check whether existing
-rows/table/data belong to this restaurant before proposing an upsert or import.
+rows/table/data belong to this restaurant before proposing an import.
+
+A first `restaurant_master` INSERT seeds regular hours, regular city and admin memberships.
+New restaurants default to `live`; after the menu exists, use `restaurant_set_mode` to
+start testing in `test` mode. On an existing restaurant, an `ON CONFLICT DO UPDATE`
+that changes `admins`, `service_hours_json` or `city` is refused. Do not re-run that
+upsert. Use the sys-admin page or `admin_membership_add` / `admin_membership_remove`
+for the regular roster and the settings writers for hours and city. In `test`, edits
+to hours and city are temporary; use `live` or `closed` to change the regular values.
 
 Implement backend/frontend registration only within the requested scope. Keep
 new web ordering paused until menu, payment, fulfilment, and operational evidence

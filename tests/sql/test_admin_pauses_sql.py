@@ -14,7 +14,7 @@ import threading
 import psycopg
 import pytest
 
-from .conftest import _connect, fetch_one
+from .conftest import _connect, fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -28,6 +28,7 @@ def clean(db):
     def wipe():
         db.execute("TRUNCATE public.delivery_summary, public.t_invites, public.restaurant_master, public.t_order_alerts, "
                    "public.t_sent_messages, public.food_order, public.order_item, public.http_calls CASCADE")
+        db.execute("DELETE FROM public.restaurant_admin WHERE phone IN (%s, %s, %s)", (ADA, BOB, EVE))
         db.execute("DELETE FROM public.pauses WHERE principal LIKE '4477009008%'")
         db.execute("UPDATE public.http_stub_status SET status = 200")
     wipe()
@@ -41,8 +42,13 @@ def clean(db):
 
 
 def link(db, phone=ADA, uid=111, rest="ELAS", status="claimed"):
-    db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id,"
-               " telegram_first_name) VALUES (%s, %s, %s, now(), %s, %s, 'X')", (rest, phone, status, uid, uid))
+    if status == 'claimed' and phone in (ADA, BOB):
+        assert fetch_one(db, "SELECT public.t_admin_link(%s, %s, %s, 'test', 'X')", (uid, uid, phone))['result'] in (
+            'linked', 'already_linked',
+        )
+    else:
+        db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id,"
+                   " telegram_first_name) VALUES (%s, %s, %s, now(), %s, %s, 'X')", (rest, phone, status, uid, uid))
 
 
 def start(db, who, rest="ELAS", dur="6h"):
@@ -76,6 +82,17 @@ def test_a_sole_admin_can_never_pause_and_strangers_are_refused(db):
     assert start(db, EVE) == "not_admin"
     assert start(db, ADA, rest="NOPE") == "not_admin"
     assert start(db, ADA, dur="2w") == "bad_duration"
+
+
+def test_last_admin_guard_uses_the_roster_in_force(db):
+    set_admins(db, 'ELAS', [ADA, BOB])
+    fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'test')", (BOB,))
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('ELAS', 'test')") == {'result': 'ok'}
+    assert start(db, ADA) == 'not_admin'
+    assert start(db, BOB) == 'not_allowed'  # sole tester; regular admins cannot cover his pause
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('ELAS', 'closed')") == {'result': 'ok'}
+    assert start(db, BOB) == 'paused'  # closed still has the regular roster for existing orders
+    assert start(db, ADA) == 'not_allowed'
 
 
 def test_an_expired_pause_no_longer_blocks_the_other_admin(db):
@@ -181,7 +198,7 @@ def test_admin_functions_refuse_people_who_are_not_linked_admins(db):
 def test_admin_pause_with_an_unlisted_length_changes_nothing(db):
     link(db, ADA, 111)
     out = admin(db, "t_admin_pause", 111, "9d")
-    assert [r["result"] for r in out["restaurants"]] == ["bad_duration"]
+    assert {r['rest_ref']: r['result'] for r in out['restaurants']} == {'ELAS': 'bad_duration', 'WREN': 'bad_duration'}
     assert fetch_one(db, "SELECT count(*) FROM public.pauses WHERE principal = %s", (ADA,)) == 0
 
 

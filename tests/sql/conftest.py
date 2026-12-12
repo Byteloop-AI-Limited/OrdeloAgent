@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from psycopg.types.json import Jsonb
 
 URI = os.environ.get("ORDELO_TEST_DB_URI")
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +65,9 @@ MIGRATION_FILES = [
     # when created) calls is_paused(). On live pauses.sql has been applied since 22 Oct.
     "pauses.sql",
     # Admin roster (plans/restaurant-admin-roster-onboarding-plan.md): before every t_* function that reads it.
+    "restaurant_master.sql",  # apply ADR 0023 mode columns to the stand-in table
     "admin_roster.sql",
+    "admin_membership.sql",
     "restaurant_order_decision.sql",
     # Confirmation timeout policy (plans/restaurant-confirmation-timeout-action-plan.md): the policy function before the job that calls it.
     "restaurant_confirmation_policy.sql",
@@ -120,6 +123,8 @@ MIGRATION_FILES = [
     "restaurant_service_hours.sql",
     "menu_item_visibility.sql",
     "order_intake_guard.sql",
+    "create_food_order_with_items.sql",
+    "restaurant_mode.sql",
     # Operational report: the progress-event table and the test-order rule it reads, then the report itself.
     "order_customer_event.sql",
     "web_payment_release.sql",  # release evidence read by ordelo_wa_progress_state
@@ -147,6 +152,7 @@ MIGRATION_FILES = [
     "job_takeaway_auto_collected.sql",
     # No-rider webhook dedupe (ELAS-GKSH-28, 2026-12-11): standalone table + RPC.
     "delivery_hook_claim.sql",
+    "ordelo_env_switch_log.sql",
 ]
 
 
@@ -219,6 +225,7 @@ CREATE OR REPLACE FUNCTION net.http_post(
     VALUES (url, body, params, headers, timeout_milliseconds) RETURNING id
 $$;
 GRANT USAGE ON SCHEMA net TO service_role;
+GRANT INSERT, SELECT ON net.http_calls TO service_role;
 """
 
 
@@ -273,3 +280,25 @@ def db(sql_env):
 
 def fetch_one(conn, sql: str, params=None):
     return conn.execute(sql, params or ()).fetchone()[0]
+
+
+def set_admins(cur, rest_ref, phones):
+    """Replace regular memberships in order via the RPCs. Use canonical phones; live/closed need a member."""
+    def rpc(sql, *args):
+        return cur.execute(sql, args).fetchone()[0]
+
+    members = rpc("SELECT public.admin_memberships(%s)", rest_ref)["members"]
+    old = {row["phone"] for row in members}
+    for phone in dict.fromkeys(phones):
+        if phone not in old:
+            assert rpc("SELECT public.admin_membership_add(%s, %s, NULL, 'test')", rest_ref, phone)["result"] == "ok"
+    for phone in sorted(old.difference(phones)):
+        assert rpc("SELECT public.admin_membership_remove(%s, %s, 'test')", rest_ref, phone)["result"] == "ok"
+    assert rpc("SELECT public.admin_membership_reorder(%s, %s, 'test')", rest_ref, list(dict.fromkeys(phones)))["result"] == "ok"
+
+
+def set_place(cur, rest_ref, hours=None, city=None):
+    """Change the saved regular hours and/or city (None leaves that value unchanged)."""
+    cur.execute("UPDATE public.restaurant_master SET regular_hours_json = coalesce(%s, regular_hours_json),"
+                " regular_city = coalesce(%s, regular_city) WHERE rest_ref = %s",
+                (Jsonb(hours) if hours is not None else None, city, rest_ref))

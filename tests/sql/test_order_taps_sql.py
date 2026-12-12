@@ -10,7 +10,8 @@ import threading
 import psycopg
 import pytest
 
-from .conftest import _connect, fetch_one
+from ._mode_helpers import link_admin, pre_mode_roster_insert, unlink_admin
+from .conftest import _connect, fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -21,15 +22,15 @@ ADA, BOB = "447700900001", "447700900002"
 
 @pytest.fixture(autouse=True)
 def clean(db):
-    db.execute("TRUNCATE public.delivery_summary, public.takeaway_summary, public.trigger_log, public.t_invites, public.restaurant_master CASCADE")
+    db.execute("TRUNCATE public.delivery_summary, public.takeaway_summary, public.trigger_log, public.t_invites, public.restaurant_master, public.restaurant_admin CASCADE")
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s)", ([ADA, BOB],))
-    link(db, ADA, 111, "Ada")
+    link_admin(db, ADA, 111, "Ada")
 
 
-def link(db, phone, uid, first, status="claimed", rest="ELAS"):
+def legacy_invite(db, phone, uid, first, status="claimed"):
     db.execute(
         "INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id, telegram_first_name) "
-        "VALUES (%s, %s, %s, now(), %s, %s, %s)", (rest, phone, status, uid, uid, first))
+        "VALUES ('ELAS', %s, %s, now(), %s, %s, %s)", (phone, status, uid, uid, first))
 
 
 def order(db, kind="delivery", number=ORDER, **cols):
@@ -66,49 +67,53 @@ def test_linked_admin_can_accept(db):
 @pytest.mark.parametrize("who", ["stranger", "pending", "revoked", "other_restaurant", "phone_not_admin"])
 def test_unauthorised_tap_changes_nothing(db, who):
     order(db)
-    db.execute("TRUNCATE public.t_invites")
-    if who == "pending":
-        link(db, ADA, 111, "Ada", status="pending")
-    elif who == "revoked":
-        link(db, ADA, 111, "Ada", status="revoked")
+    unlink_admin(db, ADA)
+    if who in ("pending", "revoked"):
+        # A seeded person row would mask the fallback regardless of invite status.
+        db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'ELAS'")
+        db.execute("DELETE FROM public.restaurant_admin WHERE phone = %s", (ADA,))
+        with pre_mode_roster_insert(db):
+            db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s)", ([ADA, BOB],))
+        legacy_invite(db, ADA, 111, "Ada", status=who)
     elif who == "other_restaurant":
-        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('WREN', 'Wren', %s)", ([ADA],))
-        link(db, ADA, 111, "Ada", rest="WREN")
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('WREN', 'Wren', %s)", (["447700900098"],))
+        link_admin(db, "447700900098", 111, "Wren")
     elif who == "phone_not_admin":
-        link(db, "447700900099", 111, "Eve")
+        legacy_invite(db, "447700900099", 111, "Eve")
     assert decide(db) == {"result": "not_authorised"}
     assert pickup(db) == {"result": "not_authorised"}
     assert state(db) == ("restaurant_unconfirmed", "restaurant_unconfirmed", None, None)
 
 
-def test_authorisation_follows_the_admins_list_and_the_invite_status(db):
+def test_authorisation_follows_membership_and_the_telegram_link(db):
     order(db, "delivery", "ELAS-A-1")
     order(db, "delivery", "ELAS-A-2")
-    db.execute("UPDATE public.restaurant_master SET admins = '{}'")
+    set_admins(db, "ELAS", [BOB])
     assert decide(db, number="ELAS-A-1")["result"] == "not_authorised"
-    db.execute("UPDATE public.restaurant_master SET admins = %s", ([ADA],))
+    set_admins(db, "ELAS", [ADA])
     assert decide(db, number="ELAS-A-1")["result"] == "ok"
-    db.execute("UPDATE public.t_invites SET status = 'revoked'")
+    unlink_admin(db, ADA)
     assert decide(db, number="ELAS-A-2")["result"] == "not_authorised"
 
 
 def test_authorisation_uses_the_user_not_the_chat(db):
     """D27: a button pressed in a group (different chat id) is authorised by the user id alone."""
     order(db)
-    db.execute("UPDATE public.t_invites SET telegram_chat_id = 111")  # invite chat is the private chat; tap comes from elsewhere
+    db.execute("UPDATE public.restaurant_admin SET tcid = -100 WHERE phone = %s", (ADA,))
     assert decide(db, tuid=111)["result"] == "ok"
     order(db, "delivery", "ELAS-B-1")
     assert decide(db, tuid=-100, number="ELAS-B-1")["result"] == "not_authorised"  # a chat id is not a user
 
 
-def test_admins_with_formatting_are_matched_by_digits(db):
+def test_membership_phones_with_formatting_are_canonicalised(db):
     order(db)
-    db.execute("UPDATE public.restaurant_master SET admins = %s", (["+44 7700 900001"],))
+    set_admins(db, "ELAS", [BOB])
+    assert fetch_one(db, "SELECT public.admin_membership_add('ELAS', '+44 7700 900001', NULL, 'test')")["result"] == "ok"
     assert decide(db)["result"] == "ok"
 
 
 def test_not_found_before_authorisation(db):
-    db.execute("TRUNCATE public.t_invites")
+    unlink_admin(db, ADA)
     assert decide(db, number="NOPE-1") == {"result": "not_found"}
     assert pickup(db, number="NOPE-1") == {"result": "not_found"}
 
@@ -128,7 +133,7 @@ def test_bad_arguments_raise(db):
 
 
 def test_second_admin_is_told_who_decided(db):
-    link(db, BOB, 222, "Bob")
+    link_admin(db, BOB, 222, "Bob")
     order(db)
     assert decide(db, 111)["result"] == "ok"
     r = decide(db, 222)
@@ -146,9 +151,10 @@ def test_whatsapp_decision_beats_a_later_telegram_tap(db):
 
 
 def test_concurrent_taps_have_exactly_one_winner(sql_env, db):
-    for i in range(5):
-        link(db, f"4477009100{i}0", 300 + i, f"P{i}")
-    db.execute("UPDATE public.restaurant_master SET admins = admins || %s", ([f"4477009100{i}0" for i in range(5)],))
+    phones = [f"4477009100{i}0" for i in range(5)]
+    set_admins(db, "ELAS", [ADA, BOB, *phones])
+    for i, phone in enumerate(phones):
+        link_admin(db, phone, 300 + i, f"P{i}")
     order(db)
     results, errors = [], []
     barrier = threading.Barrier(6)

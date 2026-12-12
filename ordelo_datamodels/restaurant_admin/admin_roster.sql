@@ -2,7 +2,7 @@
 -- ordelo_datamodels/restaurant_admin/admin_roster.sql
 -- Admin roster: who a restaurant's admins are, which channels each one hears on, and the phone-verified Telegram link.
 -- =============================================================================================
--- LIVE CHECK    P1 is live: every function body compared read-only with the live catalogue on 19 Nov 2026 (identical).
+-- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 --               is_overwatch and the overwatch / revocation changes (docs/adr/0017-portal-access-is-decided-per-request-in-sql.md)
 --               are live since 19 Nov 2026 (migrations/telegram_portals_p1.sql).
 --               admin_roster_status: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).
@@ -11,7 +11,7 @@
 --               fn     is_overwatch(p_phone text) -> boolean
 --                   The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.
 --               table  restaurant_admin
---                   The admin record: one row per phone (channels, Telegram link). Confers no authority (D3).
+--                   The admin record: one row per phone (operator name, tester flag, channels and Telegram link).
 --               view   admin_roster
 --                   One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.
 --               fn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)
@@ -35,9 +35,9 @@
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  Creates the table restaurant_admin (empty) and one ordelo_config row (ON CONFLICT DO NOTHING).
--- HOW IT FITS   restaurant_master.admins stays the authority on WHO is an admin of a restaurant (D3). restaurant_admin holds
---                 what is true of the PERSON (phone): the Telegram account that proved the number and the channels they
---                 want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;
+-- HOW IT FITS   restaurant_master.admins is the derived roster (see ADR 0023). restaurant_admin holds what is true of the
+--                 PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels
+--                 they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;
 --                 the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is
 --                 on no restaurant's list is refused (not_on_roster), so a stranger who shares a number gets nothing.
 --                 Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.
@@ -64,7 +64,8 @@
 --                 python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin()
 --               admin_phone_digits:
 --                 sql       admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(),
---                           t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label()
+--                           t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(),
+--                           membership and person RPCs (restaurant_admin/admin_membership.sql)
 --               admin_roster:
 --                 sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),
 --                           t_admin_restaurants()
@@ -143,7 +144,7 @@ GRANT EXECUTE ON FUNCTION public.is_overwatch (text) TO service_role;
 
 -- ---------------------------------------------------------------------------------------------
 -- table restaurant_admin: the admin record (CONTEXT.md). One row per phone, shared by every restaurant the phone is on.
--- Confers NO authority: membership is restaurant_master.admins (D3). Created by t_admin_link() only (D4, D13).
+-- Created by membership add or Telegram linking; the roster in force is restaurant_master.admins (see ADR 0023).
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.restaurant_admin (
     phone text NOT NULL,                                       -- admin_phone_digits() form
@@ -152,7 +153,7 @@ CREATE TABLE IF NOT EXISTS public.restaurant_admin (
     tuid bigint,                                               -- Telegram user id: authorises (D14, D25)
     tcid bigint,                                               -- Telegram chat id: addresses (private chat)
     t_username text,                                           -- display only, can change
-    t_first_name text,                                         -- the "by X" label on cards and receipts
+    t_first_name text,                                         -- Telegram fallback for the operator's display name
     t_linked_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -163,6 +164,10 @@ CREATE TABLE IF NOT EXISTS public.restaurant_admin (
     CONSTRAINT restaurant_admin_link_complete CHECK ((tuid IS NULL) = (tcid IS NULL)),
     CONSTRAINT restaurant_admin_telegram_needs_link CHECK (NOT ('telegram' = ANY (channels)) OR tuid IS NOT NULL)
 );
+ALTER TABLE public.restaurant_admin
+    ADD COLUMN IF NOT EXISTS name text, -- display name set by an operator, not by linking
+    ADD COLUMN IF NOT EXISTS is_tester boolean NOT NULL DEFAULT false; -- member of the global test pool
+
 CREATE UNIQUE INDEX IF NOT EXISTS restaurant_admin_tuid_uidx ON public.restaurant_admin (tuid) WHERE tuid IS NOT NULL;
 ALTER TABLE public.restaurant_admin ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.restaurant_admin FROM anon, authenticated;
@@ -424,8 +429,8 @@ REVOKE ALL ON FUNCTION public.admin_unlink_telegram (text, text) FROM PUBLIC, an
 -- ---------------------------------------------------------------------------------------------
 -- function admin_roster_status(p_rest_ref text) -> jsonb
 --   The sys-admin page's view of one restaurant's list, in list order, INCLUDING entries the roster rejects (valid=false)
---   so the operator can fix them: [{raw, phone, valid, linked, t_username, t_first_name, t_linked_at, channels, paused,
---   legacy_invite}]. legacy_invite (TRANSITION, removed in P3): a claimed t_invites row exists for this phone and restaurant.
+--   so the operator can fix them: [{raw, phone, valid, name, is_tester, linked, t_username, t_first_name, t_linked_at,
+--   channels, paused, legacy_invite}]. legacy_invite (TRANSITION): a claimed t_invites row exists for this phone and restaurant.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_roster_status (p_rest_ref text)
     RETURNS jsonb
@@ -436,6 +441,7 @@ CREATE OR REPLACE FUNCTION public.admin_roster_status (p_rest_ref text)
     SELECT
         coalesce(jsonb_agg(jsonb_build_object(
             'raw', a.raw, 'phone', p.phone, 'valid', p.phone IS NOT NULL,
+            'name', ra.name, 'is_tester', coalesce(ra.is_tester, false),
             'linked', ra.tuid IS NOT NULL, 't_username', ra.t_username, 't_first_name', ra.t_first_name,
             't_linked_at', ra.t_linked_at,
             'channels', to_jsonb(coalesce(ra.channels, ARRAY['whatsapp']::text[])),
@@ -462,7 +468,11 @@ ON CONFLICT (config_key) DO NOTHING;
 -- and any SQL client show them.
 COMMENT ON FUNCTION public.admin_phone_digits (p_phone text) IS 'Digits only; NULL unless 8-15 digits. The one phone rule of the admin roster.';
 
-COMMENT ON TABLE public.restaurant_admin IS 'The admin record: one row per phone with the chosen channels and the Telegram link. Confers no authority; restaurant_master.admins does.';
+COMMENT ON TABLE public.restaurant_admin IS 'The admin record: one row per phone with operator name, tester flag, chosen channels and Telegram link. See ADR 0023 for roster derivation.';
+
+COMMENT ON COLUMN public.restaurant_admin.name IS 'Display name set by an operator, independent of the Telegram first name.';
+
+COMMENT ON COLUMN public.restaurant_admin.is_tester IS 'Whether this person is in the global test pool (ADR 0023).';
 
 COMMENT ON VIEW public.admin_roster IS 'One row per (restaurant, phone) on a restaurant admin list, with that phone''s admin record (channels default to whatsapp).';
 

@@ -193,8 +193,9 @@ select * from food_order order by order_dtts desc;
 select * from delivery_dispatch order by dtts desc limit 10;
 
 select * from restaurant_master where rest_ref='ELAS';
-update restaurant_master
-set admins=Array['447448440754','447901518136','447914844933', '447446933210'] where rest_ref='ELAS';
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins=Array['447448440754','447901518136','447914844933', '447446933210'] where rest_ref='ELAS';
 
 select *
 from delivery_option
@@ -331,7 +332,8 @@ where ORDER_NUMBER='faef370445774ab6aef91b6b1904470a';
 
 SHOW statement_timeout;
 select * from restaurant_master;
-update restaurant_master set admins=Array['447424334783'] where rest_ref='ELAS';
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master set admins=Array['447424334783'] where rest_ref='ELAS';
 
 select init_delivery('447448440754', 'ELAS-KDDV-21');
 

@@ -28,7 +28,7 @@ and current test-orders guidance take precedence; recheck them when using this s
   deployed endpoint rather than assuming a written SQL file blocks checkout.
 - Only an accepted item named exactly `TEST3100` selects test payment for a new
   order. URL parameters, customer status and temporary restaurant windows do not.
-  A normal basket uses live payment even while staff are testing.
+  A normal basket uses live payment if accepted. Restaurant test mode refuses it.
 - The CRMS SQL examples include `BEGIN`/`COMMIT` and a placeholder `DO` guard;
   generated manual SQL must follow the repository's standalone-statement preference.
 - CRMS's timings, commission, admin numbers, town, branding, both-mode launch and
@@ -44,8 +44,8 @@ Record agreed values and unresolved decisions in the new plan:
   address components, postcode and confirmed latitude/longitude for pricing.
 - Per-day service intervals, delivery/takeaway cutoffs (web enforces at least 15
   minutes), collection commission, manual versus automatic acceptance, admin
-  WhatsApp numbers in international format without `+`, temporary test admins if
-  needed, pickup defaults, dispatch/confirmation timeouts and stale-thread timeout.
+  WhatsApp numbers in international format without `+`, pickup defaults,
+  dispatch/confirmation timeouts and stale-thread timeout. Test mode uses the global tester roster.
 - Branding, supplied logo/hero URLs, offers and corresponding maximum discount.
 - Menu source, item identifiers/SKUs, prices/currency, categories, descriptions,
   images, availability, dietary fields and the actual addon structure expected
@@ -65,12 +65,12 @@ forming a SQL table name. Do not blindly replace strings in historical SQL.
 | File | Required work |
 | --- | --- |
 | `00_preflight_readonly.sql` | Check `rest_ref`/`rest_id` collisions, actual schema/constraints, existing restaurant keys, menu-table existence, and order/dependency history if resuming onboarding. Use `to_regclass`/catalog checks before issuing queries against a missing menu table. |
-| `01_restaurant_master.sql` | Insert the agreed row with columns below, `RETURNING` and a verification query. If a row already exists, compare values and update only the agreed onboarding fields; a blind upsert can overwrite operational settings. |
+| `01_restaurant_master.sql` | Insert the agreed row with columns below, `RETURNING` and a verification query. If a row already exists, do not re-run the upsert. Update the regular roster through membership RPCs and hours/city through the settings writers. |
 | `02_ordelo_config_{slug}_keys.sql` | Insert supported per-restaurant keys, initially paused, with scoped conflict handling and verification. |
 | `core/menus.sql` | Create `public.{slug}_menu` from the current shared schema, adapting restaurant-specific defaults; add menu verification queries. |
 | `menu_seed.sql` (when data is supplied) | Populate/import confirmed menu items using actual identifiers and consumer-compatible JSON. Establish the repeat-run strategy from real constraints; the reference schema has no primary/unique key. |
-| `03_prod_test_enable.sql` | Unpause only for an authorized test window, verify the pause state and inspect recent orders/items/payment mode. Include a separate re-pause statement. This file does not make normal baskets test orders. |
-| `04_go_live.sql` | Set confirmed operational admins and timeout, verify prerequisites, then unpause as a separate final statement. Omit executable writes for any unresolved value. |
+| `03_prod_test_enable.sql` | Once the menu exists, use `restaurant_set_mode` for an authorized test window. Check for exact `TEST3100` orders and verify the storefront pause separately. |
+| `04_go_live.sql` | Set confirmed regular admin memberships and timeout, verify prerequisites, then restore live mode and remove the storefront pause at the agreed launch step. Omit executable writes for any unresolved value. |
 | `99_rollback.sql` | Primary action: restore `{REF}_WEB_ORDERING_PAUSED=true` with verification. Put optional destructive removal in a separately labelled, non-executed section; inspect orders, references and sessions before deleting anything. |
 
 Never generate a `result_export.json` as though queries ran. Save actual verified
@@ -198,7 +198,7 @@ not establish that the menu service supports the new restaurant.
    orders containing exact `TEST3100`. Verify saved `payment_mode='test'`, Stripe
    checkout/capture/webhook alignment, admin acceptance/decline/timeout, order-page
    progress, hours/cutoff and pause behavior. Test deliveries must reach eligible
-   overwatch riders. Ordinary baskets remain live; re-pause after the window.
+   overwatch riders. Test mode refuses ordinary baskets; re-pause after the window.
 7. Before authorized go-live, confirm real admins can receive actionable messages,
    operational timeout, menu/discount audit and service evidence. Reset restaurant
    cache using the current `/internal/cache/reset` authentication/parameters after

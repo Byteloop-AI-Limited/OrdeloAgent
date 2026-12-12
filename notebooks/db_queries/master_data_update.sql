@@ -20,24 +20,28 @@ delete from rider_master where rider_id='447446933210' and vehicle_type!='bicycl
 select * from rider_master;
 
 select * from delivery_summary where rest_ref = 'ELAS' order by dtts desc limit 5;
-update restaurant_master
-set admins = array[ '447446933210', '447919202938']
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins = array[ '447446933210', '447919202938']
+-- -- set admins = array['447919202938']
+-- where rest_ref = 'ELAS';
+
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins = array[ '447424334783', '447919202938']
+-- where rest_ref = 'WREN';
+
+
+
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins = array['447424334783']
+-- where rest_ref = 'ELAS';
+
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
 -- set admins = array['447919202938']
-where rest_ref = 'ELAS';
-
-update restaurant_master
-set admins = array[ '447424334783', '447919202938']
-where rest_ref = 'WREN';
-
-
-
-update restaurant_master
-set admins = array['447424334783']
-where rest_ref = 'ELAS';
-
-update restaurant_master
-set admins = array['447919202938']
-where rest_ref = 'ELAS';
+-- where rest_ref = 'ELAS';
 
 update restaurant_master
 set lat = 51.359349, lon = 0.0904094

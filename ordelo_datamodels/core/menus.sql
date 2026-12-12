@@ -3,6 +3,7 @@
 -- Per-restaurant menu tables (<rest_ref>_menu), one row per menu item.
 -- =============================================================================================
 -- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+--               crdo_menu added to this file 2026-12-12 from the live catalogue (it existed on live with no file); drift check clean.
 -- OBJECTS       table  crms_menu
 --                   Creams Cafe (Orpington) menu.
 --               table  elas_menu
@@ -17,6 +18,8 @@
 --                   CHKS menu.
 --               table  vavi_menu
 --                   VAVI menu.
+--               table  crdo_menu
+--                   Crispy Dosa (CRDO, Orpington) menu.
 -- REQUIRES      none
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
@@ -43,6 +46,9 @@
 --                 nothing found (no code, trigger, cron job or other SQL refers to it)
 --               vavi_menu:
 --                 nothing found (no code, trigger, cron job or other SQL refers to it)
+--               crdo_menu:
+--                 sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'):
+--                           adds the TEST3100 item when CRDO enters test
 -- PYTHON MODEL  none
 -- SECURITY      crms_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
 --               elas_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
@@ -51,6 +57,7 @@
 --               strk_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
 --               chks_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
 --               vavi_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
+--               crdo_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
 -- TESTS         none
 -- GOTCHAS       The column sets differ between restaurants (each was created from that restaurant's source); there is no shared shape.
 --               id is NOT NULL but none of these tables has a primary key.
@@ -241,6 +248,31 @@ CREATE TABLE IF NOT EXISTS public.vavi_menu (
 );
 
 COMMENT ON TABLE public.vavi_menu IS 'This is a  menu of vasanth villas';
+
+-- ---------------------------------------------------------------------------------------------
+-- table crdo_menu
+--   Crispy Dosa (CRDO, Orpington) menu. Copied from the live catalogue on 2026-12-12; like strk_menu, id has no
+--   default, so restaurant_set_mode inserts TEST3100 with max(id) + 1.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.crdo_menu (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    title text,
+    sku text,
+    description text,
+    availability text,
+    price numeric,
+    currency text DEFAULT 'GBP' ::text,
+    branch_link text DEFAULT 'https://deliveroo.co.uk/menu/London/orpington/crispy-dosa-orpington/' ::text,
+    image_link text,
+    branch_name text DEFAULT 'Orpington' ::text,
+    category text,
+    discounted_price text,
+    sub_category text,
+    addons jsonb,
+    sub_category_description text,
+    dietary_requirements text
+);
 
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio

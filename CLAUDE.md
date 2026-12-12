@@ -8,7 +8,7 @@ OrdeloAgent is an AI-powered on-demand food delivery orchestration system. It us
 
 ## Commands
 
-Follow the [local testing runbook](docs/local-testing-runbook.md) to run OrdeloAgent and the sibling restaurant-frontend, expose them through Cloudflare Tunnel, and switch/restore shared `ordelo_config` URLs during maintenance. Before any Python command, activate `venv` (or `.venv`), set `PYTHONPATH="$PWD"`, and load `.env` using `envLoad` as documented there.
+Follow the [local testing runbook](docs/local-testing-runbook.md) to start the local services and prepare the Python shell (venv, `PYTHONPATH`, `envLoad`). Use `python -m ordelo_env` to inspect, plan and apply service routing (`test` / `prod`) and restaurant mode (`live` / `test` / `closed`). How restaurant mode, admins, hours and city are applied: [docs/restaurant-mode.md](docs/restaurant-mode.md) (interactive: [docs/restaurant-mode-playground.html](docs/restaurant-mode-playground.html)).
 
 To verify a change live by placing TEST3100 orders and acting in Telegram, use the project [verify-test-order-local-setup skill](.claude/skills/verify-test-order-local-setup/SKILL.md).
 

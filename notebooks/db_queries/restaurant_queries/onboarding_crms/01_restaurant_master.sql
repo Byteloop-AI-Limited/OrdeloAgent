@@ -1,6 +1,11 @@
 -- =============================================================================
--- CRMS onboarding · 01 · restaurant_master upsert
--- Idempotent (ON CONFLICT DO UPDATE). On its own it does NOT enable web ordering:
+-- CRMS onboarding · 01 · first restaurant_master INSERT
+-- First INSERT only: seeds regular hours, regular city and admin memberships.
+-- New restaurants start in live mode. Once the menu exists, use restaurant_set_mode for test.
+-- Do not re-run this upsert for an existing restaurant: changing admins, service_hours_json
+-- or city in ON CONFLICT DO UPDATE is refused. Use admin_membership_add/remove and
+-- the settings writers (or the sys-admin editor) instead.
+-- On its own it does NOT enable web ordering:
 -- that needs CRMS in WEB_ORDERING_ENABLED_REST_REFS (03) and the backend
 -- RESTAURANTS registry deployed.
 -- =============================================================================
@@ -20,7 +25,7 @@ VALUES (
   '447595246457',
   'Creams Orpington',
   'admin@byteloop.ai',
-  ARRAY['447448440754'],          -- TEMPORARY test-phase admin. Replaced in 04_go_live.sql
+  ARRAY['447448440754'],          -- Initial regular member; change through membership RPCs before launch
   'Unit 75 & 77',
   'The Walnuts Shopping Centre',
   'High St.',

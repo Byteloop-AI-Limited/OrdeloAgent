@@ -5,30 +5,30 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**170 SQL files · 389 objects** 285 functions · 80 tables · 15 triggers · 9 views · 28 cron jobs
+**174 SQL files · 418 objects** 306 functions · 83 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
-| [`core/`](core/) | Core master data | 9 | 18 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
-| [`ordering/`](ordering/) | Ordering and web checkout | 19 | 52 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
+| [`core/`](core/) | Core master data | 9 | 19 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
+| [`ordering/`](ordering/) | Ordering and web checkout | 19 | 53 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 8 | 47 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 13 | 65 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 15 | 91 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 6 | 20 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
 | [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
-| [`platform/`](platform/) | Platform and operations | 7 | 8 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
+| [`platform/`](platform/) | Platform and operations | 8 | 9 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
 | [`test_support/`](test_support/) | Test support | 12 | 4 | Helpers and harness scripts for resetting and replaying orders. Not part of production flows. |
 | [`_orphans/`](_orphans/) | Orphan candidates | 10 | 25 | Live objects with no caller found in OrdeloAgent, restaurant-frontend or restaurant-agents. Captured exactly as live; keep or drop is an owner decision (docs/to-do.md). |
-| [`migrations/`](migrations/) | Migrations (history) | 33 | 0 | Frozen one-off change scripts. Their statements are history; the current definition of every object is in its capability folder. |
+| [`migrations/`](migrations/) | Migrations (history) | 34 | 0 | Frozen one-off change scripts. Their statements are history; the current definition of every object is in its capability folder. |
 
 ## Flows
 
@@ -176,6 +176,7 @@ Admin dashboard reads and platform helpers.
 | [`menus.sql`](core/menus.sql) | `strk_menu` | table | Strikers (STRK) menu. |
 | [`menus.sql`](core/menus.sql) | `chks_menu` | table | CHKS menu. |
 | [`menus.sql`](core/menus.sql) | `vavi_menu` | table | VAVI menu. |
+| [`menus.sql`](core/menus.sql) | `crdo_menu` | table | Crispy Dosa (CRDO, Orpington) menu. |
 | [`ordelo_config.sql`](core/ordelo_config.sql) | `ordelo_config` | table | Key/value runtime configuration. config_key is the primary key; per-restaurant keys are prefixed with the rest_ref. |
 | [`ordelo_config.sql`](core/ordelo_config.sql) | `parse_alert_offsets` | function | Parse a config value like '-15, -5, x, 5' into a sorted distinct int[] ({-15,-5,5}). |
 | [`restaurant_master.sql`](core/restaurant_master.sql) | `restaurant_master` | table | Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number. |
@@ -199,6 +200,7 @@ Admin dashboard reads and platform helpers.
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_item_hidden` | table | One row per hidden item of a restaurant; no row = visible. |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_item_key` | function | The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed). |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_hidden_keys` | function | The hidden item keys of a restaurant (storefront and menu readers filter with it). |
+| [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `restaurant_menu_table` | function | The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode). |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `rest_admin_menu_list` | function | The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item. |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `rest_admin_menu_set_hidden` | function | Hide or show items (audited, idempotent). |
 | [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_entry` | table |  |
@@ -232,7 +234,7 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_purge` | function |  |
 | [`order_access_grant.sql`](ordering/order_access_grant.sql) | `order_access_grant` | table | Hash-only secret for an order-tracking link; verified on every page view (utils_common/web_ordering/order_access.py). |
 | [`order_has_test_item.sql`](ordering/order_has_test_item.sql) | `order_has_test_item` | function | Return whether the order has a 'TEST3100' line; NULL means the order does not exist. |
-| [`order_intake_guard.sql`](ordering/order_intake_guard.sql) | `order_intake_block` | function | ok \| closed_date \| hidden_items (+ the hidden titles) for a new order; never raises. |
+| [`order_intake_guard.sql`](ordering/order_intake_guard.sql) | `order_intake_block` | function | Check mode first, then closed dates and hidden items. |
 | [`web_monitor_run.sql`](ordering/web_monitor_run.sql) | `web_monitor_run` | table | Daily audit ledger: the first worker to claim run_day runs the audit; alert_orders lists what it flagged. |
 | [`web_order_lookup.sql`](ordering/web_order_lookup.sql) | `web_house_key` | function |  |
 | [`web_order_lookup.sql`](ordering/web_order_lookup.sql) | `web_order_lookup` | function |  |
@@ -369,9 +371,16 @@ Admin dashboard reads and platform helpers.
 
 | File | Object | Kind | What it does |
 |---|---|---|---|
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `restaurant_admin_membership` | table | One active row per restaurant and phone; removed rows record prior membership. |
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_membership_add` | function | Add a regular member at a 1-based position, creating the person if needed. |
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_membership_remove` | function | Soft remove an active member; keep at least one regular member in live and closed modes. |
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_membership_reorder` | function | Set the order of exactly the active members. |
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_set_name` | function | Set or clear the operator name for an existing admin record. |
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_set_tester` | function | Change an existing admin record's global tester flag. |
+| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_memberships` | function | List active regular members in order plus removed membership rows. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_phone_digits` | function | Digits only; NULL unless 8-15 digits. The one phone rule of the roster. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `is_overwatch` | function | The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard. |
-| [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `restaurant_admin` | table | The admin record: one row per phone (channels, Telegram link). Confers no authority (D3). |
+| [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `restaurant_admin` | table | The admin record: one row per phone (operator name, tester flag, channels and Telegram link). |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_roster` | view | One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_recipients` | function | Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_for_tuid` | function | The admin phone of this Telegram user for this restaurant, else NULL. |
@@ -392,7 +401,23 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_customer_disclosure.sql`](restaurant_admin/restaurant_customer_disclosure.sql) | `restaurant_owns_customer` | function | True only for a direct storefront. |
 | [`restaurant_customer_disclosure.sql`](restaurant_admin/restaurant_customer_disclosure.sql) | `outward_postcode` | function | Return the normalized outward postcode or NULL. |
 | [`restaurant_customer_disclosure.sql`](restaurant_admin/restaurant_customer_disclosure.sql) | `restaurant_customer_disclosure` | function | Return the restaurant-safe customer fields for one order; missing orders fail closed. |
-| [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `restaurant_admin_label` | function | Return the 'by X' label for an admin phone: the Telegram first name of its latest claimed invite, else '...' + last 4 digits. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_hours` | function | Resolve the current hours for one mode. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_apply_projection` | function | Internal guarded projection; optionally write a new mode with its derived values. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_project` | function | Reproject admins, place (hours/city), or all. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_before_fn` | function | Seed regular values on INSERT; reject direct derived writes on UPDATE. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_seed_fn` | function | Seed regular memberships from the INSERT roster, then project all values. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_membership_changed_fn` | function | Project admins after a membership write. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_tester_changed_fn` | function | Project admins of test restaurants after a tester flag changes. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_queue_reset_fn` | function | Queue cache resets when a projected value changes. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_before` | trigger | BEFORE INSERT OR UPDATE: seed regular values or protect derived values. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_seed` | trigger | AFTER INSERT: seed regular memberships and project all values. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_membership_changed` | trigger | AFTER INSERT OR UPDATE OR DELETE: project admins. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_tester_changed` | trigger | AFTER UPDATE OF is_tester: project admins of test restaurants. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_queue_reset` | trigger | AFTER UPDATE: queue cache resets on an actual derived change. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_set_mode` | function | Change mode atomically with menu and rider setup. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_basket_has_test_item` | function | Check for any item whose product_name is exactly TEST3100. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_intake` | function | Allow or refuse a new order according to the current mode. |
+| [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `restaurant_admin_label` | function | Admin label: operator name, Telegram first name, claimed invite name, then masked phone. |
 | [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `restaurant_order_decide` | function | Accept or decline an undecided order once (first decision wins); a decline also makes the order terminal. |
 | [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `restaurant_order_set_pickup` | function | Set the pickup time of an accepted order that has none yet and make it dispatchable / confirmed. |
 | [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `t_order_admin_phone` | function | Return the admin phone of a Telegram user for the order's restaurant (claimed invite whose phone is in admins), else NULL. |
@@ -417,13 +442,15 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `restaurant_closed_by_override` | function | true only when a date override closes a time the weekly hours would have open (the order guard). |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `service_hours_valid_day` | function | An interval list is well formed: [["HH:MM","HH:MM"], ...], start < 24:00, start < end <= 48:00, no overlap. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `hours_edits_enabled` | function | The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS). |
-| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_get` | function | Weekly hours, upcoming date overrides and whether editing is enabled, for the signed-in admin's restaurant. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_get` | function | Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_write_actor` | function | Lock the restaurant and recheck the session before a dashboard hours write. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_check` | function | Shared gate and date-window check for date writes; NULL when allowed, else disabled \| bad_date. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_close_date` | function | Close all day (p_from NULL) or from a local time on one date. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_set_date` | function | Special hours for one date ([] = closed all day). |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_clear_date` | function | Remove a date override: the weekly hours apply again. |
-| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_set_weekly` | function | Change one weekday's regular hours. |
-| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_settings_audit` | table | One row per changed restaurant setting: who, when, via what, old -> new, and its undo. |
-| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_value` | function | The current value of one audited setting (NULL = not set / inherited). |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_set_weekly` | function | Change one weekday's editable hours. |
+| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_settings_audit` | table | One row per changed setting: actor, channel, mode, target, old -> new, and its undo. |
+| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_value` | function | The editable value of one audited setting (NULL = not set / inherited). |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_write` | function | Store one audited setting value (internal; only restaurant_setting_change calls it). |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_change` | function | Write one setting and its audit row in the caller's transaction; false when nothing changed. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_default_pickup_minutes` | function | The effective default pickup minutes (restaurant key, else global), as order creation resolves them. |
@@ -432,7 +459,8 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `rest_admin_acceptance_get` | function | Restaurant dashboard read of the acceptance policy, bound to the signed-in session. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `rest_admin_acceptance_set` | function | Restaurant dashboard write of the acceptance policy, bound to the signed-in session. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_settings_changes` | function | Sys-admin: recent audited changes of one restaurant, newest first. |
-| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_revert` | function | Sys-admin undo of one change when the value is still what that change set. |
+| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_revert` | function | Sys-admin undo of one change when its mode and target value still match. |
+| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `sysadmin_restaurant_save` | function | Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically. |
 | [`t_admin_awaiting_order.sql`](restaurant_admin/t_admin_awaiting_order.sql) | `t_admin_awaiting_order` | function | Count the admin's real orders (delivery and takeaway) still awaiting Accept / Decline; read-only. |
 
 ### Telegram layer (`telegram/`)
@@ -600,6 +628,7 @@ Admin dashboard reads and platform helpers.
 | [`fly_config.sql`](platform/fly_config.sql) | `fly_idle_suspend` | function | Suspend each started Fly machine whose agent reports no work and idle_seconds >= p_min_idle_seconds. |
 | [`fly_post.sql`](platform/fly_post.sql) | `fly_post` | function | Call the Fly Machines API action for an app's machine using fly_config; returns the HTTP status and body. |
 | [`job_awsrunner_switch.sql`](platform/job_awsrunner_switch.sql) | `job_awsrunner_switch` | function | Pause or resume both App Runner services; returns true when both calls succeeded. |
+| [`ordelo_env_switch_log.sql`](platform/ordelo_env_switch_log.sql) | `ordelo_env_switch_log` | table | Append-only CLI outcome journal, keyed by service or restaurant name. |
 | [`ordelo_post.sql`](platform/ordelo_post.sql) | `ordelo_post` | function | POST to <config value of p_config_key> + p_path (+ ?p_query) and return the HTTP status and body; RAISE when the key is missing. |
 
 ### Byteloop agent (`byteloop_agent/`)
@@ -618,14 +647,14 @@ Admin dashboard reads and platform helpers.
 | [`cleanup_delivery_order.sql`](test_support/cleanup_delivery_order.sql) | `cleanup_delivery_order` | function | Remove every delivery-workflow row of an order; returns a message with the counts. |
 | [`clear_dispatch.sql`](test_support/clear_dispatch.sql) | `clear_dispatch` | function | Delete the dispatches of the latest dispatched order. |
 | [`get_ddl_for_table.sql`](test_support/get_ddl_for_table.sql) | | script | Ad-hoc query (no header) |
-| [`test_admin_onboarding.sql`](test_support/test_admin_onboarding.sql) | | script | TEST HARNESS (not a migration): exercise the restaurant-admin roster, the phone-verified Telegram link, channels and pauses |
+| [`test_admin_onboarding.sql`](test_support/test_admin_onboarding.sql) | | script | ordelo_datamodels/test_support/test_admin_onboarding.sql |
 | [`test_create_t_order_alerts.sql`](test_support/test_create_t_order_alerts.sql) | | script | TEST HARNESS (not a migration): re-runnable fake STRK order for testing the Telegram order card |
 | [`test_magic_link.sql`](test_support/test_magic_link.sql) | | script | Test fixtures for the magic-link auth flow (admin + rider). |
 | [`test_reset_order_and_dispatch.sql`](test_support/test_reset_order_and_dispatch.sql) | `test_reset_order_and_dispatch` | function | Delete the order's dispatch-side rows and put the summary back to 'restaurant_unconfirmed'; returns the counts. |
 | [`test_reset_takeaway_order.sql`](test_support/test_reset_takeaway_order.sql) | `test_reset_takeaway_order` | function | Reset one takeaway order to 'restaurant_unconfirmed' with no pickup time; returns a message. |
 | [`test_restaurant_notices.sql`](test_support/test_restaurant_notices.sql) | | script | TEST HARNESS (not a migration): fake STRK orders to try the kitchen receipt, Ready / +10 / +20 and the restaurant |
 | [`test_rider_onboarding.sql`](test_support/test_rider_onboarding.sql) | | script | TEST HARNESS (not a migration): exercise the rider bot onboarding functions, the pauses and the R1 dispatch gate on the |
-| [`test_rider_pauses_and_locations.sql`](test_support/test_rider_pauses_and_locations.sql) | | script | TEST HARNESS (not a migration): Telegram breaks and locations for riders, alert pauses for restaurant admins (phases |
+| [`test_rider_pauses_and_locations.sql`](test_support/test_rider_pauses_and_locations.sql) | | script | ordelo_datamodels/test_support/test_rider_pauses_and_locations.sql |
 | [`test_rider_telegram_jobs.sql`](test_support/test_rider_telegram_jobs.sql) | | script | TEST HARNESS (not a migration): a rider job on TELEGRAM end to end (phases R2-R4 of docs/telegram-layer.md): |
 
 ### Orphan candidates (`_orphans/`)
@@ -683,6 +712,7 @@ Admin dashboard reads and platform helpers.
 | [`migrations/rest_admin_reports_p1.sql`](migrations/rest_admin_reports_p1.sql) | 2026-11-19 (agent, owner-authorised implementation run, during the owner's verification window) | admin_dashboard/rest_admin_reports.sql |
 | [`migrations/restaurant_accept_pickup_grace.sql`](migrations/restaurant_accept_pickup_grace.sql) | NOT YET (prepared 2026-11-17; the owner applies it himself) | restaurant_admin/process_restaurant_confirmation.sql |
 | [`migrations/restaurant_confirmation_timeout_action.sql`](migrations/restaurant_confirmation_timeout_action.sql) | 2026-11-16 (owner-confirmed) | restaurant_admin/restaurant_confirmation_policy.sql, restaurant_admin/process_restaurant_confirmation.sql,, delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, delivery/process_delivery.sql, telegram/t_order_alerts.sql |
+| [`migrations/restaurant_mode_p1.sql`](migrations/restaurant_mode_p1.sql) | 2026-12-12 02:27 UTC via scripts/restaurant_mode/live_apply.sql | core/restaurant_master.sql, restaurant_admin/admin_roster.sql,, restaurant_admin/admin_membership.sql and restaurant_admin/restaurant_mode.sql. |
 | [`migrations/restaurant_settings_p1.sql`](migrations/restaurant_settings_p1.sql) | 2026-11-19 (agent, owner-authorised implementation run, during the owner's verification window) | restaurant_admin/restaurant_settings.sql |
 | [`migrations/rider_dashboard_cutover.sql`](migrations/rider_dashboard_cutover.sql) | 2026-10-26 (owner-confirmed). | admin_dashboard/auth_sessions.sql, admin_dashboard/get_rider_jobs.sql, agent_threads/rider_job_history_access.sql, core/rider_master.sql, core/rider_registrations.sql, core/ordelo_config.sql, core/restaurant_master.sql, dispatch/delivery_dispatch.sql, delivery/delivery_summary.sql, delivery/delivery_detail.sql, dispatch/delivery_inflight.sql, ordering/food_order_additions.sql, admin_dashboard/v_admin_orders.sql, admin_dashboard/get_rider_payout_report.sql |
 | [`migrations/rider_offer_alerts.sql`](migrations/rider_offer_alerts.sql) | 2026-10-27 (owner-confirmed; cron job_rider_offer_alerts scheduled, every 5 seconds). | dispatch/rider_offer_alert.sql, dispatch/job_rider_offer_alerts.sql |

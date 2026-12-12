@@ -11,8 +11,9 @@ import json
 from datetime import date, timedelta
 
 import pytest
+from psycopg.types.json import Jsonb
 
-from .conftest import fetch_one
+from .conftest import fetch_one, set_admins, set_place
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -29,6 +30,7 @@ def clean(db):
         db.execute("DELETE FROM public.restaurant_settings_audit WHERE rest_ref = 'HRS1'")
         db.execute("DELETE FROM public.auth_sessions WHERE principal_id = %s", (ADA,))
         db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'HRS1'")
+        db.execute("DELETE FROM public.restaurant_admin WHERE phone IN (%s, '447700900952')", (ADA,))
         db.execute("DELETE FROM public.ordelo_config WHERE config_key = 'REST_DASHBOARD_HOURS_EDITS'")
     wipe()
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins, service_hours_json) VALUES ('HRS1', 'Hours', %s, %s)",
@@ -38,7 +40,7 @@ def clean(db):
 
 
 def set_hours(db, hours):
-    db.execute("UPDATE public.restaurant_master SET service_hours_json = %s WHERE rest_ref = 'HRS1'", (json.dumps(hours),))
+    set_place(db, "HRS1", hours=hours)
 
 
 def open_at(db, at, use_dates=True):
@@ -182,7 +184,50 @@ def test_special_hours_and_weekly_edit_and_undo(db):
 def test_removed_admin_cannot_edit(db):
     db.execute("INSERT INTO public.ordelo_config VALUES ('REST_DASHBOARD_HOURS_EDITS', 'all')")
     sid = session(db)
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref = 'HRS1'")
+    set_admins(db, "HRS1", ["447700900952"])
     assert fetch_one(db, "SELECT public.rest_admin_hours_get(%s)", (sid,)) == {"result": "not_authorised"}
     assert fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, NULL)",
                      (sid, date.today() + timedelta(days=2))) == {"result": "not_authorised"}
+
+@pytest.mark.parametrize("mode", ["live", "closed", "test"])
+def test_dashboard_writers_and_get_use_the_editable_target(db, mode):
+    db.execute("INSERT INTO public.ordelo_config VALUES ('REST_DASHBOARD_HOURS_EDITS', 'all')")
+    if mode == "test":
+        db.execute("CREATE TABLE IF NOT EXISTS public.hrs1_menu "
+                   "(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, availability text, price numeric)")
+        assert fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'test')", (ADA,))["result"] == "ok"
+    if mode != "live":
+        assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', %s)", (mode,))["result"] == "ok"
+    sid = session(db)
+    today = london_today(db)
+    mon = today + timedelta(days=(0 - today.weekday()) % 7 + 7)
+    tue = mon + timedelta(days=1)
+    wed = mon + timedelta(days=2)
+    def read():
+        return fetch_one(db, "SELECT public.rest_admin_hours_get(%s)", (sid,))
+
+    before = read()
+    assert before["mode"] == mode
+    assert before["weekly"]["mon"] == ([["00:00", "24:00"]] if mode == "test" else WEEK["mon"])
+    assert fetch_one(db, "SELECT public.rest_admin_hours_set_weekly(%s, 'mon', %s)",
+                     (sid, Jsonb([["11:00", "21:00"]])))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, '18:00')", (sid, tue))["intervals"] == [
+        ["00:00" if mode == "test" else "12:00", "18:00"]
+    ]
+    assert fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, NULL)", (sid, wed))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.rest_admin_hours_set_date(%s, %s, %s)",
+                     (sid, mon, Jsonb([["10:00", "14:00"]])))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.rest_admin_hours_clear_date(%s, %s)", (sid, mon))["result"] == "ok"
+    assert read()["weekly"]["mon"] == [["11:00", "21:00"]]
+    assert set(read()["dates"]) == {tue.isoformat(), wed.isoformat()}
+    regular = fetch_one(db, "SELECT regular_hours_json FROM public.restaurant_master WHERE rest_ref = 'HRS1'")
+    if mode == "closed":
+        assert stored(db) == dict.fromkeys(WEEK, [])
+        assert regular["dates"] == read()["dates"]
+    elif mode == "test":
+        assert regular == WEEK
+        assert stored(db)["dates"] == read()["dates"]
+    else:
+        assert stored(db) == regular
+    audit = db.execute("SELECT target, mode FROM public.restaurant_settings_audit WHERE rest_ref = 'HRS1'").fetchall()
+    assert audit == [("current" if mode == "test" else "regular", mode)] * 5

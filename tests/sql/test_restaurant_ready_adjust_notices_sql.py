@@ -13,6 +13,7 @@ import time
 
 import pytest
 
+from ._mode_helpers import link_admin, pre_mode_roster_insert
 from .conftest import _connect, fetch_one
 
 pytestmark = pytest.mark.usefixtures("sql_env")
@@ -26,7 +27,7 @@ ADA, BOB, CAT = "447700900001", "447700900002", "447700900003"  # CAT is a perso
 @pytest.fixture(autouse=True)
 def clean(db):
     db.execute(
-        "TRUNCATE public.delivery_summary, public.takeaway_summary, public.t_invites, public.restaurant_master, "
+        "TRUNCATE public.delivery_summary, public.takeaway_summary, public.t_invites, public.restaurant_master, public.restaurant_admin, "
         "public.t_order_alerts, public.t_sent_messages, public.t_inbox, public.food_order, public.order_item, "
         "public.http_calls, public.trigger_log, public.delivery_inflight, public.delivery_dispatch, public.rider_master "
         "RESTART IDENTITY CASCADE"
@@ -38,10 +39,21 @@ def clean(db):
 # ---- helpers ---------------------------------------------------------------------------------------------------
 
 
-def link(db, phone=ADA, uid=111, first="Ada", status="claimed", rest="ELAS"):
+def link(db, phone=ADA, uid=111, first="Ada"):
+    link_admin(db, phone, uid, first)
+
+
+def legacy_invite(db, phone=ADA, uid=111, first="Ada", status="claimed"):
     db.execute(
         "INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id, telegram_first_name) "
-        "VALUES (%s, %s, %s, now(), %s, %s, %s)", (rest, phone, status, uid, uid, first))
+        "VALUES ('ELAS', %s, %s, now(), %s, %s, %s)", (phone, status, uid, uid, first))
+
+
+def legacy_elas_roster(db):
+    db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'ELAS'")
+    db.execute("DELETE FROM public.restaurant_admin WHERE phone IN (%s, %s)", (ADA, BOB))
+    with pre_mode_roster_insert(db):
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s)", ([ADA, BOB],))
 
 
 def delivery(db, number=ORDER, pickup="now() + interval '30 minutes'", **cols):
@@ -123,7 +135,7 @@ def test_ready_delivery_ok_records_who_and_dispatch(db):
 def test_ready_twice_same_dispatch_is_already_ready_with_label(db):
     delivery(db)
     rider(db)
-    link(db)  # claimed invite: first name "Ada"
+    link(db)  # linked profile: first name "Ada"
     ready(db)
     out = ready(db, phone=BOB)
     assert out["result"] == "already_ready"
@@ -299,12 +311,13 @@ def test_t_order_ready_and_adjust_not_authorised(db, case):
     delivery(db)
     rider(db)
     if case == "revoked":
-        link(db, status="revoked")
+        legacy_elas_roster(db)
+        legacy_invite(db, status="revoked")
     elif case == "unlisted":
-        link(db, phone=CAT, uid=222, first="Cat")
+        legacy_invite(db, phone=CAT, uid=222, first="Cat")
     elif case == "other_restaurant":
-        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ZZZZ', 'Other', %s)", ([ADA],))
-        link(db, rest="ZZZZ")
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ZZZZ', 'Other', %s)", ([CAT],))
+        link_admin(db, CAT, 111, "Cat")
     uid = 999 if case == "unknown_user" else 222 if case == "unlisted" else 111
     assert fetch_one(db, "SELECT public.t_order_ready(%s, %s, %s, 'delivery')", (BOT, uid, ORDER)) == {"result": "not_authorised"}
     assert fetch_one(db, "SELECT public.t_order_adjust_pickup(%s, %s, %s, 10)", (BOT, uid, ORDER)) == {"result": "not_authorised"}
@@ -576,7 +589,8 @@ def test_receipts_stale_after_whatsapp_adjust_and_take_is_exclusive(db):
 def test_receipts_stale_when_viewer_revoked_or_claim_expired(db):
     delivery(db)
     did = rider(db)
-    link(db)
+    legacy_elas_roster(db)
+    legacy_invite(db)
     sent(db, 111, 80, did, status(db, did=did))
     db.execute("UPDATE public.t_invites SET status = 'revoked'")
     s = db.execute("SELECT authorised FROM public.t_receipts_stale(%s)", (BOT,)).fetchall()

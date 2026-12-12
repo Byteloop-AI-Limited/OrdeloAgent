@@ -1,0 +1,77 @@
+services:
+  ordelo_api:
+    kind: ordelo_config_url
+    config_key: ORDELO_APP_URL
+    test: https://rider-agent-test.ordelo.app
+    prod: https://rider-agent.ordelo.app
+    health_path: /docs
+  restaurant_frontend:
+    kind: ordelo_config_url
+    config_key: RESTAURANT_MENU_APP_URL
+    test: https://restaurant-test.ordelo.app
+    prod: https://restaurant.ordelo.app
+    health_path: /restaurant/elas
+  ordelo_wa_api:
+    kind: ordelo_config_url
+    config_key: ORDELO_WA_APP_URL
+    test: https://rest-agent-test.ordelo.app
+    prod: https://ordelo-wa-agent.fly.dev
+  elas_agent:
+    kind: ordelo_config_url
+    config_key: ELAS_APP_URL
+    test: https://elas-agg-test.ordelo.app
+    prod: https://elas-agg.ordelo.app
+  sfcs_agent:
+    kind: ordelo_config_url
+    config_key: SFCS_APP_URL
+    test: https://sfcs-agg-test.ordelo.app
+    # Live value at G0 (12 Dec 2026); the legacy switch file's sfcs-agg.ordelo.app is stale.
+    prod: https://sfcs-agent.fly.dev
+  wren_agent:
+    kind: ordelo_config_url
+    config_key: WREN_APP_URL
+    test: https://wren-agg-test.ordelo.app
+    prod: null  # TODO(owner): confirm the deployed WREN URL; the legacy switch has no prod value.
+  waba:
+    kind: waba_webhook
+    app_id_setting: bloop_waa_app_id
+    phone_id_setting: bloop_waa_phone_id
+    account_id_setting: bloop_waa_account_id
+    test: https://rider-agent-test.ordelo.app/
+    prod: https://rider-agent.ordelo.app/
+    health_path: /docs
+  telegram_rider:
+    kind: telegram_webhook
+    bot_key: rider
+    test: https://rider-agent-test.ordelo.app/telegram/rider/webhook
+    prod: https://rider-agent.ordelo.app/telegram/rider/webhook
+    health_path: /docs
+  telegram_rest_admin:
+    kind: telegram_webhook
+    bot_key: rest_admin
+    test: https://rider-agent-test.ordelo.app/telegram/rest-admin/webhook
+    prod: https://rider-agent.ordelo.app/telegram/rest-admin/webhook
+    health_path: /docs
+
+aliases:
+  telegram: [telegram_rider, telegram_rest_admin]
+
+restaurants:
+  # The STRK and CRDO switches name lohith, lohithNwg and Rahul.
+  STRK:
+    kind: restaurant
+    rest_ref: STRK
+    riders:
+      - rider_id: '447448440754'
+      - rider_id: '447929843965'
+      - rider_id: '447446933210'
+  CRDO:
+    kind: restaurant
+    rest_ref: CRDO
+    # Riders are shared with STRK: moving them when CRDO leaves test would take them out of town 'dummy'
+    # while STRK is still in test (plan P21). Only STRK moves the test riders.
+    riders: []
+  INDI:
+    kind: restaurant
+    rest_ref: INDI
+    riders: []  # TODO(owner): supply any INDI test riders; none are documented.

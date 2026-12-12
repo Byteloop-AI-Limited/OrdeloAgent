@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from ._mode_helpers import link_admin
 from .conftest import ROOT, fetch_one
 
 pytestmark = pytest.mark.usefixtures("sql_env")
@@ -23,7 +24,7 @@ EXTRA_COLUMNS = (
 def schema(db):
     for col in EXTRA_COLUMNS:
         db.execute(f"ALTER TABLE public.delivery_summary ADD COLUMN IF NOT EXISTS {col}")
-    db.execute("TRUNCATE public.delivery_summary, public.takeaway_summary, public.t_invites, public.restaurant_master, "
+    db.execute("TRUNCATE public.delivery_summary, public.takeaway_summary, public.t_invites, public.restaurant_master, public.restaurant_admin, "
                "public.t_order_alerts, public.t_sent_messages, public.http_calls CASCADE")
     db.execute("UPDATE public.http_stub_status SET status = 200")
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('STRK', 'Strikers Sports Bar', %s)", ([ADMIN],))
@@ -31,8 +32,7 @@ def schema(db):
 
 
 def link(db):
-    db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id, telegram_first_name) "
-               "VALUES ('STRK', %s, 'claimed', now(), 111, 111, 'Lohith')", (ADMIN,))
+    link_admin(db, ADMIN, 111, "Lohith")
 
 
 def run(db):
@@ -60,7 +60,7 @@ def test_the_sweep_picks_it_up_and_the_card_flow_works_end_to_end(db):
     assert fetch_one(db, "SELECT public.job_t_order_alerts()") is True
     body = db.execute("SELECT body FROM public.http_calls").fetchone()[0]
     assert o in body and '"n": 1' in body.replace('":1', '": 1')
-    # the Telegram accept works on it (D14: claimed invite for STRK + phone in admins)
+    # the Telegram accept works on it (D14: linked Telegram identity + STRK membership)
     r = fetch_one(db, "SELECT public.t_order_decide('rest_admin', 111, %s, 'delivery', 'accept')", (o,))
     assert r["result"] == "ok"
 

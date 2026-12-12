@@ -2,8 +2,8 @@
 -- How to onboard a restaurant admin onto the Telegram restaurant-admin bot
 -- =====================================================================================
 -- Admins link by SHARING THEIR PHONE in the bot (verified contact share), not by invite link.
--- restaurant_master.admins is the ONLY authority on who may link; the restaurant_admin table
--- just records each phone's Telegram link and channels. All roster RPCs are service-role only.
+-- Telegram checks the roster in force or overwatch. Regular membership drives live/closed
+-- rosters; test rosters use global testers. All roster RPCs are service-role only.
 --
 -- Full docs: docs/telegram-layer.md  -> "Admin roster" (operator SOP + re-testing)
 --            .claude/skills/database-operations/SKILL.md -> "Restaurant-admin roster"
@@ -11,7 +11,8 @@
 -- =====================================================================================
 
 select admins,* from restaurant_master where rest_ref='STRK';
-update restaurant_master set admins=Array['447448440754','447929843965','447446933210'] where rest_ref='STRK';
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master set admins=Array['447448440754','447929843965','447446933210'] where rest_ref='STRK';
 
 select * from restaurant_admin where phone='447448440754';
 -- -------------------------------------------------------------------------------------
@@ -28,11 +29,9 @@ WHERE config_key = 'TGRAM_REST_ADMIN_BOT_USERNAME';
 -- -------------------------------------------------------------------------------------
 -- STEP 1 — put the admin's phone on the restaurant's roster
 -- -------------------------------------------------------------------------------------
--- admins is text[] of digits-only phone numbers (no '+'). Normally done in the sys-admin
--- page (app/sys-admin/restaurants/[rest_ref]/admins); SQL equivalent, idempotent:
-UPDATE restaurant_master
-SET admins = array_append(admins, '447448440754')
-WHERE rest_ref = 'ELAS';
+-- Add an approved phone in the sys-admin restaurant editor, or use this RPC.
+-- A regular member is on the roster only in live/closed; test uses global testers.
+-- SELECT public.admin_membership_add('ELAS', '<approved phone>', '<name>', '<operator>');
 
 
 -- -------------------------------------------------------------------------------------
@@ -88,11 +87,9 @@ WHERE phone = '447448440754' AND tuid IS NOT NULL;
 -- -------------------------------------------------------------------------------------
 -- OPTIONAL — remove an admin entirely (the real off switch)
 -- -------------------------------------------------------------------------------------
--- Unlinking only cuts Telegram; the phone is still an admin on WhatsApp. To take them off
--- the restaurant completely, remove the phone from the admins list:
--- UPDATE restaurant_master
--- SET admins = array_remove(admins, '447700900123')
--- WHERE rest_ref = 'ELAS';
+-- Unlinking only cuts Telegram. End the regular membership with the RPC below; it keeps
+-- history. Check separate tester or overwatch access if applicable.
+-- SELECT public.admin_membership_remove('ELAS', '447700900123', '<operator>');
 
 -- -------------------------------------------------------------------------------------
 -- Replay rider onboarding
