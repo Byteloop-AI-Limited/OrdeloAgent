@@ -5,6 +5,9 @@
     rj1:<dispatch_id>:pk|dr|cc  job-card buttons -> the rider agent on that dispatch's thread, with the same words a
                             WhatsApp tap gives it (ordelo.rider_messaging.JOB_CARD_ACTIONS)
     rj1:<dispatch_id>:cx    Cancel job -> the agent with cancel_request=True: the confirm step swaps the card's keyboard
+    ri1:<dispatch_id>:<revision>  the optional "👍 Got it" under updated delivery instructions (phase 4) -> checks as for rj1,
+                            then ordelo.rider_instructions.acknowledge; on 'acknowledged' the customer event
+                            rider_instructions_acknowledged is published and the button removed
     rc1:<dispatch_id>:<token>:y|n  the in-card (or fallback message) confirm answer -> the agent (cancel_tap)
     rr1:<dispatch_id>:<code>  a cancel reason under the cancelled card -> ordelo.cancel_reasons.record (no agent, no
                             thread: the thread is closed at cancel, D5)
@@ -25,11 +28,11 @@ from html import escape as _html_escape
 from aiogram import F, Router
 from aiogram.enums import ChatAction
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, Message, Update
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
 from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
-from ordelo import cancel_reasons, dispatch_actions
+from ordelo import cancel_reasons, dispatch_actions, rider_instructions
 from ordelo.agents import rider_threads
 from ordelo.rider_messaging import JOB_CARD_ACTIONS, dispatch_channel, tg_ref
 from ordelo.rider_messaging.formatting import wa_to_html
@@ -37,7 +40,7 @@ from ordelo.rider_messaging.models import CANCEL_REQUEST_TEXT, REASON_THANKS, re
 from ordelo.rider_messaging.telegram import TelegramRiderMessenger
 
 from .. import rider_links
-from ..callbacks import RiderCancelConfirm, RiderCancelReason, RiderJobAction, RiderOffer
+from ..callbacks import RiderCancelConfirm, RiderCancelReason, RiderInstructionAck, RiderJobAction, RiderOffer
 from ..inbox import process_once
 from ..replies import answer_quietly, is_gone, is_not_modified
 
@@ -217,6 +220,63 @@ async def _handle_cancel_confirm(query, callback_data, tgram_settings):
         f"cancel confirmation for dispatch {callback_data.d}")
 
 
+# ---- updated delivery instructions: "Got it" (ri1) -----------------------------------------------------------------
+INSTRUCTIONS_THANKS = "Thanks — the customer will be told."
+INSTRUCTIONS_STALE = "These instructions were updated again."
+
+
+async def on_instruction_ack(
+    query: CallbackQuery, callback_data: RiderInstructionAck, tgram_settings: TgramBotSettings, event_update: Update
+):
+    await process_once(
+        tgram_settings.bot_key, event_update, query.from_user.id,
+        lambda: _handle_instruction_ack(query, callback_data, tgram_settings),
+    )
+
+
+async def _handle_instruction_ack(query: CallbackQuery, callback_data: RiderInstructionAck, tgram_settings: TgramBotSettings):
+    actor = await _job_actor(query, callback_data.d, tgram_settings)  # rider owns the dispatch, job inflight (phase 0)
+    if actor is None:
+        return
+    rider_id, thread = actor
+    try:
+        out = await rider_instructions.acknowledge(thread.order_number, callback_data.r, callback_data.d)
+    except Exception:
+        logger.exception(f"telegram[{tgram_settings.bot_key}]: instruction acknowledgement failed for dispatch {callback_data.d}")
+        await answer_quietly(query, TROUBLE, show_alert=True)
+        return
+    logger.info(f"telegram[rider]: instructions r{callback_data.r} ack for {callback_data.d} by {rider_id}: {out.result}")
+    if out.result == rider_instructions.STALE:
+        await answer_quietly(query, INSTRUCTIONS_STALE, show_alert=True)
+        await _drop_ack_button(query)
+        return
+    if out.result == rider_instructions.NOT_FOUND:
+        await answer_quietly(query, EXPIRED)
+        await _drop_ack_button(query)
+        return
+    if out.result == rider_instructions.ACKNOWLEDGED:
+        await rider_instructions.publish_acknowledged(thread.order_number, callback_data.r)
+        await answer_quietly(query, INSTRUCTIONS_THANKS)
+    else:  # duplicate: the customer was told on the first tap
+        await answer_quietly(query, ALREADY_NOTED)
+    await _drop_ack_button(query)
+
+
+async def _drop_ack_button(query: CallbackQuery) -> None:
+    """Remove only the ri1 button; the card's other buttons stay. Cosmetic: never fails the tap."""
+    message = query.message
+    markup = getattr(message, "reply_markup", None)
+    if not isinstance(message, Message) or markup is None:
+        return
+    rows = [[b for b in row if not (b.callback_data or "").startswith("ri1:")] for row in markup.inline_keyboard]
+    rows = [row for row in rows if row]
+    try:
+        await message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+    except Exception as e:  # noqa: BLE001
+        if not (is_not_modified(e) or is_gone(e)):
+            logger.exception("telegram[rider]: could not remove the Got it button")
+
+
 # ---- cancel reason (rr1) -------------------------------------------------------------------------------------------
 ALREADY_NOTED = "Already noted."
 CHOOSE_AGAIN = "Please choose again."
@@ -363,6 +423,7 @@ def build_jobs_router() -> Router:
     router = Router(name="rider_jobs")
     router.callback_query.register(on_offer_tap, RiderOffer.filter())
     router.callback_query.register(on_job_action, RiderJobAction.filter())
+    router.callback_query.register(on_instruction_ack, RiderInstructionAck.filter())
     router.callback_query.register(on_cancel_confirm, RiderCancelConfirm.filter())
     router.callback_query.register(on_cancel_reason, RiderCancelReason.filter())
     router.message.register(cmd_job, Command("job"))

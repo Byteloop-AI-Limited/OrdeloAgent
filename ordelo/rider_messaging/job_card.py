@@ -19,7 +19,7 @@ Database objects (none; JobCardDetails mirrors delivery_dispatch, delivery_summa
     . JobCardDetails, JobCardButton, JobCardView
     . rider_note - the customer notes a rider should see (no kitchen note, no markup, capped)
     . phase_of - the phase a dispatch status means
-    . job_card_view - the view for one phase
+    . job_card_view - the view for one phase (instruction_revision: the updated-instructions resend with 👍 Got it)
 """
 
 from __future__ import annotations
@@ -36,10 +36,12 @@ from .models import (
     CANCEL_YES_TITLE,
     JOB_CARD_ACTIONS,
     JOB_CARD_CANCEL_TITLE,
+    GOT_IT_TITLE,
+    UPDATED_INSTRUCTIONS_LINE,
 )
 
 JobCardPhase = Literal["assigned", "confirm", "picked_up", "cancelled", "reason_given", "delivered"]
-JobCardAction = Literal["pk", "dr", "cc", "cx", "cy", "cn", "rr"]  # cy/cn = confirm yes/no, rr = reason
+JobCardAction = Literal["pk", "dr", "cc", "cx", "cy", "cn", "rr", "ri"]  # cy/cn = confirm yes/no, rr = reason, ri = got it (value = revision)
 
 NOT_GIVEN_PREFIX = "not given"
 RIDER_NOTE_LIMIT = 300  # a WhatsApp interactive body is capped at 1024 characters; the card text is about 450
@@ -171,6 +173,10 @@ def _btn(code: str) -> JobCardButton:
     return JobCardButton(code, JOB_CARD_ACTIONS[code][0])  # type: ignore[arg-type]
 
 
+def _ack_btn(revision: int) -> JobCardButton:
+    return JobCardButton("ri", GOT_IT_TITLE, str(revision))
+
+
 def job_card_view(
     d: JobCardDetails,
     phase: JobCardPhase | None = None,
@@ -178,9 +184,12 @@ def job_card_view(
     token: str | None = None,
     now: datetime | None = None,
     show_cancel: bool = True,
+    instruction_revision: int | None = None,
 ) -> JobCardView:
     """The card for one phase (default: the phase the dispatch status means). show_cancel adds the 🚫 Cancel job button
-    to the assigned card (on by default since S5; pass False for a card without it)."""
+    to the assigned card (on by default since S5; pass False for a card without it). instruction_revision marks the card as
+    the resend after the customer updated the delivery instructions (phase 4): an "updated" line on top and, on the assigned
+    and picked_up phases, the optional 👍 Got it button (value = the revision; the WhatsApp adapter ignores rows)."""
     phase = phase or phase_of(d)
     header = f"🌟 {d.order_number} 🌟"
     rows: tuple[tuple[JobCardButton, ...], ...] = ()
@@ -188,6 +197,9 @@ def job_card_view(
     if phase == "assigned":
         text = _assigned_body(d)
         rows = ((_btn("pk"), _btn("dr")), (_btn("cc"),))
+        if instruction_revision is not None:
+            text = f"*{UPDATED_INSTRUCTIONS_LINE}*\n{text}"
+            rows += ((_ack_btn(instruction_revision),),)
         if show_cancel:
             rows += ((JobCardButton("cx", JOB_CARD_CANCEL_TITLE),),)
     elif phase == "confirm":
@@ -200,6 +212,9 @@ def job_card_view(
         status = f"*📦 Picked up {at}*" if at else "*📦 Picked up*"
         text = f"{status}\n\n{_details_block(d)}{_notes_block(d)}"
         rows = ((_btn("dr"), _btn("cc")),)
+        if instruction_revision is not None:
+            text = f"*{UPDATED_INSTRUCTIONS_LINE}*\n{text}"
+            rows += ((_ack_btn(instruction_revision),),)
     elif phase == "cancelled":
         text = f"*🚫 You cancelled this job*\n\n{_details_block(d)}"  # no buttons: the reason is asked in a new message
     elif phase == "reason_given":

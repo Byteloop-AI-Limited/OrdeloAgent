@@ -19,6 +19,7 @@ Database objects (REST reads through client_ordelo, in asyncio.to_thread; no SQL
     . read_rider_note - sync read of food_order notes for one order, as the rider should see them (None on any failure)
     . load_details - the three reads, as JobCardDetails (None when the dispatch row is gone)
     . redraw - read, build, update the card
+    . resend_updated - phase 4: send the card again, as a NEW message, after the customer updated the delivery instructions
 """
 
 from __future__ import annotations
@@ -134,4 +135,27 @@ async def redraw(
         return await messenger.update_job_card(ref, view, resend=resend)
     except Exception as e:  # noqa: BLE001 - a card must never block the caller
         logger.error(f"job card: redraw of dispatch {dispatch_id} failed: {type(e).__name__}: {e}")
+        return None
+
+
+async def resend_updated(
+    messenger: RiderMessenger, dispatch_id: int, revision: int, *, rider_name: str | None = None
+) -> MsgRef | None:
+    """Phase 4: the customer updated the delivery instructions. Send the card again as a NEW message (the old one stays
+    where it is), with the latest notes read now and, on Telegram, the optional 👍 Got it button for this revision.
+    Only an assigned or picked-up job gets it; any other phase, an unknown dispatch or a failure returns None (logged,
+    never raised). Called from the rider agent tool send_updated_delivery_instructions only (the agent graph owns every
+    rider-facing send)."""
+    try:
+        details = await load_details(dispatch_id, rider_name=rider_name)
+        if details is None:
+            logger.warning(f"job card: dispatch {dispatch_id} not found; updated instructions not sent")
+            return None
+        phase = phase_of(details)
+        if phase not in ("assigned", "picked_up"):
+            logger.info(f"job card: dispatch {dispatch_id} is {phase}; updated instructions not sent")
+            return None
+        return await messenger.job_card(job_card_view(details, phase, instruction_revision=revision))
+    except Exception as e:  # noqa: BLE001 - the tool reports 'not sent'
+        logger.error(f"job card: updated instructions for dispatch {dispatch_id} not sent: {type(e).__name__}: {e}")
         return None

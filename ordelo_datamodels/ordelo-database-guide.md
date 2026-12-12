@@ -5,14 +5,14 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**176 SQL files · 425 objects** 312 functions · 84 tables · 20 triggers · 9 views · 28 cron jobs
+**177 SQL files · 431 objects** 317 functions · 85 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
 | [`core/`](core/) | Core master data | 9 | 19 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
-| [`ordering/`](ordering/) | Ordering and web checkout | 19 | 53 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
+| [`ordering/`](ordering/) | Ordering and web checkout | 20 | 59 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 9 | 54 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
@@ -235,6 +235,12 @@ Admin dashboard reads and platform helpers.
 | [`order_access_grant.sql`](ordering/order_access_grant.sql) | `order_access_grant` | table | Hash-only secret for an order-tracking link; verified on every page view (utils_common/web_ordering/order_access.py). |
 | [`order_has_test_item.sql`](ordering/order_has_test_item.sql) | `order_has_test_item` | function | Return whether the order has a 'TEST3100' line; NULL means the order does not exist. |
 | [`order_intake_guard.sql`](ordering/order_intake_guard.sql) | `order_intake_block` | function | Check mode first, then closed dates and hidden items. |
+| [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_update` | table | One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time, applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket. index  rider_instruction_update_ticket_uq UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once. |
+| [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_save` | function | result: saved \| invalid \| no_access \| not_delivery \| too_late \| unclear |
+| [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_claim` | function | result: claimed \| not_found. One-time. |
+| [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_apply` | function | result: applied \| stale \| kitchen_changed \| too_late \| not_found |
+| [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_mark_notified` | function | result: marked \| not_found |
+| [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_acknowledge` | function | result: acknowledged \| duplicate \| stale \| not_found |
 | [`web_monitor_run.sql`](ordering/web_monitor_run.sql) | `web_monitor_run` | table | Daily audit ledger: the first worker to claim run_day runs the audit; alert_orders lists what it flagged. |
 | [`web_order_lookup.sql`](ordering/web_order_lookup.sql) | `web_house_key` | function |  |
 | [`web_order_lookup.sql`](ordering/web_order_lookup.sql) | `web_order_lookup` | function |  |

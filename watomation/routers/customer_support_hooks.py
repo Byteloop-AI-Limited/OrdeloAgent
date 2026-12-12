@@ -6,10 +6,16 @@
       ticket still gets 204 and is logged, so nothing leaks about which tickets exist.
     . Registration (conductor): app.include_router(customer_support_hooks.router, prefix="/customer-support")
 
+    . POST /customer-support/rider-instructions with header X-Ordelo-Instructions: <ticket uuid> (phase 4): 204 at once;
+      BackgroundTasks does rider_instruction_claim -> rebuild notes -> rider_instruction_apply -> (applied) notify_rider
+      (ordelo/rider_instructions.py, runs the rider agent and stamps rider_instruction_mark_notified itself on 'sent').
+
 Database objects (ordelo_datamodels/notifications/ordelo_wa_support_case.sql):
   . ordelo_wa_support_claim, ordelo_wa_support_record (via utils_common/ordelo_wa/support.py)
 Called by database:
   . ordelo_wa_support_raise() via net.http_post with header X-Ordelo-Support (same base URL rule as app_hook_post), path /customer-support/overwatch-alert
+Database objects (ordelo_datamodels/ordering/rider_instruction_update.sql):
+  . rider_instruction_claim, rider_instruction_apply (via utils_common/ordelo_wa/instructions.py)
 (end of database objects)
 """
 
@@ -21,7 +27,8 @@ from fastapi import APIRouter, BackgroundTasks, Header, Response
 from loguru import logger
 
 from channels.telegram.support_alerts import send_alerts
-from utils_common.ordelo_wa import support
+from utils_common.ordelo_wa import instructions, support
+from utils_common.web_ordering.delivery_notes import rebuild_notes
 
 router = APIRouter(tags=["customer-support"])
 
@@ -60,4 +67,41 @@ async def overwatch_alert(background_tasks: BackgroundTasks, x_ordelo_support: s
         logger.warning("customer support alert: missing or malformed ticket")
         return Response(status_code=204)
     background_tasks.add_task(process_ticket, ticket)
+    return Response(status_code=204)
+
+
+async def process_instruction_ticket(ticket: str) -> None:
+    """claim -> rebuild -> apply -> notify rider -> mark notified. Never raises."""
+    try:
+        c = await instructions.claim(ticket)
+        if not c.is_claimed:
+            logger.warning(f"rider instructions: ticket not found ({c.result})")
+            return
+        notes = rebuild_notes(c.kitchen_note, c.text, c.address)
+        result = await instructions.apply(c.order_number, c.revision, notes, c.kitchen_note)
+        if result != "applied":
+            logger.warning(f"rider instructions: {c.order_number} revision {c.revision} not applied ({result})")
+            return
+        from ordelo.rider_instructions import notify_rider  # owned by instr-rider; late import keeps this module loadable alone
+
+        # notify_rider stamps notified_at itself with the dispatch it actually sent to (one writer).
+        sent = await notify_rider(c.order_number, c.revision)
+        if sent != "sent":
+            logger.info(f"rider instructions: {c.order_number} revision {c.revision} rider notice {sent}")
+    except Exception:
+        logger.exception("rider instructions failed")
+
+
+@router.post("/rider-instructions", include_in_schema=False, status_code=204)
+async def rider_instructions(background_tasks: BackgroundTasks, x_ordelo_instructions: str | None = Header(default=None)) -> Response:
+    """
+    Called by database:
+      . rider_instruction_save() via net.http_post (header X-Ordelo-Instructions), path /customer-support/rider-instructions
+    """
+    try:
+        ticket = str(uuid.UUID(str(x_ordelo_instructions)))
+    except ValueError:
+        logger.warning("rider instructions: missing or malformed ticket")
+        return Response(status_code=204)
+    background_tasks.add_task(process_instruction_ticket, ticket)
     return Response(status_code=204)

@@ -8365,6 +8365,99 @@
    "title": "New-order refusals: restaurant mode, closed date, or hidden item."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "ordering",
+   "header_lines": 70,
+   "lines": 471,
+   "objects": [
+    {
+     "description": "One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time, applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket. index  rider_instruction_update_ticket_uq UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once.",
+     "kind": "table",
+     "name": "rider_instruction_update",
+     "signature": "rider_instruction_update"
+    },
+    {
+     "description": "result: saved | invalid | no_access | not_delivery | too_late | unclear",
+     "kind": "function",
+     "name": "rider_instruction_save",
+     "signature": "rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb"
+    },
+    {
+     "description": "result: claimed | not_found. One-time.",
+     "kind": "function",
+     "name": "rider_instruction_claim",
+     "signature": "rider_instruction_claim(p_ticket uuid) -> jsonb"
+    },
+    {
+     "description": "result: applied | stale | kitchen_changed | too_late | not_found",
+     "kind": "function",
+     "name": "rider_instruction_apply",
+     "signature": "rider_instruction_apply(p_order_number text, p_revision int, p_notes text, p_expected_kitchen text) -> jsonb"
+    },
+    {
+     "description": "result: marked | not_found",
+     "kind": "function",
+     "name": "rider_instruction_mark_notified",
+     "signature": "rider_instruction_mark_notified(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb"
+    },
+    {
+     "description": "result: acknowledged | duplicate | stale | not_found",
+     "kind": "function",
+     "name": "rider_instruction_acknowledge",
+     "signature": "rider_instruction_acknowledge(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb"
+    }
+   ],
+   "path": "ordering/rider_instruction_update.sql",
+   "path_line": "ordelo_datamodels/ordering/rider_instruction_update.sql",
+   "requires": [
+    "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription), core/ordelo_config.sql, food_order",
+    "(action, kitchen_note, notes; owned by restaurant-agents), ordering/web_order_request.sql (address snapshot),",
+    "delivery_summary, delivery_dispatch, delivery_inflight, notifications/order_customer_event.sql (all read by",
+    "plpgsql, resolved at run time), extension pg_net (net.http_post)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "rider_instruction_save: restaurant-agents peer support_tools.py (update_delivery_instructions), directly over RPC.\nrider_instruction_claim, rider_instruction_apply: utils_common/ordelo_wa/instructions.py (OrdeloAgent),\n  from watomation/routers/customer_support_hooks.py process_instruction_ticket.\nrider_instruction_mark_notified: ordelo/rider_instructions.py notify_rider (the only writer; the\n  utils_common/ordelo_wa/instructions.py wrapper is kept for tests and operators).\nrider_instruction_acknowledge: ordelo/rider_instructions.py acknowledge, from the channels/telegram/rider/jobs.py\n  ack handler (callback family ri1); it also requires the dispatch to be the order's live inflight row.",
+    "GOTCHAS": "dispatch_id has no foreign key on purpose: it survives deletion of the dispatch row (a cancelled pre-pickup\n  dispatch is deleted and reopened). Acknowledge compares it with the notified dispatch, so an old button\n  pressed after the order moved to another rider is 'stale' (A -> B -> A included).\nThe text is stored trimmed and cut to 300 characters; it is customer text, send it as plain text only.\napply re-checks the late rule (dispatch pickedup/completed, finished delivery_summary) and answers too_late,\n  so a delayed background run cannot change the notes after pickup.\nNo retry if the pg_net POST is lost: the customer can send the instruction again (a new revision).\n'unclear' (legacy): a non-web order whose kitchen_note IS NULL while notes is not empty, so the kitchen part\n  cannot be told apart from older text; the notes are never parsed, so nothing is saved. A web order's notes\n  are always kitchen_note + instruction + pin line, so its NULL kitchen_note means none (live fix 12 Dec).",
+    "HOW IT FITS": "Peer tool update_delivery_instructions -> rider_instruction_save (service role, direct RPC) -> POST ->\n  OrdeloAgent /customer-support/rider-instructions answers 204 -> background task:\n  rider_instruction_claim(ticket) -> Python rebuilds the notes (utils_common/web_ordering/delivery_notes.py,\n  kitchen_note + instruction + pin note, from the claim's kitchen_note and address) ->\n  rider_instruction_apply -> ordelo.rider_instructions.notify_rider (rider agent graph, job card + optional\n  \"Got it\" button) -> rider_instruction_mark_notified. The rider's tap (callback ri1:<dispatch_id>:<revision>,\n  Telegram only) -> rider_instruction_acknowledge -> customer event rider_instructions_acknowledged.\nThe random one-time ticket is the only authority (same as X-Ordelo-Support); there is no signing scheme.\nAddress of the claim: web_order_request.address (jsonb snapshot written at checkout, the same object\n  web_checkout.pin_note reads: pin_precision, street, postcode, ...). NULL for an order with no such row.\nDeviation from the shared brief: app_hook_post() cannot set a header, so the POST uses net.http_post like\n  ordelo_wa_support_raise, with the same base URL rule (ORDELO_APP_URL, default https://agent.ordelo.app).",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nApply before the peer code and the OrdeloAgent route and Telegram handler that call it.",
+    "LIFECYCLE": "revision: saved -> applied -> notified -> acknowledged (each stamp is optional and set at most once; a\nrevision superseded by a newer one can no longer be applied or acknowledged).",
+    "LIVE CHECK": "New 2026-12 (plans/ordelo-wa-support-release, phase 4). Not applied to live yet.",
+    "OBJECTS": "table  rider_instruction_update\n           One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time,\n           applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket.\nindex  rider_instruction_update_ticket_uq\n           UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once.\nfn     rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb\n           result: saved | invalid | no_access | not_delivery | too_late | unclear\nfn     rider_instruction_claim(p_ticket uuid) -> jsonb\n           result: claimed | not_found. One-time.\nfn     rider_instruction_apply(p_order_number text, p_revision int, p_notes text, p_expected_kitchen text) -> jsonb\n           result: applied | stale | kitchen_changed | too_late | not_found\nfn     rider_instruction_mark_notified(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb\n           result: marked | not_found\nfn     rider_instruction_acknowledge(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb\n           result: acknowledged | duplicate | stale | not_found",
+    "PYTHON MODEL": "utils_common/ordelo_wa/instructions.py (claim, apply, mark_notified wrappers; save is the peer's);\nordelo/rider_instructions.py (mark_notified, acknowledge, publish_acknowledged, notify_rider).",
+    "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription), core/ordelo_config.sql, food_order\n(action, kitchen_note, notes; owned by restaurant-agents), ordering/web_order_request.sql (address snapshot),\ndelivery_summary, delivery_dispatch, delivery_inflight, notifications/order_customer_event.sql (all read by\nplpgsql, resolved at run time), extension pg_net (net.http_post).",
+    "SECURITY": "RLS on, no policies; table and functions revoked from PUBLIC, anon, authenticated; EXECUTE to service_role.\nFunctions are SECURITY DEFINER with a pinned search_path. The POST carries no text, phone or address.",
+    "SEE ALSO": "notifications/ordelo_wa_support_case.sql (the raise / ticket / guarded POST pattern),\nordering/web_order_request.sql, utils_common/web_ordering/web_checkout.py (pin_note),\nordelo/rider_messaging/job_card.py (rider_note)",
+    "SIDE EFFECTS": "save inserts a revision and queues one pg_net POST to {ORDELO_APP_URL}/customer-support/rider-instructions\n(header X-Ordelo-Instructions: <ticket uuid>, body '{}'); pg_net sends it after the transaction commits, so\nthe ticket is always visible to the claim. apply writes food_order.notes. No other table is changed; no\ncolumn is added to food_order, delivery_dispatch or ordelo_wa_subscription. No cron job, no purge yet.",
+    "TESTS": "tests/sql/test_rider_instruction_update_sql.py"
+   },
+   "see_also": [
+    "notifications/ordelo_wa_support_case.sql (the raise / ticket / guarded POST pattern),",
+    "ordering/web_order_request.sql, utils_common/web_ordering/web_checkout.py (pin_note),",
+    "ordelo/rider_messaging/job_card.py (rider_note)"
+   ],
+   "tests": [
+    "tests/sql/test_rider_instruction_update_sql.py"
+   ],
+   "title": "Customer delivery-instruction updates (from the Ordelo WhatsApp chat) and the rider's optional acknowledgement."
+  },
+  {
    "called_by": {
     "web_monitor_run": [
      {
@@ -17870,6 +17963,66 @@
    "line": 256,
    "role": "definition",
    "signature": "rider_dashboard_touch(p_cookie_hash text, p_ua_hash text) -> jsonb"
+  },
+  "rider_instruction_acknowledge": {
+   "called_by": [],
+   "description": "result: acknowledged | duplicate | stale | not_found",
+   "file": "ordering/rider_instruction_update.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 412,
+   "role": "definition",
+   "signature": "rider_instruction_acknowledge(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb"
+  },
+  "rider_instruction_apply": {
+   "called_by": [],
+   "description": "result: applied | stale | kitchen_changed | too_late | not_found",
+   "file": "ordering/rider_instruction_update.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 297,
+   "role": "definition",
+   "signature": "rider_instruction_apply(p_order_number text, p_revision int, p_notes text, p_expected_kitchen text) -> jsonb"
+  },
+  "rider_instruction_claim": {
+   "called_by": [],
+   "description": "result: claimed | not_found. One-time.",
+   "file": "ordering/rider_instruction_update.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 240,
+   "role": "definition",
+   "signature": "rider_instruction_claim(p_ticket uuid) -> jsonb"
+  },
+  "rider_instruction_mark_notified": {
+   "called_by": [],
+   "description": "result: marked | not_found",
+   "file": "ordering/rider_instruction_update.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 379,
+   "role": "definition",
+   "signature": "rider_instruction_mark_notified(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb"
+  },
+  "rider_instruction_save": {
+   "called_by": [],
+   "description": "result: saved | invalid | no_access | not_delivery | too_late | unclear",
+   "file": "ordering/rider_instruction_update.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 116,
+   "role": "definition",
+   "signature": "rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb"
+  },
+  "rider_instruction_update": {
+   "called_by": [],
+   "description": "One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time, applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket. index  rider_instruction_update_ticket_uq UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once.",
+   "file": "ordering/rider_instruction_update.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 77,
+   "role": "definition",
+   "signature": "rider_instruction_update"
   },
   "rider_location": {
    "called_by": [

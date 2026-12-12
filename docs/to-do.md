@@ -384,3 +384,21 @@ not fixed live.
 - [ ] **Overwatch support alerts have no automatic retry.** If OrdeloAgent is down or every Telegram send fails, the case
   stays with `recipients_ok = 0` and is re-alerted only when the customer asks again (after 1 minute). Done when a
   scheduled sweep re-alerts unalerted open cases.
+- [ ] **Rider-instruction updates are best effort after the chat confirms them** (`ordering/rider_instruction_update.sql`,
+  wa-support phase 4). The chat says "updated for your rider" once the revision is saved; a lost pg_net POST, a
+  `kitchen_changed` or `too_late` apply, or a failed rider-agent run is only logged, and the consumed ticket cannot be
+  retried. Done when a sweep retries unapplied latest revisions or the customer hears the later outcome.
+- [ ] **A 👍 Got it tap in the moment between the card arriving and `notified_at` being stamped is answered as stale**
+  (`ordelo/rider_instructions.py` stamps after the agent run). Done when the stamp is taken with the send, or an
+  in-progress notification is told apart from a stale revision.
+- [ ] **The rider-instruction cue lives in shared checkpoint state.** `instruction_revision` is seeded with
+  `aupdate_state` before the run (like `pickup_alert_offset`), so a rider message arriving in between can take the
+  forced-card branch, and two close revisions can clear each other's cue. Done when the cue is invocation-local or
+  runs are serialised per dispatch.
+- [ ] **The rider acknowledgement reaches the customer at most once, not exactly once.** A crash between
+  `rider_instruction_acknowledge` and `publish`, or a failed WhatsApp send of the fixed line, loses the message and a
+  second tap answers `duplicate`. The line is quoted from the chat's single stored receipt, so with two linked orders it
+  can arrive unquoted. Done when the event is recorded with the acknowledgement and the peer keeps per-order receipts.
+- [ ] **Rider notes drop the characters `* _ ~` and backticks** (`utils_common/web_ordering/delivery_notes.py`, as
+  `job_card.rider_note` already does), so "press * then 0123" loses the star. Done when notes keep literal text and
+  each transport escapes it.

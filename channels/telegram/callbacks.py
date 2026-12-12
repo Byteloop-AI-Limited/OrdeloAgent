@@ -84,6 +84,15 @@ class RiderJobAction(CallbackData, prefix="rj1"):
     a: Literal["pk", "dr", "cc", "cx"]
 
 
+class RiderInstructionAck(CallbackData, prefix="ri1"):
+    """The optional "👍 Got it" under updated delivery instructions on the rider bot, e.g. 'ri1:84217:3' (d = dispatch id,
+    r = instruction revision). Carries no authority: the handler checks the tapping rider owns the dispatch, the job is still
+    inflight and rider_instruction_acknowledge() accepts only the latest revision."""
+
+    d: int
+    r: int
+
+
 class RiderCancelConfirm(CallbackData, prefix="rc1"):
     """Cancel confirmation; the handler checks the rider and dispatch."""
     d: int
