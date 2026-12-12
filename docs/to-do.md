@@ -63,7 +63,7 @@ Not fixed by that plan unless a phase says so.
 - [ ] **Rename `wa_location*`** to channel-neutral names now that Telegram locations are built (R5: `receive_current_location`, with `receive_whatsapp_location` kept as an alias). Cosmetic; touches many files.
 - [ ] **Retire the location wire-source mapping.** Telegram locations are stored as `telegram_current` but sent to restaurant-agents as `whatsapp_current` (`wire_source()` in `ordelo_datamodels/wa_location_pymodels.py`), because its callback validates exactly two values. Done when restaurant-agents accepts `telegram_current` and the mapping is removed.
 - [ ] **Admin roster P2 and P3.** P1 is built (roster, contact-share link, `/channels`, sys-admin UI) but unapplied. P2 flips `WHATSAPP_FOLLOWS_CHANNELS` and makes `whatsapp_phones()` honour channels (linking stops WhatsApp). P3 deletes the TRANSITION invite fallbacks and retires `t_invites`. Plan: `plans/restaurant-admin-roster-onboarding-plan.md`.
-- [ ] **Single-admin restaurants can never pause alerts** (D52 last-admin guard). STRK has one admin, so the owner's own `/off` on the restaurant bot is refused until a second admin phone is added to `restaurant_master.admins` (owner decision).
+- [ ] **The last unpaused admin cannot pause alerts** (D52). The guard checks the roster in force: active memberships in `live` or `closed`, global testers in `test`. `/off` is refused if no other rostered admin would remain unpaused. Manage regular memberships in the sys-admin page or via the membership RPCs; adding a regular member does not change the test roster.
 - [ ] **Bring the pause sweep onto its planned schedule.** Live `job_pause_sweep` is active at `*/5 * * * *` (confirmed 23 Oct); `availability/job_pause_sweep.sql` targets `* * * * *`. Apply the whole job file when the owner wants one-minute messages, then verify `cron.job.schedule`, `command` and `active`. The five-minute schedule only delays reminder and back-on messages; `is_paused()` still changes availability on time.
 - [ ] **Pause taps and the inbox review.** `rp1:` / `ap1:` taps use `process_once` (so a redelivered tap cannot restart a break after `/on`); include them in the inbox review below.
 - [ ] **Delete `agent_app_handlers.initial_handle_of_rider_response`.** Superseded by `ordelo/dispatch_actions.respond_to_offer`
@@ -335,3 +335,21 @@ Plan and ledger: [`plans/storefront-privacy-alerts-live-orders/`](../plans/store
 - [ ] **Free text is not scrubbed.** Kitchen notes and item modifications can contain a phone number or address. Done when
   the owner decides whether to filter them.
 - [ ] **Messages already sent are not remediated.** Receipts sent before 11 Dec 2026 keep customer phone and address.
+
+## Rebuild-from-files gaps (drift check, 12 Dec 2026)
+
+Found while proving that the `ordelo_datamodels/` files rebuild everything live has (`scripts/datamodels/drift_check.py`,
+12 Dec 2026, after the restaurant mode rollout). Every restaurant mode object matches live. `crdo_menu`
+(now in `core/menus.sql`) and the header entries for `rest_admin_hours_check` and `restaurant_menu_table` were fixed in
+the same change. The items below are older and unrelated; the owner decides whether live or the file is right.
+
+- [ ] **`live-track` has no file.** A live table with no `ordelo_datamodels` file and no known reader. Decide: add its DDL
+  to a file (to keep it) or prepare an approved drop.
+- [ ] **`enquire_shift_availability` and `enquire_admin_availability` run at 12:00 UTC on live; their files say 11:00.**
+  Probably a BST/GMT change. Fix one side so a rebuild schedules the same time.
+- [ ] **Two live cron jobs are scheduled only by commented operator SQL.** `job_t_order_alerts`
+  (`telegram/t_order_alerts.sql`) and `job_fly_idle_suspend` (`platform/fly_config.sql`) are active on live, but their
+  `cron.schedule` lines are commented out, so a database rebuilt from the files would not run them. Run those lines by
+  hand after a rebuild, or make them part of the files.
+- [ ] **Local drift runs cannot check `documents`, `elaivec`, `match_documents` and `search_documents`** (the local
+  cluster has no `vector` extension). Compare them on a scratch database that has pgvector.

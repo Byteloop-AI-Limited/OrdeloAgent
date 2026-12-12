@@ -13,6 +13,7 @@ import time
 
 import pytest
 
+from ._mode_helpers import link_admin
 from .conftest import ROOT, fetch_one
 
 pytestmark = pytest.mark.usefixtures("sql_env")
@@ -75,7 +76,7 @@ TABLES = ["food_order", "order_item", "delivery_summary", "takeaway_summary", "d
 def schema(db):
     db.execute(SCHEMA)
     db.execute(REAL_FUNCTION)  # the REAL create_food_order_with_items: payment_mode is derived exactly as in production
-    db.execute("TRUNCATE " + ", ".join(f"public.{t}" for t in TABLES) + " RESTART IDENTITY CASCADE")
+    db.execute("TRUNCATE " + ", ".join(f"public.{t}" for t in [*TABLES, "restaurant_admin"]) + " RESTART IDENTITY CASCADE")
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_id, rest_name, admins) VALUES ('STRK', 'STRK01', 'Strikers Sports Bar', %s)", ([ADMIN],))
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas', %s)", ([ADMIN],))
     db.execute("INSERT INTO public.rider_master (rider_id, rider_name, vehicle_type, town, status) VALUES ('RIDER01', 'Sam', 'bike', 'dummy', 'active')")
@@ -98,8 +99,7 @@ def run(db, name: str):
 
 
 def link(db):
-    db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id, telegram_first_name) "
-               "VALUES ('STRK', %s, 'claimed', now(), 111, 111, 'Lohith')", (ADMIN,))
+    link_admin(db, ADMIN, 111, "Lohith")
 
 
 def counts(db) -> dict:

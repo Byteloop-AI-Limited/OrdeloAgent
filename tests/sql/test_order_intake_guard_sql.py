@@ -1,7 +1,7 @@
 """Hidden menu items and the new-order guard on the isolated DB.
 
 ordering/menu_item_visibility.sql (key rule, dashboard list/hide/show, audit) and ordering/order_intake_guard.sql through the
-REAL create_food_order_with_items(): refuses with P0C01 / P0C02 only on a positive decision, writes nothing when it refuses,
+REAL create_food_order_with_items(): refuses with P0C01 / P0C02, writes nothing when it refuses,
 and creates the order exactly as before otherwise.
 """
 
@@ -12,7 +12,7 @@ import json
 import psycopg
 import pytest
 
-from .conftest import fetch_one, sql_path
+from .conftest import fetch_one, set_place
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -24,11 +24,6 @@ WEEK = {d: [["00:00", "24:00"]] for d in ("mon", "tue", "wed", "thu", "fri", "sa
 
 @pytest.fixture(autouse=True)
 def setup(db):
-    # create_food_order_with_items writes these live columns; the minimal schema only has some of them
-    for col in ("seq_id integer", "thread_id text", "storefront text", "payment_mode text", "idempotency_key text", "kitchen_note text"):
-        db.execute(f"ALTER TABLE public.food_order ADD COLUMN IF NOT EXISTS {col}")
-    db.execute("ALTER TABLE public.order_item ADD COLUMN IF NOT EXISTS sku text")
-    db.execute(sql_path("create_food_order_with_items.sql").read_text())
     db.execute("CREATE TABLE IF NOT EXISTS public.gard_menu (id bigint, title text, category text, availability text, price numeric)")
 
     def wipe():
@@ -37,6 +32,7 @@ def setup(db):
         db.execute("DELETE FROM public.menu_item_hidden WHERE rest_ref = 'GARD'")
         db.execute("DELETE FROM public.restaurant_settings_audit WHERE rest_ref = 'GARD'")
         db.execute("DELETE FROM public.auth_sessions WHERE principal_id = %s", (ADA,))
+        db.execute("DELETE FROM public.restaurant_admin_membership WHERE rest_ref = 'GARD'")
         db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'GARD'")
         db.execute("DELETE FROM public.gard_menu")
     wipe()
@@ -130,8 +126,7 @@ def test_hidden_item_refuses_the_order_and_writes_nothing(db):
 
 def test_closed_date_refuses_the_order(db):
     today = fetch_one(db, "SELECT to_char(now() AT TIME ZONE 'Europe/London', 'YYYY-MM-DD')")
-    db.execute("UPDATE public.restaurant_master SET service_hours_json = %s WHERE rest_ref = 'GARD'",
-               (json.dumps({**WEEK, "dates": {today: [["00:00", "00:01"]]}}),))
+    set_place(db, 'GARD', hours={**WEEK, 'dates': {today: [['00:00', '00:01']]}})
     with pytest.raises(psycopg.Error) as e:
         order(db, 4, ["Lassi"])
     assert e.value.sqlstate == "P0C01"
@@ -141,5 +136,60 @@ def test_closed_date_refuses_the_order(db):
 def test_guard_errors_and_unknown_restaurants_never_block(db):
     assert fetch_one(db, "SELECT public.order_intake_block('NOPE', now(), '[{\"product_name\":\"x\"}]'::jsonb)") == {"result": "ok"}
     assert fetch_one(db, "SELECT public.order_intake_block(NULL, now(), NULL)") == {"result": "ok"}
-    db.execute("UPDATE public.restaurant_master SET service_hours_json = '{\"dates\": \"garbage\"}' WHERE rest_ref = 'GARD'")
+    set_place(db, 'GARD', hours={'dates': 'garbage'})
     assert order(db, 5, ["Lassi"])["item_count"] == 1
+    with db.transaction(force_rollback=True):
+        db.execute('ALTER TABLE public.menu_item_hidden RENAME TO unavailable_hidden_items')
+        assert order(db, 6, ['Lassi'])['item_count'] == 1
+
+
+@pytest.mark.parametrize('mode', ['live', 'test', 'closed'])
+@pytest.mark.parametrize('titles,is_test', [(['Lassi'], False), (['TEST3100'], True),
+                                            (['TEST3100', 'Lassi'], True), (['TEST3101'], False),
+                                            (['test3100'], False), ([' TEST3100'], False)])
+def test_full_order_mode_matrix(db, mode, titles, is_test):
+    result = fetch_one(db, 'SELECT public.restaurant_set_mode(%s, %s)', ('GARD', mode))['result']
+    assert result == ('same_mode' if mode == 'live' else 'ok')
+    refusal = 'mode_closed' if mode == 'closed' else 'test_only' if mode == 'test' and not is_test else None
+    if refusal:
+        assert_mode_refusal(db, titles, refusal)
+    else:
+        data = order(db, 70, titles)
+        assert data['order']['payment_mode'] == ('test' if is_test else 'live')
+        assert fetch_one(db, "SELECT public.order_has_test_item('GARD-X-70')") is is_test
+
+
+def assert_mode_refusal(db, titles, result):
+    with pytest.raises(psycopg.Error) as exc, db.transaction():
+        order(db, 70, titles)
+    assert exc.value.sqlstate == 'P0C01'
+    assert json.loads(exc.value.diag.message_detail) == {'result': result}
+    assert fetch_one(db, "SELECT count(*) FROM public.food_order WHERE order_id = 'GARD-70'") == 0
+    assert fetch_one(db, "SELECT count(*) FROM public.order_item WHERE order_id = 'GARD-70'") == 0
+
+
+def test_closed_refuses_overwatch_too(db):
+    with db.transaction(force_rollback=True):
+        db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('overwatch_list', '447700900001')"
+                   " ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value")
+        assert fetch_one(db, "SELECT public.is_overwatch('447700900001')") is True
+        fetch_one(db, "SELECT public.restaurant_set_mode('GARD', 'closed')")
+        assert_mode_refusal(db, ['TEST3100'], 'mode_closed')
+
+
+@pytest.mark.parametrize('guard_throws', [False, True])
+def test_mode_lookup_error_through_order_creation_fails_closed(db, guard_throws):
+    with db.transaction(force_rollback=True):
+        # Make the lookup fail inside the production mode helper, not a mocked result.
+        db.execute('ALTER TABLE public.restaurant_master RENAME COLUMN mode TO unavailable_mode')
+        if guard_throws:
+            db.execute('ALTER FUNCTION public.order_intake_block(text, timestamptz, jsonb) RENAME TO unavailable_guard')
+        assert_mode_refusal(db, ['TEST3100'], 'mode_check_failed')
+
+
+def test_guard_exception_falls_back_to_mode_only(db):
+    with db.transaction(force_rollback=True):
+        db.execute('ALTER FUNCTION public.order_intake_block(text, timestamptz, jsonb) RENAME TO unavailable_guard')
+        assert order(db, 71, ['Lassi'])['order']['payment_mode'] == 'live'
+        fetch_one(db, "SELECT public.restaurant_set_mode('GARD', 'test')")
+        assert_mode_refusal(db, ['Lassi'], 'test_only')

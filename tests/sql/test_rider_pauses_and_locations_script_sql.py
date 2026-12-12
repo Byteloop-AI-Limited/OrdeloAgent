@@ -11,7 +11,8 @@ import re
 
 import pytest
 
-from .conftest import ROOT
+from ._mode_helpers import link_admin
+from .conftest import ROOT, fetch_one
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -50,7 +51,7 @@ def run(db, name):
 def data(db):
     def wipe():
         db.execute("DELETE FROM public.pauses WHERE principal IN (%s, %s, %s)", (ME, OTHER, ADMIN2))
-        db.execute("DELETE FROM public.t_invites WHERE rest_ref = 'STRK'")
+        db.execute("DELETE FROM public.restaurant_admin WHERE phone IN (%s, %s)", (ME, ADMIN2))
         db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'STRK'")
         db.execute("DELETE FROM public.rider_master WHERE rider_id IN (%s, %s)", (ME, OTHER))
         db.execute("DELETE FROM cron.job WHERE jobname = 'job_pause_sweep'")
@@ -60,8 +61,7 @@ def data(db):
                " (%s, 'Me', 'dummy', 'active', true, 'telegram', 999000000754, 999000000754),"
                " (%s, 'Other', 'dummy', 'active', true, 'whatsapp', NULL, NULL)", (ME, OTHER))
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('STRK', 'Strikers', %s)", ([ME, ADMIN2],))
-    db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id)"
-               " VALUES ('STRK', %s, 'claimed', now(), 999000000754, 999000000754)", (ME,))
+    link_admin(db, ME, 999000000754, "Me")
     db.execute("SELECT cron.schedule('job_pause_sweep', '* * * * *', 'SELECT public.job_pause_sweep()')")
     db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('PAUSE_DURATIONS_RIDER', '6h,1d,3d'),"
                " ('PAUSE_DURATIONS_REST_ADMIN', '6h,1d,3d') ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value")
@@ -117,6 +117,20 @@ def test_the_rider_stages_follow_a_break(db):
     db.execute("SELECT public.pause_end('rider', %s, NULL, 'resumed')", (ME,))
     assert run(db, "STAGE 5") == [[("resumed", True)]]
     assert db.execute("SELECT count(*) FROM public.pauses WHERE principal = %s", (OTHER,)).fetchone() == other_before
+
+
+def test_optional_second_admin_example_uses_membership_in_closed_mode(db):
+    assert fetch_one(db, "SELECT public.admin_membership_remove('STRK', %s, 'test')", (ADMIN2,))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('STRK', 'closed')")["result"] == "ok"
+    add = "\n".join(line[5:] for line in STAGES["STAGE 7"].splitlines()
+                    if line.startswith(("--   SELECT", "--     FROM")))
+    undo, = (line[5:] for line in STAGES["STAGE 10"].splitlines() if line.startswith("--   SELECT"))
+    assert pause(db, "rest_admin", ME, "STRK")["result"] == "not_allowed"
+    assert fetch_one(db, add.replace("<second phone>", ADMIN2))["result"] == "ok"
+    assert fetch_one(db, add.replace("<second phone>", ADMIN2))["result"] == "already_member"
+    assert pause(db, "rest_admin", ME, "STRK")["result"] == "paused"
+    assert fetch_one(db, undo.replace("<second phone>", ADMIN2))["result"] == "ok"
+    assert fetch_one(db, undo.replace("<second phone>", ADMIN2))["result"] == "not_member"
 
 
 def test_the_admin_stages_show_new_alerts_versus_access(db):

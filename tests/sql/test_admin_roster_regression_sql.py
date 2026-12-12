@@ -22,8 +22,12 @@ def clean(db):
         db.execute("TRUNCATE public.restaurant_admin, public.t_invites, public.restaurant_master CASCADE")
         db.execute("DELETE FROM public.pauses WHERE principal LIKE '4477009009%'")
     wipe()
-    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s),"
-               " ('WREN', 'Wren', %s)", (["+44 7700 900911", BOB], [ADA]))
+    # Reproduce pre-first-fill rows with no person/membership records, not normal post-A2 onboarding.
+    with db.transaction():
+        db.execute('ALTER TABLE public.restaurant_master DISABLE TRIGGER restaurant_mode_master_seed')
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('ELAS', 'Elas Kitchen', %s),"
+                   " ('WREN', 'Wren', %s)", (["+44 7700 900911", BOB], [ADA]))
+        db.execute('ALTER TABLE public.restaurant_master ENABLE TRIGGER restaurant_mode_master_seed')
     yield
     wipe()
 
@@ -67,6 +71,26 @@ def test_the_record_governs_once_it_exists_and_the_old_invite_stops_mattering(db
     assert fetch_one(db, "SELECT public.t_order_admin_phone(%s, 111, 'ELAS')", (BOT,)) is None
     assert fetch_one(db, "SELECT public.t_order_admin_phone(%s, 333, 'ELAS')", (BOT,)) == ADA
     assert fetch_one(db, "SELECT public.restaurant_admin_label(%s)", (ADA,)) == "New"
+
+
+def test_link_channel_changes_unlink_and_relink_preserve_operator_fields(db):
+    fetch_one(db, "SELECT public.admin_membership_add('ELAS', %s, NULL, 'operator')", (ADA,))
+    assert fetch_one(db, "SELECT public.admin_set_name(%s, 'Operator Ada', 'operator')", (ADA,))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'operator')", (ADA,))["result"] == "ok"
+
+    for sql, result in (
+        ("SELECT public.t_admin_link(333, 333, %s, 'ada', 'Telegram Ada')", "linked"),
+        ("SELECT public.t_admin_link(333, 334, %s, 'ada', 'Refreshed Ada')", "already_linked"),
+        ("SELECT public.t_admin_link(444, 444, %s, 'ada', 'New account')", "relinked"),
+        ("SELECT public.admin_set_channels(%s, ARRAY['whatsapp'], 'operator')", "ok"),
+        ("SELECT public.admin_unlink_telegram(%s, 'operator')", "ok"),
+        ("SELECT public.t_admin_link(555, 555, %s, 'ada', 'Third account')", "linked"),
+    ):
+        assert fetch_one(db, sql, (ADA,))["result"] == result
+        listing = fetch_one(db, "SELECT public.admin_memberships('ELAS')")
+        entry, = listing["members"]
+        assert entry["name"] == "Operator Ada" and entry["is_tester"] is True
+        assert entry["linked"] == ("admin_unlink_telegram" not in sql)
 
 
 def test_whatsapp_only_record_keeps_card_access_but_gets_no_new_telegram_alerts(db):

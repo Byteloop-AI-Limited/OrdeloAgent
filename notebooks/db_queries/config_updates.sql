@@ -204,9 +204,10 @@ where rest_ref='WREN';
 
 select * from restaurant_master;
 
-update restaurant_master
-set admins=ARRAY['447919202938']
-where rest_ref='ELAS';
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins=ARRAY['447919202938']
+-- where rest_ref='ELAS';
 
 UPDATE rider_master
 SET is_in_shift=false;

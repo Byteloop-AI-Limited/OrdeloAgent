@@ -4,6 +4,8 @@
 
 Accepted 19 Nov 2026 (owner decisions of 18-19 Nov 2026). Built and applied to the live database on 19 Nov; the code is not deployed yet (`docs/to-do.md`, "Telegram portal links and restaurant dashboard"). Access to the dashboard itself is [ADR 0017](0017-portal-access-is-decided-per-request-in-sql.md).
 
+Amendment (proposed, 12 Dec 2026): [ADR 0023](0023-restaurant-mode-derives-roster-hours-and-city.md) makes `service_hours_json` and `city` derived from the restaurant mode. An hours edit then writes `regular_hours_json` while the restaurant is live or closed and only the value in force while it is in test; the audit records which one changed, and a revert compares the value it wrote.
+
 ## Context
 
 The restaurant dashboard's Actions and Reports pages were placeholders ("Coming soon"). The owner asked for all of them: accepting orders (auto-accept and default pickup times), notification preferences, holiday / closed dates, menu visibility, and reports. Restaurant settings live in tables that live order creation reads (`restaurant_master`, `ordelo_config`, `service_hours_json`), and three separate readers interpret opening hours (the web backend, the storefront and the WhatsApp restaurant agent). The browser-side tenant client scopes named tables only, not functions.

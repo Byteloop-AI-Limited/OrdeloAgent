@@ -17,35 +17,39 @@ update restaurant_master set collection_commission = 0.05 where rest_ref = 'BNAT
 -- update restaurant_master set city='Orpington' where rest_ref='WREN';
 
 -- Test Setup - ELAS
-update restaurant_master 
-set admins=Array['dummy'],
-    rest_stale_active_threads_minutes=10,
-    restaurant_start_time=17,
-    restaurant_end_time=21.30,
-    city='dummy'
-where rest_ref in ('INDI');
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins=Array['dummy'],
+--     rest_stale_active_threads_minutes=10,
+--     restaurant_start_time=17,
+--     restaurant_end_time=21.30,
+--     city='dummy'
+-- where rest_ref in ('INDI');
 
 -- Test Setup - SFCS
-update restaurant_master 
+-- RETIRED 12 Dec 2026: direct UPDATEs of admins and service_hours_json are refused (ADR 0023).
+-- Use python -m ordelo_env apply --to test <REF> or sysadmin_restaurant_save; see docs/restaurant-mode.md.
+-- update restaurant_master 
 -- set admins=Array['447919202938'],
-set admins=Array['447448440754'],
-    rest_stale_active_threads_minutes=10,
-    service_hours_json = '{
-  "mon": [["16:00", "24:00"]],
-  "tue": [["16:00", "24:00"]],
-  "wed": [["16:00", "24:00"]],
-  "thu": [["16:00", "24:00"]],
-  "fri": [["16:00", "24:00"]],
-  "sat": [["16:00", "25:00"]],
-  "sun": [["16:00", "25:00"]]
-}'::jsonb
-where rest_ref = 'SFCS';
+-- set admins=Array['447448440754'],
+--     rest_stale_active_threads_minutes=10,
+--     service_hours_json = '{
+--   "mon": [["16:00", "24:00"]],
+--   "tue": [["16:00", "24:00"]],
+--   "wed": [["16:00", "24:00"]],
+--   "thu": [["16:00", "24:00"]],
+--   "fri": [["16:00", "24:00"]],
+--   "sat": [["16:00", "25:00"]],
+--   "sun": [["16:00", "25:00"]]
+-- }'::jsonb
+-- where rest_ref = 'SFCS';
 
 select * from restaurant_master;
 select * from restaurant_master where rest_ref='ELAS';
 restaurant_master
-update restaurant_master
-set admins=Array['447448440754','447446933210', '447919202938'] where rest_ref='ELAS';
+-- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.
+-- update restaurant_master
+-- set admins=Array['447448440754','447446933210', '447919202938'] where rest_ref='ELAS';
 
 -- ELAS lat=51.0726635283769, lon=-1.79717268758398
 -- WREN lat=51.3601711280004, lon=0.0907554051501591

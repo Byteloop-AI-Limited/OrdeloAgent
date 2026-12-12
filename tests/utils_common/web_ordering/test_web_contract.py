@@ -9,10 +9,15 @@
       test_view_without_a_projection_is_not_found, test_handover_code_needs_the_current_assignment
 """
 
+from contextlib import asynccontextmanager
 from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+import psycopg
 import pytest
+from psycopg.pq import DiagnosticField
+
+from channels.telegram import ops_alerts
 from pydantic import ValidationError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -386,6 +391,92 @@ async def test_emergency_pause_stops_new_web_orders(monkeypatch, feature_flags):
     assert (caught.value.status, caught.value.body["error"]) == (503, "ordering_paused")
     # Tracking an existing order is never paused.
     assert await availability.available("ELAS", "collection", new_order=False) == row
+
+
+@pytest.mark.parametrize("sqlstate, detail, should_alert, alert_fails", [
+    ("P0C01", '{"result":"closed_date"}', False, False),
+    ("P0C01", '{"result":"mode_closed"}', False, False),
+    ("P0C01", '{"result":"test_only"}', False, False),
+    ("P0C01", '{"result":"mode_check_failed"}', True, False),
+    ("P0C01", '{"result":"mode_check_failed"}', True, True),
+    ("P0C01", None, False, False),
+    ("P0C01", "not JSON", False, False),
+    ("P0C02", '{"result":"hidden_items","hidden":["naan"]}', False, False),
+])
+async def test_checkout_maps_intake_refusals(monkeypatch, sqlstate, detail, should_alert, alert_fails):
+    class IntakeError(psycopg.Error):
+        pass
+
+    IntakeError.sqlstate = sqlstate
+    released = rolled_back = False
+
+    async def execute(sql, params=()):
+        if "create_food_order_with_items" in sql:
+            raise IntakeError(
+                "order_refused",
+                info={DiagnosticField.MESSAGE_DETAIL: detail.encode()} if detail is not None else None,
+            )
+
+    cur = SimpleNamespace(execute=AsyncMock(side_effect=execute),
+                          fetchone=AsyncMock(side_effect=[None, {"n": 0}, {"seq": 1}]))
+
+    @asynccontextmanager
+    async def cursor(**kwargs):
+        yield cur
+
+    @asynccontextmanager
+    async def transaction():
+        nonlocal rolled_back
+        try:
+            yield
+        except WebError:
+            rolled_back = True
+            raise
+
+    @asynccontextmanager
+    async def connection():
+        nonlocal released
+        try:
+            yield SimpleNamespace(cursor=cursor, transaction=transaction)
+        finally:
+            released = True
+
+    alert_states = []
+
+    async def send_alert(text):
+        alert_states.append((released, rolled_back))
+        if alert_fails:
+            raise RuntimeError("sender down")
+
+    alert = AsyncMock(side_effect=send_alert)
+    monkeypatch.setattr(ops_alerts, "alert_ops", alert)
+    monkeypatch.setattr(web_checkout, "pg_settings", SimpleNamespace(
+        get_pool=AsyncMock(return_value=SimpleNamespace(connection=connection)),
+    ))
+    monkeypatch.setattr(web_checkout, "session", AsyncMock(return_value={"mode": "collection", "rest_ref": "ELAS"}))
+    monkeypatch.setattr(availability, "available", AsyncMock())
+    issue = AsyncMock()
+    monkeypatch.setattr(order_access, "issue", issue)
+    req = web_checkout.OrderInput(
+        thread_id="thread", cust_id="customer", rest_ref="ELAS",
+        order_items=[{"sku": "naan", "product_name": "Naan", "quantity": 1, "price": 4}],
+    )
+
+    with pytest.raises(WebError) as caught:
+        await web_checkout.create(req, KEY)
+
+    assert released and rolled_back
+    issue.assert_not_called()
+    if sqlstate == "P0C01":
+        assert caught.value.body == {"error": "restaurant_closed"}
+    else:
+        assert caught.value.status == 409
+        assert caught.value.body == {"error": "items_unavailable", "items": ["naan"]}
+    if should_alert:
+        alert.assert_awaited_once_with("Order intake refused for ELAS: mode_check_failed")
+        assert alert_states == [(True, True)]
+    else:
+        alert.assert_not_called()
 
 
 def _view_projection(fake):

@@ -1,22 +1,5 @@
 # %% 1. Setup: select the bot, then load its settings and client
 
-# # Telegram bot setup: register the selected bot's webhook (run once per environment / URL change)
-# Run cell by cell (VS Code "Run Cell", Jupyter, or `ipython`). Cells use top-level `await`.
-# Run from the repo root with the main project .venv, PYTHONPATH="$PWD" and AWS_SETTINGS_* set
-# (see docs/local-testing-runbook.md section 1): importing `config` loads every OrdeloAgent setting.
-#
-# What this does: tells Telegram *where to POST updates* (OrdeloAgent's selected bot route)
-# and which secret header to send. Telegram only calls public HTTPS URLs (ports 443, 80, 88, 8443),
-# so the selected bot's webhook_base_url must be your public (tunnel or deployed) base URL.
-# These calls hit the REAL Bot API. Setting/deleting the webhook changes live behaviour for this bot.
-#
-# !! If this bot is shared with tgram_starter (decision D8), it has exactly ONE webhook:
-#    whichever URL was set last receives every update. Cell 8 can hand it back to the starter.
-# NEVER set the webhook from app startup; it is always an explicit step here.
-#
-# Order of play (first time):  1-2 token check -> 3 current webhook -> 4 set -> 5 verify -> 6 commands -> 7 smoke test
-
-# Settings come from config, built from the AWS secret / TGRAM_<BOT_KEY>_* env vars.
 # %%
 import sys
 from pathlib import Path

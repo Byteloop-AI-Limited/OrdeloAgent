@@ -7,7 +7,7 @@ for an order of one of the admin's restaurants (admin_roster) created in the las
 
 import pytest
 
-from .conftest import fetch_one
+from .conftest import fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -18,16 +18,16 @@ T_A1, T_A2, T_A3, T_NONE = 990000000301, 990000000302, 990000000303, 99000000039
 
 @pytest.fixture(autouse=True)
 def clean(db):
-    db.execute("TRUNCATE public.restaurant_admin")
+    db.execute("TRUNCATE public.restaurant_admin_membership, public.restaurant_admin")
     db.execute("DELETE FROM public.delivery_summary WHERE order_number LIKE 'GRD%'")      # not TRUNCATE: other tables reference the summaries
     db.execute("DELETE FROM public.takeaway_summary WHERE order_number LIKE 'GRD%'")
     db.execute("DELETE FROM public.restaurant_master WHERE rest_ref IN ('GRD1', 'GRD2', 'GRD3')")
-    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES"
-               " ('GRD1', 'Guard One', %s), ('GRD2', 'Guard Two', %s), ('GRD3', 'Guard Three', %s)",
-               ([A1, A2], [A1], []))
     db.execute("INSERT INTO public.restaurant_admin (phone, channels, tuid, tcid, t_first_name) VALUES"
                " (%s, ARRAY['telegram'], %s, %s, 'Asha'), (%s, ARRAY['telegram'], %s, %s, 'Bo'), (%s, ARRAY['telegram'], %s, %s, 'Olu')",
                (A1, T_A1, T_A1 + 1, A2, T_A2, T_A2 + 1, A3, T_A3, T_A3 + 1))      # A3 is linked but on no restaurant's list
+    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES"
+               " ('GRD1', 'Guard One', %s), ('GRD2', 'Guard Two', %s), ('GRD3', 'Guard Three', %s)",
+               ([A1, A2], [A1], []))
 
 
 def guard(db, tuid):
@@ -139,7 +139,7 @@ def test_a_multi_restaurant_admin_counts_both_restaurants(db):
 
 def test_the_roster_decides_not_the_record(db):
     delivery(db, "GRD1-0001")
-    db.execute("UPDATE public.restaurant_master SET admins = %s WHERE rest_ref = 'GRD1'", ([A2],))   # A1 taken off GRD1
+    set_admins(db, "GRD1", [A2])  # A1 taken off GRD1
     assert guard(db, T_A1) == {"result": "none", "count": 0}
     assert guard(db, T_A2) == {"result": "awaiting", "count": 1}
 

@@ -66,3 +66,68 @@ async def test_set_channels_and_unlink(admin_db):
     assert (await admin_roster.unlink_telegram(ADA, by="operator")).ok
     assert (await admin_roster.unlink_telegram(ADA, by="operator")).result == "not_linked"
     assert (await admin_roster.set_channels("447700900499", ["whatsapp"], by="x")).result == "not_found"
+
+
+async def test_membership_add_positions_and_refusals(admin_db):
+    assert (await admin_roster.membership_add("ELAS", "bad")).result == "bad_phone"
+    assert (await admin_roster.membership_add("NONE", ADA)).result == "not_found"
+    added = await admin_roster.membership_add("ELAS", "+44 7700 900401", name="Ada", by="operator")
+    assert added.ok and added.position == 1
+    assert admin_db.rpc_args[-1] == ("admin_membership_add", {
+        "p_rest_ref": "ELAS", "p_phone": "+44 7700 900401", "p_name": "Ada",
+        "p_by": "operator", "p_position": None,
+    })
+    assert (await admin_roster.membership_add("ELAS", ADA, name="Ignored")).result == "already_member"
+    assert (await admin_roster.membership_add("ELAS", BOB, position=1)).position == 1
+    members = (await admin_roster.memberships("ELAS")).members
+    assert [(m.phone, m.ord, m.name) for m in members] == [(BOB, 1, None), (ADA, 2, "Ada")]
+
+
+async def test_membership_remove_and_history(admin_db):
+    by = "operator"
+    assert (await admin_roster.membership_remove("NONE", ADA, by)).result == "not_found"
+    assert (await admin_roster.membership_remove("ELAS", ADA, by)).result == "not_member"
+    await admin_roster.membership_add("ELAS", ADA, by=by)
+    assert (await admin_roster.membership_remove("ELAS", ADA, by)).result == "last_member"
+    await admin_roster.membership_add("ELAS", BOB)
+    assert (await admin_roster.membership_remove("ELAS", ADA, "remover")).ok
+    assert admin_db.rpc_args[-1] == ("admin_membership_remove", {
+        "p_rest_ref": "ELAS", "p_phone": ADA, "p_by": "remover",
+    })
+    listing = await admin_roster.memberships("ELAS")
+    assert admin_db.rpc_args[-1] == ("admin_memberships", {"p_rest_ref": "ELAS"})
+    assert listing.ok and [(m.phone, m.ord) for m in listing.members] == [(BOB, 1)]
+    removed, = listing.history
+    assert (removed["phone"], removed["ord"], removed["added_by"], removed["removed_by"]) == (ADA, 1, by, "remover")
+    assert removed["added_at"] and removed["removed_at"]
+    assert await admin_roster.memberships("NONE") == admin_roster.MembershipsOutcome("not_found")
+
+
+async def test_membership_reorder_requires_the_exact_active_phones(admin_db):
+    await admin_roster.membership_add("ELAS", ADA)
+    await admin_roster.membership_add("ELAS", BOB)
+    assert (await admin_roster.membership_reorder("NONE", (ADA, BOB), "operator")).result == "not_found"
+    assert (await admin_roster.membership_reorder("ELAS", (ADA, ADA), "operator")).result == "mismatch"
+    assert (await admin_roster.membership_reorder("ELAS", (BOB, ADA), "operator")).ok
+    assert admin_db.rpc_args[-1] == ("admin_membership_reorder", {
+        "p_rest_ref": "ELAS", "p_phones": [BOB, ADA], "p_by": "operator",
+    })
+    assert [m.phone for m in (await admin_roster.memberships("ELAS")).members] == [BOB, ADA]
+
+
+async def test_name_and_tester_change_person_fields_not_links(admin_db):
+    assert (await admin_roster.set_name(ADA, "Ada", "operator")).result == "not_found"
+    assert (await admin_roster.set_tester(ADA, True, "operator")).result == "not_found"
+    admin_db.record(ADA, tuid=1, tcid=2, channels=["telegram"], t_first_name="Telegram Ada")
+    await admin_roster.membership_add("ELAS", ADA, by="operator")
+    assert (await admin_roster.set_name(ADA, "Ada", "operator")).ok
+    assert admin_db.rpc_args[-1] == ("admin_set_name", {"p_phone": ADA, "p_name": "Ada", "p_by": "operator"})
+    assert (await admin_roster.set_tester(ADA, True, "operator")).ok
+    assert admin_db.rpc_args[-1] == ("admin_set_tester", {"p_phone": ADA, "p_is_tester": True, "p_by": "operator"})
+    member, = (await admin_roster.memberships("ELAS")).members
+    assert member == admin_roster.Member(ADA, 1, "Ada", True, True, ("telegram",), member.added_at, "operator")
+    assert member.added_at and admin_db.records[ADA]["t_first_name"] == "Telegram Ada"
+    assert (await admin_roster.set_name(ADA, None, "operator")).ok
+    assert (await admin_roster.set_tester(ADA, False, "operator")).ok
+    member, = (await admin_roster.memberships("ELAS")).members
+    assert member.name is None and not member.is_tester

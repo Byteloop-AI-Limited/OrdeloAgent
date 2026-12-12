@@ -13,7 +13,7 @@ import threading
 import psycopg
 import pytest
 
-from .conftest import _connect, fetch_one
+from .conftest import _connect, fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -51,15 +51,15 @@ def test_phone_rule_is_digits_only_eight_to_fifteen(db, raw, digits):
 # ---- the roster view -----------------------------------------------------------------------------------------------
 def test_roster_has_one_row_per_restaurant_and_phone_in_list_order_and_skips_rejected_entries(db):
     rows = db.execute("SELECT rest_ref, phone, ord FROM public.admin_roster ORDER BY rest_ref, ord").fetchall()
-    assert rows == [("ELAS", ADA, 1), ("ELAS", BOB, 2), ("ODDS", CAL, 3), ("WREN", ADA, 1)]
+    assert rows == [("ELAS", ADA, 1), ("ELAS", BOB, 2), ("ODDS", CAL, 1), ("WREN", ADA, 1)]
 
 
-def test_a_phone_with_no_record_defaults_to_whatsapp(db):
+def test_a_seeded_phone_defaults_to_whatsapp(db):
     assert fetch_one(db, "SELECT channels FROM public.admin_roster WHERE rest_ref = 'ELAS' AND phone = %s", (ADA,)) == ["whatsapp"]
 
 
 # ---- t_admin_link --------------------------------------------------------------------------------------------------
-def test_first_link_creates_the_record_and_moves_the_admin_to_telegram_only(db):
+def test_first_link_moves_the_seeded_admin_to_telegram_only(db):
     r = link(db)
     assert r["result"] == "linked" and r["phone"] == ADA and r["channels"] == ["telegram"]
     assert r["restaurants"] == [{"rest_ref": "ELAS", "rest_name": "Elas Kitchen"}, {"rest_ref": "WREN", "rest_name": "Wren"}]
@@ -94,14 +94,14 @@ def test_relink_keeps_a_channel_choice_made_in_between(db):
 
 def test_a_phone_on_no_list_is_refused_and_writes_nothing(db):
     assert link(db, phone="447700900999")["result"] == "not_on_roster"
-    assert fetch_one(db, "SELECT count(*) FROM public.restaurant_admin") == 0
+    assert fetch_one(db, "SELECT count(*) FROM public.restaurant_admin WHERE phone = '447700900999'") == 0
 
 
 def test_one_telegram_account_cannot_take_two_phones(db):
     link(db)
     r = link(db, phone=BOB)
     assert r["result"] == "tuid_taken" and r["phone_last4"] == "0901"
-    assert fetch_one(db, "SELECT count(*) FROM public.restaurant_admin") == 1
+    assert fetch_one(db, "SELECT count(*) FROM public.restaurant_admin WHERE tuid IS NOT NULL") == 1
 
 
 @pytest.mark.parametrize("phone", ["12345", "", None, "abc"])
@@ -138,21 +138,22 @@ def test_profile_for_a_linked_unlinked_and_removed_admin(db):
     link(db)
     p = fetch_one(db, "SELECT public.t_admin_profile(%s)", (T_ADA,))
     assert p["result"] == "ok" and p["phone"] == ADA and p["channels"] == ["telegram"] and len(p["restaurants"]) == 2
-    db.execute("UPDATE public.restaurant_master SET admins = '{}'")
+    set_admins(db, 'ELAS', [BOB])
+    set_admins(db, 'WREN', [CAL])
     assert fetch_one(db, "SELECT public.t_admin_profile(%s)", (T_ADA,))["result"] == "not_on_roster"
 
 
 def test_removing_the_phone_from_every_list_stops_authority_and_messages(db):
     link(db)
-    db.execute("UPDATE public.restaurant_master SET admins = array_remove(admins, '447700900901') WHERE rest_ref = 'WREN'")
-    db.execute("UPDATE public.restaurant_master SET admins = ARRAY['447700900902'] WHERE rest_ref = 'ELAS'")
+    set_admins(db, 'WREN', [CAL])
+    set_admins(db, 'ELAS', [BOB])
     assert fetch_one(db, "SELECT public.admin_for_tuid(%s, 'ELAS')", (T_ADA,)) is None
     assert recipients(db, "ELAS", "telegram") == [] and recipients(db, "WREN", "telegram") == []
 
 
 # ---- channels ------------------------------------------------------------------------------------------------------
 def test_channel_choices_and_their_refusals(db):
-    assert fetch_one(db, "SELECT public.admin_set_channels(%s, ARRAY['whatsapp'], 'x')", (ADA,))["result"] == "not_found"
+    assert fetch_one(db, "SELECT public.admin_set_channels(%s, ARRAY['whatsapp'], 'x')", (EVE,))["result"] == "not_found"
     link(db)
     ok = fetch_one(db, "SELECT public.admin_set_channels(%s, ARRAY['whatsapp','telegram','whatsapp'], 'sys-admin')", (ADA,))
     assert ok == {"result": "ok", "channels": ["telegram", "whatsapp"]}
@@ -172,7 +173,7 @@ def test_unlink_goes_back_to_whatsapp_and_the_person_can_link_again(db):
     link(db)
     assert fetch_one(db, "SELECT public.admin_unlink_telegram(%s, 'operator')", (ADA,))["result"] == "ok"
     assert fetch_one(db, "SELECT public.admin_unlink_telegram(%s, 'operator')", (ADA,))["result"] == "not_linked"
-    assert fetch_one(db, "SELECT public.admin_unlink_telegram(%s, 'operator')", (CAL,))["result"] == "not_found"
+    assert fetch_one(db, "SELECT public.admin_unlink_telegram(%s, 'operator')", (EVE,))["result"] == "not_found"
     assert recipients(db, "ELAS", "telegram") == [] and recipients(db, "ELAS", "whatsapp") == [ADA, BOB]
     assert link(db)["result"] == "linked"
 
@@ -196,30 +197,36 @@ def test_a_paused_admin_is_not_a_recipient_on_any_channel(db):
 
 
 def test_recipients_keep_the_admins_list_order(db):
-    db.execute("UPDATE public.restaurant_master SET admins = ARRAY['447700900902', '+44 7700 900901'] WHERE rest_ref = 'ELAS'")
+    set_admins(db, 'ELAS', [BOB, ADA])
     assert recipients(db, "ELAS", "whatsapp") == [BOB, ADA]
 
 
 def test_a_duplicate_entry_in_one_list_counts_once(db):
-    db.execute("UPDATE public.restaurant_master SET admins = ARRAY['447700900901', '+44 7700 900901'] WHERE rest_ref = 'WREN'")
-    assert recipients(db, "WREN", "whatsapp") == [ADA]
+    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) "
+               "VALUES ('DUPL', 'Duplicate', %s)", ([ADA, '+44 7700 900901'],))
+    assert recipients(db, 'DUPL', 'whatsapp') == [ADA]
 
 
 # ---- admin_roster_status -------------------------------------------------------------------------------------------
-def test_status_lists_every_entry_including_rejected_ones_in_order(db):
+def test_status_lists_seeded_valid_entries_in_order(db):
     link(db)
     rows = fetch_one(db, "SELECT public.admin_roster_status('ODDS')")
-    assert [(r["raw"], r["valid"]) for r in rows] == [("12345", False), ("", False), ("447700900904", True)]
+    assert [(r["raw"], r["valid"]) for r in rows] == [(CAL, True)]
     elas = fetch_one(db, "SELECT public.admin_roster_status('ELAS')")
     assert [(r["phone"], r["linked"], r["channels"]) for r in elas] == [(ADA, True, ["telegram"]), (BOB, False, ["whatsapp"])]
     assert fetch_one(db, "SELECT public.admin_roster_status('NONE')") == []
 
 
-def test_status_flags_an_invite_only_admin_until_a_record_exists(db):
+def test_status_includes_operator_name_and_tester_flag(db):
+    fetch_one(db, "SELECT public.admin_set_name(%s, 'Operator Ada', 'test')", (ADA,))
+    fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'test')", (ADA,))
+    rows = fetch_one(db, "SELECT public.admin_roster_status('ELAS')")
+    assert [(r["name"], r["is_tester"]) for r in rows] == [("Operator Ada", True), (None, False)]
+
+
+def test_seeded_members_do_not_fall_back_to_claimed_invites(db):
     db.execute("INSERT INTO public.t_invites (rest_ref, phone_number, status, claimed_at, telegram_user_id, telegram_chat_id,"
                " telegram_first_name) VALUES ('ELAS', %s, 'claimed', now(), 5, 5, 'Bob')", (BOB,))
-    assert fetch_one(db, "SELECT public.admin_roster_status('ELAS')")[1]["legacy_invite"] is True
-    link(db, tuid=T_BOB, phone=BOB, first="Bob")
     assert fetch_one(db, "SELECT public.admin_roster_status('ELAS')")[1]["legacy_invite"] is False
 
 

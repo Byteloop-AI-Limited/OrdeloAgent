@@ -1,25 +1,24 @@
 -- =============================================================================================
 -- ordelo_datamodels/ordering/order_intake_guard.sql
--- The one new-order refusal rule: a date override closed the restaurant, or the basket has a hidden item.
+-- New-order refusals: restaurant mode, closed date, or hidden item.
 -- =============================================================================================
--- LIVE CHECK    Live since 19 Nov 2026 (applied with migrations/order_intake_guard_p1.sql; live body compared with this file). docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
---               (which also replaces create_food_order_with_items to call it).
+-- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 -- OBJECTS       fn     order_intake_block(p_rest_ref text, p_at timestamptz, p_items jsonb) -> jsonb
---                   ok | closed_date | hidden_items (+ the hidden titles) for a new order; never raises.
--- REQUIRES      restaurant_admin/restaurant_service_hours.sql (restaurant_closed_by_override)
+--                   Check mode first, then closed dates and hidden items.
+-- REQUIRES      restaurant_admin/restaurant_mode.sql (restaurant_mode_intake, called at runtime)
+--               restaurant_admin/restaurant_service_hours.sql (restaurant_closed_by_override)
 --               ordering/menu_item_visibility.sql (menu_item_hidden, menu_item_key)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE.
 -- SIDE EFFECTS  none
 -- HOW IT FITS   create_food_order_with_items() (ordering/create_food_order_with_items.sql) calls this first for BOTH channels
 --                 (WhatsApp: utils_common/order_management/order_service.py; web: utils_common/web_ordering/web_checkout.py)
---                 and RAISEs SQLSTATE P0C01 (closed_date) or P0C02 (hidden_items) with the JSON outcome as DETAIL. The callers
---                 map those to typed refusals. It only refuses on a POSITIVE decision: no override and no hidden row means
---                 exactly the old behaviour, and any error inside means "ok" (the guard can never stop orders by itself).
+--                 and RAISEs SQLSTATE P0C01 (mode refusals and closed_date) or P0C02 (hidden_items) with JSON DETAIL.
+--                 Mode fails closed; errors in the separate closed-date and hidden-item checks still fail open.
 --                 Weekly opening hours are NOT checked here (they never were); only a date override that closes a time the
 --                 weekly hours had open (restaurant_closed_by_override) and hidden items.
 --               p_rest_ref: the order's restaurant (callers pass the order_number prefix, e.g. 'STRK' from 'STRK-...').
 --               p_items: the create_food_order_with_items p_items array ([{product_name, ...}, ...]).
--- LIFECYCLE     RESULT VOCABULARY: ok | closed_date {reopens: null} | hidden_items {hidden: [titles]}
+-- LIFECYCLE     ok | mode_closed | test_only | mode_check_failed | closed_date | hidden_items {hidden: [titles]}
 -- CALLED BY     order_intake_block:
 --                 sql       create_food_order_with_items() (ordering/create_food_order_with_items.sql)
 -- PYTHON MODEL  none (callers read the SQLSTATE: order_service.py, web_checkout.py)
@@ -41,27 +40,36 @@ CREATE OR REPLACE FUNCTION public.order_intake_block (p_rest_ref text, p_at time
 DECLARE
     v_ref text := upper(nullif(btrim(p_rest_ref), ''));
     v_hidden jsonb;
+    v_mode_result text;
 BEGIN
-    IF v_ref IS NULL THEN
-        RETURN jsonb_build_object('result', 'ok');
+    v_mode_result := restaurant_mode_intake (v_ref, p_items);
+    IF v_mode_result <> 'ok' THEN
+        RETURN jsonb_build_object('result', v_mode_result);
     END IF;
-    IF restaurant_closed_by_override (v_ref, coalesce(p_at, now())) THEN
-        RETURN jsonb_build_object('result', 'closed_date');
-    END IF;
-    IF jsonb_typeof(p_items) = 'array' THEN
-        SELECT jsonb_agg(DISTINCT x ->> 'product_name') INTO v_hidden
-        FROM jsonb_array_elements(p_items) x
-        JOIN menu_item_hidden h ON h.rest_ref = v_ref AND h.item_key = menu_item_key (x ->> 'product_name');
-        IF v_hidden IS NOT NULL THEN
-            RETURN jsonb_build_object('result', 'hidden_items', 'hidden', v_hidden);
+
+    BEGIN
+        IF v_ref IS NULL THEN
+            RETURN jsonb_build_object('result', 'ok');
         END IF;
-    END IF;
-    RETURN jsonb_build_object('result', 'ok');
-EXCEPTION
-    WHEN OTHERS THEN
+        IF restaurant_closed_by_override (v_ref, coalesce(p_at, now())) THEN
+            RETURN jsonb_build_object('result', 'closed_date');
+        END IF;
+        IF jsonb_typeof(p_items) = 'array' THEN
+            SELECT jsonb_agg(DISTINCT x ->> 'product_name') INTO v_hidden
+            FROM jsonb_array_elements(p_items) x
+            JOIN menu_item_hidden h ON h.rest_ref = v_ref AND h.item_key = menu_item_key (x ->> 'product_name');
+            IF v_hidden IS NOT NULL THEN
+                RETURN jsonb_build_object('result', 'hidden_items', 'hidden', v_hidden);
+            END IF;
+        END IF;
         RETURN jsonb_build_object('result', 'ok');
+    EXCEPTION
+        WHEN OTHERS THEN
+            RETURN jsonb_build_object('result', 'ok');
+    END;
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.order_intake_block (text, timestamptz, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.order_intake_block (text, timestamptz, jsonb) TO service_role;
+COMMENT ON FUNCTION public.order_intake_block (text, timestamptz, jsonb) IS 'Check restaurant mode, date overrides and hidden items before creating an order.';

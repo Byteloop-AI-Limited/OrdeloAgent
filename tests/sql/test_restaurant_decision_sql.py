@@ -211,6 +211,20 @@ def test_label_uses_telegram_first_name_else_last_four_digits(db):
     assert label(db, "") is None and label(db, None) is None
 
 
+def test_label_prefers_operator_name_then_telegram_then_invite_then_masked(db):
+    with db.transaction(force_rollback=True):
+        assert label(db, ADMIN) == "…0123"
+        add_claimed_invite(db, ADMIN, "Invited Ada")
+        assert label(db, ADMIN) == "Invited Ada"
+        db.execute("INSERT INTO public.restaurant_admin (phone, name, t_first_name) "
+                   "VALUES (%s, 'Operator Ada', 'Telegram Ada')", (ADMIN,))
+        assert label(db, ADMIN) == "Operator Ada"
+        db.execute("UPDATE public.restaurant_admin SET name = NULL WHERE phone = %s", (ADMIN,))
+        assert label(db, ADMIN) == "Telegram Ada"
+        db.execute("UPDATE public.restaurant_admin SET t_first_name = NULL WHERE phone = %s", (ADMIN,))
+        assert label(db, ADMIN) == "Invited Ada"
+
+
 def test_label_ignores_unclaimed_invites_and_prefers_latest_claim(db):
     db.execute("INSERT INTO public.t_invites (rest_ref, phone_number) VALUES ('ELAS', %s)", (ADMIN,))      # pending
     assert label(db, ADMIN) == "…0123"

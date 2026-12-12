@@ -61,9 +61,9 @@ open -na "Google Chrome" --args --profile-directory=Default --restore-last-sessi
 
 `chrome_order.py` then skips its window focus (it checks the running Chrome for the flag), and `wa_chat.py say` sends without keystrokes. A step that loads a URL into an existing tab (`wa_chat.py say`, `wa-tab` hand-off, `tg-tab` re-point) raises Chrome for a moment, then puts the owner's previous app back in front. Without the flags the helpers still work, but bring Chrome forward.
 
-Leave the owner's Telegram split view alone. It can hold a second account and personal chats. **Chrome profile: local testing can only be done in the owner's "10hith" profile** (display name "lOhith", directory `Default`; `chrome_order.py` passes `--profile-directory=Default`). It is the only profile logged in to the kitchen and rider Telegram accounts and the WhatsApp Web chat; the other profiles belong to other people. If the run window's profile is anything else, stop. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
+Keep the owner's Telegram split-view layout intact. **Chrome profile: local testing can only be done in the owner's "10hith" profile** (display name "lOhith", directory `Default`; `chrome_order.py` passes `--profile-directory=Default`). It is the only profile logged in to the kitchen and rider Telegram accounts and the WhatsApp Web chat; the other profiles belong to other people. If the run window's profile is anything else, stop. **Reuse windows and open tabs (owner, 7 December 2026):** open one window for the run, then pass `--in WIN` to `open` and `order` so each page is a new tab in it. `page()` reads the active tab, so bring the tab you need to the front before acting:
 
-**Reuse the owner's WhatsApp Web and Telegram Web tabs (owner, 8 December 2026).** Never open a new tab or window for WhatsApp Web or Telegram Web: a second WhatsApp Web tab takes over the owner's WhatsApp session, and extra Telegram tabs pile up. Before each Telegram or WhatsApp step, bring the existing tab forward with `tg-tab` or `wa-tab`, then act on the window it prints (normally the owner's main window, the one holding WhatsApp Web):
+**Reuse the owner's WhatsApp Web and Telegram Web tabs (owner, 8 December 2026).** Never open a new tab or window for WhatsApp Web or Telegram Web: a second WhatsApp Web tab takes over the owner's WhatsApp session, and extra Telegram tabs pile up. For WhatsApp and single-pane Telegram, bring the existing tab forward with `wa-tab` or `tg-tab`, then act on the window it prints. For Telegram split view, use the split window as described below:
 
 ```zsh
 co() { python3 $SK/chrome_order.py "$@" }
@@ -73,6 +73,7 @@ co wa-tab                                                   # the single WhatsAp
 ```
 
 - `tg-tab BOT [--account N]` selects the Telegram tab already showing that bot for that account. If none shows it, it re-points one existing Telegram tab of that account to the bot chat. It refuses rather than open a tab when the account has no Telegram tab: ask the owner.
+- In the owner's Telegram split view (two accounts side by side, including after Chrome restores the window), `chrome_order.py` matches panes to Telegram tabs by position. For Telegram chat commands, set `CO_TG_ACCOUNT=1` or `CO_TG_ACCOUNT=2` if both panes show the same bot. `tg-tab` cannot switch tabs inside a split view. To re-point a pane, click the bot's chat-list entry in the right pane, then run the chat command against that window.
 - `wa-tab` selects the one WhatsApp Web tab. If a page opened `api.whatsapp.com/send` or `wa.me` in a tab (the order page's updates button, **Use my saved details**), it loads that prefilled message in the existing WhatsApp Web tab and closes the landing tab. Then send it with `wa_chat.py send-prefill`. Never press **Continue to WhatsApp Web**.
 - Both switch tabs with an accessibility press, because an AppleScript tab change does not reach the accessibility tree that `page()` reads.
 - Storefront and order pages may still open as new tabs with `--in WIN`; close them at the end.
@@ -202,8 +203,8 @@ Before finishing, restore any grants you revoked, send STOP so no `ordelo_wa_sub
 | Symptom | Cause and action |
 | --- | --- |
 | `expected one page, found 0` | The window is behind another and stopped rendering. The script focuses it; run the command again. |
-| `expected one page, found 2` | Split view. Use a separate window. |
-| Chat list row does nothing | Telegram Web listens for mouse-down there. Open the chat by URL (section 2). |
+| `expected one page, found 2` | A single-page command saw the split view. For Telegram use the bot chat command on the split window; click the chat-list entry in the right pane if needed. Set `CO_TG_ACCOUNT=1` or `2` if both panes show the same bot. |
+| Chat list row does nothing | Telegram Web listens for mouse-down there. In split view, click the row in the right pane rather than using an accessibility press. Outside split view, open the chat by URL (section 2). |
 | Second tap has no effect | Telegram Web drops a tap made within about 2 s of the previous one. Check `t_inbox` for the callback, wait 5 s, tap again. Accept, Decline and pickup are first-choice-wins in SQL. |
 | Countdown missing from a tree | `--compact` snapshots drop it. The script does not use it. |
 | `AMBIGUOUS` or `STALE_REF` | Take a fresh read. Do not repeat the old ref. |

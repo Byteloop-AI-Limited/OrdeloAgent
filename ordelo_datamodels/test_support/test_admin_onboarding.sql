@@ -1,25 +1,30 @@
 -- =============================================================================================
--- TEST HARNESS (not a migration): exercise the restaurant-admin roster, the phone-verified Telegram link, channels and pauses
--- on the REAL database with FAKE admins, after migrations/admin_roster_p1.sql has been applied (phase P1).
+-- ordelo_datamodels/test_support/test_admin_onboarding.sql
+-- Live test harness for the admin roster, phone-verified Telegram links, channels and pauses.
 -- =============================================================================================
--- Run it ONE STAGE AT A TIME in the Supabase SQL editor (each block starts with "-- ===== STAGE n ... =====").
--- Every stage can be repeated. STAGE 0 wipes the earlier fake rows first, so start there. Each stage ends with a SELECT
--- whose comments say what you should see.
---
--- WHAT IT TOUCHES (and only these rows)
---   restaurant_admin  rows whose phone starts with 4477009009 (Ofcom's drama range 07700 900xxx: never a real phone)
---   pauses            rows whose principal starts with 4477009009
---   restaurant_master the admins array of rest_ref 'STRK' (your test restaurant): fake phones are ADDED and REMOVED, nothing
---                     else in the array or the row changes. STAGE 0 removes them again. Your own number is never edited here.
---   Fake Telegram ids 999000000901..999000000999 (far above any id Telegram hands out to people today).
---   delete            STAGE 0 deletes ONLY those fake rows (the harness's own; nothing else is ever deleted).
--- It only READS everything else. It sends NO Telegram or WhatsApp message: the functions write rows, the bots are not involved
--- until STAGE 12, which is a manual test with your own phone and its own undo.
---
--- PREREQUISITES: migrations/admin_roster_p1.sql steps 1-2 applied. The check below must show 9 / true / true.
--- Regression companion: test_support/test_restaurant_notices.sql (order cards, receipts, notices) is run three times with your
--- own channels set in STAGE 12; see docs/live-order-test-harness.md "Channel matrix".
--- Offline proof of this script: tests/sql/test_admin_onboarding_script_sql.py (isolated database).
+-- LIVE CHECK:   Operator-only; requires ADR 0023 and STRK in closed mode for stages 1–11.
+-- OBJECTS       none (test harness, not a migration)
+-- REQUIRES      restaurant_admin/admin_roster.sql, restaurant_admin/admin_membership.sql, restaurant_admin/restaurant_mode.sql
+-- HOW TO RUN    Supabase SQL editor, one stage at a time. Start with prerequisites and stage 0.
+--               Owner only: record STRK's original mode and temporary test hours. With no orders in flight, use
+--               SELECT public.restaurant_set_mode('STRK', 'closed'); before stages 1–11 if not already closed.
+--               Closed shows regular members without taking orders. Do not switch to live to run this harness.
+-- SIDE EFFECTS  Changes only fake STRK memberships (447700900901/903), fake admin links/channels and their STRK pauses.
+--               Stage 0 deletes those pauses, unlinks fake people and soft-removes their memberships.
+--               Relinking/unlinking revokes fake dashboard sessions. Projection changes can queue cache resets.
+--               No bot messages are sent by these stages.
+-- HOW IT FITS   Exercises admin onboarding before the manual channel matrix in stage 12.
+-- LIFECYCLE     Reset at the start and again after stage 11. Fake people and membership history are retained.
+--               Restore the recorded STRK mode through restaurant_set_mode before stage 12 or the fake-order harness.
+--               For prior test mode: SELECT public.restaurant_set_mode('STRK', 'test'); (no rider moves).
+-- CALLED BY     Owner/operator in the Supabase SQL editor, not by FastAPI or a database job.
+-- PYTHON MODEL  none
+-- SECURITY      Owner-managed STRK only; fake phones in the Ofcom drama range and fake Telegram IDs.
+-- TESTS         tests/sql/test_admin_onboarding_script_sql.py
+-- GOTCHAS       Test mode projects global testers, not regular members. Leaving test discards temporary test hours;
+--               restore intentional test hours through the mode-aware settings writer after switching back.
+--               Leave a non-harness regular member in STRK; the remove RPC refuses to remove the last member.
+-- SEE ALSO      docs/live-order-test-harness.md, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md
 -- =============================================================================================
 
 -- ===== PREREQUISITES CHECK (read only) =====
@@ -28,23 +33,29 @@ SELECT
       WHERE proname IN ('admin_phone_digits', 'admin_recipients', 'admin_for_tuid', 't_admin_link', 't_admin_profile',
                         'admin_set_channels', 'admin_unlink_telegram', 'admin_roster_status', 't_admin_restaurants')) AS functions,       -- 9
     (SELECT to_regclass('public.restaurant_admin') IS NOT NULL)                                                             AS table_exists,    -- true
-    (SELECT count(*) = 1 FROM public.restaurant_master WHERE rest_ref = 'STRK')                                             AS strk_exists;     -- true
+    (SELECT mode FROM public.restaurant_master WHERE rest_ref = 'STRK') AS strk_mode,  -- closed
+    (SELECT count(*) FROM public.restaurant_admin_membership WHERE rest_ref = 'STRK' AND removed_at IS NULL
+        AND phone NOT IN ('447700900901', '447700900903')) AS regular_keepers;  -- >= 1
 
--- ===== STAGE 0: RESET (deletes ONLY the harness's own fake rows) =====
-DELETE FROM public.pauses WHERE principal LIKE '4477009009%';
-DELETE FROM public.restaurant_admin WHERE phone LIKE '4477009009%' OR tuid BETWEEN 999000000901 AND 999000000999;
-UPDATE public.restaurant_master
-   SET admins = ARRAY(SELECT a FROM unnest(admins) WITH ORDINALITY AS t (a, o) WHERE a NOT LIKE '%4477009009%' ORDER BY o)
- WHERE rest_ref = 'STRK' AND EXISTS (SELECT 1 FROM unnest(admins) a WHERE a LIKE '%4477009009%');
-SELECT (SELECT count(*) FROM public.restaurant_admin WHERE phone LIKE '4477009009%')                             AS fake_records_left,   -- 0
-       (SELECT count(*) FROM public.restaurant_master, unnest(admins) a WHERE rest_ref = 'STRK' AND a LIKE '%4477009009%') AS fake_admins_left; -- 0
+-- ===== STAGE 0: RESET (retains person rows and membership history) =====
+DELETE FROM public.pauses WHERE audience = 'rest_admin' AND scope = 'STRK' AND principal IN ('447700900901', '447700900903');
+SELECT public.admin_unlink_telegram(phone, 'harness') ->> 'result' AS result
+  FROM public.restaurant_admin
+ WHERE phone IN ('447700900901', '447700900903') AND tuid IS NOT NULL;
+SELECT public.admin_membership_remove('STRK', phone, 'harness') ->> 'result' AS result
+  FROM public.restaurant_admin_membership
+ WHERE rest_ref = 'STRK' AND phone IN ('447700900901', '447700900903') AND removed_at IS NULL;
+SELECT (SELECT count(*) FROM public.restaurant_admin WHERE phone IN ('447700900901', '447700900903') AND tuid IS NOT NULL) AS fake_links_left,
+       (SELECT count(*) FROM public.restaurant_admin_membership
+         WHERE rest_ref = 'STRK' AND phone IN ('447700900901', '447700900903') AND removed_at IS NULL) AS fake_members_left; -- 0 | 0
 
--- ===== STAGE 1: a phone that is on NO restaurant's list shares its number: refused, nothing written =====
+-- ===== STAGE 1: a phone that is on NO restaurant's list shares its number: refused, no link written =====
 SELECT public.t_admin_link(999000000901, 999000000901, '+44 7700 900901', 'harness_a', 'Harness') ->> 'result' AS result;  -- not_on_roster
-SELECT count(*) AS records FROM public.restaurant_admin WHERE phone = '447700900901';  -- 0
+SELECT count(*) AS links FROM public.restaurant_admin WHERE phone = '447700900901' AND tuid IS NOT NULL;  -- 0
 
--- ===== STAGE 2: the operator adds the phone to STRK (what the sys-admin page does): WhatsApp only, no record =====
-UPDATE public.restaurant_master SET admins = array_append(admins, '447700900901') WHERE rest_ref = 'STRK' AND NOT ('447700900901' = ANY (admins));
+-- ===== STAGE 2: add a regular member: WhatsApp only, person record created =====
+SELECT public.admin_membership_add('STRK', '447700900901', NULL, 'harness') ->> 'result' AS result
+  FROM public.restaurant_master WHERE rest_ref = 'STRK' AND mode = 'closed';  -- ok or already_member
 SELECT (SELECT count(*) FROM public.admin_recipients('STRK', 'whatsapp') WHERE phone = '447700900901') AS on_whatsapp,   -- 1
        (SELECT count(*) FROM public.admin_recipients('STRK', 'telegram') WHERE phone = '447700900901') AS on_telegram,   -- 0
        (SELECT (e ->> 'linked')::boolean FROM jsonb_array_elements(public.admin_roster_status('STRK')) e WHERE e ->> 'phone' = '447700900901') AS linked; -- false
@@ -66,9 +77,10 @@ SELECT public.t_admin_link(999000000902, 999000000902, '447700900901', 'harness_
 SELECT public.admin_for_tuid(999000000901, 'STRK') AS old_account, public.admin_for_tuid(999000000902, 'STRK') AS new_account;  -- NULL | 447700900901
 
 -- ===== STAGE 6: that account tries ANOTHER admin's phone: refused =====
-UPDATE public.restaurant_master SET admins = array_append(admins, '447700900903') WHERE rest_ref = 'STRK' AND NOT ('447700900903' = ANY (admins));
+SELECT public.admin_membership_add('STRK', '447700900903', NULL, 'harness') ->> 'result' AS result
+  FROM public.restaurant_master WHERE rest_ref = 'STRK' AND mode = 'closed';  -- ok or already_member
 SELECT public.t_admin_link(999000000902, 999000000902, '447700900903', 'harness_b', 'Harness') AS out;  -- {"result": "tuid_taken", "phone_last4": "0901"}
-SELECT count(*) AS records FROM public.restaurant_admin WHERE phone = '447700900903';  -- 0 (untouched)
+SELECT channels, tuid, tcid FROM public.restaurant_admin WHERE phone = '447700900903';  -- {whatsapp} | NULL | NULL (untouched)
 
 -- ===== STAGE 7: channels (what /channels and the sys-admin page call) =====
 SELECT public.admin_set_channels('447700900901', ARRAY['whatsapp', 'telegram'], 'harness') AS out;  -- {"result": "ok", "channels": ["telegram", "whatsapp"]}
@@ -77,7 +89,7 @@ SELECT (SELECT count(*) FROM public.admin_recipients('STRK', 'whatsapp') WHERE p
 SELECT public.admin_set_channels('447700900901', ARRAY['whatsapp'], 'harness') ->> 'result' AS result;  -- ok
 SELECT public.admin_set_channels('447700900901', ARRAY[]::text[], 'harness') ->> 'result' AS result;    -- bad_channels
 SELECT public.admin_set_channels('447700900901', ARRAY['fax'], 'harness') ->> 'result' AS result;       -- bad_channels
-SELECT public.admin_set_channels('447700900903', ARRAY['telegram'], 'harness') ->> 'result' AS result;  -- not_found (no record yet)
+SELECT public.admin_set_channels('447700900904', ARRAY['telegram'], 'harness') ->> 'result' AS result;  -- not_found (no record yet)
 SELECT public.admin_set_channels('447700900901', ARRAY['telegram'], 'harness') ->> 'result' AS result;  -- ok (back to Telegram only)
 
 -- ===== STAGE 8: a pause covers EVERY channel (the last-admin guard is proven offline; your own number is not touched here) =====
@@ -91,15 +103,17 @@ SELECT (SELECT count(*) FROM public.admin_recipients('STRK', 'whatsapp') WHERE p
        (SELECT count(*) FROM public.admin_recipients('STRK', 'telegram') WHERE phone = '447700900901') AS on_telegram;   -- 1
 
 -- ===== STAGE 9: the operator removes the phone from the list: no authority, no messages, record kept =====
-UPDATE public.restaurant_master SET admins = array_remove(admins, '447700900901') WHERE rest_ref = 'STRK';
+SELECT public.admin_membership_remove('STRK', '447700900901', 'harness') ->> 'result' AS result
+  FROM public.restaurant_master WHERE rest_ref = 'STRK' AND mode = 'closed';  -- ok or not_member
 SELECT public.t_admin_profile(999000000902) ->> 'result' AS result,  -- not_on_roster
        public.admin_for_tuid(999000000902, 'STRK') AS phone,         -- NULL
        (SELECT count(*) FROM public.restaurant_admin WHERE phone = '447700900901') AS record_kept;  -- 1
-UPDATE public.restaurant_master SET admins = array_append(admins, '447700900901') WHERE rest_ref = 'STRK' AND NOT ('447700900901' = ANY (admins));
-SELECT public.t_admin_profile(999000000902) ->> 'result' AS result,  -- ok (back, no re-link needed)
-       public.admin_for_tuid(999000000902, 'STRK') AS phone;         -- 447700900901
 
--- ===== STAGE 10: the operator unlinks Telegram: back to WhatsApp only =====
+-- ===== STAGE 10: re-add the same person, then unlink Telegram (WhatsApp only) =====
+SELECT public.admin_membership_add('STRK', '447700900901', NULL, 'harness') ->> 'result' AS result
+  FROM public.restaurant_master WHERE rest_ref = 'STRK' AND mode = 'closed';  -- ok or already_member
+SELECT public.t_admin_profile(999000000902) ->> 'result' AS result,  -- ok on first run (back without re-linking)
+       public.admin_for_tuid(999000000902, 'STRK') AS phone;         -- 447700900901 on first run
 SELECT public.admin_unlink_telegram('447700900901', 'harness') ->> 'result' AS result;  -- ok
 SELECT channels, tuid FROM public.restaurant_admin WHERE phone = '447700900901';  -- {whatsapp} | NULL
 SELECT public.admin_unlink_telegram('447700900901', 'harness') ->> 'result' AS result;  -- not_linked
@@ -108,10 +122,11 @@ SELECT public.admin_unlink_telegram('447700900901', 'harness') ->> 'result' AS r
 SELECT d.phone, d.label, (ra.phone IS NULL) AS invite_only
   FROM public.t_order_card_destinations('rest_admin', 'STRK') d
   LEFT JOIN public.restaurant_admin ra ON ra.phone = d.phone;
--- Your own number (if you still have a claimed STRK invite) shows invite_only = true until you link in STAGE 12; afterwards false.
+-- After ADR 0023 first fill, regular members have person rows, so expect no invite_only rows for them.
 
 -- ===== STAGE 12: LIVE TELEGRAM with your own phone (manual; needs the P1 code deployed and the restaurant bot menu republished) =====
--- Before: note your row (if any) so you can restore it.
+-- Before: run STAGE 0 again and restore STRK's original mode through restaurant_set_mode.
+-- Note your person row so you can restore its settings. Your phone must be on STRK's effective roster.
 -- SELECT * FROM public.restaurant_admin WHERE phone = '447448440754';
 -- In Telegram: open t.me/OrdeloRestaurantBot?start=admin -> tap "Share my phone number" ->
 --   your phone is on STRK's list   -> "You're linked" + the restaurants (row: tuid/tcid set, channels = {telegram})

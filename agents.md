@@ -8,17 +8,19 @@
 
 > **Web ordering implementation:** see the [interactive playground](docs/web-ordering-playground.html) and [matching agent context](docs/web-ordering-playground.md) for checkout identity, tables, payment/fulfilment flows and differences from the separate proposal.
 
+> **Restaurant mode (ADR 0023):** [operator guide](docs/restaurant-mode.md) and [interactive playground](docs/restaurant-mode-playground.html) cover live / test / closed, admin memberships and testers, how hours and city edits are applied in each mode, the refused direct writes, `python -m ordelo_env` and order intake.
+
 > **Payment services and testing:** [human guide](docs/test-orders.html) and [agent context](docs/test-orders.md) document the retained `payment` and `wrenPayment` endpoints. Only an exact `TEST3100` item selects test for a new order; test delivery offers go only to eligible overwatch riders. There is no retrospective order repair requirement.
 
 This document maps the codebase structure and explains how agents, webhooks, messaging, and data layers work together. Use it as your starting point and as a quick index for searching code.
 
-For local startup of OrdeloAgent and the sibling restaurant-frontend, Python shell preparation (`venv`, `PYTHONPATH`, `envLoad`), Cloudflare Tunnel routing, and maintenance-window test/production URL switches, follow the [local testing runbook](docs/local-testing-runbook.md).
+Follow the [local testing runbook](docs/local-testing-runbook.md) for startup, shell preparation and Cloudflare Tunnel routing. Use `python -m ordelo_env` for service routing and restaurant mode; use the sys-admin page or membership RPCs for the regular admin roster. Direct UPDATEs of the derived restaurant fields are refused.
 
 **Local test hosts (Cloudflare Tunnel).** All services normally run locally in the Rex pane `RunServices`; use these hosts for local testing and verification. Config excerpt and switching steps: [runbook](docs/local-testing-runbook.md).
 
 | Hostname | Local service | What runs there |
 | --- | --- | --- |
-| `https://rest-agent-test.ordelo.app` | `http://localhost:3101` | restaurant-agents app (SFCS / BNAT / ELAS) |
+| `https://rest-agent-test.ordelo.app` | `http://localhost:3101` | ordelo-wa-agent, an app of the restaurant-agents project (`apps/ordelo_agg`); start command in the [runbook](docs/local-testing-runbook.md#projects-and-ports) |
 | `https://elas-agg-test.ordelo.app` | `http://localhost:3101` | same 3101 process |
 | `https://rider-agent-test.ordelo.app` | `http://localhost:3100` | OrdeloAgent (`watomation/fapp_ordelo_agent.py`) |
 | `https://restaurant-test.ordelo.app` | `http://localhost:3000` | restaurant-frontend (Next.js) |

@@ -26,6 +26,7 @@ press or set-value on one freshly found element; tg-tab and wa-tab only select o
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -442,9 +443,29 @@ def cmd_watch_page(a):
 def chat(win, bot):
     if bot not in BOTS:
         die(f"only {BOTS} may be driven")
-    nodes, where = page(win)
-    if not where.rstrip("/").endswith("#@" + bot):
-        die(f"{win} is not the {bot} chat: {where}")
+    all_nodes = snapshot(win)
+    areas = [n for n in all_nodes if n.get("role") == "webarea"]
+    if len(areas) == 1:
+        nodes, where = flat(areas[0]), url(all_nodes)
+        if not where.rstrip("/").endswith("#@" + bot):
+            die(f"{win} is not the {bot} chat: {where}")
+    else:
+        # The owner's Telegram split view (two accounts side by side, restored after a Chrome restart): the address bar
+        # shows only the active pane, so pick the one pane whose chat header link names this bot. Never change the layout.
+        # The split panes appear in tab order, and the split holds the owner's Telegram tabs only, so the n-th pane is
+        # the n-th Telegram tab (titles are unreliable: unread counts and tab numbering change them).
+        listing = subprocess.run(["osascript", "-e", 'tell application "Google Chrome" to get URL of tabs of windows'],
+                                 capture_output=True, text=True).stdout
+        urls = re.findall(r"https://web\.telegram\.org/[^,\s]*", listing)
+        if len(urls) != len(areas):
+            die(f"{win}: {len(areas)} panes but {len(urls)} Telegram tabs; cannot map panes to accounts")
+        # CO_TG_ACCOUNT=2 picks the ?account=2 pane when both panes show the same bot (account 1 has no parameter).
+        account = os.environ.get("CO_TG_ACCOUNT", "")
+        panes = [flat(a) for a, u in zip(areas, urls) if u.rstrip("/").endswith("#@" + bot)
+                 and (not account or (f"account={account}" in u if account != "1" else "account=" not in u))]
+        if len(panes) != 1:
+            die(f"{win}: {len(areas)} panes, {len(panes)} showing the {bot} chat")
+        nodes = panes[0]
     links = [i for i, n in enumerate(nodes) if n.get("role") == "link" and text(n).startswith(BOTS)]
     start = links[-1] + 1 if links else 0
     return [n for n in nodes[start:] if n.get("role") in ("statictext", "button", "link", "textfield") and text(n)]

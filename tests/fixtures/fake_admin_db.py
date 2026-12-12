@@ -4,12 +4,15 @@ Same result vocabulary and rules as t_admin_link, t_admin_profile, admin_set_cha
 admin_recipients, plus is_overwatch (overwatch set) and the portal RPCs of admin_dashboard/auth_sessions.sql: portal_access,
 rest_admin_dashboard_mint, sys_admin_dashboard_mint. Change it together with the SQL (tests/sql/test_admin_roster_sql.py and
 tests/sql/test_admin_dashboard_sql.py prove the SQL side).
+Also fakes the membership and restaurant-mode RPC contracts for B1 wrapper tests.
 
 Key Functions:
-  - admin_db - fixture: a FakeAdminDb patched in as client_ordelo_service of channels.telegram.admin_links and ordelo.admin_roster
+  - admin_db - fixture: patches client_ordelo_service in admin_links, admin_roster, dashboard_links and restaurant_mode
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timezone
 
 import pytest
 
@@ -26,6 +29,10 @@ class FakeAdminDb:
     def __init__(self):
         self.restaurants = {"ELAS": ("Ela's Kitchen", []), "WREN": ("Wren <Cafe>", [])}  # rest_ref -> (name, admins[])
         self.records: dict[str, dict] = {}  # phone -> record
+        self.member_rows: list[dict] = []
+        self.modes = dict.fromkeys(self.restaurants, "live")
+        self.regular_cities = dict.fromkeys(self.restaurants, "Salisbury")
+        self.riders: set[str] = set()
         self.rpc_names: list[str] = []
         self.rpc_args: list[tuple[str, dict]] = []
         self.fail = False
@@ -43,7 +50,7 @@ class FakeAdminDb:
 
     def record(self, phone, **kw):
         base = dict(phone=phone, channels=["whatsapp"], tuid=None, tcid=None, t_username=None, t_first_name=None)
-        self.records[phone] = {**base, **kw}
+        self.records[phone] = {**base, "name": None, "is_tester": False, **kw}
         return self.records[phone]
 
     def _rests(self, phone):
@@ -152,6 +159,107 @@ class FakeAdminDb:
                             "label": (r and r["t_first_name"]) or "…" + phone[-4:]})
         return out
 
+    def _active_members(self, rest_ref):
+        return sorted(
+            (row for row in self.member_rows if row["rest_ref"] == rest_ref and row["removed_at"] is None),
+            key=lambda row: row["ord"],
+        )
+
+    def _membership_add(self, a):
+        ref, phone = a["p_rest_ref"], self._digits(a["p_phone"])
+        if phone is None:
+            return {"result": "bad_phone"}
+        if ref not in self.restaurants:
+            return {"result": "not_found"}
+        rows = self._active_members(ref)
+        if any(row["phone"] == phone for row in rows):
+            return {"result": "already_member"}
+        person = self.records.get(phone) or self.record(phone)
+        if a["p_name"] is not None:
+            person["name"] = a["p_name"]
+        end = len(rows) + 1
+        requested = a.get("p_position")
+        pos = end if requested is None else min(end, max(1, requested))
+        for row in rows[pos - 1:]:
+            row["ord"] += 1
+        self.member_rows.append({
+            "id": len(self.member_rows) + 1, "rest_ref": ref, "phone": phone, "ord": pos,
+            "added_by": a["p_by"], "added_at": datetime.now(timezone.utc).isoformat(),
+            "removed_by": None, "removed_at": None,
+        })
+        return {"result": "ok", "position": pos}
+
+    def _membership_remove(self, a):
+        ref, phone = a["p_rest_ref"], self._digits(a["p_phone"])
+        if ref not in self.restaurants:
+            return {"result": "not_found"}
+        rows = self._active_members(ref)
+        target = next((row for row in rows if row["phone"] == phone), None)
+        if target is None:
+            return {"result": "not_member"}
+        if len(rows) == 1 and self.modes[ref] != "test":
+            return {"result": "last_member"}
+        target.update(removed_by=a["p_by"], removed_at=datetime.now(timezone.utc).isoformat())
+        for pos, row in enumerate(self._active_members(ref), start=1):
+            row["ord"] = pos
+        return {"result": "ok"}
+
+    def _membership_reorder(self, a):
+        ref, phones = a["p_rest_ref"], a["p_phones"]
+        if ref not in self.restaurants:
+            return {"result": "not_found"}
+        members = {row["phone"]: row for row in self._active_members(ref)}
+        if phones is None or len(phones) != len(members) or set(phones) != members.keys():
+            return {"result": "mismatch"}
+        for pos, phone in enumerate(phones, start=1):
+            members[phone]["ord"] = pos
+        return {"result": "ok"}
+
+    def _set_person_field(self, a, field):
+        person = self.records.get(self._digits(a["p_phone"]))
+        if person is None:
+            return {"result": "not_found"}
+        person[field] = a[f"p_{field}"]
+        return {"result": "ok"}
+
+    def _memberships(self, a):
+        ref = a["p_rest_ref"]
+        if ref not in self.restaurants:
+            return {"result": "not_found", "members": [], "history": []}
+        members = []
+        for row in self._active_members(ref):
+            person = self.records[row["phone"]]
+            members.append({
+                **{key: row[key] for key in ("phone", "ord", "added_at", "added_by")},
+                "name": person["name"], "is_tester": person["is_tester"],
+                "linked": person["tuid"] is not None, "channels": list(person["channels"]),
+            })
+        history = sorted(
+            (row.copy() for row in self.member_rows if row["rest_ref"] == ref and row["removed_at"] is not None),
+            key=lambda row: (row["removed_at"], row["id"]), reverse=True,
+        )
+        return {"result": "ok", "members": members, "history": history}
+
+    def _set_mode(self, a):
+        ref, mode, riders = a["p_rest_ref"], a["p_mode"], a.get("p_riders", [])
+        if mode not in ("live", "test", "closed"):
+            return {"result": "bad_mode"}
+        if ref not in self.restaurants:
+            return {"result": "not_found"}
+        old = self.modes[ref]
+        if old == mode:
+            return {"result": "same_mode"}
+        if mode == "live" and not self._active_members(ref):
+            return {"result": "no_members"}
+        if not isinstance(riders, list) or any(
+            not isinstance(rider, dict) or rider.get("rider_id") not in self.riders for rider in riders
+        ):
+            return {"result": "bad_riders"}
+        if old == "test" and riders and self.regular_cities[ref] in (None, "dummy"):
+            return {"result": "no_regular_city"}
+        self.modes[ref] = mode
+        return {"result": "ok", "mode": mode}
+
     def rpc(self, name, args=None):
         if self.fail:
             raise RuntimeError("admin db down")
@@ -160,7 +268,11 @@ class FakeAdminDb:
         fn = {"t_admin_link": self._link, "t_admin_profile": self._profile, "admin_set_channels": self._set_channels,
               "admin_unlink_telegram": self._unlink, "admin_recipients": self._recipients,
               "portal_access": self._portal_access, "rest_admin_dashboard_mint": self._rest_mint,
-              "sys_admin_dashboard_mint": self._sys_mint}[name]
+              "sys_admin_dashboard_mint": self._sys_mint, "admin_membership_add": self._membership_add,
+              "admin_membership_remove": self._membership_remove, "admin_membership_reorder": self._membership_reorder,
+              "admin_set_name": lambda a: self._set_person_field(a, "name"),
+              "admin_set_tester": lambda a: self._set_person_field(a, "is_tester"),
+              "admin_memberships": self._memberships, "restaurant_set_mode": self._set_mode}[name]
         data = fn(args or {})
         return type("Q", (), {"execute": lambda self_: _Resp(data)})()
 
@@ -170,6 +282,7 @@ def admin_db(monkeypatch):
     db = FakeAdminDb()
     monkeypatch.setattr("channels.telegram.admin_links.client_ordelo_service", db)
     monkeypatch.setattr("ordelo.admin_roster.client_ordelo_service", db)
+    monkeypatch.setattr("ordelo.restaurant_mode.client_ordelo_service", db)
     monkeypatch.setattr("ordelo.dashboard_links.client_ordelo_service", db)
 
     async def app_url(role):

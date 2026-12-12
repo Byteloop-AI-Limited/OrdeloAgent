@@ -8,10 +8,9 @@ SELECT rest_ref, admins, auto_accept, collection_commission FROM public.restaura
 SELECT config_key, config_value FROM public.ordelo_config WHERE left(config_key, 5) = 'CRDO_' ORDER BY config_key;
 SELECT count(*) AS menu_items FROM public.crdo_menu;
 
--- 2. Admins and confirmation timeout were copied from STRK. Change them only if the restaurant gives its own
---    numbers or timeout; after changing admins reset the cache: POST {ordelo}/internal/cache/reset?rest_ref=CRDO
---    (RestaurantMaster caches for an hour; use the current authenticated contract).
--- UPDATE public.restaurant_master SET admins = ARRAY['<NUMBER_1>','<NUMBER_2>'] WHERE rest_ref = 'CRDO' RETURNING rest_ref, admins;
+-- 2. Review the regular membership with admin_memberships('CRDO'). Use the sys-admin editor or
+--    admin_membership_add/remove for approved changes. Direct updates of admins are refused.
+--    Before opening, restore live mode separately through ordelo_env if it is still in test.
 -- UPDATE public.ordelo_config SET config_value = '<MINUTES>', updated_at = CURRENT_TIMESTAMP
 -- WHERE config_key = 'CRDO_RESTAURANT_CONFIRMATION_TIMEOUT_TIME' RETURNING config_key, config_value;
 

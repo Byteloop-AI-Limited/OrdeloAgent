@@ -14,9 +14,16 @@ Local versus deployed application routing is independent of Stripe mode. For eve
 | --- | --- | --- |
 | `/Users/basavaraj/bloop/OrdeloAgent` — rider FastAPI service | `http://localhost:3100` | `https://rider-agent-test.ordelo.app` |
 | `/Users/basavaraj/bloop/restaurant-frontend` — Next.js frontend | `http://localhost:3000` | `https://restaurant-test.ordelo.app` |
-| Separate restaurant/aggregator backend | `http://localhost:3101` | `https://rest-agent-test.ordelo.app`, `https://elas-agg-test.ordelo.app` |
+| `/Users/basavaraj/bloop/restaurant-agents` — ordelo-wa-agent (`apps/ordelo_agg`) | `http://localhost:3101` | `https://rest-agent-test.ordelo.app`, `https://elas-agg-test.ordelo.app` |
 
-**Port clarification:** `uv run watomation/fapp_ordelo_agent.py` starts OrdeloAgent on **3100**, as defined in that file's `__main__` block. Port **3101** belongs to the separate restaurant/aggregator service in the tunnel configuration; its startup is outside this two-project runbook.
+**Port clarification:** `uv run watomation/fapp_ordelo_agent.py` starts OrdeloAgent on **3100**, as defined in that file's `__main__` block. Port **3101** is **ordelo-wa-agent**, one of the apps in the restaurant-agents project. All three run in the Rex pane `RunServices`. Start 3101 from `/Users/basavaraj/bloop/restaurant-agents`:
+
+```bash
+uv run --package ordelo-wa-agent uvicorn ordelo_wa_agent.main:app \
+  --host 127.0.0.1 --port 3101 --reload
+```
+
+Its app (`apps/ordelo_agg/src/ordelo_wa_agent/app.py`, `create_ordelo_wa_app`) has no `/internal/cache/reset` route; that route belongs to the per-restaurant apps built by `restaurant_agent_runtime/web/app_factory.py`.
 
 ## 1. Prepare the Python shell
 
@@ -184,45 +191,44 @@ OrdeloAgent also serves the restaurant-admin Telegram bot at
 with `tgram_starter`, so whichever URL was set last receives every update. The app never sets
 the webhook itself.
 
-- Point the bot at the tunnel: run `notebooks/telegram/tgram_setup_bot.py` cells 1-5
-  (set `tgram_rest_admin_webhook_base_url` to `https://rider-agent-test.ordelo.app`).
-- Restore the starter: run cell 8 of the same notebook (fill in the starter's URL and secret).
-- Check state any time with cell 3 (`pending_update_count`, `last_error_message`).
+- Use `ordelo_env` (section 5) for the configured restaurant-admin and rider bot routes.
+- The Telegram starter is not managed by the tool. When the owner needs to restore it, use cell 8 of
+  `notebooks/telegram/tgram_setup_bot.py` with the starter's URL and secret.
+- Check the webhook state with `ordelo_env status`; cell 3 of the notebook also shows pending updates and the last error.
 - After adding handlers that use new update types (the invite buttons use `callback_query`), **re-run cell 4**
   so Telegram's `allowed_updates` includes them.
-- Invites: run `ordelo_datamodels/telegram/t_invites.sql` once, set
-  `ordelo_config.TGRAM_REST_ADMIN_BOT_USERNAME`, then insert into `t_invites` and read the link from
-  `t_invites_shareable` (queries at the bottom of the SQL file).
+- Restaurant admins now share their phone to link. See the [operator SOP](telegram-layer.md#onboarding-a-restaurant-admin-operator-sop); do not issue new invites.
 
 ## 5. Switch shared routing to local testing
 
-`ordelo_config.config_key` identifies each service URL. Both local and production consumers reading the same database see these shared values. **Switch during the maintenance window:** production consumers will also route to the test hostnames while these values are set, which is the accepted operating model for this workflow.
+Use the prepared shell from section 1. **Switch only in an owner-approved maintenance window.** Local and production processes share the database and may both follow the new routing. Record the starting state, make sure the local hosts are reachable, and preview the exact targets before applying:
 
-In the SQL editor for the database used by these services, first record the current values. Expect one row for each key; resolve missing or duplicate rows before applying updates:
-
-```sql
-SELECT config_key, config_value
-FROM ordelo_config
-WHERE config_key IN ('ORDELO_APP_URL', 'RESTAURANT_MENU_APP_URL');
+```bash
+python -m ordelo_env status
+python -m ordelo_env plan --to test ordelo_api restaurant_frontend
+python -m ordelo_env apply --to test ordelo_api restaurant_frontend
+python -m ordelo_env status
 ```
 
-Once both local servers and the tunnel are reachable, apply:
+Target names and values come from [config/environments.yaml](../config/environments.yaml). Name additional services only if needed (`ordelo_wa_api` for 3101, `telegram` for both bots). `all` expands to services, never restaurants. Do not apply `all` to prod while the WREN prod URL is unset; apply refuses that target. The tool does not switch Meta ingress for the Ordelo WhatsApp peer or the Telegram starter.
+
+**Restaurant mode is separate from URL routing.** A restaurant is `live`, `test` or `closed`, not `prod`. To switch one configured restaurant, for example STRK:
+
+```bash
+python -m ordelo_env plan --to test STRK
+python -m ordelo_env apply --to test STRK
+```
+
+Live and closed use the regular admin memberships. Test uses the global tester roster and accepts only baskets containing exact `TEST3100`; closed refuses all new orders. A mode change does not reroute a service or switch Stripe. The tool calls `restaurant_set_mode` and uses the configured rider list. Direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since` are refused. Full guide: [restaurant-mode.md](restaurant-mode.md).
+
+**Fallback only if the tool is unavailable:** record and verify one `ordelo_config` row per key below. Update only those URL rows, never `restaurant_master`. For example, set the backend test URL and check the returned row; repeat for the frontend key if needed:
 
 ```sql
-BEGIN;
-
 UPDATE ordelo_config
 SET config_value = 'https://rider-agent-test.ordelo.app'
-WHERE config_key = 'ORDELO_APP_URL';
-
-UPDATE ordelo_config
-SET config_value = 'https://restaurant-test.ordelo.app'
-WHERE config_key = 'RESTAURANT_MENU_APP_URL';
-
-COMMIT;
+WHERE config_key = 'ORDELO_APP_URL'
+RETURNING config_key, config_value;
 ```
-
-Repeat the SELECT to confirm both values.
 
 | Key | Consumer / purpose | Test value | Production value |
 | --- | --- | --- | --- |
@@ -231,12 +237,12 @@ Repeat the SELECT to confirm both values.
 
 **Cache timing:** the database update commits immediately, but consumers may retain old URLs. The frontend caches `ORDELO_APP_URL` for **60 seconds**; OrdeloAgent caches dashboard URLs for **one hour**. Restart the affected local processes to use fresh values immediately. Production consumers can retain their cached values too; allow the relevant expiry or restart affected production processes through their established operating procedure. Running a cache-reset function in a separate Python process does not clear a running server's memory.
 
-Restaurant-specific backend URLs such as `ELAS_APP_URL` are separate lookups in `config/params.py` (also cached for one hour). These two updates do not change the backend served on 3101, restaurant-specific routes, or external webhook registrations.
+Restaurant-specific backend URLs such as `ELAS_APP_URL` are separate lookups in `config/params.py` (also cached for one hour). Switching only `ordelo_api` and `restaurant_frontend` does not switch 3101, per-restaurant routes, or webhooks.
 
 ## 6. Verify the local flow
 
-1. Confirm both SQL values point to the test hostnames.
-2. Restart local processes after switching, keeping their prepared environment intact.
+1. Confirm the intended targets show `test` in `python -m ordelo_env status`.
+2. Allow cached routes to expire, or have the owner restart affected local processes if needed.
 3. Open the frontend through `restaurant-test.ordelo.app` and load the restaurant menu.
 4. Exercise the intended API flow and check both terminal logs: calls to OrdeloAgent should reach the local process on 3100. Frontend config logs show the fetched or cached `ORDELO_APP_URL`.
 5. Verify any generated dashboard links use `restaurant-test.ordelo.app`.
@@ -245,23 +251,15 @@ Menu rendering alone does not prove backend routing; a menu can come from the se
 
 ## 7. Restore production before ending the maintenance window
 
-Apply the normal production values:
+Plan and restore the services that should return to production. Use the same explicitly named targets you switched, for example:
 
-```sql
-BEGIN;
-
-UPDATE ordelo_config
-SET config_value = 'https://rider-agent.ordelo.app'
-WHERE config_key = 'ORDELO_APP_URL';
-
-UPDATE ordelo_config
-SET config_value = 'https://restaurant.ordelo.app'
-WHERE config_key = 'RESTAURANT_MENU_APP_URL';
-
-COMMIT;
+```bash
+python -m ordelo_env plan --to prod ordelo_api restaurant_frontend
+python -m ordelo_env apply --to prod ordelo_api restaurant_frontend
+python -m ordelo_env status
 ```
 
-Repeat the SELECT from section 5. If the recorded pre-test values differed from these standard production values, reconcile that difference before ending maintenance.
+Restore any changed restaurant separately to its recorded mode (for example `plan --to live STRK` then `apply --to live STRK` only if it started in live). Do not make a test restaurant live just because services are going back to prod. Reconcile any pre-test routes that differ from the configured prod targets. If the tool is unavailable, use the URL-row fallback in section 5 with the recorded production values and verify the returned rows.
 
 Account for the same cache expiry/restart behavior on restoration. Verify production frontend calls and dashboard links use production URLs before stopping local services; otherwise cached consumers may still call the local tunnel. Then stop the local servers with `Ctrl+C`. Stop the tunnel only if you started it for this session and its other mappings are no longer needed.
 
@@ -285,8 +283,7 @@ Source references: [`fapp_ordelo_agent.py`](../watomation/fapp_ordelo_agent.py),
 To verify a change by placing your own orders, use the
 [verify-test-order-local-setup skill](../.claude/skills/verify-test-order-local-setup/SKILL.md): it places a TEST3100 order on
 the Strikers storefront, simulates payment, accepts or declines it in the restaurant bot, completes the rider job in the
-rider bot, and checks the tracking page, logs and database. The URL switch in section 5 does not move the bot webhooks;
-the skill explains what that means for the evidence.
+rider bot, and checks the tracking page, logs and database. Switching only the URL targets in section 5 does not move the bot webhooks; name the bot targets separately if approved. The skill explains what that means for the evidence.
 
 ## Reusable order-testing skill and configuration SQL
 

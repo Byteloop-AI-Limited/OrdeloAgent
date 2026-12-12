@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from .conftest import fetch_one
+from .conftest import fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -127,5 +127,5 @@ def test_empty_range_and_removed_admin(db):
     sid = session(db)
     t = report(db, sid, "2026-01-01", "2026-01-02")["totals"]
     assert t["orders"] == 0 and t["accept_median_min"] is None and t["to_pickup_median_min"] is None
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref = 'REPT'")
+    set_admins(db, "REPT", ["447700900972"])  # leave a regular member, but remove this session's admin
     assert report(db, sid) == {"result": "not_authorised"}

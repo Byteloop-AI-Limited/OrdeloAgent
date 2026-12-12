@@ -176,6 +176,10 @@ When you add, rename or change an RPC, update **all three** in the same change.
 | RPCs `admin_dashboard_activate`, `admin_dashboard_touch`, `rest_admin_session_actor`; `auth_sessions_revoke_phone` | `admin_dashboard/auth_sessions.sql` | none (frontend `lib/admin-session-rpc.ts`; revocation from `t_admin_link` relink / `admin_unlink_telegram`) | GET-safe dashboard links; per-request roster / overwatch re-check | `tests/sql/test_admin_dashboard_sql.py`, frontend `lib/dashboard-activation.test.ts`, `lib/admin-session-rpc.test.ts` |
 | function `is_overwatch(p_phone)`; `t_admin_link` / `t_admin_profile` result `ops_only` + `sys_admin` | `restaurant_admin/admin_roster.sql` | `admin_links.link` / `profile`; `sys_admin_auth_session._ensure_sys_admin` | overwatch-only linking, `/start`, `/whoami`, `/help`, scoped menu (`rest_admin/menu.py`) | `tests/sql/test_admin_dashboard_sql.py`, `test_rest_admin_router.py`, `test_dashboard_access.py` |
 | restaurant dashboard settings RPCs (`rest_admin_acceptance_*`, `rest_admin_alerts_*`, `rest_admin_hours_*`, `rest_admin_menu_*`, `rest_admin_report_operations`) and table `restaurant_settings_audit` | `restaurant_admin/restaurant_settings.sql`, `rest_admin_dashboard_alerts.sql`, `restaurant_service_hours.sql`, `ordering/menu_item_visibility.sql`, `admin_dashboard/rest_admin_reports.sql` | none (frontend `lib/rest-admin-rpc.ts`) | restaurant dashboard Actions + Reports; the alerts RPCs share the bot's `/channels`, `/off`, `/on` rules | `tests/sql/test_restaurant_settings_sql.py`, `test_rest_admin_dashboard_alerts_sql.py`, `test_restaurant_service_hours_sql.py`, `test_order_intake_guard_sql.py`, `test_rest_admin_reports_sql.py` |
+| table `restaurant_admin_membership` | `restaurant_admin/admin_membership.sql` | none directly | regular roster; removal keeps history | `tests/sql/test_admin_membership_sql.py` |
+| RPCs `admin_membership_add`, `admin_membership_remove`, `admin_membership_reorder`, `admin_memberships`, `admin_set_name`, `admin_set_tester` | `restaurant_admin/admin_membership.sql` | `ordelo/admin_roster.py` | regular roster, operator names and global tester flag | `tests/sql/test_admin_membership_sql.py`, `tests/ordelo/test_admin_roster.py` |
+| RPC `restaurant_set_mode` | `restaurant_admin/restaurant_mode.sql` | `ordelo/restaurant_mode.py` `set_mode`; `ordelo_env` | projects the roster for `live`, `test` or `closed` | `tests/sql/test_restaurant_mode_sql.py`, `tests/ordelo/test_restaurant_mode.py` |
+| RPC `sysadmin_restaurant_save` | `restaurant_admin/restaurant_settings.sql` | none (frontend sys-admin restaurant PATCH) | atomic membership and settings save | `tests/sql/test_restaurant_settings_sql.py` |
 | RPC `rider_set_shift(p_rider_id, p_on)` | `availability/rider_shift.sql` | `rider_shift.set_shift` | rider `/on`, WhatsApp shift Yes/No | `test_rider_shift.py`, `tests/sql/test_rider_shift_sql.py` |
 | RPC `pause_options(p_audience)` | `availability/pauses.sql` | `pauses.options` | break and alert-pause length buttons | `test_pauses.py`, `tests/sql/test_pauses_sql.py` |
 | RPC `t_admin_pause` / `t_admin_resume` / `t_admin_pause_status` / `t_admin_pause_chats` | `telegram/t_admin_pauses.sql` | `admin_pauses.pause` / `resume` / `status` / `chats` | restaurant bot `/off`, `/on`, pause notices | `test_rest_admin_pauses.py`, `tests/sql/test_admin_pauses_sql.py` |
@@ -362,7 +366,7 @@ API references: [rich buttons](https://docs.aiogram.dev/en/v3.31.0/api/types/ric
 
 ## Admin roster (P1 of the restaurant-admin onboarding plan)
 
-Admins now link by **sharing their phone** (contact share, `contact.user_id` must equal the sender), not by invite. `restaurant_master.admins` is the authority on who may link. Details: [plans/restaurant-admin-roster-onboarding-plan.md](../plans/restaurant-admin-roster-onboarding-plan.md).
+Admins now link by **sharing their phone** (contact share, `contact.user_id` must equal the sender), not by invite. Telegram checks the roster in force (`restaurant_master.admins`) or overwatch. The roster comes from regular memberships in `live` and `closed`, and from the global tester pool in `test`. See [ADR 0023](adr/0023-restaurant-mode-derives-roster-hours-and-city.md). Details: [plans/restaurant-admin-roster-onboarding-plan.md](../plans/restaurant-admin-roster-onboarding-plan.md).
 
 | Piece | Where |
 |---|---|
@@ -383,9 +387,9 @@ The link is the same for every admin and is not a secret: `t.me/OrdeloRestaurant
 (built from `ordelo_config.TGRAM_REST_ADMIN_BOT_USERNAME`; copy it from the sys-admin page so a bot
 change needs no doc change).
 
-1. **Operator:** add the admin's phone to `restaurant_master.admins` in the sys-admin page
-   (`restaurant-frontend/app/sys-admin/restaurants/[rest_ref]/admins`). `restaurant_master.admins`
-   is the only authority on who may link.
+1. **Operator:** add the admin's phone as a regular member in the sys-admin restaurant editor
+   or with `admin_membership_add`. Direct UPDATEs of `restaurant_master.admins` are refused.
+   A regular membership alone does not put the phone on a test restaurant's roster.
 2. **Operator:** send the admin the bot link.
 3. **Admin:** opens the bot in a private chat, `/start`, taps **Share my phone number**. The router
    accepts the contact only when `contact.user_id == from_user.id` — a typed or forwarded number
@@ -416,7 +420,7 @@ deleting needs explicit approval.
 
 - Same phone + same Telegram account without an unlink returns `already_linked` (channels are not
   reset) — unlink first if you want the fresh-link path.
-- To test `not_on_roster`, use a phone that is on no restaurant's `admins` list.
+- To test `not_on_roster`, use a phone that is neither on any roster in force nor on the overwatch list.
 - To test `tuid_taken`, share a second rostered phone from an already-linked Telegram account.
 - `admin_roster_status('<rest_ref>')` shows every roster phone's link state and channels; the
   sys-admin page reads the same data.
@@ -466,6 +470,8 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 Status: derived from the SQL; not yet confirmed live with an auto-accept restaurant (place a test order on one and check the card arrives once).
 
 ## Change log
+
+- 2026-12-12: ADR 0023 applied to the live database. Regular admins come from membership; test restaurants use the global tester roster. Telegram still checks the roster in force. Operators edit memberships in the sys-admin page or through RPCs and change restaurant mode with ordelo_env. Guide: [restaurant-mode.md](restaurant-mode.md).
 
 - 2026-12-11: Rider job card shows 📝 Customer notes: the order's notes minus the kitchen note (delivery instructions and the map-pin warning), on the assigned, confirm and picked-up cards, never on the offer (`job_card.rider_note`, read by `rider_job_card.read_rider_note`). Riders had never received delivery instructions before.
 - 2026-12-11: Kitchen receipt snapshots and `/manage` use storefront-based customer disclosure; Ordelo delivery shows an identifier and outward postcode, rider line and kitchen note only. Direct receipts are unchanged. Old snapshots fail closed, including notes. Applied and verified live (STRK-NJSP-22 delivery, STRK-HHHY-23 collection; direct receipts compared unchanged); [ADR 0022](adr/0022-the-storefront-decides-who-sees-customer-details.md).

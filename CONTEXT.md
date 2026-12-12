@@ -242,21 +242,37 @@ runs a LangGraph agent. It is not a customer channel.
 
 ### Admin roster
 
-The restaurant admins Ordelo knows: one entry per person per restaurant, keyed by the person's phone number. Membership
-comes only from each restaurant's own admin list, which is authoritative; a person may be on several restaurants' lists
-and is an admin only while on at least one. Being on the roster is what makes someone a restaurant admin; every
-channel's reach and every admin action is checked against it. Only an operator adds people to a restaurant's list.
+Who a restaurant reaches and who may act for it right now: one entry per person per restaurant, keyed by the person's
+phone number (`restaurant_master.admins`, read through the `admin_roster` view). It is derived, never edited directly
+(ADR 0023): in live and closed mode it is the restaurant's admin memberships in order; in test mode it is every tester.
+A person may be on several restaurants' rosters and is an admin only while on at least one. Every channel's reach and
+every admin action is checked against the roster.
+
+### Admin membership
+
+A person's lasting membership of one restaurant as a real admin (`restaurant_admin_membership`, ADR 0023): restaurant,
+phone, place in the order, who added it and when, and when it was removed. Memberships are the authority on a
+restaurant's admins; removing one keeps it as history. Only an operator adds or removes memberships. Testers are not
+given memberships for testing.
 
 ### Admin record
 
-One restaurant admin as a person, keyed by phone and shared by every restaurant they are on: their Telegram link,
-whether their phone is verified, their name and how they want to be reached. It confers no authority by itself; a record
-whose phone is on no restaurant's admin list belongs to nobody's roster and receives nothing.
+One restaurant admin as a person, keyed by phone and shared by every restaurant they are on: a name typed by an operator
+(separate from the Telegram first name), their Telegram link, how they want to be reached and whether they are a tester.
+An operator creates it when adding a first membership (WhatsApp only until they link); linking creates it if missing. It
+confers no authority by itself; a record on no restaurant's roster receives nothing. Operators write the name and the
+tester mark; only linking writes the Telegram fields.
+
+### Tester
+
+A developer whose admin record is marked `is_tester`. Testers are the roster of every restaurant in test mode. The
+mark gives no rights at a live or closed restaurant, and it is not overwatch.
 
 ### Admin link
 
 The binding of one Telegram account to one admin record. It is created only by the person sharing their own phone
-number through the restaurant bot, and only when that number is on at least one restaurant's admin list; an unknown
+number through the restaurant bot, and only when that number is on at least one restaurant's admin roster (or is
+overwatch); a real admin of a restaurant in test mode is not on its roster then. An unknown
 number is refused and ops is told. It covers every restaurant the person is on.
 
 ### Admin channels
@@ -361,3 +377,27 @@ A restaurant admin cannot pause alerts if no other admin of that restaurant woul
 ## Order recovery (ADR 0016)
 
 The lookup query reads `web_order_request.lookup_postcode`. Unlock uses `web_house_key()`, which normalizes the saved house number or name and excludes a flat on its own. See the [glossary](GLOSSARY.md#identity-access-and-tracking) and [ADR 0016](docs/adr/0016-orders-are-found-by-postcode-and-unlocked-by-house.md).
+
+## Restaurant mode (ADR 0023)
+
+Operator guide: [docs/restaurant-mode.md](docs/restaurant-mode.md).
+
+A restaurant is `live`, `test` or `closed` (`restaurant_master.mode`, with `mode_since`). The mode decides three
+derived columns that every reader keeps using: `admins` (the admin roster), `service_hours_json` and `city`. The real
+values live elsewhere and a switch never overwrites them: admin memberships (`restaurant_admin_membership`), regular
+hours (`regular_hours_json`) and regular city (`regular_city`). Direct writes to the derived columns are refused; an
+INSERT of a new restaurant seeds the regular values and memberships from what it inserts.
+
+| Mode | Admin roster | Hours in force | City | New orders |
+|---|---|---|---|---|
+| `live` | memberships, in order | regular hours | regular city | everyone |
+| `test` | every tester | open 24 hours, every day | `dummy` | test orders only (basket has the test item) |
+| `closed` | memberships, in order | closed every day | regular city | nobody, overwatch included |
+
+Edits to hours or city change the regular value while live or closed, and only the value in force while in test (that
+change is discarded on leaving test). `restaurant_set_mode(rest_ref, mode, riders)` is the only switch: it adds the test
+item to the restaurant's menu on entering test, moves the given test riders to the dummy town and back to the regular
+city, and refuses `live` when the restaurant has no memberships. Caches are reset by its caller after commit. `closed`
+is not a closed date, not the storefront hold (`WEB_HOLD`) and not `{REF}_WEB_ORDERING_PAUSED`; it is the only closure
+checked for every channel, in `order_intake_block()`. See the [glossary](GLOSSARY.md) and
+[ADR 0023](docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md).

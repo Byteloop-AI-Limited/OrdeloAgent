@@ -12,7 +12,7 @@ import re
 
 import pytest
 
-from .conftest import ROOT
+from .conftest import ROOT, fetch_one
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -48,7 +48,7 @@ def world(db):
                " ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value")
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('STRK', 'Strk Test', %s),"
                " ('ELAS', 'Elas Kitchen', %s)", ([OWNER], ["447000000111"]))
-    db.execute("INSERT INTO public.restaurant_admin (phone) VALUES (%s)", (OWNER,))  # the owner's own record must survive
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('STRK', 'closed')")["result"] == "ok"
     yield
     run(db, "STAGE 0")
     db.execute("TRUNCATE public.restaurant_admin, public.t_invites, public.restaurant_master CASCADE")
@@ -64,15 +64,16 @@ def strk_admins(db):
 
 
 def test_prerequisites_query(db):
-    assert run(db, "PREREQUISITES CHECK") == [(9, True, True)]
+    assert run(db, "PREREQUISITES CHECK") == [(9, True, "closed", 1)]
 
 
 @pytest.mark.parametrize("attempt", [1, 2])
 def test_every_stage_gives_what_its_comments_promise(db, attempt):
     before = others(db)
-    assert run(db, "STAGE 0") == [(0, 0)]
-    assert run(db, "STAGE 1") == [("not_on_roster",), (0,)]
-    assert run(db, "STAGE 2") == [(1, 0, False)]
+    for _ in range(attempt):
+        assert run(db, "STAGE 0")[-1] == (0, 0)
+        assert run(db, "STAGE 1") == [("not_on_roster",), (0,)]
+        assert run(db, "STAGE 2") == [("ok",), (1, 0, False)]
     (linked,), counts = run(db, "STAGE 3")
     assert linked["result"] == "linked" and any(r["rest_ref"] == "STRK" for r in linked["restaurants"])
     assert counts == (0, 1, 1)
@@ -80,21 +81,28 @@ def test_every_stage_gives_what_its_comments_promise(db, attempt):
     (moved,), who = run(db, "STAGE 5")
     assert moved["result"] == "relinked" and moved["previous_tuid"] == 999000000901 and moved["previous_username"] == "harness_a2"
     assert who == (None, "447700900901")
-    taken, none = run(db, "STAGE 6")
-    assert taken[0] == {"result": "tuid_taken", "phone_last4": "0901"} and none == (0,)
+    added, taken, unchanged = run(db, "STAGE 6")
+    assert added == ("ok",) and taken[0] == {"result": "tuid_taken", "phone_last4": "0901"}
+    assert unchanged == (["whatsapp"], None, None)
     s7 = run(db, "STAGE 7")
     assert s7[0][0] == {"result": "ok", "channels": ["telegram", "whatsapp"]} and s7[1] == (1, 1)
     assert [r[0] for r in s7[2:]] == ["ok", "bad_channels", "bad_channels", "not_found", "ok"]
     s8 = run(db, "STAGE 8")
     assert [r[0] for r in s8[:2]] == ["ok", "paused"] and s8[2] == (0, 0, 1) and s8[3] == ("resumed",) and s8[4] == (1, 1)
     s9 = run(db, "STAGE 9")
-    assert s9 == [("not_on_roster", None, 1), ("ok", "447700900901")]
+    assert s9 == [("ok",), ("not_on_roster", None, 1)]
+    assert run(db, "STAGE 9") == [("not_member",), ("not_on_roster", None, 1)]
     s10 = run(db, "STAGE 10")
-    assert s10 == [("ok",), (["whatsapp"], None), ("not_linked",)]
+    assert s10 == [("ok",), ("ok", "447700900901"), ("ok",), (["whatsapp"], None), ("not_linked",)]
     s11 = run(db, "STAGE 11")
     assert s11 == [None]  # the owner has only a record here (no claimed invite), and STAGE 10 left the fake with no Telegram chat
-    run(db, "STAGE 0")
+    assert run(db, "STAGE 0")[-1] == (0, 0)
+    assert run(db, "STAGE 0") == [None, None, (0, 0)]
     assert others(db) == before and strk_admins(db) == [OWNER]
+    assert db.execute("SELECT phone FROM public.restaurant_admin WHERE phone LIKE '4477009009%' ORDER BY phone").fetchall() == [
+        ("447700900901",), ("447700900903",)
+    ]
+    assert fetch_one(db, "SELECT count(*) FROM public.restaurant_admin_membership WHERE rest_ref = 'STRK' AND removed_at IS NOT NULL") == attempt + 2
 
 
 def test_the_harness_leaves_the_owner_and_other_restaurants_untouched_even_with_the_owner_linked(db):
@@ -110,14 +118,13 @@ def test_the_harness_leaves_the_owner_and_other_restaurants_untouched_even_with_
 
 def test_every_write_in_the_script_is_scoped_to_fake_rows():
     code = "\n".join(ln for ln in SCRIPT.splitlines() if not ln.lstrip().startswith("--"))
-    for m in re.finditer(r"\b(DELETE FROM|UPDATE)\s+(public\.\w+)(.*?);", code, re.S | re.I):
-        stmt = m.group(0)
-        if "restaurant_master" in stmt:
-            assert "rest_ref = 'STRK'" in stmt, stmt
-            assert "4477009009" in stmt or "array_append" in stmt or "array_remove" in stmt, stmt
-            assert OWNER not in stmt, stmt
-        else:
-            assert "4477009009" in stmt or "999000000" in stmt, stmt
+    deletes = re.findall(r"\bDELETE FROM\s+(public\.\w+)(.*?);", code, re.S | re.I)
+    assert deletes == [
+        ("public.pauses", " WHERE audience = 'rest_admin' AND scope = 'STRK' AND principal IN ('447700900901', '447700900903')")
+    ]
+    assert not re.search(r"\bUPDATE\b", code, re.I)
+    for stmt in re.findall(r"SELECT public\.admin_membership_(?:add|remove)\(.*?;", code, re.S):
+        assert "('STRK'," in stmt and "4477009009" in stmt and OWNER not in stmt, stmt
     assert not re.search(r"\b(DROP|TRUNCATE)\b", code, re.I)
     assert not re.search(r"\bINSERT\b", code, re.I)
 

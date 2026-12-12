@@ -5,6 +5,7 @@ Order services for WhatsApp automation
   . Resolves restaurant coordinates via explicit values or rest_ref lookup
   . Generates minimum order value messages based on coordinates
   . Creates food orders atomically; the RPC fixes TEST3100-derived payment mode
+  . Maps intake refusals and alerts Overwatch on mode-check errors (also used by web checkout)
   . Captures payments for orders using Stripe payment microservice
   . Integrates with Supabase for order persistence and httpx for async HTTP
 Functions/Classes:
@@ -29,11 +30,13 @@ from __future__ import annotations
 from utils_common.notify import customer_notifier
 
 import asyncio
+import json
 from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 
 import requests
 import uuid
+from channels.telegram import ops_alerts
 from config import client_ordelo, logger, ms_settings
 
 from utils_common.order_management.order_db_ops_new import OrderItem
@@ -143,7 +146,6 @@ def get_min_order_value(
     restaurant_lat, restaurant_lon = _resolve_restaurant_coordinates(
         rest_lat, rest_lon, rest_ref
     )
-    records: list[dict[str, Any]] = []
     # if order_number:
     #     delivery_option = (
     #         client_ordelo.table("delivery_option")
@@ -210,12 +212,21 @@ async def _insert_order_rpc(
         error_message = str(e)
         refusal = order_refusal(error_message)
         if refusal:
-            # order_intake_block (ordering/order_intake_guard.sql): a closed date or a hidden item. Nothing was written.
+            # order_intake_block (ordering/order_intake_guard.sql): nothing was written.
+            message = REFUSAL_MESSAGES[refusal]
+            if refusal == "restaurant_closed":
+                result = refusal_detail_result(getattr(e, "details", None))
+                if result in ("mode_closed", "test_only", "mode_check_failed"):
+                    message = "Sorry, the restaurant is not taking orders right now."
+                if result == "mode_check_failed":
+                    # Send only the restaurant ref, never the order reference (which can contain phone digits).
+                    rest_ref = (insert_payload.get("order_number") or "").partition("-")[0]
+                    await alert_mode_check_failed(rest_ref or "unknown")
             logger.info(f"Order {order_id} refused by the intake guard: {refusal}")
             return {
                 "success": False,
                 "error": refusal,
-                "details": REFUSAL_MESSAGES[refusal],
+                "details": message,
                 "duplicate_order_id": False,
             }
         logger.error(f"Error creating order {order_id} via RPC: {error_message}")
@@ -242,6 +253,27 @@ def order_refusal(error_message: str) -> Optional[str]:
     if "P0C02" in error_message or "order_refused: hidden_items" in error_message:
         return "items_unavailable"
     return None
+
+
+def refusal_detail_result(detail: str | None) -> str | None:
+    """Read the guard result from PostgREST details or psycopg message_detail."""
+    if not isinstance(detail, str):
+        return None
+    try:
+        data = json.loads(detail)
+    except (ValueError, RecursionError):
+        return None
+    result = data.get("result") if isinstance(data, dict) else None
+    return result if isinstance(result, str) else None
+
+
+async def alert_mode_check_failed(rest_ref: str) -> None:
+    # Despite its package name, alert_ops uses the shared Overwatch WhatsApp sender
+    # with a timeout and no dependency on a Telegram user, bot, or update.
+    try:
+        await ops_alerts.alert_ops(f"Order intake refused for {rest_ref}: mode_check_failed")
+    except Exception:
+        logger.exception(f"Could not alert Overwatch about order intake for {rest_ref}")
 
 
 async def create_order_with_items(

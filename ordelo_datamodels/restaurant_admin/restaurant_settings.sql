@@ -1,13 +1,13 @@
 -- =============================================================================================
 -- ordelo_datamodels/restaurant_admin/restaurant_settings.sql
 -- Restaurant-dashboard settings: the audited write path, the acceptance policy (auto-accept + default pickup minutes),
--- the sys-admin change list and undo.
+-- the sys-admin save, change list and undo.
 -- =============================================================================================
--- LIVE CHECK    Live since 19 Nov 2026 (applied with migrations/restaurant_settings_p1.sql; live body compared with this file). docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
+-- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 -- OBJECTS       table  restaurant_settings_audit
---                   One row per changed restaurant setting: who, when, via what, old -> new, and its undo.
+--                   One row per changed setting: actor, channel, mode, target, old -> new, and its undo.
 --               fn     restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb
---                   The current value of one audited setting (NULL = not set / inherited).
+--                   The editable value of one audited setting (NULL = not set / inherited).
 --               fn     restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void
 --                   Store one audited setting value (internal; only restaurant_setting_change calls it).
 --               fn     restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean
@@ -25,32 +25,39 @@
 --               fn     restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb
 --                   Sys-admin: recent audited changes of one restaurant, newest first.
 --               fn     restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb
---                   Sys-admin undo of one change when the value is still what that change set.
+--                   Sys-admin undo of one change when its mode and target value still match.
+--               fn     sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb
+--                   Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.
 -- REQUIRES      core/restaurant_master.sql
 --               core/ordelo_config.sql
 --               admin_dashboard/auth_sessions.sql (rest_admin_session_actor)
+--               restaurant_admin/admin_membership.sql (membership writers)
+--               restaurant_admin/restaurant_mode.sql (required at runtime for projection)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
--- SIDE EFFECTS  Creates the empty table restaurant_settings_audit.
+-- SIDE EFFECTS  Creates/upgrades restaurant_settings_audit; saves can change place, memberships and person names.
 -- HOW IT FITS   Any admin on a restaurant's admins[] list may change that restaurant's operating settings from the
 --                 restaurant dashboard (owner decision O6). The browser never sends a rest_ref or phone: the frontend passes the
 --                 session id its middleware stamped, rest_admin_session_actor() re-derives (phone, rest_ref) and re-checks
---                 membership. Every change goes through restaurant_setting_change(), which writes the value and its audit
---                 row in one transaction, so no change escapes the audit. Sys-admin lists changes and undoes one with
---                 restaurant_setting_revert(), which re-applies the old value only if nobody has changed it since.
+--                 membership. Audited settings go through restaurant_setting_change(), which writes the value and its audit
+--                 row together. Sys-admin lists changes and can undo an unchanged value in the same mode.
+--               Hours and city edit regular_* in live/closed, or the in-force columns in test. Weekly sys-admin saves
+--               replace the editable weekly schedule and keep its stored date overrides.
 --               Settings (setting / key):
 --                 auto_accept / -                 restaurant_master.auto_accept
 --                 delivery_pickup_minutes / -     ordelo_config <REST>_DEFAULT_DELIVERY_PICKUP_TIME (NULL = inherit global)
 --                 collection_pickup_minutes / -   ordelo_config <REST>_DEFAULT_COLLECTION_PICKUP_TIME (NULL = inherit global)
---                 hours_date / YYYY-MM-DD         restaurant_master.service_hours_json -> 'dates' -> key (restaurant_service_hours.sql)
---                 hours_weekly / mon..sun         restaurant_master.service_hours_json -> key        (restaurant_service_hours.sql)
+--                 hours_date / YYYY-MM-DD         editable hours -> 'dates' -> key (restaurant_service_hours.sql)
+--                 hours_weekly / mon..sun or -    editable hours -> key, or the whole weekly schedule (excluding dates)
+--                 city / -                        editable city
 --                 menu_hidden / item_key          menu_item_hidden row present                       (ordering/menu_item_visibility.sql)
 --               Order creation reads the policy at creation time (ADR 0001), so a change affects new orders only.
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 rest_admin_acceptance_get:  ok | not_authorised
 --                 rest_admin_acceptance_set / restaurant_acceptance_apply:
 --                                             ok | stale | bad_minutes | needs_defaults | not_found | not_authorised
---                 restaurant_setting_revert:  ok | not_found | already_reverted | changed_since | not_revertible
+--                 restaurant_setting_revert:  ok | not_found | already_reverted | mode_changed | changed_since | not_revertible
+--                 sysadmin_restaurant_save:    ok | not_found | bad_payload | last_member | bad_phone
 -- CALLED BY     rest_admin_acceptance_get, rest_admin_acceptance_set:
 --                 frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)
 --               restaurant_acceptance_apply:
@@ -58,8 +65,12 @@
 --                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/acceptance/route.ts (via 'sys-admin')
 --               restaurant_settings_changes, restaurant_setting_revert:
 --                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/changes/ (route.ts, [id]/revert)
+--               sysadmin_restaurant_save:
+--                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH
 --               restaurant_setting_change:
---                 sql       restaurant_acceptance_apply(), restaurant_setting_revert(), rest_admin_hours_*(), rest_admin_menu_*()
+--                 sql       restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(),
+--                           rest_admin_hours_*(), rest_admin_menu_*()
+--               restaurant_default_pickup_minutes:
 --                 python    utils_common/order_management/restaurant_decision.py: default_pickup_minutes()
 --                           calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.
 -- PYTHON MODEL  none (the restaurant-frontend server also calls these RPCs with the service-role key)
@@ -72,6 +83,8 @@
 --               A setting row change locks restaurant_master FOR UPDATE: changes to one restaurant are serialised.
 -- SEE ALSO      restaurant_admin/resolve_initial_restaurant_acceptance.sql, docs/adr/0001-configured-restaurant-auto-accept.md
 --               docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
+--               docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md
+--               docs/restaurant-mode.md (how hours, city and admins are applied in each mode)
 -- =============================================================================================
 
 -- ---------------------------------------------------------------------------------------------
@@ -90,6 +103,12 @@ CREATE TABLE IF NOT EXISTS public.restaurant_settings_audit (
     created_at timestamptz NOT NULL DEFAULT now(),
     reverted_by bigint REFERENCES public.restaurant_settings_audit (id)
 );
+ALTER TABLE public.restaurant_settings_audit
+    ADD COLUMN IF NOT EXISTS target text CHECK (target IN ('regular', 'current')), -- NULL for pre-mode audit rows
+    ADD COLUMN IF NOT EXISTS mode text CHECK (mode IN ('live', 'test', 'closed')); -- mode at the time of the change
+COMMENT ON TABLE public.restaurant_settings_audit IS 'Audited setting changes and their undo, including the edited target and restaurant mode.';
+COMMENT ON COLUMN public.restaurant_settings_audit.target IS 'Regular or in-force current setting; legacy NULL is regular.';
+COMMENT ON COLUMN public.restaurant_settings_audit.mode IS 'Restaurant mode at the time of the change; legacy NULL is live.';
 CREATE INDEX IF NOT EXISTS restaurant_settings_audit_rest_idx ON public.restaurant_settings_audit (rest_ref, created_at DESC);
 ALTER TABLE public.restaurant_settings_audit ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.restaurant_settings_audit FROM anon, authenticated;
@@ -98,7 +117,7 @@ GRANT USAGE ON SEQUENCE public.restaurant_settings_audit_id_seq TO service_role;
 
 -- ---------------------------------------------------------------------------------------------
 -- function restaurant_setting_value(p_rest_ref, p_setting, p_key) -> jsonb
---   The current value of one audited setting; NULL when unset (inherited, no override, not hidden).
+--   The editable value of one audited setting; NULL when unset (inherited, no override, not hidden).
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.restaurant_setting_value (p_rest_ref text, p_setting text, p_key text)
     RETURNS jsonb
@@ -118,10 +137,15 @@ BEGIN
         WHERE config_key = upper(p_rest_ref) || CASE p_setting WHEN 'delivery_pickup_minutes' THEN '_DEFAULT_DELIVERY_PICKUP_TIME'
                                                                 ELSE '_DEFAULT_COLLECTION_PICKUP_TIME' END;
         v := CASE WHEN btrim(coalesce(raw, '')) ~ '^[1-9][0-9]{0,3}$' THEN to_jsonb(btrim(raw)::integer) END;
-    WHEN 'hours_date' THEN
-        SELECT rm.service_hours_json -> 'dates' -> p_key INTO v FROM restaurant_master rm WHERE rm.rest_ref = p_rest_ref;
-    WHEN 'hours_weekly' THEN
-        SELECT rm.service_hours_json -> p_key INTO v FROM restaurant_master rm WHERE rm.rest_ref = p_rest_ref;
+    WHEN 'hours_date', 'hours_weekly' THEN
+        SELECT CASE WHEN mode = 'test' THEN service_hours_json ELSE coalesce(regular_hours_json, '{}'::jsonb) END
+            INTO v FROM restaurant_master WHERE rest_ref = p_rest_ref;
+        v := CASE WHEN p_setting = 'hours_date' THEN v -> 'dates' -> p_key
+                  WHEN p_key IS NULL THEN v - 'dates'
+                  ELSE v -> p_key END;
+    WHEN 'city' THEN
+        SELECT to_jsonb(CASE WHEN mode = 'test' THEN city ELSE regular_city END)
+            INTO v FROM restaurant_master WHERE rest_ref = p_rest_ref;
     WHEN 'menu_hidden' THEN
         EXECUTE 'SELECT CASE WHEN EXISTS (SELECT 1 FROM menu_item_hidden WHERE rest_ref = $1 AND item_key = $2)
                  THEN to_jsonb(true) END' INTO v USING p_rest_ref, p_key;
@@ -142,6 +166,10 @@ CREATE OR REPLACE FUNCTION public.restaurant_setting_write (p_rest_ref text, p_s
     AS $$
 DECLARE
     v_key text;
+    v_mode text;
+    v_hours jsonb;
+    v_city text;
+    v_guard text;
 BEGIN
     CASE p_setting
     WHEN 'auto_accept' THEN
@@ -157,22 +185,51 @@ BEGIN
                 VALUES (v_key, (p_value)::text, 'Default pickup minutes for configured auto-accept (restaurant dashboard)')
             ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = now();
         END IF;
-    WHEN 'hours_date' THEN
-        UPDATE restaurant_master
-        SET service_hours_json = CASE WHEN p_value IS NULL OR p_value = 'null'::jsonb
-                THEN service_hours_json #- ARRAY['dates', p_key]
-                ELSE jsonb_set(CASE WHEN jsonb_typeof(service_hours_json -> 'dates') = 'object' THEN service_hours_json
-                                    ELSE jsonb_set(coalesce(service_hours_json, '{}'::jsonb), '{dates}', '{}'::jsonb) END,
-                               ARRAY['dates', p_key], p_value) END
-        WHERE rest_ref = p_rest_ref;
-        -- an empty 'dates' object is removed so the JSON stays in its weekly-only shape for older readers
-        UPDATE restaurant_master SET service_hours_json = service_hours_json - 'dates'
-        WHERE rest_ref = p_rest_ref AND service_hours_json -> 'dates' = '{}'::jsonb;
-    WHEN 'hours_weekly' THEN
-        UPDATE restaurant_master
-        SET service_hours_json = jsonb_set(coalesce(service_hours_json, '{}'::jsonb), ARRAY[p_key],
-                                           coalesce(p_value, '[]'::jsonb))
-        WHERE rest_ref = p_rest_ref;
+    WHEN 'hours_date', 'hours_weekly', 'city' THEN
+        SELECT mode, CASE WHEN mode = 'test' THEN service_hours_json ELSE regular_hours_json END
+            INTO v_mode, v_hours FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
+        IF NOT FOUND THEN
+            RETURN;
+        END IF;
+        IF p_setting = 'city' THEN
+            v_city := p_value #>> '{}';
+        ELSIF p_setting = 'hours_date' THEN
+            IF p_value IS NULL OR p_value = 'null'::jsonb THEN
+                v_hours := v_hours #- ARRAY['dates', p_key];
+                IF v_hours -> 'dates' = '{}'::jsonb THEN
+                    v_hours := v_hours - 'dates';
+                END IF;
+            ELSE
+                IF jsonb_typeof(v_hours -> 'dates') IS DISTINCT FROM 'object' THEN
+                    v_hours := jsonb_set(coalesce(v_hours, '{}'::jsonb), '{dates}', '{}'::jsonb);
+                END IF;
+                v_hours := jsonb_set(v_hours, ARRAY['dates', p_key], p_value);
+            END IF;
+        ELSIF p_key IS NULL THEN
+            -- Whole weekly replacement (sys-admin/undo): dates are not part of this setting.
+            v_hours := coalesce(p_value, '{}'::jsonb) - 'dates'
+                || CASE WHEN jsonb_typeof(v_hours -> 'dates') = 'object'
+                        THEN jsonb_build_object('dates', v_hours -> 'dates') ELSE '{}'::jsonb END;
+        ELSIF p_value IS NULL OR p_value = 'null'::jsonb THEN
+            v_hours := v_hours - p_key;
+        ELSE
+            v_hours := jsonb_set(coalesce(v_hours, '{}'::jsonb), ARRAY[p_key], p_value);
+        END IF;
+        IF v_mode = 'test' THEN
+            -- Same scoped bypass as restaurant_mode_apply_projection; errors unwind the local setting.
+            v_guard := current_setting('ordelo.restaurant_mode_projection', true);
+            PERFORM set_config('ordelo.restaurant_mode_projection', 'on', true);
+            IF p_setting = 'city' THEN
+                UPDATE restaurant_master SET city = v_city WHERE rest_ref = p_rest_ref;
+            ELSE
+                UPDATE restaurant_master SET service_hours_json = v_hours WHERE rest_ref = p_rest_ref;
+            END IF;
+            PERFORM set_config('ordelo.restaurant_mode_projection', coalesce(v_guard, ''), true);
+        ELSIF p_setting = 'city' THEN
+            UPDATE restaurant_master SET regular_city = v_city WHERE rest_ref = p_rest_ref;
+        ELSE
+            UPDATE restaurant_master SET regular_hours_json = v_hours WHERE rest_ref = p_rest_ref;
+        END IF;
     WHEN 'menu_hidden' THEN
         IF p_value IS NULL OR p_value = 'null'::jsonb OR p_value = 'false'::jsonb THEN
             EXECUTE 'DELETE FROM menu_item_hidden WHERE rest_ref = $1 AND item_key = $2' USING p_rest_ref, p_key;
@@ -199,8 +256,10 @@ CREATE OR REPLACE FUNCTION public.restaurant_setting_change (p_rest_ref text, p_
 DECLARE
     v_old jsonb;
     v_new jsonb := CASE WHEN p_new = 'null'::jsonb THEN NULL ELSE p_new END;
+    v_mode text;
+    v_target text := 'regular';
 BEGIN
-    PERFORM 1 FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
+    SELECT mode INTO v_mode FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'unknown restaurant %', p_rest_ref USING ERRCODE = '22023';
     END IF;
@@ -208,9 +267,12 @@ BEGIN
     IF v_old IS NOT DISTINCT FROM v_new THEN
         RETURN FALSE;
     END IF;
+    IF v_mode = 'test' AND p_setting IN ('hours_date', 'hours_weekly', 'city') THEN
+        v_target := 'current';
+    END IF;
     PERFORM restaurant_setting_write (p_rest_ref, p_setting, p_key, v_new);
-    INSERT INTO restaurant_settings_audit (rest_ref, setting, setting_key, old_value, new_value, by_who, via, session_id)
-        VALUES (p_rest_ref, p_setting, p_key, v_old, v_new, p_by, p_via, p_session);
+    INSERT INTO restaurant_settings_audit (rest_ref, setting, setting_key, old_value, new_value, by_who, via, session_id, target, mode)
+        VALUES (p_rest_ref, p_setting, p_key, v_old, v_new, p_by, p_via, p_session, v_target, v_mode);
     RETURN TRUE;
 END;
 $$;
@@ -374,7 +436,7 @@ CREATE OR REPLACE FUNCTION public.restaurant_settings_changes (p_rest_ref text, 
     AS $$
     SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC, x.id DESC), '[]'::jsonb)
     FROM (
-        SELECT a.id, a.setting, a.setting_key, a.old_value, a.new_value, a.by_who, a.via, a.created_at,
+        SELECT a.id, a.setting, a.setting_key, a.old_value, a.new_value, a.by_who, a.via, a.created_at, a.target, a.mode,
                a.reverted_by, EXISTS (SELECT 1 FROM restaurant_settings_audit r WHERE r.reverted_by = a.id) AS is_undo
         FROM restaurant_settings_audit a
         WHERE a.rest_ref = upper(p_rest_ref)
@@ -385,8 +447,8 @@ $$;
 
 -- ---------------------------------------------------------------------------------------------
 -- function restaurant_setting_revert(p_audit_id, p_by) -> jsonb   (sys-admin)
---   Re-apply the change's old value only while the current value is still the change's new value. The undo is itself
---   audited (via 'sys-admin'), and the reverted row records it in reverted_by.
+--   Re-apply the old value only in the same mode and while the audited target still contains the change's new
+--   value. The undo is itself audited (via 'sys-admin'), and the reverted row records it in reverted_by.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.restaurant_setting_revert (p_audit_id bigint, p_by text)
     RETURNS jsonb
@@ -397,17 +459,28 @@ DECLARE
     a restaurant_settings_audit%ROWTYPE;
     v_cur jsonb;
     v_undo bigint;
+    v_mode text;
 BEGIN
     SELECT * INTO a FROM restaurant_settings_audit WHERE id = p_audit_id FOR UPDATE;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    SELECT mode INTO v_mode FROM restaurant_master WHERE rest_ref = a.rest_ref FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    ELSIF v_mode <> coalesce(a.mode, 'live') THEN
+        RETURN jsonb_build_object('result', 'mode_changed');
     ELSIF a.reverted_by IS NOT NULL THEN
         RETURN jsonb_build_object('result', 'already_reverted');
     ELSIF a.setting NOT IN ('auto_accept', 'delivery_pickup_minutes', 'collection_pickup_minutes', 'hours_date',
-                            'hours_weekly', 'menu_hidden') THEN
+                            'hours_weekly', 'city', 'menu_hidden') THEN
         RETURN jsonb_build_object('result', 'not_revertible');
     END IF;
-    PERFORM 1 FROM restaurant_master WHERE rest_ref = a.rest_ref FOR UPDATE;
+    -- The lock freezes the mode through both read and write, so they use the audited column.
+    IF coalesce(a.target, 'regular') <> (CASE WHEN v_mode = 'test' AND a.setting IN ('hours_date', 'hours_weekly', 'city')
+                                            THEN 'current' ELSE 'regular' END) THEN
+        RETURN jsonb_build_object('result', 'not_revertible');
+    END IF;
     v_cur := restaurant_setting_value (a.rest_ref, a.setting, a.setting_key);
     IF v_cur IS DISTINCT FROM a.new_value THEN
         RETURN jsonb_build_object('result', 'changed_since', 'current', v_cur);
@@ -424,6 +497,181 @@ BEGIN
     RETURN jsonb_build_object('result', 'ok', 'undo_id', v_undo);
 END;
 $$;
+
+COMMENT ON FUNCTION public.restaurant_setting_value (text, text, text) IS 'Read one setting from its editable target in the current mode.';
+COMMENT ON FUNCTION public.restaurant_setting_write (text, text, text, jsonb) IS 'Write a setting to its editable target; use restaurant_setting_change for the audit.';
+COMMENT ON FUNCTION public.restaurant_setting_change (text, text, text, jsonb, text, text, uuid) IS 'Lock the restaurant and audit an actual setting change in its mode and target.';
+COMMENT ON FUNCTION public.restaurant_setting_revert (bigint, text) IS 'Undo an unchanged audited target only in the same restaurant mode.';
+
+-- Apply one sys-admin PATCH under the same restaurant lock as mode changes. The payload is a JSON object of
+-- optional fields. Names affect active regular members only, after applying the supplied roster (if any).
+-- Returns {result: ok, restaurant: {...}} or not_found | bad_payload | bad_phone | last_member without writes.
+CREATE OR REPLACE FUNCTION public.sysadmin_restaurant_save (p_rest_ref text, p_payload jsonb, p_by text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_hours jsonb;
+    v_city text;
+    v_stale numeric;
+    v_raw jsonb;
+    v_day jsonb;
+    v_pair jsonb;
+    v_name jsonb;
+    v_key text;
+    v_phone text;
+    v_names jsonb := '{}'::jsonb;
+    v_phones text[] := '{}';
+    v_members text[];
+    v_ord int;
+    v_result text;
+    v_out jsonb;
+BEGIN
+    IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' OR nullif(btrim(p_by), '') IS NULL THEN
+        RETURN jsonb_build_object('result', 'bad_payload');
+    END IF;
+    IF p_payload - ARRAY['service_hours_json', 'city', 'admins', 'names', 'rest_stale_active_threads_minutes'] <> '{}'::jsonb THEN
+        RETURN jsonb_build_object('result', 'bad_payload');
+    END IF;
+    IF p_payload ? 'service_hours_json' THEN
+        IF jsonb_typeof(p_payload -> 'service_hours_json') <> 'object' THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+        -- Keep the existing editor's structural validation (e.g. 25:00 remains valid).
+        -- Ignore any dates in the submitted object; the audited writer merges stored dates under lock.
+        v_hours := (p_payload -> 'service_hours_json') - 'dates';
+        FOR v_day IN SELECT value FROM jsonb_each(v_hours) LOOP
+            IF jsonb_typeof(v_day) <> 'array' THEN
+                RETURN jsonb_build_object('result', 'bad_payload');
+            END IF;
+            FOR v_pair IN SELECT value FROM jsonb_array_elements(v_day) LOOP
+                IF jsonb_typeof(v_pair) <> 'array' THEN
+                    RETURN jsonb_build_object('result', 'bad_payload');
+                END IF;
+                IF jsonb_array_length(v_pair) <> 2 OR jsonb_typeof(v_pair -> 0) <> 'string'
+                    OR jsonb_typeof(v_pair -> 1) <> 'string' THEN
+                    RETURN jsonb_build_object('result', 'bad_payload');
+                END IF;
+            END LOOP;
+        END LOOP;
+    END IF;
+    IF p_payload ? 'city' THEN
+        v_city := nullif(btrim(p_payload ->> 'city'), '');
+        IF jsonb_typeof(p_payload -> 'city') <> 'string' OR v_city IS NULL THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+    END IF;
+    IF p_payload ? 'rest_stale_active_threads_minutes' THEN
+        IF jsonb_typeof(p_payload -> 'rest_stale_active_threads_minutes') <> 'number' THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+        v_stale := (p_payload ->> 'rest_stale_active_threads_minutes')::numeric;
+        IF v_stale <> trunc(v_stale) OR v_stale NOT BETWEEN 0 AND 2147483647 THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+    END IF;
+    IF p_payload ? 'admins' THEN
+        IF jsonb_typeof(p_payload -> 'admins') <> 'array' THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+        FOR v_raw IN SELECT value FROM jsonb_array_elements(p_payload -> 'admins') LOOP
+            v_phone := admin_phone_digits (v_raw #>> '{}');
+            IF jsonb_typeof(v_raw) <> 'string' OR v_phone IS NULL THEN
+                RETURN jsonb_build_object('result', 'bad_phone');
+            END IF;
+            IF NOT (v_phone = ANY (v_phones)) THEN
+                v_phones := array_append(v_phones, v_phone);
+            END IF;
+        END LOOP;
+    END IF;
+    IF p_payload ? 'names' THEN
+        IF jsonb_typeof(p_payload -> 'names') <> 'object' THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+        FOR v_key, v_name IN SELECT key, value FROM jsonb_each(p_payload -> 'names') LOOP
+            v_phone := admin_phone_digits (v_key);
+            IF v_phone IS NULL THEN
+                RETURN jsonb_build_object('result', 'bad_phone');
+            ELSIF jsonb_typeof(v_name) NOT IN ('string', 'null') OR v_names ? v_phone THEN
+                RETURN jsonb_build_object('result', 'bad_payload');
+            END IF;
+            v_names := v_names || jsonb_build_object(v_phone, v_name);
+        END LOOP;
+    END IF;
+
+    PERFORM 1 FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    IF p_payload ? 'admins' OR p_payload ? 'names' THEN
+        v_members := ARRAY (SELECT phone FROM restaurant_admin_membership
+                            WHERE rest_ref = p_rest_ref AND removed_at IS NULL ORDER BY ord, id);
+        IF NOT (p_payload ? 'admins') THEN
+            v_phones := v_members;
+        END IF;
+        IF v_names - v_phones <> '{}'::jsonb THEN
+            RETURN jsonb_build_object('result', 'bad_payload');
+        END IF;
+    END IF;
+
+    IF v_hours IS NOT NULL THEN
+        PERFORM restaurant_setting_change (p_rest_ref, 'hours_weekly', NULL, v_hours, p_by, 'sys-admin', NULL);
+    END IF;
+    IF v_city IS NOT NULL THEN
+        PERFORM restaurant_setting_change (p_rest_ref, 'city', NULL, to_jsonb(v_city), p_by, 'sys-admin', NULL);
+    END IF;
+    IF v_stale IS NOT NULL THEN
+        UPDATE restaurant_master SET rest_stale_active_threads_minutes = v_stale::integer WHERE rest_ref = p_rest_ref;
+    END IF;
+
+    IF p_payload ? 'admins' THEN
+        -- Add first so replacing the last member doesn't transiently leave a live/closed restaurant without one.
+        FOR v_phone, v_ord IN SELECT phone, ord FROM unnest(v_phones) WITH ORDINALITY AS p (phone, ord) LOOP
+            IF NOT (v_phone = ANY (v_members)) THEN
+                v_result := admin_membership_add (p_rest_ref, v_phone, NULL, p_by, v_ord) ->> 'result';
+                IF v_result IS DISTINCT FROM 'ok' THEN
+                    RAISE EXCEPTION 'Unexpected membership add result: %', v_result;
+                END IF;
+            END IF;
+        END LOOP;
+        FOREACH v_phone IN ARRAY v_members LOOP
+            IF NOT (v_phone = ANY (v_phones)) THEN
+                v_result := admin_membership_remove (p_rest_ref, v_phone, p_by) ->> 'result';
+                IF v_result = 'last_member' THEN
+                    RAISE SQLSTATE 'P0A03' USING MESSAGE = 'last_member';
+                ELSIF v_result IS DISTINCT FROM 'ok' THEN
+                    RAISE EXCEPTION 'Unexpected membership remove result: %', v_result;
+                END IF;
+            END IF;
+        END LOOP;
+        v_result := admin_membership_reorder (p_rest_ref, v_phones, p_by) ->> 'result';
+        IF v_result IS DISTINCT FROM 'ok' THEN
+            RAISE EXCEPTION 'Unexpected membership reorder result: %', v_result;
+        END IF;
+    END IF;
+    FOR v_phone, v_name IN SELECT key, value FROM jsonb_each(v_names) ORDER BY key LOOP
+        v_result := admin_set_name (v_phone, v_name #>> '{}', p_by) ->> 'result';
+        IF v_result IS DISTINCT FROM 'ok' THEN
+            RAISE EXCEPTION 'Unexpected admin name result: %', v_result;
+        END IF;
+    END LOOP;
+
+    SELECT to_jsonb(r) INTO v_out FROM (
+        SELECT rest_ref, rest_name, admins, mode, mode_since, city, regular_city,
+               service_hours_json, regular_hours_json, rest_stale_active_threads_minutes
+        FROM restaurant_master WHERE rest_ref = p_rest_ref
+    ) r;
+    RETURN jsonb_build_object('result', 'ok', 'restaurant', v_out);
+EXCEPTION
+    WHEN SQLSTATE 'P0A03' THEN
+        -- Entering this handler rolls back the entire save, including audit rows and queued cache resets.
+        RETURN jsonb_build_object('result', 'last_member');
+END;
+$$;
+REVOKE ALL ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) TO service_role;
+COMMENT ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) IS 'Save sys-admin restaurant edits atomically against the mode at lock acquisition.';
 
 REVOKE ALL ON FUNCTION public.restaurant_setting_value (text, text, text), public.restaurant_setting_write (text, text, text, jsonb),
     public.restaurant_setting_change (text, text, text, jsonb, text, text, uuid),

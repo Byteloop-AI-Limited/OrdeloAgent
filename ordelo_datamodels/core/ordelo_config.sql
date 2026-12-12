@@ -129,9 +129,9 @@ COMMENT ON FUNCTION public.parse_alert_offsets (p_config_key text) IS 'Parse a c
 -- FOR EACH ROW
 -- EXECUTE FUNCTION trigger_update_timestamp();
 
--- update restaurant_master
--- set admins = '{}'::text[]
--- where rest_ref='WREN';
+-- Admin changes use membership RPCs; direct roster changes are refused.
+-- SELECT public.admin_memberships('WREN');
+-- SELECT public.admin_membership_add('WREN', '<phone>', NULL, '<operator>');
 
 -- Dashboard authorization/configuration authority: public clients cannot edit allowlists or login origins.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.ordelo_config FROM PUBLIC, anon, authenticated;

@@ -389,10 +389,19 @@ Matching the house number or name saved for a delivery order when requesting rec
 Using house proof to obtain a recovered grant for a found delivery order.
 
 **Admin roster**:
-The people authorized to act as restaurant admins for a restaurant.
+The people who receive a restaurant's alerts and may act for it right now. It is never edited directly: it follows the restaurant mode, being the restaurant's admin memberships in order when live or closed, and every tester when in test.
+_Avoid_: active roster, admin list (as the authority)
+
+**Admin membership**:
+A person's lasting membership of one restaurant as a real admin, with a place in the order. Memberships are the authority on who a restaurant's admins are; a removed membership is kept as history. Testers are not given memberships for testing.
+_Avoid_: admin roster (who is reached right now)
 
 **Admin record**:
-The person-level record of an admin's contact, links and messaging channels. Roster membership determines the restaurants they may act for.
+The person-level record of an admin: phone, a name typed by an operator, Telegram link, messaging channels and whether they are a tester. It is shared by every restaurant the person is on and confers no authority by itself.
+
+**Tester**:
+A developer whose admin record is marked as a tester. Testers are the admin roster of every restaurant in test mode, and of no other restaurant through that mark.
+_Avoid_: overwatch, test admin
 
 **Admin link**:
 The binding between a Telegram account and a restaurant admin's identity, proved by sharing the account's own phone number. An overwatch member who admins no restaurant may also link; they get only the system dashboard. Moving the link to another account ends that phone's dashboard sessions.
@@ -477,7 +486,29 @@ _Avoid_: admin panel
 
 **Closed date**:
 A London calendar date on which a restaurant's own hours replace its weekly hours: closed all day, closing early or special hours. A closed date refuses new orders on every channel.
-_Avoid_: holiday flag, pause
+_Avoid_: holiday flag, pause, closed mode
+
+**Restaurant mode**:
+Whether a restaurant is live, in test or closed. Switching the mode never changes the restaurant's admin memberships, regular hours or regular city; it changes only what is in force.
+_Avoid_: prod mode, test/prod switch
+
+**Live mode**:
+The normal restaurant mode: its admin memberships are the admin roster, its regular hours and regular city are in force, and anyone may order.
+
+**Test mode**:
+The restaurant mode for developers' end-to-end tests: testers are the admin roster, the restaurant is open all day every day, it sits in the dummy town so only test riders are offered its work, and it accepts only test orders (baskets with the test item). Changes to its hours or city while in test are discarded when it leaves test.
+_Avoid_: test order (an order, not a restaurant state)
+
+**Closed mode**:
+The restaurant mode that takes a restaurant offline: every new order is refused on every channel, overwatch included. Its admins still get alerts for orders already placed, and changes to its hours are kept for reopening.
+_Avoid_: closed date, storefront hold (`WEB_HOLD`), web ordering paused, pause
+
+**Regular hours**:
+A restaurant's own weekly hours and closed dates, in force while it is live. A mode switch never overwrites them.
+_Avoid_: service hours when the mode matters
+
+**Regular city**:
+The town a restaurant really trades in, used for rider matching while it is live or closed. A mode switch never overwrites it.
 
 **Hidden item**:
 A menu item a restaurant admin has taken off sale until an admin shows it again. Its stock status is unchanged.

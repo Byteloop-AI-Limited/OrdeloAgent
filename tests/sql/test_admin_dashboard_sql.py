@@ -14,7 +14,7 @@ import subprocess
 import psycopg
 import pytest
 
-from .conftest import URI, fetch_one
+from .conftest import URI, fetch_one, set_admins
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
@@ -28,7 +28,8 @@ UA = "9" * 64
 def clean(db):
     def wipe():
         db.execute("DELETE FROM public.auth_sessions WHERE principal_id LIKE '4477009009%'")
-        db.execute("DELETE FROM public.restaurant_admin WHERE phone LIKE '4477009009%'")
+        db.execute("DELETE FROM public.restaurant_admin_membership WHERE rest_ref IN ('ADA1', 'ADA2')")
+        db.execute("DELETE FROM public.restaurant_admin WHERE phone IN (%s, %s, %s, %s)", (ADA, BOB, OPS, EVE))
         db.execute("DELETE FROM public.restaurant_master WHERE rest_ref IN ('ADA1', 'ADA2')")
         db.execute("DELETE FROM public.ordelo_config WHERE config_key = 'overwatch_list'")
     wipe()
@@ -228,10 +229,27 @@ def test_removed_admin_cannot_activate_or_keep_a_session(db):
     mint_rest(db)
     mint_rest(db, token=H["b"])
     activate(db, "rest_admin", H["a"], H["c"])
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref = 'ADA1'")
+    set_admins(db, 'ADA1', [BOB])
     assert activate(db, "rest_admin", H["b"], H["d"])["reason"] == "not_authorised"
     assert touch(db, "rest_admin", H["c"])["reason"] == "not_authorised"
     assert touch(db, "rest_admin", H["c"])["reason"] == "revoked"  # the failed touch revoked it
+
+
+def test_dashboard_sessions_follow_the_roster_in_force(db):
+    link(db, T_ADA, ADA)
+    assert mint_rest(db) == {'result': 'ok'}
+    assert mint_rest(db, token=H['b']) == {'result': 'ok'}
+    assert activate(db, 'rest_admin', H['a'], H['c'])['result'] == 'ok'
+    fetch_one(db, "SELECT public.admin_membership_add('ADA2', %s, NULL, 'test')", (EVE,))
+    assert q(db, "SELECT public.admin_set_tester(%s, true, 'test')", EVE) == {'result': 'ok'}
+    assert mint_rest(db, tuid=None, phone=EVE, token=H['e']) == {'result': 'not_allowed'}
+    assert mint_rest(db, ref='ADA2', tuid=None, phone=EVE, token=H['e']) == {'result': 'ok'}
+
+    assert q(db, "SELECT public.restaurant_set_mode('ADA1', 'test')") == {'result': 'ok'}
+    assert mint_rest(db, token=H['f']) == {'result': 'not_allowed'}
+    assert activate(db, 'rest_admin', H['b'], H['d'])['reason'] == 'not_authorised'
+    assert touch(db, 'rest_admin', H['c'])['reason'] == 'not_authorised'
+    assert mint_rest(db, tuid=None, phone=EVE, token=H['f']) == {'result': 'ok'}
 
 
 def test_removed_from_overwatch_loses_the_sys_admin_session(db):
@@ -333,7 +351,7 @@ def test_session_actor_returns_phone_and_restaurant_or_raises(db):
     mint_rest(db)
     sid = activate(db, "rest_admin", H["a"], H["c"])["session_id"]
     assert db.execute("SELECT phone, rest_ref FROM public.rest_admin_session_actor(%s)", (sid,)).fetchone() == (ADA, "ADA1")
-    db.execute("UPDATE public.restaurant_master SET admins = '{}' WHERE rest_ref = 'ADA1'")
+    set_admins(db, 'ADA1', [BOB])
     with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
         db.execute("SELECT * FROM public.rest_admin_session_actor(%s)", (sid,))
     with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):

@@ -3203,6 +3203,12 @@
       "via": "nothing"
      }
     ],
+    "crdo_menu": [
+     {
+      "text": "restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'): adds the TEST3100 item when CRDO enters test",
+      "via": "sql"
+     }
+    ],
     "crms_menu": [
      {
       "text": "restaurant-frontend/app/test-crms-menu/page.tsx",
@@ -3236,8 +3242,8 @@
    },
    "cron": [],
    "folder": "core",
-   "header_lines": 65,
-   "lines": 264,
+   "header_lines": 72,
+   "lines": 296,
    "objects": [
     {
      "description": "Creams Cafe (Orpington) menu.",
@@ -3280,6 +3286,12 @@
      "kind": "table",
      "name": "vavi_menu",
      "signature": "vavi_menu"
+    },
+    {
+     "description": "Crispy Dosa (CRDO, Orpington) menu.",
+     "kind": "table",
+     "name": "crdo_menu",
+     "signature": "crdo_menu"
     }
    ],
    "path": "core/menus.sql",
@@ -3302,16 +3314,16 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "crms_menu:\n  frontend  restaurant-frontend/app/test-crms-menu/page.tsx\nelas_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nsfcs_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nbnat_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nstrk_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nchks_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nvavi_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)",
+    "CALLED BY": "crms_menu:\n  frontend  restaurant-frontend/app/test-crms-menu/page.tsx\nelas_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nsfcs_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nbnat_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nstrk_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nchks_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nvavi_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\ncrdo_menu:\n  sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'):\n            adds the TEST3100 item when CRDO enters test",
     "GOTCHAS": "The column sets differ between restaurants (each was created from that restaurant's source); there is no shared shape.\nid is NOT NULL but none of these tables has a primary key.\nelas_menu_before_march is an old copy kept in _orphans/core.sql.\nThe web price audit (utils_common/web_ordering/monitoring.py MENU_FLOOR) uses discounted_price when it is numeric,\n  else price.\nbnat_menu's column defaults are stale copies from sfcs_menu (branch_link https://sfc-salisbury.co.uk, branch_name\n  Salisbury); inserts must set both. Recorded in docs/to-do.md; no DDL change yet.",
     "HOW IT FITS": "Each restaurant's menu lives in its own table named <rest_ref lower case>_menu. The menu API (MENU_API_URL) and\n  restaurant-agents' menu tools read them; restaurant-frontend reads crms_menu directly and builds table names from\n  config/restaurants.ts. utils_common/web_ordering/monitoring.py audits web prices against them.\n  Onboarding a restaurant creates its table (.claude/skills/ordelo-restaurant-onboarding).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "loaded and refreshed from the restaurant's menu source (e.g. the Deliveroo menu downloader); rows replaced in bulk.\nbnat_menu is refreshed against Deliveroo by .claude/skills/ordelo-menu-refresh (not replaced in bulk): price holds the\n  Deliveroo reference (\"was\") price, discounted_price (text) the BNAT price customers pay, and items Deliveroo no\n  longer sells are availability = 'out of stock' rather than deleted. A bulk reload would undo this.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
-    "OBJECTS": "table  crms_menu\n    Creams Cafe (Orpington) menu.\ntable  elas_menu\n    ELAS menu.\ntable  sfcs_menu\n    SFCS menu.\ntable  bnat_menu\n    BNAT menu.\ntable  strk_menu\n    Strikers (STRK) menu.\ntable  chks_menu\n    CHKS menu.\ntable  vavi_menu\n    VAVI menu.",
+    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.\ncrdo_menu added to this file 2026-12-12 from the live catalogue (it existed on live with no file); drift check clean.",
+    "OBJECTS": "table  crms_menu\n    Creams Cafe (Orpington) menu.\ntable  elas_menu\n    ELAS menu.\ntable  sfcs_menu\n    SFCS menu.\ntable  bnat_menu\n    BNAT menu.\ntable  strk_menu\n    Strikers (STRK) menu.\ntable  chks_menu\n    CHKS menu.\ntable  vavi_menu\n    VAVI menu.\ntable  crdo_menu\n    Crispy Dosa (CRDO, Orpington) menu.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
-    "SECURITY": "crms_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nelas_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nsfcs_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nbnat_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nstrk_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nchks_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nvavi_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)",
+    "SECURITY": "crms_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nelas_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nsfcs_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nbnat_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nstrk_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nchks_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nvavi_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\ncrdo_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)",
     "SEE ALSO": ".claude/skills/ordelo-restaurant-onboarding/SKILL.md\n.claude/skills/ordelo-menu-refresh/SKILL.md\n_orphans/core.sql",
     "SIDE EFFECTS": "none (DDL only)",
     "TESTS": "none"
@@ -3568,8 +3580,8 @@
    },
    "cron": [],
    "folder": "core",
-   "header_lines": 72,
-   "lines": 140,
+   "header_lines": 79,
+   "lines": 161,
    "objects": [
     {
      "description": "Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.",
@@ -3600,10 +3612,10 @@
    "sections": {
     "CALLED BY": "restaurant_master:\n  sql       enquire_admin_availability(), init_delivery(), init_takeaway(), insert_delivery_detail()\n            job_rider_pickup_alerts(), job_terminate_stale_active_threads_new()\n            resolve_initial_restaurant_acceptance(), restaurant_confirmation_whook()\n            restaurant_updates_whook(), t_claim_invite(), t_invite_preview(), t_linked_restaurants()\n            t_order_admin_phone(), t_order_card_destinations(), takeaway_pickup_time_whook()\n            takeaway_restaurant_updates_whook()\n  python    config/tgram_setting.py (module-level SQL)\n  python    ordelo/wa_location.py: WaLocation._load_delivery_context()\n  python    utils_common/order_management/order_service.py: _resolve_restaurant_coordinates()\n  python    utils_common/order_management/restaurant_actions.py (module-level SQL)\n  python    utils_common/web_ordering/availability.py: restaurant()\n  python    utils_common/web_ordering/customer_order_view.py: get_view()\n  python    watomation/fapp_ordelo_agent.py: reset_restaurant_base_url_cache_endpoint()\n  python    watomation/routers/delivery_hooks.py: RestaurantMasterData(), restaurant_confirmation_flow()\n  sql       admin_roster (restaurant_admin/admin_roster.sql): who may open a restaurant dashboard (portal_access,\n            rest_admin_dashboard_mint in admin_dashboard/auth_sessions.sql)\n  python    watomation/routers/takeaway_hooks.py: RestaurantMasterData(), _post_pickup_time_event(), pickup_time_updated_hook()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/route.ts\n  frontend  restaurant-frontend/lib/restaurantHours.ts\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/operational_lookup_cache.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/ordelo_service/datamodels/restaurant_master_pymodel.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/order_management/takeaway_pymodels.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/waba_callback.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/watomation/routers/rider_event_hooks.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/web/app_factory.py\n  r-agents  restaurant-agents/tests/services/test_operational_diagnostics.py\n  r-agents  restaurant-agents/tests/services/test_operational_lookup_cache.py\n  r-agents  restaurant-agents/tests/test_waba_callback.py",
     "GOTCHAS": "service_hours_json is the opening-hours source for restaurant-agents; restaurant_start_time / restaurant_end_time are\n  older float hours (21.30 means 21:30), still set by the test/prod switch scripts in .claude/skills/database-operations.\nRead with the anon key by restaurant-frontend and RLS is off: see docs/to-do.md (security review).",
-    "HOW IT FITS": "Every order table points back here through rest_ref (the 4-letter code, e.g. ELAS) or rest_id.\n  init_delivery() / init_takeaway() copy name, address and coordinates into the order summary row, and\n  resolve_initial_restaurant_acceptance() reads auto_accept to decide whether a new order skips the admin prompt.\n  admins (text[] of phone numbers) is the authoritative admin list; each phone's Telegram link and channels live in\n  restaurant_admin / admin_roster (restaurant_admin/admin_roster.sql).\n  The per-restaurant behaviour switches live in ordelo_config as '<REST_REF>_<KEY>' rows, not in this table.\n  restaurant-frontend reads it for the storefront and the admin dashboard; restaurant-agents reads it for menus,\n  service hours and agent routing.",
+    "HOW IT FITS": "Every order table points back here through rest_ref (the 4-letter code, e.g. ELAS) or rest_id.\n  init_delivery() / init_takeaway() copy name, address and coordinates into the order summary row, and\n  resolve_initial_restaurant_acceptance() reads auto_accept to decide whether a new order skips the admin prompt.\n  admins (text[] of phone numbers) is the derived roster (see ADR 0023); each phone's Telegram link and\n  channels live in restaurant_admin / admin_roster (restaurant_admin/admin_roster.sql).\n  Restaurant mode (ADR 0023, docs/restaurant-mode.md): mode (live | test | closed) and mode_since say how the\n  restaurant runs; regular_hours_json and regular_city hold its real hours and city. admins, service_hours_json\n  and city are the values in force, projected by restaurant_admin/restaurant_mode.sql from the mode, the\n  regular values and restaurant_admin_membership. A direct UPDATE of admins, service_hours_json, city, mode\n  or mode_since is refused (P0001); use restaurant_set_mode, the admin_membership_* RPCs and the settings\n  writers (restaurant_setting_change, sysadmin_restaurant_save, rest_admin_hours_*).\n  The per-restaurant behaviour switches live in ordelo_config as '<REST_REF>_<KEY>' rows, not in this table.\n  restaurant-frontend reads it for the storefront and the admin dashboard; restaurant-agents reads it for menus,\n  service hours and agent routing.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "Rows are created by the onboarding process (.claude/skills/ordelo-restaurant-onboarding) and edited by hand.\nNothing deletes them.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIFECYCLE": "Rows are created by the onboarding process (.claude/skills/ordelo-restaurant-onboarding) with an INSERT,\nwhich seeds regular_* and memberships and starts in mode live. Columns outside the derived set are still\nedited by hand. Existing rows were filled once by migrations/restaurant_mode_p1.sql. Nothing deletes them.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
     "OBJECTS": "table  restaurant_master\n    Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number.",
     "PYTHON MODEL": "ordelo_datamodels/restaurant_master_pymodel.py RestaurantMaster",
     "REQUIRES": "none",
@@ -6088,6 +6100,24 @@
    "cron": [],
    "folder": "migrations",
    "header_lines": 0,
+   "lines": 182,
+   "migration": {
+    "applied": "2026-12-12 02:27 UTC via scripts/restaurant_mode/live_apply.sql",
+    "current": [
+     "core/restaurant_master.sql, restaurant_admin/admin_roster.sql,",
+     "restaurant_admin/admin_membership.sql and restaurant_admin/restaurant_mode.sql."
+    ],
+    "purpose": "seed regular rosters and place, test modes and testers (ADR 0023 section 7), and names (plan P15). Requires: A1-A3 owner files; run via scripts/restaurant_mode/live_apply.sql for locks and rollout assertions. Safety: mode_since marks rows already filled; re-running does not restore removed memberships, reset tester flags, re-seed operator-cleared names, or overwrite current edits made in test mode. VERIFY: review the notices and the G4 assertions before committing. Output contains personal data."
+   },
+   "objects": [],
+   "path": "migrations/restaurant_mode_p1.sql",
+   "role": "migration",
+   "title": "seed regular rosters and place, test modes and testers (ADR 0023 section 7), and names (plan P15). Requires: A1-A3 owner files; run via scripts/restaurant_mode/live_apply.sql for locks and rollout assertions. Safety: mode_since marks rows already filled; re-running does not restore removed memberships, reset tester flags, re-seed operator-cleared names, or overwrite current edits made in test mode. VERIFY: review the notices and the G4 assertions before committing. Output contains personal data."
+  },
+  {
+   "cron": [],
+   "folder": "migrations",
+   "header_lines": 0,
    "lines": 376,
    "migration": {
     "applied": "2026-11-19 (agent, owner-authorised implementation run, during the owner's verification window)",
@@ -7131,7 +7161,7 @@
    },
    "cron": [],
    "folder": "ordering",
-   "header_lines": 40,
+   "header_lines": 41,
    "lines": 120,
    "objects": [
     {
@@ -7145,7 +7175,8 @@
    "path_line": "ordelo_datamodels/ordering/create_food_order_with_items.sql",
    "requires": [
     "ordering/food_order_additions.sql (kitchen_note)",
-    "ordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)"
+    "ordering/order_intake_guard.sql (order_intake_block, called at runtime)",
+    "restaurant_admin/restaurant_mode.sql (mode-only fallback and exact TEST3100 basket rule)"
    ],
    "role": "definition",
    "section_order": [
@@ -7165,18 +7196,18 @@
    ],
    "sections": {
     "CALLED BY": "create_food_order_with_items:\n  python    utils_common/order_management/order_service.py: _insert_order_rpc()\n  python    utils_common/web_ordering/web_checkout.py: create()",
-    "GOTCHAS": "A new order is refused (nothing written) with SQLSTATE P0C01 'order_refused: closed_date' or P0C02\n  'order_refused: hidden_items' (DETAIL = the guard's JSON) when order_intake_block() says so; callers map them.\npayment_mode is never chosen by the caller: any item named 'TEST3100' makes the order 'test' (Stripe test keys),\n  otherwise 'live'. See docs/adr/0010-test-payments-selected-by-order-items.md.\nFour frozen copies of this function live in migrations/ (ordelo_agg_r1, r1_test_payment, r3, test3100); they are history.\n  This file is the current definition.",
+    "GOTCHAS": "Refusals write nothing and include the guard JSON in DETAIL: P0C01 for mode or closed_date,\n  P0C02 for hidden_items. Only the mode check fails closed; the caller sends mode error alerts.\npayment_mode is never chosen by the caller: any item named 'TEST3100' makes the order 'test' (Stripe test keys),\n  otherwise 'live'. See docs/adr/0010-test-payments-selected-by-order-items.md.\nFour frozen copies of this function live in migrations/ (ordelo_agg_r1, r1_test_payment, r3, test3100); they are history.\n  This file is the current definition.",
     "HOW IT FITS": "Order creation, both channels:\n  WhatsApp: restaurant-agents builds the basket -> utils_common/order_management/order_service.py\n  Web:      utils_common/web_ordering/web_checkout.py (restaurant-frontend checkout)\n    -> get_next_daily_seq() (restaurant-agents) for the order number\n    -> create_food_order_with_items(): food_order + order_item in one transaction\n    -> payment link; the payment callback records the authorisation (record_payment_authorised)\n    -> /payment-hooks/payment-complete -> init_delivery() or init_takeaway() starts fulfilment.\n  food_order and order_item are defined by restaurant-agents; OrdeloAgent adds columns to food_order in\n  ordering/food_order_additions.sql (origin_channel, storefront, payment_mode, idempotency_key, kitchen_note).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "food_order.payment_status starts at the caller's value (default 'requires_payment'); payment moves it on.",
-    "LIVE CHECK": "matches the live database (2026-12-11): kitchen_note insertion applied and compared with the live body.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
     "OBJECTS": "fn     create_food_order_with_items(p_order jsonb, p_items jsonb) -> jsonb\n    Insert one food_order row and its order_item rows in one transaction and return {order, item_count}.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "ordering/food_order_additions.sql (kitchen_note)\nordering/order_intake_guard.sql (order_intake_block; called at run time, missing = no refusal)",
+    "REQUIRES": "ordering/food_order_additions.sql (kitchen_note)\nordering/order_intake_guard.sql (order_intake_block, called at runtime)\nrestaurant_admin/restaurant_mode.sql (mode-only fallback and exact TEST3100 basket rule)",
     "SECURITY": "create_food_order_with_items(): executable by PUBLIC (default)",
     "SEE ALSO": "ordering/food_order_additions.sql\nordering/order_has_test_item.sql\ndocs/test-orders.md\ndocs/web-ordering-playground.md",
     "SIDE EFFECTS": "Each call inserts one food_order row and one order_item row per item (when the file is applied: none).",
-    "TESTS": "tests/utils_common/order_management/test_order_service.py\ntests/sql/test_order_intake_guard_sql.py (the refusal: SQLSTATE P0C01 closed_date, P0C02 hidden_items)"
+    "TESTS": "tests/utils_common/order_management/test_order_service.py\ntests/sql/test_order_intake_guard_sql.py (SQLSTATE and JSON detail for each refusal)"
    },
    "see_also": [
     "ordering/food_order_additions.sql",
@@ -7186,7 +7217,7 @@
    ],
    "tests": [
     "tests/utils_common/order_management/test_order_service.py",
-    "tests/sql/test_order_intake_guard_sql.py (the refusal: SQLSTATE P0C01 closed_date, P0C02 hidden_items)"
+    "tests/sql/test_order_intake_guard_sql.py (SQLSTATE and JSON detail for each refusal)"
    ],
    "title": "Create an order (food_order) and its lines (order_item) atomically, choosing the payment environment from the items."
   },
@@ -7451,8 +7482,8 @@
    },
    "cron": [],
    "folder": "ordering",
-   "header_lines": 48,
-   "lines": 171,
+   "header_lines": 50,
+   "lines": 173,
    "objects": [
     {
      "description": "One row per hidden item of a restaurant; no row = visible.",
@@ -7471,6 +7502,12 @@
      "kind": "function",
      "name": "menu_hidden_keys",
      "signature": "menu_hidden_keys(p_rest_ref text) -> text[]"
+    },
+    {
+     "description": "The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).",
+     "kind": "function",
+     "name": "restaurant_menu_table",
+     "signature": "restaurant_menu_table(p_rest_ref text) -> regclass"
     },
     {
      "description": "The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item.",
@@ -7514,7 +7551,7 @@
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_menu_list:       ok | no_menu (no <rest_ref>_menu table) | not_authorised\n  rest_admin_menu_set_hidden: ok (changed: n) | bad_items (empty, > 50, or a title not on the menu) |\n                              no_menu | not_authorised",
     "LIVE CHECK": "Live since 19 Nov 2026 (applied with migrations/order_intake_guard_p1.sql; live body compared with this file). docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
-    "OBJECTS": "table  menu_item_hidden\n    One row per hidden item of a restaurant; no row = visible.\nfn     menu_item_key(p_title text) -> text\n    The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed).\nfn     menu_hidden_keys(p_rest_ref text) -> text[]\n    The hidden item keys of a restaurant (storefront and menu readers filter with it).\nfn     rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb\n    The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item.\nfn     rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb\n    Hide or show items (audited, idempotent).",
+    "OBJECTS": "table  menu_item_hidden\n    One row per hidden item of a restaurant; no row = visible.\nfn     menu_item_key(p_title text) -> text\n    The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed).\nfn     menu_hidden_keys(p_rest_ref text) -> text[]\n    The hidden item keys of a restaurant (storefront and menu readers filter with it).\nfn     restaurant_menu_table(p_rest_ref text) -> regclass\n    The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).\nfn     rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb\n    The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item.\nfn     rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb\n    Hide or show items (audited, idempotent).",
     "PYTHON MODEL": "none",
     "REQUIRES": "core/menus.sql (<rest_ref>_menu tables), restaurant_admin/restaurant_settings.sql (restaurant_setting_change),\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)",
     "SECURITY": "Table: RLS on, no policies, REVOKE ALL FROM anon, authenticated. Functions: REVOKE ALL FROM PUBLIC, anon,\nauthenticated; granted to service_role.",
@@ -8154,11 +8191,11 @@
    },
    "cron": [],
    "folder": "ordering",
-   "header_lines": 33,
-   "lines": 68,
+   "header_lines": 32,
+   "lines": 76,
    "objects": [
     {
-     "description": "ok | closed_date | hidden_items (+ the hidden titles) for a new order; never raises.",
+     "description": "Check mode first, then closed dates and hidden items.",
      "kind": "function",
      "name": "order_intake_block",
      "signature": "order_intake_block(p_rest_ref text, p_at timestamptz, p_items jsonb) -> jsonb"
@@ -8167,6 +8204,7 @@
    "path": "ordering/order_intake_guard.sql",
    "path_line": "ordelo_datamodels/ordering/order_intake_guard.sql",
    "requires": [
+    "restaurant_admin/restaurant_mode.sql (restaurant_mode_intake, called at runtime)",
     "restaurant_admin/restaurant_service_hours.sql (restaurant_closed_by_override)",
     "ordering/menu_item_visibility.sql (menu_item_hidden, menu_item_key)"
    ],
@@ -8189,13 +8227,13 @@
    "sections": {
     "CALLED BY": "order_intake_block:\n  sql       create_food_order_with_items() (ordering/create_food_order_with_items.sql)",
     "GOTCHAS": "Both callers run create_food_order_with_items() as the service role (order_service.py client_ordelo, a\n  service-keyed client since the 26 Oct cutover) or as the database owner (web_checkout.py pool), so the\n  guard is granted to service_role only. An anon caller of create_food_order_with_items (still executable by\n  PUBLIC, docs/to-do.md) gets permission denied on the guard inside and its order fails: intended.",
-    "HOW IT FITS": "create_food_order_with_items() (ordering/create_food_order_with_items.sql) calls this first for BOTH channels\n  (WhatsApp: utils_common/order_management/order_service.py; web: utils_common/web_ordering/web_checkout.py)\n  and RAISEs SQLSTATE P0C01 (closed_date) or P0C02 (hidden_items) with the JSON outcome as DETAIL. The callers\n  map those to typed refusals. It only refuses on a POSITIVE decision: no override and no hidden row means\n  exactly the old behaviour, and any error inside means \"ok\" (the guard can never stop orders by itself).\n  Weekly opening hours are NOT checked here (they never were); only a date override that closes a time the\n  weekly hours had open (restaurant_closed_by_override) and hidden items.\np_rest_ref: the order's restaurant (callers pass the order_number prefix, e.g. 'STRK' from 'STRK-...').\np_items: the create_food_order_with_items p_items array ([{product_name, ...}, ...]).",
+    "HOW IT FITS": "create_food_order_with_items() (ordering/create_food_order_with_items.sql) calls this first for BOTH channels\n  (WhatsApp: utils_common/order_management/order_service.py; web: utils_common/web_ordering/web_checkout.py)\n  and RAISEs SQLSTATE P0C01 (mode refusals and closed_date) or P0C02 (hidden_items) with JSON DETAIL.\n  Mode fails closed; errors in the separate closed-date and hidden-item checks still fail open.\n  Weekly opening hours are NOT checked here (they never were); only a date override that closes a time the\n  weekly hours had open (restaurant_closed_by_override) and hidden items.\np_rest_ref: the order's restaurant (callers pass the order_number prefix, e.g. 'STRK' from 'STRK-...').\np_items: the create_food_order_with_items p_items array ([{product_name, ...}, ...]).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE.",
-    "LIFECYCLE": "RESULT VOCABULARY: ok | closed_date {reopens: null} | hidden_items {hidden: [titles]}",
-    "LIVE CHECK": "Live since 19 Nov 2026 (applied with migrations/order_intake_guard_p1.sql; live body compared with this file). docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md\n(which also replaces create_food_order_with_items to call it).",
-    "OBJECTS": "fn     order_intake_block(p_rest_ref text, p_at timestamptz, p_items jsonb) -> jsonb\n    ok | closed_date | hidden_items (+ the hidden titles) for a new order; never raises.",
+    "LIFECYCLE": "ok | mode_closed | test_only | mode_check_failed | closed_date | hidden_items {hidden: [titles]}",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
+    "OBJECTS": "fn     order_intake_block(p_rest_ref text, p_at timestamptz, p_items jsonb) -> jsonb\n    Check mode first, then closed dates and hidden items.",
     "PYTHON MODEL": "none (callers read the SQLSTATE: order_service.py, web_checkout.py)",
-    "REQUIRES": "restaurant_admin/restaurant_service_hours.sql (restaurant_closed_by_override)\nordering/menu_item_visibility.sql (menu_item_hidden, menu_item_key)",
+    "REQUIRES": "restaurant_admin/restaurant_mode.sql (restaurant_mode_intake, called at runtime)\nrestaurant_admin/restaurant_service_hours.sql (restaurant_closed_by_override)\nordering/menu_item_visibility.sql (menu_item_hidden, menu_item_key)",
     "SECURITY": "REVOKE ALL FROM PUBLIC, anon, authenticated; granted to service_role.",
     "SEE ALSO": "restaurant_admin/restaurant_service_hours.sql, ordering/menu_item_visibility.sql",
     "SIDE EFFECTS": "none",
@@ -8207,7 +8245,7 @@
    "tests": [
     "tests/sql/test_order_intake_guard_sql.py"
    ],
-   "title": "The one new-order refusal rule: a date override closed the restaurant, or the basket has a hidden item."
+   "title": "New-order refusals: restaurant mode, closed date, or hidden item."
   },
   {
    "called_by": {
@@ -9273,6 +9311,64 @@
    "title": "Pause or resume the AWS App Runner services (elaib, ordelo) through a Supabase Edge Function (cron jobs INACTIVE)."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "platform",
+   "header_lines": 19,
+   "lines": 43,
+   "objects": [
+    {
+     "description": "Append-only CLI outcome journal, keyed by service or restaurant name.",
+     "kind": "table",
+     "name": "ordelo_env_switch_log",
+     "signature": "ordelo_env_switch_log"
+    }
+   ],
+   "path": "platform/ordelo_env_switch_log.sql",
+   "path_line": "ordelo_datamodels/platform/ordelo_env_switch_log.sql",
+   "requires": [
+    "Supabase roles anon, authenticated and service_role."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "ordelo_env/cli.py: AuditClient.latest and AuditClient.append.",
+    "GOTCHAS": "The audit insert is not in the same transaction as a switch; the CLI surfaces an audit failure.",
+    "HOW IT FITS": "Status compares actual state against the most recent attempt; apply can retry failed cache resets.",
+    "HOW TO RUN": "Apply before deploying ordelo-env; safe to re-run.",
+    "LIFECYCLE": "One row per attempted change; preflight refusals and planned no-ops are not attempts.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
+    "OBJECTS": "table  ordelo_env_switch_log\n    Append-only CLI outcome journal, keyed by service or restaurant name.",
+    "PYTHON MODEL": "ordelo_env/cli.py (service-role audit reader/writer).",
+    "REQUIRES": "Supabase roles anon, authenticated and service_role.",
+    "SECURITY": "RLS enabled; only service_role can insert/select through the app; no update/delete grants.",
+    "SEE ALSO": "docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, plans/restaurant-mode/PLAN.md.",
+    "SIDE EFFECTS": "Creates the audit table and grants service-role insert/select.",
+    "TESTS": "tests/sql/test_ordelo_env_switch_log_sql.py, tests/ordelo_env/test_cli.py."
+   },
+   "see_also": [
+    "docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, plans/restaurant-mode/PLAN.md."
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_env_switch_log_sql.py, tests/ordelo_env/test_cli.py."
+   ],
+   "title": "Audit attempted switches of service routing and restaurant mode."
+  },
+  {
    "called_by": {
     "ordelo_post": [
      {
@@ -9335,6 +9431,100 @@
    "title": "Helper: POST to a URL built from an ordelo_config key plus a path and query string."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "restaurant_admin",
+   "header_lines": 39,
+   "lines": 238,
+   "objects": [
+    {
+     "description": "One active row per restaurant and phone; removed rows record prior membership.",
+     "kind": "table",
+     "name": "restaurant_admin_membership",
+     "signature": "restaurant_admin_membership"
+    },
+    {
+     "description": "Add a regular member at a 1-based position, creating the person if needed.",
+     "kind": "function",
+     "name": "admin_membership_add",
+     "signature": "admin_membership_add(p_rest_ref text, p_phone text, p_name text, p_by text, p_position int DEFAULT NULL) -> jsonb"
+    },
+    {
+     "description": "Soft remove an active member; keep at least one regular member in live and closed modes.",
+     "kind": "function",
+     "name": "admin_membership_remove",
+     "signature": "admin_membership_remove(p_rest_ref text, p_phone text, p_by text) -> jsonb"
+    },
+    {
+     "description": "Set the order of exactly the active members.",
+     "kind": "function",
+     "name": "admin_membership_reorder",
+     "signature": "admin_membership_reorder(p_rest_ref text, p_phones text[], p_by text) -> jsonb"
+    },
+    {
+     "description": "Set or clear the operator name for an existing admin record.",
+     "kind": "function",
+     "name": "admin_set_name",
+     "signature": "admin_set_name(p_phone text, p_name text, p_by text) -> jsonb"
+    },
+    {
+     "description": "Change an existing admin record's global tester flag.",
+     "kind": "function",
+     "name": "admin_set_tester",
+     "signature": "admin_set_tester(p_phone text, p_is_tester boolean, p_by text) -> jsonb"
+    },
+    {
+     "description": "List active regular members in order plus removed membership rows.",
+     "kind": "function",
+     "name": "admin_memberships",
+     "signature": "admin_memberships(p_rest_ref text) -> jsonb"
+    }
+   ],
+   "path": "restaurant_admin/admin_membership.sql",
+   "path_line": "ordelo_datamodels/restaurant_admin/admin_membership.sql",
+   "requires": [
+    "core/restaurant_master.sql, restaurant_admin/admin_roster.sql"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "python    ordelo/admin_roster.py: membership_add, membership_remove, membership_reorder, set_name,\n          set_tester, memberships (one wrapper per RPC)\nsql       restaurant_settings.sql sysadmin_restaurant_save() (add/remove/reorder/names in one save)\nfrontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts GET (admin_memberships)\ntest      test_support/test_admin_onboarding.sql, test_support/test_rider_pauses_and_locations.sql",
+    "GOTCHAS": "Membership mutations lock the restaurant row before reading order or mode. History ord is the position\nat removal, not a position in today's list. p_by is reserved on reorder and setters (no audit row).",
+    "HOW IT FITS": "ADR 0023: memberships are the authority for the regular admin roster; restaurant_master.admins becomes\na derived projection (restaurant_mode.sql). The global tester pool is tracked separately on restaurant_admin.",
+    "HOW TO RUN": "Apply after the REQUIRES files. Re-runnable. Existing restaurants were filled once by\nmigrations/restaurant_mode_p1.sql (history); new restaurants are seeded by the INSERT trigger.",
+    "LIFECYCLE": "Add appends or inserts; remove retains the old row; re-add creates a new row and keeps the person record.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
+    "OBJECTS": "table  restaurant_admin_membership\n    One active row per restaurant and phone; removed rows record prior membership.\nfn     admin_membership_add(p_rest_ref text, p_phone text, p_name text, p_by text, p_position int DEFAULT NULL) -> jsonb\n    Add a regular member at a 1-based position, creating the person if needed.\nfn     admin_membership_remove(p_rest_ref text, p_phone text, p_by text) -> jsonb\n    Soft remove an active member; keep at least one regular member in live and closed modes.\nfn     admin_membership_reorder(p_rest_ref text, p_phones text[], p_by text) -> jsonb\n    Set the order of exactly the active members.\nfn     admin_set_name(p_phone text, p_name text, p_by text) -> jsonb\n    Set or clear the operator name for an existing admin record.\nfn     admin_set_tester(p_phone text, p_is_tester boolean, p_by text) -> jsonb\n    Change an existing admin record's global tester flag.\nfn     admin_memberships(p_rest_ref text) -> jsonb\n    List active regular members in order plus removed membership rows.",
+    "PYTHON MODEL": "ordelo/admin_roster.py (MembershipOutcome, MembershipsOutcome)",
+    "REQUIRES": "core/restaurant_master.sql, restaurant_admin/admin_roster.sql",
+    "SECURITY": "RLS on with no policies; tables and RPCs restricted to service_role (and owner).",
+    "SEE ALSO": "docs/restaurant-mode.md, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, restaurant_admin/admin_roster.sql",
+    "SIDE EFFECTS": "Writes ordered membership rows and operator-owned fields; each write re-projects\nrestaurant_master.admins through restaurant_mode.sql triggers.",
+    "TESTS": "tests/sql/test_admin_membership_sql.py, tests/sql/test_admin_roster_regression_sql.py"
+   },
+   "see_also": [
+    "docs/restaurant-mode.md, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, restaurant_admin/admin_roster.sql"
+   ],
+   "tests": [
+    "tests/sql/test_admin_membership_sql.py, tests/sql/test_admin_roster_regression_sql.py"
+   ],
+   "title": "Ordered regular restaurant-admin memberships, membership history and operator-owned person fields."
+  },
+  {
    "called_by": {
     "admin_for_tuid": [
      {
@@ -9344,7 +9534,7 @@
     ],
     "admin_phone_digits": [
      {
-      "text": "admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(), t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label()",
+      "text": "admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(), t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(), membership and person RPCs (restaurant_admin/admin_membership.sql)",
       "via": "sql"
      }
     ],
@@ -9403,8 +9593,8 @@
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 101,
-   "lines": 482,
+   "header_lines": 102,
+   "lines": 492,
    "objects": [
     {
      "description": "Digits only; NULL unless 8-15 digits. The one phone rule of the roster.",
@@ -9419,7 +9609,7 @@
      "signature": "is_overwatch(p_phone text) -> boolean"
     },
     {
-     "description": "The admin record: one row per phone (channels, Telegram link). Confers no authority (D3).",
+     "description": "The admin record: one row per phone (operator name, tester flag, channels and Telegram link).",
      "kind": "table",
      "name": "restaurant_admin",
      "signature": "restaurant_admin"
@@ -9498,13 +9688,13 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "is_overwatch:\n  sql       t_admin_link(), t_admin_profile(), portal_access(), sys_admin_dashboard_mint(),\n            admin_session_authorised() (admin_dashboard/auth_sessions.sql)\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin()\nadmin_phone_digits:\n  sql       admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(),\n            t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label()\nadmin_roster:\n  sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),\n            t_admin_restaurants()\nadmin_recipients:\n  python    ordelo/admin_roster.py: whatsapp_phones() (P2)\nadmin_for_tuid:\n  sql       t_order_admin_phone() (restaurant_admin/restaurant_order_decision.sql)\nt_admin_link:\n  python    channels/telegram/admin_links.py: link()\nt_admin_profile:\n  python    channels/telegram/admin_links.py: profile()\nadmin_set_channels:\n  python    channels/telegram/admin_links.py: set_channels(); restaurant-frontend sys-admin admins route\nadmin_unlink_telegram:\n  python    channels/telegram/admin_links.py: unlink()\nadmin_roster_status:\n  python    ordelo/admin_roster.py: status()",
+    "CALLED BY": "is_overwatch:\n  sql       t_admin_link(), t_admin_profile(), portal_access(), sys_admin_dashboard_mint(),\n            admin_session_authorised() (admin_dashboard/auth_sessions.sql)\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin()\nadmin_phone_digits:\n  sql       admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(),\n            t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(),\n            membership and person RPCs (restaurant_admin/admin_membership.sql)\nadmin_roster:\n  sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),\n            t_admin_restaurants()\nadmin_recipients:\n  python    ordelo/admin_roster.py: whatsapp_phones() (P2)\nadmin_for_tuid:\n  sql       t_order_admin_phone() (restaurant_admin/restaurant_order_decision.sql)\nt_admin_link:\n  python    channels/telegram/admin_links.py: link()\nt_admin_profile:\n  python    channels/telegram/admin_links.py: profile()\nadmin_set_channels:\n  python    channels/telegram/admin_links.py: set_channels(); restaurant-frontend sys-admin admins route\nadmin_unlink_telegram:\n  python    channels/telegram/admin_links.py: unlink()\nadmin_roster_status:\n  python    ordelo/admin_roster.py: status()",
     "GOTCHAS": "An admins[] entry that admin_phone_digits() rejects is NOT on the roster (and so gets no Telegram); the\n  migration's PRE-CHECK 1 lists them. WhatsApp keeps reading the raw list until P2.\nA phone shared on two restaurants has ONE record (D3): linking it links every restaurant it is on.\nUnlinking or removing a phone from every list is the off switch; there is no \"delete the record\" function.",
-    "HOW IT FITS": "restaurant_master.admins stays the authority on WHO is an admin of a restaurant (D3). restaurant_admin holds\n  what is true of the PERSON (phone): the Telegram account that proved the number and the channels they\n  want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;\n  the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is\n  on no restaurant's list is refused (not_on_roster), so a stranger who shares a number gets nothing.\n  Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.\n  The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,\n  telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed\n  invites (TRANSITION branches, removed in P3).",
+    "HOW IT FITS": "restaurant_master.admins is the derived roster (see ADR 0023). restaurant_admin holds what is true of the\n  PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels\n  they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;\n  the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is\n  on no restaurant's list is refused (not_on_roster), so a stranger who shares a number gets nothing.\n  Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.\n  The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,\n  telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed\n  invites (TRANSITION branches, removed in P3).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  t_admin_link:          linked          first link for this phone; channels := {telegram}\n                         relinked        another Telegram account proved this phone; link moved (previous_tuid /\n                                         previous_username returned for the ops alert)\n                         already_linked  same phone, same account; chat / username / first name refreshed\n                         not_on_roster   the phone is on no restaurant's admin list and not overwatch; nothing\n                                         written (an overwatch-only phone links with restaurants = [])\n                         tuid_taken      this Telegram account is linked to a DIFFERENT phone; refused\n                         bad_phone       not 8-15 digits, or ids missing\n                         (every success also returns sys_admin; relinked revokes the phone's dashboard\n                         sessions and unused links)\n  t_admin_profile:       ok | ops_only | not_linked | not_on_roster   (+ sys_admin)\n  admin_set_channels:    ok | not_found | bad_channels | not_linked\n  admin_unlink_telegram: ok | not_found | not_linked",
-    "LIVE CHECK": "P1 is live: every function body compared read-only with the live catalogue on 19 Nov 2026 (identical).\nis_overwatch and the overwatch / revocation changes (docs/adr/0017-portal-access-is-decided-per-request-in-sql.md)\nare live since 19 Nov 2026 (migrations/telegram_portals_p1.sql).\nadmin_roster_status: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
-    "OBJECTS": "fn     admin_phone_digits(p_phone text) -> text\n    Digits only; NULL unless 8-15 digits. The one phone rule of the roster.\nfn     is_overwatch(p_phone text) -> boolean\n    The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.\ntable  restaurant_admin\n    The admin record: one row per phone (channels, Telegram link). Confers no authority (D3).\nview   admin_roster\n    One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.\nfn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)\n    Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.\nfn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text\n    The admin phone of this Telegram user for this restaurant, else NULL.\nfn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb\n    Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).\nfn     t_admin_profile(p_tuid bigint) -> jsonb\n    Who this Telegram account is as an admin (phone, channels, restaurants); read-only.\nfn     admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb\n    Change where an admin's messages go.\nfn     admin_unlink_telegram(p_phone text, p_by text) -> jsonb\n    Clear the Telegram link; the admin goes back to WhatsApp only.\nfn     admin_roster_status(p_rest_ref text) -> jsonb\n    One restaurant's admin list with link and channel state, for the sys-admin page.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nis_overwatch and the overwatch / revocation changes (docs/adr/0017-portal-access-is-decided-per-request-in-sql.md)\nare live since 19 Nov 2026 (migrations/telegram_portals_p1.sql).\nadmin_roster_status: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
+    "OBJECTS": "fn     admin_phone_digits(p_phone text) -> text\n    Digits only; NULL unless 8-15 digits. The one phone rule of the roster.\nfn     is_overwatch(p_phone text) -> boolean\n    The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.\ntable  restaurant_admin\n    The admin record: one row per phone (operator name, tester flag, channels and Telegram link).\nview   admin_roster\n    One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.\nfn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)\n    Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.\nfn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text\n    The admin phone of this Telegram user for this restaurant, else NULL.\nfn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb\n    Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).\nfn     t_admin_profile(p_tuid bigint) -> jsonb\n    Who this Telegram account is as an admin (phone, channels, restaurants); read-only.\nfn     admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb\n    Change where an admin's messages go.\nfn     admin_unlink_telegram(p_phone text, p_by text) -> jsonb\n    Clear the Telegram link; the admin goes back to WhatsApp only.\nfn     admin_roster_status(p_rest_ref text) -> jsonb\n    One restaurant's admin list with link and channel state, for the sys-admin page.",
     "PYTHON MODEL": "channels/telegram/admin_links.py (AdminLink, AdminProfile outcome dataclasses)",
     "REQUIRES": "core/restaurant_master.sql\navailability/pauses.sql\ntelegram/t_invites.sql\n(runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql)",
     "SECURITY": "Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; called with client_ordelo_service only.\nrestaurant_admin has RLS on and no policies; admin_roster is security_invoker.",
@@ -10035,6 +10225,157 @@
    "title": "Restaurant-facing customer disclosure, determined by the order's storefront."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "restaurant_admin",
+   "header_lines": 57,
+   "lines": 459,
+   "objects": [
+    {
+     "description": "Resolve the current hours for one mode.",
+     "kind": "function",
+     "name": "restaurant_mode_hours",
+     "signature": "restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb"
+    },
+    {
+     "description": "Internal guarded projection; optionally write a new mode with its derived values.",
+     "kind": "function",
+     "name": "restaurant_mode_apply_projection",
+     "signature": "restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void"
+    },
+    {
+     "description": "Reproject admins, place (hours/city), or all.",
+     "kind": "function",
+     "name": "restaurant_mode_project",
+     "signature": "restaurant_mode_project(p_rest_ref text, p_what text) -> void"
+    },
+    {
+     "description": "Seed regular values on INSERT; reject direct derived writes on UPDATE.",
+     "kind": "function",
+     "name": "restaurant_mode_master_before_fn",
+     "signature": "restaurant_mode_master_before_fn() -> trigger"
+    },
+    {
+     "description": "Seed regular memberships from the INSERT roster, then project all values.",
+     "kind": "function",
+     "name": "restaurant_mode_master_seed_fn",
+     "signature": "restaurant_mode_master_seed_fn() -> trigger"
+    },
+    {
+     "description": "Project admins after a membership write.",
+     "kind": "function",
+     "name": "restaurant_mode_membership_changed_fn",
+     "signature": "restaurant_mode_membership_changed_fn() -> trigger"
+    },
+    {
+     "description": "Project admins of test restaurants after a tester flag changes.",
+     "kind": "function",
+     "name": "restaurant_mode_tester_changed_fn",
+     "signature": "restaurant_mode_tester_changed_fn() -> trigger"
+    },
+    {
+     "description": "Queue cache resets when a projected value changes.",
+     "kind": "function",
+     "name": "restaurant_mode_queue_reset_fn",
+     "signature": "restaurant_mode_queue_reset_fn() -> trigger"
+    },
+    {
+     "description": "BEFORE INSERT OR UPDATE: seed regular values or protect derived values.",
+     "kind": "trigger",
+     "name": "restaurant_mode_master_before",
+     "signature": "restaurant_mode_master_before on restaurant_master"
+    },
+    {
+     "description": "AFTER INSERT: seed regular memberships and project all values.",
+     "kind": "trigger",
+     "name": "restaurant_mode_master_seed",
+     "signature": "restaurant_mode_master_seed on restaurant_master"
+    },
+    {
+     "description": "AFTER INSERT OR UPDATE OR DELETE: project admins.",
+     "kind": "trigger",
+     "name": "restaurant_mode_membership_changed",
+     "signature": "restaurant_mode_membership_changed on restaurant_admin_membership"
+    },
+    {
+     "description": "AFTER UPDATE OF is_tester: project admins of test restaurants.",
+     "kind": "trigger",
+     "name": "restaurant_mode_tester_changed",
+     "signature": "restaurant_mode_tester_changed on restaurant_admin"
+    },
+    {
+     "description": "AFTER UPDATE: queue cache resets on an actual derived change.",
+     "kind": "trigger",
+     "name": "restaurant_mode_queue_reset",
+     "signature": "restaurant_mode_queue_reset on restaurant_master"
+    },
+    {
+     "description": "Change mode atomically with menu and rider setup.",
+     "kind": "function",
+     "name": "restaurant_set_mode",
+     "signature": "restaurant_set_mode(p_rest_ref text, p_mode text, p_riders jsonb DEFAULT '[]', p_by text DEFAULT NULL) -> jsonb"
+    },
+    {
+     "description": "Check for any item whose product_name is exactly TEST3100.",
+     "kind": "function",
+     "name": "restaurant_mode_basket_has_test_item",
+     "signature": "restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean"
+    },
+    {
+     "description": "Allow or refuse a new order according to the current mode.",
+     "kind": "function",
+     "name": "restaurant_mode_intake",
+     "signature": "restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text"
+    }
+   ],
+   "path": "restaurant_admin/restaurant_mode.sql",
+   "path_line": "ordelo_datamodels/restaurant_admin/restaurant_mode.sql",
+   "requires": [
+    "core/restaurant_master.sql, core/rider_master.sql, restaurant_admin/admin_membership.sql,",
+    "ordering/menu_item_visibility.sql (restaurant_menu_table), ordelo_config and pg_net."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "The five triggers above; order_intake_block and create_food_order_with_items;\nordelo/restaurant_mode.py: set_mode, called by ordelo_env/adapters/restaurant.py\n(python -m ordelo_env apply --to live|test|closed <REF>).",
+    "GOTCHAS": "Test-mode current edits last until the next mode change. Cache resets are queued after actual changes,\nsent after commit, and queue errors never abort a write. p_by is reserved for the operator caller.",
+    "HOW IT FITS": "Existing readers still use admins, service_hours_json and city; membership and mode now determine their values.",
+    "HOW TO RUN": "Apply after REQUIRES, before deploying callers. Safe to re-run. Existing rows were filled once by\nmigrations/restaurant_mode_p1.sql (history); new restaurants are seeded by the INSERT triggers.",
+    "LIFECYCLE": "Mode switch: ok | same_mode | no_members | not_found | bad_mode | no_regular_city | bad_riders.\nIntake: ok | mode_closed | test_only | mode_check_failed.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
+    "OBJECTS": "fn     restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb\n    Resolve the current hours for one mode.\nfn     restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void\n    Internal guarded projection; optionally write a new mode with its derived values.\nfn     restaurant_mode_project(p_rest_ref text, p_what text) -> void\n    Reproject admins, place (hours/city), or all.\nfn     restaurant_mode_master_before_fn() -> trigger\n    Seed regular values on INSERT; reject direct derived writes on UPDATE.\nfn     restaurant_mode_master_seed_fn() -> trigger\n    Seed regular memberships from the INSERT roster, then project all values.\nfn     restaurant_mode_membership_changed_fn() -> trigger\n    Project admins after a membership write.\nfn     restaurant_mode_tester_changed_fn() -> trigger\n    Project admins of test restaurants after a tester flag changes.\nfn     restaurant_mode_queue_reset_fn() -> trigger\n    Queue cache resets when a projected value changes.\ntrg    restaurant_mode_master_before on restaurant_master\n    BEFORE INSERT OR UPDATE: seed regular values or protect derived values.\ntrg    restaurant_mode_master_seed on restaurant_master\n    AFTER INSERT: seed regular memberships and project all values.\ntrg    restaurant_mode_membership_changed on restaurant_admin_membership\n    AFTER INSERT OR UPDATE OR DELETE: project admins.\ntrg    restaurant_mode_tester_changed on restaurant_admin\n    AFTER UPDATE OF is_tester: project admins of test restaurants.\ntrg    restaurant_mode_queue_reset on restaurant_master\n    AFTER UPDATE: queue cache resets on an actual derived change.\nfn     restaurant_set_mode(p_rest_ref text, p_mode text, p_riders jsonb DEFAULT '[]', p_by text DEFAULT NULL) -> jsonb\n    Change mode atomically with menu and rider setup.\nfn     restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean\n    Check for any item whose product_name is exactly TEST3100.\nfn     restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text\n    Allow or refuse a new order according to the current mode.",
+    "PYTHON MODEL": "ordelo/restaurant_mode.py (restaurant_set_mode wrapper).",
+    "REQUIRES": "core/restaurant_master.sql, core/rider_master.sql, restaurant_admin/admin_membership.sql,\nordering/menu_item_visibility.sql (restaurant_menu_table), ordelo_config and pg_net.",
+    "SECURITY": "No new public or authenticated RPCs; explicit service_role grants on callable entry points.",
+    "SEE ALSO": "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,\nplans/restaurant-mode/PLAN.md",
+    "SIDE EFFECTS": "INSERT seeds regular memberships; mode switch may update menus and riders; projections may queue cache resets.",
+    "TESTS": "tests/sql/test_restaurant_mode_sql.py, tests/sql/test_order_intake_guard_sql.py,\ntests/sql/test_admin_dashboard_sql.py, tests/sql/test_admin_pauses_sql.py"
+   },
+   "see_also": [
+    "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,",
+    "plans/restaurant-mode/PLAN.md"
+   ],
+   "tests": [
+    "tests/sql/test_restaurant_mode_sql.py, tests/sql/test_order_intake_guard_sql.py,",
+    "tests/sql/test_admin_dashboard_sql.py, tests/sql/test_admin_pauses_sql.py"
+   ],
+   "title": "Project the restaurant mode into the current roster, service hours and city."
+  },
+  {
    "called_by": {
     "restaurant_admin_label": [
      {
@@ -10136,10 +10477,10 @@
    "cron": [],
    "folder": "restaurant_admin",
    "header_lines": 89,
-   "lines": 501,
+   "lines": 499,
    "objects": [
     {
-     "description": "Return the 'by X' label for an admin phone: the Telegram first name of its latest claimed invite, else '...' + last 4 digits.",
+     "description": "Admin label: operator name, Telegram first name, claimed invite name, then masked phone.",
      "kind": "function",
      "name": "restaurant_admin_label",
      "signature": "restaurant_admin_label(p_phone text) -> text"
@@ -10204,8 +10545,8 @@
     "HOW IT FITS": "Today's WhatsApp callbacks and the Telegram buttons both call these functions, so the decision rule lives once,\n  atomically, in the database (plans/telegram-rest-admin-scaffold-plan.md, D15-D19):\n    restaurant_order_decide()      accept or decline; first decision wins; a decline sets status 'declined' in the\n                                   same UPDATE so a declined delivery can never be dispatched (the R1-a bug)\n    restaurant_order_set_pickup()  pickup time after an accept: delivery -> 'unassigned', takeaway -> 'pickup_confirmed'\n    restaurant_admin_label()       the \"by X\" text shown on cards and messages\n    t_order_admin_phone()          D14: is this Telegram person an admin of the order's restaurant?\n    t_order_decide() / t_order_set_pickup()   Telegram: authorise (D14), then the shared function\n  Tables used (defined elsewhere): delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, telegram/t_invites.sql.\n  trigger_restaurant_updates / trigger_takeaway_restaurant_updates fire on every restaurant_confirmation_status change\n  and POST .../restaurant-confirmation-request, so payment capture/cancel, customer messages and the WhatsApp pickup\n  prompts keep working through that webhook.\n  Python: utils_common/order_management/restaurant_decision.py decide() / set_pickup();\n          channels/telegram/rest_admin/order_cards/store.py CardStore.decide() / set_pickup() (Telegram taps).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_decide:      ok | already_decided | not_found\n  restaurant_order_set_pickup:  ok | already_set | not_accepted | not_found\n  t_order_decide / t_order_set_pickup: the same, plus not_authorised (checked first after not_found)\n  Bad arguments (unknown decision or order type) RAISE: a programming error.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.\nrestaurant_admin_label, t_order_admin_phone: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
-    "OBJECTS": "fn     restaurant_admin_label(p_phone text) -> text\n    Return the 'by X' label for an admin phone: the Telegram first name of its latest claimed invite, else '...' + last 4 digits.\nfn     restaurant_order_decide(p_order_number text, p_order_type text, p_decision text, p_admin_phone text, p_channel text) -> jsonb\n    Accept or decline an undecided order once (first decision wins); a decline also makes the order terminal.\nfn     restaurant_order_set_pickup(p_order_number text, p_order_type text, p_pickup_time timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Set the pickup time of an accepted order that has none yet and make it dispatchable / confirmed.\nfn     t_order_admin_phone(p_bot_key text, p_tuid bigint, p_rest_ref text) -> text\n    Return the admin phone of a Telegram user for the order's restaurant (claimed invite whose phone is in admins), else NULL.\nfn     t_order_decide(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text, p_decision text) -> jsonb\n    Telegram Accept / Decline: authorise the tapping person, then restaurant_order_decide().\nfn     t_order_set_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text, p_minutes integer) -> jsonb\n    Telegram pickup button: authorise, then restaurant_order_set_pickup() with pickup = order time + p_minutes.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nrestaurant_admin_label, t_order_admin_phone: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
+    "OBJECTS": "fn     restaurant_admin_label(p_phone text) -> text\n    Admin label: operator name, Telegram first name, claimed invite name, then masked phone.\nfn     restaurant_order_decide(p_order_number text, p_order_type text, p_decision text, p_admin_phone text, p_channel text) -> jsonb\n    Accept or decline an undecided order once (first decision wins); a decline also makes the order terminal.\nfn     restaurant_order_set_pickup(p_order_number text, p_order_type text, p_pickup_time timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Set the pickup time of an accepted order that has none yet and make it dispatchable / confirmed.\nfn     t_order_admin_phone(p_bot_key text, p_tuid bigint, p_rest_ref text) -> text\n    Return the admin phone of a Telegram user for the order's restaurant (claimed invite whose phone is in admins), else NULL.\nfn     t_order_decide(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text, p_decision text) -> jsonb\n    Telegram Accept / Decline: authorise the tapping person, then restaurant_order_decide().\nfn     t_order_set_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text, p_minutes integer) -> jsonb\n    Telegram pickup button: authorise, then restaurant_order_set_pickup() with pickup = order time + p_minutes.",
     "PYTHON MODEL": "none",
     "REQUIRES": "telegram/t_invites.sql\nrestaurant_admin/admin_roster.sql\ncore/restaurant_master.sql",
     "SECURITY": "Every function is revoked from PUBLIC/anon/authenticated: only the service key (client_ordelo_service) can call them.\nThe shared functions trust p_admin_phone; the t_ wrappers authorise first (claimed invite + phone in restaurant_master.admins).",
@@ -10530,8 +10871,8 @@
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 71,
-   "lines": 374,
+   "header_lines": 76,
+   "lines": 403,
    "objects": [
     {
      "description": "The interval list that applies on one London date: its override (marker = []) or the weekday's.",
@@ -10564,10 +10905,22 @@
      "signature": "hours_edits_enabled(p_rest_ref text) -> boolean"
     },
     {
-     "description": "Weekly hours, upcoming date overrides and whether editing is enabled, for the signed-in admin's restaurant.",
+     "description": "Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.",
      "kind": "function",
      "name": "rest_admin_hours_get",
      "signature": "rest_admin_hours_get(p_session_id uuid) -> jsonb"
+    },
+    {
+     "description": "Lock the restaurant and recheck the session before a dashboard hours write.",
+     "kind": "function",
+     "name": "rest_admin_hours_write_actor",
+     "signature": "rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)"
+    },
+    {
+     "description": "Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.",
+     "kind": "function",
+     "name": "rest_admin_hours_check",
+     "signature": "rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb"
     },
     {
      "description": "Close all day (p_from NULL) or from a local time on one date.",
@@ -10588,7 +10941,7 @@
      "signature": "rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb"
     },
     {
-     "description": "Change one weekday's regular hours.",
+     "description": "Change one weekday's editable hours.",
      "kind": "function",
      "name": "rest_admin_hours_set_weekly",
      "signature": "rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb"
@@ -10619,12 +10972,12 @@
    ],
    "sections": {
     "CALLED BY": "rest_admin_hours_*:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/hours/route.ts)\nrestaurant_closed_by_override:\n  sql       order_intake_block() (ordering/order_intake_guard.sql)\nservice_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled:\n  sql       the functions above",
-    "GOTCHAS": "Deployed readers that predate \"dates\": restaurant-agents parse_week() RAISES on any non-weekday key, so a\n  date override on ELAS/CHKS, BNAT or SFCS breaks WhatsApp ordering until restaurant-agents with the new\n  schedule.py is deployed. The gate REST_DASHBOARD_HOURS_EDITS ('all' or a comma list of rest_refs; absent =\n  off) must list only restaurants whose every reader is upgraded. The old frontend ignores \"dates\" (no crash,\n  but shows weekly hours), so deploy the frontend too before enabling.\nThe sys-admin restaurant editor (restaurant-frontend app/api/sys-admin/restaurants/[rest_ref]/route.ts)\n  keeps the stored \"dates\" when it saves weekly hours.",
-    "HOW IT FITS": "Storage (restaurant_master.service_hours_json), owner-confirmed shape:\n  {\"mon\": [[\"12:00\",\"22:00\"]], ..., \"sun\": [...], \"dates\": {\"2026-12-25\": [[\"00:00\",\"00:01\"]],\n                                                          \"2026-12-24\": [[\"12:00\",\"18:00\"]]}}\nA date in \"dates\" is a London calendar date. Its list REPLACES that weekday's hours for that date only.\n[[\"00:00\",\"00:01\"]] (the owner's all-day marker) and [] both mean closed all day. Spill-over rule shared by\nevery reader: a date with an override is described ONLY by its own list (yesterday's past-midnight hours do not\nspill into it); an override's own interval may run past 24:00 into the next day unless that day has an\noverride too. Readers: restaurant-frontend utils/openingHours.ts (resolveServiceHoursForWeek),\nOrdeloAgent utils_common/web_ordering/availability.py (opening), restaurant-agents\nservices/service_hours/schedule.py (WeeklySchedule.from_dict), and restaurant_closed_by_override() here,\nwhich create_food_order_with_items() calls through order_intake_block() (ordering/order_intake_guard.sql)\nso a closed date also refuses an order from a stale screen. The guard only refuses what an override closed:\nit never adds the weekly-hours check the database has never made.\nEarly close: keep the earlier intervals of that date, cut the one containing the time, drop later ones.\nEvery write goes through restaurant_setting_change() (audited, sys-admin undo).",
+    "GOTCHAS": "Deployed readers that predate \"dates\": restaurant-agents parse_week() RAISES on any non-weekday key, so a\n  date override on ELAS/CHKS, BNAT or SFCS breaks WhatsApp ordering until restaurant-agents with the new\n  schedule.py is deployed. The gate REST_DASHBOARD_HOURS_EDITS ('all' or a comma list of rest_refs; absent =\n  off) must list only restaurants whose every reader is upgraded. The old frontend ignores \"dates\" (no crash,\n  but shows weekly hours), so deploy the frontend too before enabling.\nsysadmin_restaurant_save keeps the editable target's stored \"dates\" when it replaces weekly hours.\nThe restaurant lock keeps an early-close calculation on the same mode and schedule as its write.",
+    "HOW IT FITS": "Storage (restaurant_master.service_hours_json), owner-confirmed shape:\n  {\"mon\": [[\"12:00\",\"22:00\"]], ..., \"sun\": [...], \"dates\": {\"2026-12-25\": [[\"00:00\",\"00:01\"]],\n                                                          \"2026-12-24\": [[\"12:00\",\"18:00\"]]}}\nA date in \"dates\" is a London calendar date. Its list REPLACES that weekday's hours for that date only.\n[[\"00:00\",\"00:01\"]] (the owner's all-day marker) and [] both mean closed all day. Spill-over rule shared by\nevery reader: a date with an override is described ONLY by its own list (yesterday's past-midnight hours do not\nspill into it); an override's own interval may run past 24:00 into the next day unless that day has an\noverride too. Readers: restaurant-frontend utils/openingHours.ts (resolveServiceHoursForWeek),\nOrdeloAgent utils_common/web_ordering/availability.py (opening), restaurant-agents\nservices/service_hours/schedule.py (WeeklySchedule.from_dict), and restaurant_closed_by_override() here,\nwhich create_food_order_with_items() calls through order_intake_block() (ordering/order_intake_guard.sql)\nso a closed date also refuses an order from a stale screen. The guard only refuses what an override closed:\nit never adds the weekly-hours check the database has never made.\nEarly close: keep the earlier intervals of that date, cut the one containing the time, drop later ones.\nThe editor uses regular hours in live/closed, and the in-force hours in test. The order guard still\nreads only the in-force hours. Every write goes through restaurant_setting_change() (audited undo).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_hours_get:          ok | not_authorised\n  rest_admin_hours_close_date / _set_date / _clear_date / _set_weekly:\n      ok | disabled (gate off) | bad_date (past or > 90 days) | bad_time | bad_intervals | bad_day |\n      unchanged | not_authorised",
-    "LIVE CHECK": "Live since 19 Nov 2026 (applied with migrations/order_intake_guard_p1.sql; live body compared with this file).\nDashboard writes stay OFF until the readers are deployed: ordelo_config REST_DASHBOARD_HOURS_EDITS (see\nGOTCHAS). Owner decision (closures as date overrides): docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
-    "OBJECTS": "fn     service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb\n    The interval list that applies on one London date: its override (marker = []) or the weekday's.\nfn     service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean\n    Open at that moment, with the date-override and overnight-spill rule shared by every reader.\nfn     restaurant_closed_by_override(p_rest_ref text, p_at timestamptz) -> boolean\n    true only when a date override closes a time the weekly hours would have open (the order guard).\nfn     service_hours_valid_day(p_intervals jsonb) -> boolean\n    An interval list is well formed: [[\"HH:MM\",\"HH:MM\"], ...], start < 24:00, start < end <= 48:00, no overlap.\nfn     hours_edits_enabled(p_rest_ref text) -> boolean\n    The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS).\nfn     rest_admin_hours_get(p_session_id uuid) -> jsonb\n    Weekly hours, upcoming date overrides and whether editing is enabled, for the signed-in admin's restaurant.\nfn     rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb\n    Close all day (p_from NULL) or from a local time on one date.\nfn     rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb\n    Special hours for one date ([] = closed all day).\nfn     rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb\n    Remove a date override: the weekly hours apply again.\nfn     rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb\n    Change one weekday's regular hours.",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nDashboard writes stay OFF until the readers are deployed: ordelo_config REST_DASHBOARD_HOURS_EDITS (see\nGOTCHAS). Owner decision (date overrides): docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
+    "OBJECTS": "fn     service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb\n    The interval list that applies on one London date: its override (marker = []) or the weekday's.\nfn     service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean\n    Open at that moment, with the date-override and overnight-spill rule shared by every reader.\nfn     restaurant_closed_by_override(p_rest_ref text, p_at timestamptz) -> boolean\n    true only when a date override closes a time the weekly hours would have open (the order guard).\nfn     service_hours_valid_day(p_intervals jsonb) -> boolean\n    An interval list is well formed: [[\"HH:MM\",\"HH:MM\"], ...], start < 24:00, start < end <= 48:00, no overlap.\nfn     hours_edits_enabled(p_rest_ref text) -> boolean\n    The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS).\nfn     rest_admin_hours_get(p_session_id uuid) -> jsonb\n    Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.\nfn     rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)\n    Lock the restaurant and recheck the session before a dashboard hours write.\nfn     rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb\n    Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.\nfn     rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb\n    Close all day (p_from NULL) or from a local time on one date.\nfn     rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb\n    Special hours for one date ([] = closed all day).\nfn     rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb\n    Remove a date override: the weekly hours apply again.\nfn     rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb\n    Change one weekday's editable hours.",
     "PYTHON MODEL": "none",
     "REQUIRES": "core/restaurant_master.sql, core/ordelo_config.sql\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)\nrestaurant_admin/restaurant_settings.sql (restaurant_setting_change: settings hours_date / hours_weekly)",
     "SECURITY": "Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; granted to service_role.",
@@ -10656,30 +11009,38 @@
       "via": "frontend"
      }
     ],
-    "restaurant_setting_change": [
-     {
-      "text": "restaurant_acceptance_apply(), restaurant_setting_revert(), rest_admin_hours_*(), rest_admin_menu_*()",
-      "via": "sql"
-     },
+    "restaurant_default_pickup_minutes": [
      {
       "text": "utils_common/order_management/restaurant_decision.py: default_pickup_minutes() calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
       "via": "python"
+     }
+    ],
+    "restaurant_setting_change": [
+     {
+      "text": "restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(), rest_admin_hours_*(), rest_admin_menu_*()",
+      "via": "sql"
+     }
+    ],
+    "sysadmin_restaurant_save": [
+     {
+      "text": "restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH",
+      "via": "frontend"
      }
     ]
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 75,
-   "lines": 443,
+   "header_lines": 88,
+   "lines": 691,
    "objects": [
     {
-     "description": "One row per changed restaurant setting: who, when, via what, old -> new, and its undo.",
+     "description": "One row per changed setting: actor, channel, mode, target, old -> new, and its undo.",
      "kind": "table",
      "name": "restaurant_settings_audit",
      "signature": "restaurant_settings_audit"
     },
     {
-     "description": "The current value of one audited setting (NULL = not set / inherited).",
+     "description": "The editable value of one audited setting (NULL = not set / inherited).",
      "kind": "function",
      "name": "restaurant_setting_value",
      "signature": "restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb"
@@ -10733,10 +11094,16 @@
      "signature": "restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb"
     },
     {
-     "description": "Sys-admin undo of one change when the value is still what that change set.",
+     "description": "Sys-admin undo of one change when its mode and target value still match.",
      "kind": "function",
      "name": "restaurant_setting_revert",
      "signature": "restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb"
+    },
+    {
+     "description": "Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.",
+     "kind": "function",
+     "name": "sysadmin_restaurant_save",
+     "signature": "sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb"
     }
    ],
    "path": "restaurant_admin/restaurant_settings.sql",
@@ -10744,7 +11111,9 @@
    "requires": [
     "core/restaurant_master.sql",
     "core/ordelo_config.sql",
-    "admin_dashboard/auth_sessions.sql (rest_admin_session_actor)"
+    "admin_dashboard/auth_sessions.sql (rest_admin_session_actor)",
+    "restaurant_admin/admin_membership.sql (membership writers)",
+    "restaurant_admin/restaurant_mode.sql (required at runtime for projection)"
    ],
    "role": "definition",
    "section_order": [
@@ -10763,28 +11132,30 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "rest_admin_acceptance_get, rest_admin_acceptance_set:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)\nrestaurant_acceptance_apply:\n  sql       rest_admin_acceptance_set()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/acceptance/route.ts (via 'sys-admin')\nrestaurant_settings_changes, restaurant_setting_revert:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/changes/ (route.ts, [id]/revert)\nrestaurant_setting_change:\n  sql       restaurant_acceptance_apply(), restaurant_setting_revert(), rest_admin_hours_*(), rest_admin_menu_*()\n  python    utils_common/order_management/restaurant_decision.py: default_pickup_minutes()\n            calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
+    "CALLED BY": "rest_admin_acceptance_get, rest_admin_acceptance_set:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)\nrestaurant_acceptance_apply:\n  sql       rest_admin_acceptance_set()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/acceptance/route.ts (via 'sys-admin')\nrestaurant_settings_changes, restaurant_setting_revert:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/changes/ (route.ts, [id]/revert)\nsysadmin_restaurant_save:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH\nrestaurant_setting_change:\n  sql       restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(),\n            rest_admin_hours_*(), rest_admin_menu_*()\nrestaurant_default_pickup_minutes:\n  python    utils_common/order_management/restaurant_decision.py: default_pickup_minutes()\n            calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
     "GOTCHAS": "restaurant_default_pickup_minutes() repeats the lookup inside resolve_initial_restaurant_acceptance() instead of\n  that live order-creation function being changed; tests/sql/test_restaurant_settings_sql.py asserts they\n  agree for every case. Change both together.\nA setting row change locks restaurant_master FOR UPDATE: changes to one restaurant are serialised.",
-    "HOW IT FITS": "Any admin on a restaurant's admins[] list may change that restaurant's operating settings from the\n  restaurant dashboard (owner decision O6). The browser never sends a rest_ref or phone: the frontend passes the\n  session id its middleware stamped, rest_admin_session_actor() re-derives (phone, rest_ref) and re-checks\n  membership. Every change goes through restaurant_setting_change(), which writes the value and its audit\n  row in one transaction, so no change escapes the audit. Sys-admin lists changes and undoes one with\n  restaurant_setting_revert(), which re-applies the old value only if nobody has changed it since.\nSettings (setting / key):\n  auto_accept / -                 restaurant_master.auto_accept\n  delivery_pickup_minutes / -     ordelo_config <REST>_DEFAULT_DELIVERY_PICKUP_TIME (NULL = inherit global)\n  collection_pickup_minutes / -   ordelo_config <REST>_DEFAULT_COLLECTION_PICKUP_TIME (NULL = inherit global)\n  hours_date / YYYY-MM-DD         restaurant_master.service_hours_json -> 'dates' -> key (restaurant_service_hours.sql)\n  hours_weekly / mon..sun         restaurant_master.service_hours_json -> key        (restaurant_service_hours.sql)\n  menu_hidden / item_key          menu_item_hidden row present                       (ordering/menu_item_visibility.sql)\nOrder creation reads the policy at creation time (ADR 0001), so a change affects new orders only.",
+    "HOW IT FITS": "Any admin on a restaurant's admins[] list may change that restaurant's operating settings from the\n  restaurant dashboard (owner decision O6). The browser never sends a rest_ref or phone: the frontend passes the\n  session id its middleware stamped, rest_admin_session_actor() re-derives (phone, rest_ref) and re-checks\n  membership. Audited settings go through restaurant_setting_change(), which writes the value and its audit\n  row together. Sys-admin lists changes and can undo an unchanged value in the same mode.\nHours and city edit regular_* in live/closed, or the in-force columns in test. Weekly sys-admin saves\nreplace the editable weekly schedule and keep its stored date overrides.\nSettings (setting / key):\n  auto_accept / -                 restaurant_master.auto_accept\n  delivery_pickup_minutes / -     ordelo_config <REST>_DEFAULT_DELIVERY_PICKUP_TIME (NULL = inherit global)\n  collection_pickup_minutes / -   ordelo_config <REST>_DEFAULT_COLLECTION_PICKUP_TIME (NULL = inherit global)\n  hours_date / YYYY-MM-DD         editable hours -> 'dates' -> key (restaurant_service_hours.sql)\n  hours_weekly / mon..sun or -    editable hours -> key, or the whole weekly schedule (excluding dates)\n  city / -                        editable city\n  menu_hidden / item_key          menu_item_hidden row present                       (ordering/menu_item_visibility.sql)\nOrder creation reads the policy at creation time (ADR 0001), so a change affects new orders only.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_acceptance_get:  ok | not_authorised\n  rest_admin_acceptance_set / restaurant_acceptance_apply:\n                              ok | stale | bad_minutes | needs_defaults | not_found | not_authorised\n  restaurant_setting_revert:  ok | not_found | already_reverted | changed_since | not_revertible",
-    "LIVE CHECK": "Live since 19 Nov 2026 (applied with migrations/restaurant_settings_p1.sql; live body compared with this file). docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
-    "OBJECTS": "table  restaurant_settings_audit\n    One row per changed restaurant setting: who, when, via what, old -> new, and its undo.\nfn     restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb\n    The current value of one audited setting (NULL = not set / inherited).\nfn     restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void\n    Store one audited setting value (internal; only restaurant_setting_change calls it).\nfn     restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean\n    Write one setting and its audit row in the caller's transaction; false when nothing changed.\nfn     restaurant_default_pickup_minutes(p_rest_ref text, p_kind text) -> TABLE(minutes integer, inherited boolean)\n    The effective default pickup minutes (restaurant key, else global), as order creation resolves them.\nfn     restaurant_acceptance_state(p_rest_ref text) -> jsonb\n    Auto-accept, both default pickup times (own or inherited) and a version for stale-edit checks.\nfn     restaurant_acceptance_apply(p_rest_ref text, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text, p_by text, p_via text, p_session uuid) -> jsonb\n    Validate and apply the acceptance policy atomically, audited.\nfn     rest_admin_acceptance_get(p_session_id uuid) -> jsonb\n    Restaurant dashboard read of the acceptance policy, bound to the signed-in session.\nfn     rest_admin_acceptance_set(p_session_id uuid, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text) -> jsonb\n    Restaurant dashboard write of the acceptance policy, bound to the signed-in session.\nfn     restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb\n    Sys-admin: recent audited changes of one restaurant, newest first.\nfn     restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb\n    Sys-admin undo of one change when the value is still what that change set.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_acceptance_get:  ok | not_authorised\n  rest_admin_acceptance_set / restaurant_acceptance_apply:\n                              ok | stale | bad_minutes | needs_defaults | not_found | not_authorised\n  restaurant_setting_revert:  ok | not_found | already_reverted | mode_changed | changed_since | not_revertible\n  sysadmin_restaurant_save:    ok | not_found | bad_payload | last_member | bad_phone",
+    "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
+    "OBJECTS": "table  restaurant_settings_audit\n    One row per changed setting: actor, channel, mode, target, old -> new, and its undo.\nfn     restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb\n    The editable value of one audited setting (NULL = not set / inherited).\nfn     restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void\n    Store one audited setting value (internal; only restaurant_setting_change calls it).\nfn     restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean\n    Write one setting and its audit row in the caller's transaction; false when nothing changed.\nfn     restaurant_default_pickup_minutes(p_rest_ref text, p_kind text) -> TABLE(minutes integer, inherited boolean)\n    The effective default pickup minutes (restaurant key, else global), as order creation resolves them.\nfn     restaurant_acceptance_state(p_rest_ref text) -> jsonb\n    Auto-accept, both default pickup times (own or inherited) and a version for stale-edit checks.\nfn     restaurant_acceptance_apply(p_rest_ref text, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text, p_by text, p_via text, p_session uuid) -> jsonb\n    Validate and apply the acceptance policy atomically, audited.\nfn     rest_admin_acceptance_get(p_session_id uuid) -> jsonb\n    Restaurant dashboard read of the acceptance policy, bound to the signed-in session.\nfn     rest_admin_acceptance_set(p_session_id uuid, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text) -> jsonb\n    Restaurant dashboard write of the acceptance policy, bound to the signed-in session.\nfn     restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb\n    Sys-admin: recent audited changes of one restaurant, newest first.\nfn     restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb\n    Sys-admin undo of one change when its mode and target value still match.\nfn     sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb\n    Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.",
     "PYTHON MODEL": "none (the restaurant-frontend server also calls these RPCs with the service-role key)",
-    "REQUIRES": "core/restaurant_master.sql\ncore/ordelo_config.sql\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)",
+    "REQUIRES": "core/restaurant_master.sql\ncore/ordelo_config.sql\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)\nrestaurant_admin/admin_membership.sql (membership writers)\nrestaurant_admin/restaurant_mode.sql (required at runtime for projection)",
     "SECURITY": "Table: RLS on, no policies, REVOKE ALL FROM anon, authenticated. Every function: REVOKE ALL FROM PUBLIC, anon,\nauthenticated; granted to service_role (helpers too: nested SECURITY INVOKER calls run as the caller).",
-    "SEE ALSO": "restaurant_admin/resolve_initial_restaurant_acceptance.sql, docs/adr/0001-configured-restaurant-auto-accept.md\ndocs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
-    "SIDE EFFECTS": "Creates the empty table restaurant_settings_audit.",
+    "SEE ALSO": "restaurant_admin/resolve_initial_restaurant_acceptance.sql, docs/adr/0001-configured-restaurant-auto-accept.md\ndocs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md\ndocs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md\ndocs/restaurant-mode.md (how hours, city and admins are applied in each mode)",
+    "SIDE EFFECTS": "Creates/upgrades restaurant_settings_audit; saves can change place, memberships and person names.",
     "TESTS": "tests/sql/test_restaurant_settings_sql.py"
    },
    "see_also": [
     "restaurant_admin/resolve_initial_restaurant_acceptance.sql, docs/adr/0001-configured-restaurant-auto-accept.md",
-    "docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md"
+    "docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
+    "docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md",
+    "docs/restaurant-mode.md (how hours, city and admins are applied in each mode)"
    ],
    "tests": [
     "tests/sql/test_restaurant_settings_sql.py"
    ],
-   "title": "Restaurant-dashboard settings: the audited write path, the acceptance policy (auto-accept + default pickup minutes), the sys-admin change list and undo."
+   "title": "Restaurant-dashboard settings: the audited write path, the acceptance policy (auto-accept + default pickup minutes), the sys-admin save, change list and undo."
   },
   {
    "called_by": {
@@ -13067,11 +13438,11 @@
    "cron": [],
    "folder": "test_support",
    "header_lines": 0,
-   "lines": 126,
+   "lines": 141,
    "objects": [],
    "path": "test_support/test_admin_onboarding.sql",
    "role": "script",
-   "title": "TEST HARNESS (not a migration): exercise the restaurant-admin roster, the phone-verified Telegram link, channels and pauses"
+   "title": "ordelo_datamodels/test_support/test_admin_onboarding.sql"
   },
   {
    "cron": [],
@@ -13087,7 +13458,7 @@
    "cron": [],
    "folder": "test_support",
    "header_lines": 0,
-   "lines": 323,
+   "lines": 324,
    "objects": [],
    "path": "test_support/test_magic_link.sql",
    "role": "script",
@@ -13244,7 +13615,7 @@
    "objects": [],
    "path": "test_support/test_rider_pauses_and_locations.sql",
    "role": "script",
-   "title": "TEST HARNESS (not a migration): Telegram breaks and locations for riders, alert pauses for restaurant admins (phases"
+   "title": "ordelo_datamodels/test_support/test_rider_pauses_and_locations.sql"
   },
   {
    "cron": [],
@@ -13299,14 +13670,54 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 239,
+   "line": 244,
    "role": "definition",
    "signature": "admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text"
+  },
+  "admin_membership_add": {
+   "called_by": [],
+   "description": "Add a regular member at a 1-based position, creating the person if needed.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 64,
+   "role": "definition",
+   "signature": "admin_membership_add(p_rest_ref text, p_phone text, p_name text, p_by text, p_position int DEFAULT NULL) -> jsonb"
+  },
+  "admin_membership_remove": {
+   "called_by": [],
+   "description": "Soft remove an active member; keep at least one regular member in live and closed modes.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 107,
+   "role": "definition",
+   "signature": "admin_membership_remove(p_rest_ref text, p_phone text, p_by text) -> jsonb"
+  },
+  "admin_membership_reorder": {
+   "called_by": [],
+   "description": "Set the order of exactly the active members.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 145,
+   "role": "definition",
+   "signature": "admin_membership_reorder(p_rest_ref text, p_phones text[], p_by text) -> jsonb"
+  },
+  "admin_memberships": {
+   "called_by": [],
+   "description": "List active regular members in order plus removed membership rows.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 209,
+   "role": "definition",
+   "signature": "admin_memberships(p_rest_ref text) -> jsonb"
   },
   "admin_phone_digits": {
    "called_by": [
     {
-     "text": "admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(), t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label()",
+     "text": "admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(), t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(), membership and person RPCs (restaurant_admin/admin_membership.sql)",
      "via": "sql"
     }
    ],
@@ -13314,7 +13725,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 108,
+   "line": 109,
    "role": "definition",
    "signature": "admin_phone_digits(p_phone text) -> text"
   },
@@ -13329,7 +13740,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 207,
+   "line": 212,
    "role": "definition",
    "signature": "admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)"
   },
@@ -13344,7 +13755,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "view",
-   "line": 176,
+   "line": 181,
    "role": "definition",
    "signature": "admin_roster"
   },
@@ -13359,7 +13770,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 430,
+   "line": 435,
    "role": "definition",
    "signature": "admin_roster_status(p_rest_ref text) -> jsonb"
   },
@@ -13384,9 +13795,29 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 367,
+   "line": 372,
    "role": "definition",
    "signature": "admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb"
+  },
+  "admin_set_name": {
+   "called_by": [],
+   "description": "Set or clear the operator name for an existing admin record.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 176,
+   "role": "definition",
+   "signature": "admin_set_name(p_phone text, p_name text, p_by text) -> jsonb"
+  },
+  "admin_set_tester": {
+   "called_by": [],
+   "description": "Change an existing admin record's global tester flag.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 192,
+   "role": "definition",
+   "signature": "admin_set_tester(p_phone text, p_is_tester boolean, p_by text) -> jsonb"
   },
   "admin_unlink_telegram": {
    "called_by": [
@@ -13399,7 +13830,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 400,
+   "line": 405,
    "role": "definition",
    "signature": "admin_unlink_telegram(p_phone text, p_by text) -> jsonb"
   },
@@ -13525,7 +13956,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 146,
+   "line": 153,
    "role": "definition",
    "signature": "bnat_menu"
   },
@@ -13555,7 +13986,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 197,
+   "line": 204,
    "role": "definition",
    "signature": "chks_menu"
   },
@@ -13623,6 +14054,21 @@
    "role": "orphan",
    "signature": "complete_dispatch(p_dispatch_id bigint) -> boolean"
   },
+  "crdo_menu": {
+   "called_by": [
+    {
+     "text": "restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'): adds the TEST3100 item when CRDO enters test",
+     "via": "sql"
+    }
+   ],
+   "description": "Crispy Dosa (CRDO, Orpington) menu.",
+   "file": "core/menus.sql",
+   "folder": "core",
+   "kind": "table",
+   "line": 257,
+   "role": "definition",
+   "signature": "crdo_menu"
+  },
   "create_food_order_with_items": {
    "called_by": [
     {
@@ -13638,7 +14084,7 @@
    "file": "ordering/create_food_order_with_items.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 51,
+   "line": 52,
    "role": "definition",
    "signature": "create_food_order_with_items(p_order jsonb, p_items jsonb) -> jsonb"
   },
@@ -13653,7 +14099,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 71,
+   "line": 78,
    "role": "definition",
    "signature": "crms_menu"
   },
@@ -14257,7 +14703,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 95,
+   "line": 102,
    "role": "definition",
    "signature": "elas_menu"
   },
@@ -14511,7 +14957,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 182,
+   "line": 187,
    "role": "definition",
    "signature": "hours_edits_enabled(p_rest_ref text) -> boolean"
   },
@@ -14598,7 +15044,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 126,
+   "line": 127,
    "role": "definition",
    "signature": "is_overwatch(p_phone text) -> boolean"
   },
@@ -15004,7 +15450,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 69,
+   "line": 71,
    "role": "definition",
    "signature": "menu_hidden_keys(p_rest_ref text) -> text[]"
   },
@@ -15014,7 +15460,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "table",
-   "line": 50,
+   "line": 52,
    "role": "definition",
    "signature": "menu_item_hidden"
   },
@@ -15029,7 +15475,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 60,
+   "line": 62,
    "role": "definition",
    "signature": "menu_item_key(p_title text) -> text"
   },
@@ -15167,6 +15613,16 @@
    "line": 73,
    "role": "definition",
    "signature": "ordelo_config"
+  },
+  "ordelo_env_switch_log": {
+   "called_by": [],
+   "description": "Append-only CLI outcome journal, keyed by service or restaurant name.",
+   "file": "platform/ordelo_env_switch_log.sql",
+   "folder": "platform",
+   "kind": "table",
+   "line": 22,
+   "role": "definition",
+   "signature": "ordelo_env_switch_log"
   },
   "ordelo_post": {
    "called_by": [
@@ -15932,11 +16388,11 @@
      "via": "sql"
     }
    ],
-   "description": "ok | closed_date | hidden_items (+ the hidden titles) for a new order; never raises.",
+   "description": "Check mode first, then closed dates and hidden items.",
    "file": "ordering/order_intake_guard.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 35,
+   "line": 34,
    "role": "definition",
    "signature": "order_intake_block(p_rest_ref text, p_at timestamptz, p_items jsonb) -> jsonb"
   },
@@ -16332,7 +16788,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 331,
+   "line": 393,
    "role": "definition",
    "signature": "rest_admin_acceptance_get(p_session_id uuid) -> jsonb"
   },
@@ -16342,7 +16798,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 348,
+   "line": 410,
    "role": "definition",
    "signature": "rest_admin_acceptance_set(p_session_id uuid, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text) -> jsonb"
   },
@@ -16396,13 +16852,23 @@
    "role": "definition",
    "signature": "rest_admin_dashboard_mint(p_tuid bigint, p_phone text, p_rest_ref text, p_token_hash text) -> jsonb"
   },
+  "rest_admin_hours_check": {
+   "called_by": [],
+   "description": "Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.",
+   "file": "restaurant_admin/restaurant_service_hours.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 252,
+   "role": "definition",
+   "signature": "rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb"
+  },
   "rest_admin_hours_clear_date": {
    "called_by": [],
    "description": "Remove a date override: the weekly hours apply again.",
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 312,
+   "line": 341,
    "role": "definition",
    "signature": "rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb"
   },
@@ -16412,17 +16878,17 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 270,
+   "line": 298,
    "role": "definition",
    "signature": "rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb"
   },
   "rest_admin_hours_get": {
    "called_by": [],
-   "description": "Weekly hours, upcoming date overrides and whether editing is enabled, for the signed-in admin's restaurant.",
+   "description": "Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.",
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 197,
+   "line": 202,
    "role": "definition",
    "signature": "rest_admin_hours_get(p_session_id uuid) -> jsonb"
   },
@@ -16432,19 +16898,29 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 242,
+   "line": 270,
    "role": "definition",
    "signature": "rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb"
   },
   "rest_admin_hours_set_weekly": {
    "called_by": [],
-   "description": "Change one weekday's regular hours.",
+   "description": "Change one weekday's editable hours.",
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 336,
+   "line": 365,
    "role": "definition",
    "signature": "rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb"
+  },
+  "rest_admin_hours_write_actor": {
+   "called_by": [],
+   "description": "Lock the restaurant and recheck the session before a dashboard hours write.",
+   "file": "restaurant_admin/restaurant_service_hours.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 234,
+   "role": "definition",
+   "signature": "rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)"
   },
   "rest_admin_menu_list": {
    "called_by": [],
@@ -16452,7 +16928,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 88,
+   "line": 90,
    "role": "definition",
    "signature": "rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb"
   },
@@ -16462,7 +16938,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 123,
+   "line": 125,
    "role": "definition",
    "signature": "rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb"
   },
@@ -16515,7 +16991,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 287,
+   "line": 349,
    "role": "definition",
    "signature": "restaurant_acceptance_apply(p_rest_ref text, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text, p_by text, p_via text, p_session uuid) -> jsonb"
   },
@@ -16525,17 +17001,17 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 255,
+   "line": 317,
    "role": "definition",
    "signature": "restaurant_acceptance_state(p_rest_ref text) -> jsonb"
   },
   "restaurant_admin": {
    "called_by": [],
-   "description": "The admin record: one row per phone (channels, Telegram link). Confers no authority (D3).",
+   "description": "The admin record: one row per phone (operator name, tester flag, channels and Telegram link).",
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "table",
-   "line": 148,
+   "line": 149,
    "role": "definition",
    "signature": "restaurant_admin"
   },
@@ -16566,13 +17042,23 @@
      "via": "sql"
     }
    ],
-   "description": "Return the 'by X' label for an admin phone: the Telegram first name of its latest claimed invite, else '...' + last 4 digits.",
+   "description": "Admin label: operator name, Telegram first name, claimed invite name, then masked phone.",
    "file": "restaurant_admin/restaurant_order_decision.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 101,
+   "line": 100,
    "role": "definition",
    "signature": "restaurant_admin_label(p_phone text) -> text"
+  },
+  "restaurant_admin_membership": {
+   "called_by": [],
+   "description": "One active row per restaurant and phone; removed rows record prior membership.",
+   "file": "restaurant_admin/admin_membership.sql",
+   "folder": "restaurant_admin",
+   "kind": "table",
+   "line": 42,
+   "role": "definition",
+   "signature": "restaurant_admin_membership"
   },
   "restaurant_closed_by_override": {
    "called_by": [
@@ -16589,7 +17075,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 128,
+   "line": 133,
    "role": "definition",
    "signature": "restaurant_closed_by_override(p_rest_ref text, p_at timestamptz) -> boolean"
   },
@@ -16638,12 +17124,17 @@
    "signature": "restaurant_customer_disclosure(p_order_number varchar) -> jsonb"
   },
   "restaurant_default_pickup_minutes": {
-   "called_by": [],
+   "called_by": [
+    {
+     "text": "utils_common/order_management/restaurant_decision.py: default_pickup_minutes() calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
+     "via": "python"
+    }
+   ],
    "description": "The effective default pickup minutes (restaurant key, else global), as order creation resolves them.",
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 223,
+   "line": 285,
    "role": "definition",
    "signature": "restaurant_default_pickup_minutes(p_rest_ref text, p_kind text) -> TABLE(minutes integer, inherited boolean)"
   },
@@ -16746,9 +17237,169 @@
    "file": "core/restaurant_master.sql",
    "folder": "core",
    "kind": "table",
-   "line": 81,
+   "line": 88,
    "role": "definition",
    "signature": "restaurant_master"
+  },
+  "restaurant_menu_table": {
+   "called_by": [],
+   "description": "The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).",
+   "file": "ordering/menu_item_visibility.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 81,
+   "role": "definition",
+   "signature": "restaurant_menu_table(p_rest_ref text) -> regclass"
+  },
+  "restaurant_mode_apply_projection": {
+   "called_by": [],
+   "description": "Internal guarded projection; optionally write a new mode with its derived values.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 75,
+   "role": "definition",
+   "signature": "restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void"
+  },
+  "restaurant_mode_basket_has_test_item": {
+   "called_by": [],
+   "description": "Check for any item whose product_name is exactly TEST3100.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 403,
+   "role": "definition",
+   "signature": "restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean"
+  },
+  "restaurant_mode_hours": {
+   "called_by": [],
+   "description": "Resolve the current hours for one mode.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 60,
+   "role": "definition",
+   "signature": "restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb"
+  },
+  "restaurant_mode_intake": {
+   "called_by": [],
+   "description": "Allow or refuse a new order according to the current mode.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 413,
+   "role": "definition",
+   "signature": "restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text"
+  },
+  "restaurant_mode_master_before": {
+   "called_by": [],
+   "description": "BEFORE INSERT OR UPDATE: seed regular values or protect derived values.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "trigger",
+   "line": 276,
+   "role": "definition",
+   "signature": "restaurant_mode_master_before on restaurant_master"
+  },
+  "restaurant_mode_master_before_fn": {
+   "called_by": [],
+   "description": "Seed regular values on INSERT; reject direct derived writes on UPDATE.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 142,
+   "role": "definition",
+   "signature": "restaurant_mode_master_before_fn() -> trigger"
+  },
+  "restaurant_mode_master_seed": {
+   "called_by": [],
+   "description": "AFTER INSERT: seed regular memberships and project all values.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "trigger",
+   "line": 281,
+   "role": "definition",
+   "signature": "restaurant_mode_master_seed on restaurant_master"
+  },
+  "restaurant_mode_master_seed_fn": {
+   "called_by": [],
+   "description": "Seed regular memberships from the INSERT roster, then project all values.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 183,
+   "role": "definition",
+   "signature": "restaurant_mode_master_seed_fn() -> trigger"
+  },
+  "restaurant_mode_membership_changed": {
+   "called_by": [],
+   "description": "AFTER INSERT OR UPDATE OR DELETE: project admins.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "trigger",
+   "line": 286,
+   "role": "definition",
+   "signature": "restaurant_mode_membership_changed on restaurant_admin_membership"
+  },
+  "restaurant_mode_membership_changed_fn": {
+   "called_by": [],
+   "description": "Project admins after a membership write.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 213,
+   "role": "definition",
+   "signature": "restaurant_mode_membership_changed_fn() -> trigger"
+  },
+  "restaurant_mode_project": {
+   "called_by": [],
+   "description": "Reproject admins, place (hours/city), or all.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 131,
+   "role": "definition",
+   "signature": "restaurant_mode_project(p_rest_ref text, p_what text) -> void"
+  },
+  "restaurant_mode_queue_reset": {
+   "called_by": [],
+   "description": "AFTER UPDATE: queue cache resets on an actual derived change.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "trigger",
+   "line": 297,
+   "role": "definition",
+   "signature": "restaurant_mode_queue_reset on restaurant_master"
+  },
+  "restaurant_mode_queue_reset_fn": {
+   "called_by": [],
+   "description": "Queue cache resets when a projected value changes.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 249,
+   "role": "definition",
+   "signature": "restaurant_mode_queue_reset_fn() -> trigger"
+  },
+  "restaurant_mode_tester_changed": {
+   "called_by": [],
+   "description": "AFTER UPDATE OF is_tester: project admins of test restaurants.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "trigger",
+   "line": 291,
+   "role": "definition",
+   "signature": "restaurant_mode_tester_changed on restaurant_admin"
+  },
+  "restaurant_mode_tester_changed_fn": {
+   "called_by": [],
+   "description": "Project admins of test restaurants after a tester flag changes.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 232,
+   "role": "definition",
+   "signature": "restaurant_mode_tester_changed_fn() -> trigger"
   },
   "restaurant_order_adjust_pickup": {
    "called_by": [
@@ -16811,7 +17462,7 @@
    "file": "restaurant_admin/restaurant_order_decision.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 157,
+   "line": 155,
    "role": "definition",
    "signature": "restaurant_order_decide(p_order_number text, p_order_type text, p_decision text, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -16849,7 +17500,7 @@
    "file": "restaurant_admin/restaurant_order_decision.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 257,
+   "line": 255,
    "role": "definition",
    "signature": "restaurant_order_set_pickup(p_order_number text, p_order_type text, p_pickup_time timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -16863,42 +17514,48 @@
    "role": "definition",
    "signature": "restaurant_owns_customer(p_storefront text) -> boolean"
   },
+  "restaurant_set_mode": {
+   "called_by": [],
+   "description": "Change mode atomically with menu and rider setup.",
+   "file": "restaurant_admin/restaurant_mode.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 303,
+   "role": "definition",
+   "signature": "restaurant_set_mode(p_rest_ref text, p_mode text, p_riders jsonb DEFAULT '[]', p_by text DEFAULT NULL) -> jsonb"
+  },
   "restaurant_setting_change": {
    "called_by": [
     {
-     "text": "restaurant_acceptance_apply(), restaurant_setting_revert(), rest_admin_hours_*(), rest_admin_menu_*()",
+     "text": "restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(), rest_admin_hours_*(), rest_admin_menu_*()",
      "via": "sql"
-    },
-    {
-     "text": "utils_common/order_management/restaurant_decision.py: default_pickup_minutes() calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
-     "via": "python"
     }
    ],
    "description": "Write one setting and its audit row in the caller's transaction; false when nothing changed.",
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 193,
+   "line": 250,
    "role": "definition",
    "signature": "restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean"
   },
   "restaurant_setting_revert": {
    "called_by": [],
-   "description": "Sys-admin undo of one change when the value is still what that change set.",
+   "description": "Sys-admin undo of one change when its mode and target value still match.",
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 391,
+   "line": 453,
    "role": "definition",
    "signature": "restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb"
   },
   "restaurant_setting_value": {
    "called_by": [],
-   "description": "The current value of one audited setting (NULL = not set / inherited).",
+   "description": "The editable value of one audited setting (NULL = not set / inherited).",
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 103,
+   "line": 122,
    "role": "definition",
    "signature": "restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb"
   },
@@ -16908,17 +17565,17 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 138,
+   "line": 162,
    "role": "definition",
    "signature": "restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void"
   },
   "restaurant_settings_audit": {
    "called_by": [],
-   "description": "One row per changed restaurant setting: who, when, via what, old -> new, and its undo.",
+   "description": "One row per changed setting: actor, channel, mode, target, old -> new, and its undo.",
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "table",
-   "line": 80,
+   "line": 93,
    "role": "definition",
    "signature": "restaurant_settings_audit"
   },
@@ -16928,7 +17585,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 369,
+   "line": 431,
    "role": "definition",
    "signature": "restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb"
   },
@@ -17399,7 +18056,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 76,
+   "line": 81,
    "role": "definition",
    "signature": "service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb"
   },
@@ -17409,7 +18066,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 90,
+   "line": 95,
    "role": "definition",
    "signature": "service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean"
   },
@@ -17419,7 +18076,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 151,
+   "line": 156,
    "role": "definition",
    "signature": "service_hours_valid_day(p_intervals jsonb) -> boolean"
   },
@@ -17434,7 +18091,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 121,
+   "line": 128,
    "role": "definition",
    "signature": "sfcs_menu"
   },
@@ -17449,7 +18106,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 173,
+   "line": 180,
    "role": "definition",
    "signature": "strk_menu"
   },
@@ -17478,6 +18135,21 @@
    "role": "definition",
    "signature": "sys_admin_dashboard_mint(p_tuid bigint, p_phone text, p_token_hash text) -> jsonb"
   },
+  "sysadmin_restaurant_save": {
+   "called_by": [
+    {
+     "text": "restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH",
+     "via": "frontend"
+    }
+   ],
+   "description": "Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.",
+   "file": "restaurant_admin/restaurant_settings.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 509,
+   "role": "definition",
+   "signature": "sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb"
+  },
   "t_admin_awaiting_order": {
    "called_by": [
     {
@@ -17504,7 +18176,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 265,
+   "line": 270,
    "role": "definition",
    "signature": "t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb"
   },
@@ -17564,7 +18236,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 336,
+   "line": 341,
    "role": "definition",
    "signature": "t_admin_profile(p_tuid bigint) -> jsonb"
   },
@@ -17880,7 +18552,7 @@
    "file": "restaurant_admin/restaurant_order_decision.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 344,
+   "line": 342,
    "role": "definition",
    "signature": "t_order_admin_phone(p_bot_key text, p_tuid bigint, p_rest_ref text) -> text"
   },
@@ -18101,7 +18773,7 @@
    "file": "restaurant_admin/restaurant_order_decision.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 389,
+   "line": 387,
    "role": "definition",
    "signature": "t_order_decide(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text, p_decision text) -> jsonb"
   },
@@ -18139,7 +18811,7 @@
    "file": "restaurant_admin/restaurant_order_decision.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 439,
+   "line": 437,
    "role": "definition",
    "signature": "t_order_set_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text, p_minutes integer) -> jsonb"
   },
@@ -18973,7 +19645,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 222,
+   "line": 229,
    "role": "definition",
    "signature": "vavi_menu"
   },
