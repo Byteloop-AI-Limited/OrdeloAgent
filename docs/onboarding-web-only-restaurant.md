@@ -14,7 +14,7 @@ For a WhatsApp restaurant (with an agent app), use [`notebooks/db_queries/restau
 |---|---|
 | `rest_ref` (4 chars, upper) and frontend id/slug (lower) | Everywhere; order numbers are `{REF}-XXXX-NN` |
 | Town slug (existing or new) | Frontend `TOWNS`, `towns`, backend registry `town` |
-| Name, tagline, public phone, brand colour, logo/hero URLs | Frontend config; the phone also goes in the backend registry |
+| Name, tagline, public phone, brand colour, logo/hero URLs | Frontend config; the phone also goes in the backend registry and `restaurant_master.public_phone` |
 | rest_id (≤ 12 chars, UNIQUE, nullable), email | `restaurant_master` |
 | Full address, postcode, **lat/lon** | `restaurant_master`; lat/lon is the pricing quote origin |
 | Opening hours per day, delivery/takeaway cutoff (web minimum 15) | `service_hours_json`, `*_order_cutoff_minutes` |
@@ -37,7 +37,7 @@ For a WhatsApp restaurant (with an agent app), use [`notebooks/db_queries/restau
 | Step | File (copy from the CRMS example) | Notes |
 |---|---|---|
 | Pre-flight | `00_preflight_readonly.sql` | rest_ref/rest_id free, columns present, global switches noted, menu sanity |
-| restaurant_master | `01_restaurant_master.sql` | Upsert; `service_hours_json` is what the web enforces (`"24:00"` is allowed as the end) |
+| restaurant_master | `01_restaurant_master.sql` | Upsert; `service_hours_json` is what the web enforces (`"24:00"` is allowed as the end). Set `public_phone` to the restaurant's public number for the Ordelo WhatsApp chat. Do not use an admin's number. |
 | `{REF}_*` keys | `02_ordelo_config_crms_keys.sql` | Start with **`{REF}_WEB_ORDERING_PAUSED=true`**. Do **not** create `{REF}_APP_URL` |
 | Test window | `03_prod_test_enable.sql` | Unpause and include a normal priced `TEST3100` item in each test basket; verify returned mode and receipt |
 | Go live | `04_go_live.sql` | Real admins, live timeout and unpause; ordinary baskets already use live payment |

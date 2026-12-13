@@ -369,11 +369,10 @@ not fixed live.
   `payment_event` and alerts Overwatch.
 - [ ] **Restaurant phones are a hard-coded registry (column added, Python copies remain).** Since wa-support phase 2,
   `restaurant_master.public_phone` holds the public number (backfilled by `migrations/restaurant_public_phone.sql`; CHKS,
-  ELAB, INDI and WREN have none) and the WhatsApp chat reads it through `ordelo_wa_status`. Still to do: make the Python
-  registry below read the column, and add a value check (public number, never an admin phone). `RESTAURANTS` in `utils_common/web_ordering/common.py` (about lines
-  10-17) is keyed by order prefix, with a copy in restaurant-agents `apps/elas/.../identity.py`, and `restaurant_master`
-  has no public phone column. Done when the public restaurant phone lives in one database column that both repositories
-  read.
+  ELAB, INDI and WREN have none).
+  The WhatsApp chat reads it through `ordelo_wa_status`. `RESTAURANTS` in `utils_common/web_ordering/common.py` is
+  keyed by order prefix, with a copy in restaurant-agents `apps/elas/.../identity.py`. Done when both repositories read
+  the column and there is a check that the number is public, not an admin's.
 - [ ] **The ORDELO_WA peer's inbound de-duplication is in memory only.** restaurant-agents
   `apps/ordelo_agg/src/ordelo_wa_agent/inbound.py` (about lines 21, 32-34) marks a message seen before the run, so Meta's
   retry after a crash or restart is ignored and the customer gets no reply. A durable fix needs a new table (owner
@@ -391,10 +390,12 @@ not fixed live.
 - [ ] **A 👍 Got it tap in the moment between the Heads up message arriving and `notified_at` being stamped is answered as stale**
   (`ordelo/rider_instructions.py` stamps after the agent run). Done when the stamp is taken with the send, or an
   in-progress notification is told apart from a stale revision.
+- [ ] **Rider-instruction revisions have no purge.** `rider_instruction_update` keeps customer text with no scheduled
+  cleanup. Agree a retention period and a cleanup rule that also accounts for notes copied to `food_order.notes`.
 - [ ] **The rider-instruction cue lives in shared checkpoint state.** `instruction_revision` is seeded with
   `aupdate_state` before the run (like `pickup_alert_offset`), so a rider message arriving in between can take the
-  forced-card branch, and two close revisions can clear each other's cue. Done when the cue is invocation-local or
-  runs are serialised per dispatch.
+  forced instruction-update branch, and two close revisions can clear each other's cue. Done when the cue is
+  invocation-local or runs are serialised per dispatch.
 - [ ] **The rider acknowledgement reaches the customer at most once, not exactly once.** A crash between
   `rider_instruction_acknowledge` and `publish`, or a failed WhatsApp send of the fixed line, loses the message and a
   second tap answers `duplicate`. The line is quoted from the chat's single stored receipt, so with two linked orders it

@@ -23,7 +23,7 @@ A web order still alerts restaurant admins and riders on WhatsApp. “Web orders
 | WhatsApp customer | Restaurant's customer-facing WhatsApp app | Customer notifier → restaurant-app callback → receiver/graph | Receipt/progress/customer code, pickup/readiness/completion and other customer updates |
 | Assigned/offered rider | Rider WhatsApp number | Dispatch handler or rider graph/tools | Offers, instructions, timing alerts, readiness, pickup-time changes, location request, contact/tracking links |
 | Restaurant admins | Restaurant's admin WhatsApp numbers | Ordelo hooks/senders, timing scheduler | Confirmation, pickup choice, receipt, readiness controls, nearby/no-rider messages and timing alerts |
-| Overwatch | Configured operations WhatsApp recipients | WALogger / ops alert senders | Inflight/pickup notices, overdue fulfilment, payment reconciliation and price-audit alerts |
+| Overwatch | Configured operations WhatsApp recipients; eligible linked Telegram chats for customer support | WALogger / ops alert senders; restaurant-admin bot for support cases | Inflight/pickup notices, overdue fulfilment, payment reconciliation, price-audit alerts and customer support cases |
 | A person requesting access/help | Their browser or WhatsApp response | Access routes / command handlers | Access/error/expiry replies and private dashboard/order links; not a customer lifecycle event |
 
 ### Three meanings of “restaurant call”
@@ -179,6 +179,8 @@ Sources: [timing SQL](../ordelo_datamodels/dispatch/job_rider_pickup_alerts.sql)
 `WALogger._send` uses `asyncio.gather(..., return_exceptions=True)` without checking individual results. A caller that labels its result “sent” after this await cannot establish each recipient received it. There is no WALogger outbox or durable per-recipient receipt ledger here. Missing/failed overwatch lookup and aggregate call exceptions can be logged, but swallowed recipient failures are not promoted to that level automatically.
 
 Sources: [WALogger](../config/waba_setting.py), [recipient lookup](../config/params.py), [init reconciler SQL](../ordelo_datamodels/payment/job_payment_init_reconciler.sql), [web lifecycle](../utils_common/web_ordering/lifecycle.py), [audit](../utils_common/web_ordering/monitoring.py).
+
+**Ordelo WhatsApp support cases use a separate path.** The database wakes `/customer-support/overwatch-alert`. The restaurant-admin bot sends plain-text alerts to eligible Overwatch admins on Telegram, not through `WALogger`. The case records Telegram API send counts, not delivery or read receipts. See [support case operations](ordelo-wa-operations.md#12-overwatch-support-cases).
 
 ### Persistence and outcome meanings
 

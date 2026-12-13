@@ -43,6 +43,7 @@ uv sync
 The FastAPI app lives in `watomation/fapp_ordelo_agent.py`. It initializes the WhatsApp async client, registers message/callback/flow handlers, and includes routers:
 
 - `watomation/routers/delivery_hooks.py` — delivery webhook endpoints (triggered by DB events)
+- `watomation/routers/customer_support_hooks.py` — one-time database tickets for Overwatch alerts and rider-instruction updates
 - `watomation/routers/location_hooks.py` — live location tracking
 - `watomation/routers/wa_location_hooks.py` — open on-demand rider-location requests
 - `watomation/routers/takeaway_hooks.py` — takeaway restaurant flow
@@ -102,7 +103,7 @@ Full details in `docs/delivery_process.md`.
 | `watomation/` | FastAPI app, routers, WhatsApp handlers |
 | `ordelo_datamodels/` | Pydantic models and SQL schema definitions |
 | `channels/telegram/` | Telegram bots (aiogram): registry, routers, DB wrappers over RPCs. See `docs/telegram-layer.md` |
-| `utils_common/ordelo_wa/` | Ordelo WhatsApp (ORDELO_WA peer in restaurant-agents) backend wrappers: progress (invitations, peer wake-ups, order details), saved details (`profile.py`), postcode hints (`hint.py`), the one-order-at-a-time check (`entry.py`, peer `/entry-status`). SQL in `ordelo_datamodels/{ordering,notifications,admin_dashboard}/ordelo_wa_*.sql`. Stop, rollback, retention and worker fencing: `docs/ordelo-wa-operations.md` |
+| `utils_common/ordelo_wa/` | Ordelo WhatsApp (ORDELO_WA peer in restaurant-agents) backend wrappers: progress (invitations, peer wake-ups, order details), saved details (`profile.py`), postcode hints (`hint.py`), the one-order-at-a-time check (`entry.py`, peer `/entry-status`), Overwatch cases (`support.py`) and rider-instruction updates (`instructions.py`). SQL in `ordelo_datamodels/{ordering,notifications,admin_dashboard}/ordelo_wa_*.sql` (including `notifications/ordelo_wa_support_case.sql`) and `ordelo_datamodels/ordering/rider_instruction_update.sql`. Stop, rollback, retention and worker fencing: `docs/ordelo-wa-operations.md` |
 | `utils_common/db_utils/` | Supabase REST + psycopg async pool operations |
 | `utils_common/thread_management/` | LangGraph thread CRUD (ThreadHandler) |
 | `utils_common/waba_utils/` | WhatsApp message senders |
