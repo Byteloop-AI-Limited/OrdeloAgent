@@ -104,7 +104,7 @@ ac tg read OrdeloRestaurantBot --as kitchen --last 5 --json
 | Silence | Tap nothing; Read the tracking tab at the configured timeout | With the nine-offset STRK override applied: nine checkpoints seeded, observe Telegram cards where possible, then `auto_decline` after the two-minute threshold plus sweep jitter. `sent` means hook acceptance, not confirmed delivery. |
 | Ready | `'Ready'` | `ready_at` set; the rider is told (delivery) |
 
-Use a scoped `web read` on the tracking tab to record status wording. If several reminders carry the same button, pass the current card’s ID from `tg buttons` as `--message-id`. Use the exact printed label, including any emoji.
+Wait for tracking status changes with `ac web wait "$TAB" --origin "$ORIGIN" --selector <status selector> --until '^Delivered$' --evidence "$HOME/.chrome-agent/evidence/<run>.jsonl"` instead of polling `web read`; it prints only the from/to change and keeps every observed state in the evidence file. Use a scoped `web read` once to learn the selector and status wording. If several reminders carry the same button, pass the current card’s ID from `tg buttons` as `--message-id`. Use the exact printed label, including any emoji.
 
 ## 5. Act as the rider (delivery)
 
@@ -136,7 +136,7 @@ For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the op
 ```zsh
 ac wa read 'Ordelo Agg' --last 5 --json
 ac wa send 'Ordelo Agg' 'Where is my order?'
-ac wa wait 'Ordelo Agg' --after 'Where is my order?' --timeout 70
+ac wa wait 'Ordelo Agg' --after 'Where is my order?' --timeout 70 --evidence "$HOME/.chrome-agent/evidence/<run>.jsonl"
 ```
 
 **Chat-started order.** Open the confirmed test storefront link from the bot and use its entry session. The checkout must show the WhatsApp subscription checkbox for that conversation. With opt-in checked, expect the first chat message after payment.
