@@ -1,4 +1,4 @@
-"""Focused contract tests for WaLocation's safety-critical primitives."""
+"""Focused WaLocation contract tests for SQL demand mapping, prompts, and routing."""
 
 from __future__ import annotations
 
@@ -11,7 +11,14 @@ import pytest
 
 from config.pg_setting import PgSetting
 from ordelo.rider_messaging.whatsapp import WhatsAppRiderMessenger
-from ordelo.wa_location import WaLocation, WaLocationConflict, WaLocationForbidden, _DeliveryContext
+from ordelo.wa_location import (
+    WaLocation,
+    WaLocationCallbackDeliveryFailed,
+    WaLocationConflict,
+    WaLocationForbidden,
+    WaLocationNotFound,
+    _DeliveryContext,
+)
 from ordelo_datamodels.wa_location_pymodels import WaLocationDemand
 
 
@@ -64,63 +71,6 @@ async def test_private_callback_destination_is_rejected(monkeypatch) -> None:
 
     with pytest.raises(WaLocationForbidden, match="callback_url_not_public"):
         await service._validate_public_callback_url("https://service.example.com/wa-location")
-
-
-async def test_customer_requires_exact_inflight_before_pickedup_check(monkeypatch) -> None:
-    service = WaLocation(wa_client=SimpleNamespace())
-
-    async def _not_inflight(*_args, **_kwargs):
-        return False
-
-    monkeypatch.setattr(service, "_exact_inflight_assignment_exists_in_cursor", _not_inflight)
-    demand = WaLocationDemand(
-        rest_ref="SFCS",
-        order_number="SFCS-123",
-        location_requested_by="customer",
-        requester_id="447700900000",
-        callback_url="https://service.example.com/wa-location",
-    )
-
-    with pytest.raises(WaLocationConflict, match="delivery_not_inflight"):
-        await service._validate_demand(SimpleNamespace(), demand, _context())
-
-
-async def test_customer_identity_is_checked_before_inflight_state(monkeypatch) -> None:
-    service = WaLocation(wa_client=SimpleNamespace())
-
-    async def _unexpected_inflight(*_args, **_kwargs):
-        raise AssertionError("inflight state must not be revealed to another customer")
-
-    monkeypatch.setattr(service, "_exact_inflight_assignment_exists_in_cursor", _unexpected_inflight)
-    demand = WaLocationDemand(
-        rest_ref="SFCS",
-        order_number="SFCS-123",
-        location_requested_by="customer",
-        requester_id="447700999999",
-        callback_url="https://service.example.com/wa-location",
-    )
-
-    with pytest.raises(WaLocationForbidden, match="customer_order_mismatch"):
-        await service._validate_demand(SimpleNamespace(), demand, _context())
-
-
-async def test_customer_before_pickup_is_not_eligible_even_when_inflight(monkeypatch) -> None:
-    service = WaLocation(wa_client=SimpleNamespace())
-
-    async def _inflight(*_args, **_kwargs):
-        return True
-
-    monkeypatch.setattr(service, "_exact_inflight_assignment_exists_in_cursor", _inflight)
-    demand = WaLocationDemand(
-        rest_ref="SFCS",
-        order_number="SFCS-123",
-        location_requested_by="customer",
-        requester_id="447700900000",
-        callback_url="https://service.example.com/wa-location",
-    )
-
-    with pytest.raises(WaLocationConflict, match="food_not_picked_up"):
-        await service._validate_demand(SimpleNamespace(), demand, _context(status="assigned"))
 
 
 async def test_exact_inflight_query_never_uses_rider_id_alone() -> None:
@@ -247,6 +197,96 @@ async def test_fulfilled_request_posts_open_callback_before_marking_delivered(
     assert delivered == [request_id]
 
 
+async def test_ordelo_wa_fulfilled_request_wakes_peer_without_callback_or_delivery_mark(monkeypatch) -> None:
+    request_id = uuid4()
+    row = {
+        "request_id": request_id,
+        "order_number": "SFCS-123",
+        "dispatch_id": 17,
+        "rider_id": "447700900111",
+        "requester_id": "447700900000",
+        "location_requested_by": "ordelo_wa",
+        "callback_url": None,
+        "customer_id": "447700900000",
+        "latitude": 51.5,
+        "longitude": -0.12,
+        "source": "whatsapp_current",
+        "observed_at": datetime.now(timezone.utc),
+    }
+
+    class _Cursor:
+        async def execute(self, *_args, **_kwargs):
+            return None
+
+        async def fetchone(self):
+            return row
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class _Connection:
+        def cursor(self, *_args, **_kwargs):
+            return _Cursor()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class _Pool:
+        def connection(self):
+            return _Connection()
+
+    async def _pool(_self):
+        return _Pool()
+
+    woken, delivered = [], []
+
+    async def _wake(ticket):
+        woken.append(ticket)
+
+    async def _delivered(ticket):
+        delivered.append(ticket)
+
+    async def _unexpected(*_args, **_kwargs):
+        raise AssertionError("ordelo_wa tickets must not validate callbacks or recheck inflight here")
+
+    monkeypatch.setattr(PgSetting, "get_pool", _pool)
+    monkeypatch.setattr("utils_common.ordelo_wa.rider_location.wake_rider_location", _wake)
+    monkeypatch.setattr(WaLocation, "_mark_delivered", _delivered)
+    service = WaLocation()
+    monkeypatch.setattr(service, "_validate_public_callback_url", _unexpected)
+    monkeypatch.setattr(service, "_exact_inflight_assignment_exists", _unexpected)
+    assert await service.route_fulfilled_request(request_id) == "woken"
+    assert woken == [request_id]
+    assert delivered == []
+
+
+async def test_prompt_rider_builds_context_and_uses_shared_prompt_path(monkeypatch) -> None:
+    request_id = uuid4()
+    captured = []
+
+    async def _prompt(_self, received_id, context, requested_by):
+        captured.append((received_id, context, requested_by))
+
+    monkeypatch.setattr(WaLocation, "_prompt_rider_via_agent", _prompt)
+    await WaLocation().prompt_rider(
+        request_id,
+        order_number="SFCS-123",
+        dispatch_id=17,
+        rider_id="447700900111",
+        requested_by="ordelo_wa",
+    )
+    assert captured[0][0] == request_id
+    assert captured[0][1].order_number == "SFCS-123"
+    assert captured[0][1].dispatch_id == 17
+    assert captured[0][2] == "ordelo_wa"
+
+
 def test_migration_expires_matching_requests_when_inflight_ends() -> None:
     migration = Path("ordelo_datamodels/migrations/create_wa_location_tables.sql").read_text()
 
@@ -304,32 +344,13 @@ def _demand(**overrides) -> WaLocationDemand:
     return WaLocationDemand(**payload)
 
 
-async def test_request_schedules_prompt_via_background_task_and_returns_waiting(
-    monkeypatch,
-) -> None:
-    request_id = uuid4()
-    fetchone_results = [
-        {  # _load_delivery_context
-            "order_number": "SFCS-123",
-            "customer_id": "447700900000",
-            "dispatch_id": 17,
-            "rider_id": "447700900111",
-            "dispatch_status": "assigned",
-            "admins": ["447700900222"],
-        },
-        {"exists": 1},  # _exact_inflight_assignment_exists_in_cursor (in _validate_demand)
-        {"request_id": request_id},  # INSERT ... RETURNING request_id
-        None,  # fresh-observation lookup
-        None,  # recent-prompt cooldown lookup
-        {"exists": 1},  # post-txn _exact_inflight_assignment_exists
-    ]
-
+def _demand_pool(decision: dict):
     class _Cursor:
         async def execute(self, *_args, **_kwargs):
             return None
 
         async def fetchone(self):
-            return fetchone_results.pop(0)
+            return {"decision": decision}
 
         async def __aenter__(self):
             return self
@@ -337,7 +358,7 @@ async def test_request_schedules_prompt_via_background_task_and_returns_waiting(
         async def __aexit__(self, *_args):
             return None
 
-    class _Txn:
+    class _Transaction:
         async def __aenter__(self):
             return self
 
@@ -349,7 +370,7 @@ async def test_request_schedules_prompt_via_background_task_and_returns_waiting(
             return _Cursor()
 
         def transaction(self):
-            return _Txn()
+            return _Transaction()
 
         async def __aenter__(self):
             return self
@@ -361,24 +382,119 @@ async def test_request_schedules_prompt_via_background_task_and_returns_waiting(
         def connection(self):
             return _Connection()
 
+    return _Pool()
+
+
+@pytest.mark.parametrize(
+    ("decision", "expected_status", "error"),
+    [
+        ({"result": "not_found"}, None, WaLocationNotFound),
+        ({"result": "forbidden", "code": "customer_order_mismatch"}, None, WaLocationForbidden),
+        ({"result": "conflict", "code": "food_not_picked_up"}, None, WaLocationConflict),
+        ({"result": "replay", "request_id": str(uuid4()), "status": "fulfilled"}, "location_available", None),
+        ({"result": "replay", "request_id": str(uuid4()), "status": "failed"}, "waiting_for_rider", None),
+        ({"result": "waiting", "request_id": str(uuid4())}, "waiting_for_rider", None),
+        ({"result": "limit_reached", "request_id": str(uuid4())}, "waiting_for_rider", None),
+    ],
+)
+async def test_request_maps_wa_location_demand_results(monkeypatch, decision, expected_status, error):
     async def _pool(_self):
-        return _Pool()
+        return _demand_pool(decision)
+
+    async def _public_url(_url):
+        return None
+
+    service = WaLocation()
+    monkeypatch.setattr(PgSetting, "get_pool", _pool)
+    monkeypatch.setattr(service, "_validate_public_callback_url", _public_url)
+
+    if error:
+        with pytest.raises(error):
+            await service.request(_demand())
+    else:
+        assert (await service.request(_demand())).status == expected_status
+
+
+async def test_request_maps_pin_and_prompt_results(monkeypatch):
+    request_id = uuid4()
+    decision = {
+        "result": "pin",
+        "request_id": str(request_id),
+        "observation_id": str(uuid4()),
+        "source": "telegram_current",
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    async def _pool(_self):
+        return _demand_pool(decision)
+
+    async def _public_url(_url):
+        return None
+
+    async def _route(_request_id):
+        return "delivered"
+
+    service = WaLocation()
+    monkeypatch.setattr(PgSetting, "get_pool", _pool)
+    monkeypatch.setattr(service, "_validate_public_callback_url", _public_url)
+    monkeypatch.setattr(service, "route_fulfilled_request", _route)
+    outcome = await service.request(_demand())
+    assert outcome.status == "location_available" and outcome.source == "whatsapp_current"
+
+    async def _expired(_request_id):
+        return "expired"
+
+    monkeypatch.setattr(service, "route_fulfilled_request", _expired)
+    with pytest.raises(WaLocationConflict, match="delivery_not_inflight"):
+        await service.request(_demand())
+
+    async def _failed(_request_id):
+        return "failed"
+
+    monkeypatch.setattr(service, "route_fulfilled_request", _failed)
+    with pytest.raises(WaLocationCallbackDeliveryFailed):
+        await service.request(_demand())
+
+    decision.update({"result": "prompt", "dispatch_id": 17, "rider_id": "447700900111"})
+    prompted = []
+
+    async def _inflight(_context):
+        return True
+
+    async def _prompt(*args, **kwargs):
+        prompted.append((args, kwargs))
+
+    monkeypatch.setattr(service, "_exact_inflight_assignment_exists", _inflight)
+    monkeypatch.setattr(service, "prompt_rider", _prompt)
+    outcome = await service.request(_demand())
+    assert outcome.status == "waiting_for_rider"
+    assert prompted[0][1]["requested_by"] == "customer"
+
+
+async def test_request_schedules_prompt_via_background_task_and_returns_waiting(
+    monkeypatch,
+) -> None:
+    request_id = uuid4()
+    async def _pool(_self):
+        return _demand_pool(
+            {"result": "prompt", "request_id": str(request_id), "dispatch_id": 17, "rider_id": "447700900111"}
+        )
 
     async def _no_dns_check(_url):
         return None
 
     scheduled = []
 
-    def _schedule(func, *args):
-        scheduled.append((func, args))
+    def _schedule(func, *args, **kwargs):
+        scheduled.append((func, args, kwargs))
 
     called_with = []
 
-    async def _fake_prompt(_self, req_id, context, demand):
-        called_with.append((req_id, context, demand))
+    async def _fake_prompt(_self, req_id, **kwargs):
+        called_with.append((req_id, kwargs))
 
     monkeypatch.setattr(PgSetting, "get_pool", _pool)
-    monkeypatch.setattr(WaLocation, "_prompt_rider_via_agent", _fake_prompt)
+    monkeypatch.setattr(WaLocation, "prompt_rider", _fake_prompt)
 
     service = WaLocation(wa_client=SimpleNamespace())
     monkeypatch.setattr(service, "_validate_public_callback_url", _no_dns_check)
@@ -389,12 +505,12 @@ async def test_request_schedules_prompt_via_background_task_and_returns_waiting(
 
     assert outcome.status == "waiting_for_rider"
     assert outcome.request_id == request_id
-    assert scheduled[0][0] == service._prompt_rider_via_agent
+    assert scheduled[0][0] == service.prompt_rider
 
     # Invoking exactly as BackgroundTasks.add_task would must run the prompt.
-    func, args = scheduled[0]
-    await func(*args)
-    assert called_with == [(request_id, args[1], demand)]
+    func, args, kwargs = scheduled[0]
+    await func(*args, **kwargs)
+    assert called_with == [(request_id, {"order_number": "SFCS-123", "dispatch_id": 17, "rider_id": "447700900111", "requested_by": "restaurant_admin"})]
 
 
 async def test_prompt_rider_via_agent_falls_back_to_direct_send_when_thread_inactive(
@@ -433,7 +549,7 @@ async def test_prompt_rider_via_agent_falls_back_to_direct_send_when_thread_inac
     monkeypatch.setattr("ordelo.agents.agent_runner.resolve_rider_thread", _resolve)
     monkeypatch.setattr(WaLocation, "record_prompt_sent", _record)
 
-    await service._prompt_rider_via_agent(request_id, context, demand)
+    await service._prompt_rider_via_agent(request_id, context, demand.location_requested_by)
 
     assert sent_calls[0]["to"] == context.rider_id
     assert recorded == [(request_id, "wamid.fallback.1")]
@@ -480,15 +596,18 @@ async def test_direct_send_failure_does_not_create_a_thread_to_clear_state(
     monkeypatch.setattr(WaLocation, "mark_prompt_failed", _mark_failed)
     monkeypatch.setattr("ordelo.agents.agent_runner.clear_wa_location_request", _clear)
 
-    await service._prompt_rider_via_agent(request_id, context, demand)
+    await service._prompt_rider_via_agent(request_id, context, demand.location_requested_by)
 
     assert failed == [(request_id, "RuntimeError")]
 
 
-async def test_prompt_rider_via_agent_runs_graph_and_names_requester(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("requested_by", "label"),
+    [("customer", "customer"), ("ordelo_wa", "customer"), ("restaurant_admin", "restaurant")],
+)
+async def test_prompt_rider_via_agent_runs_graph_and_names_requester(monkeypatch, requested_by, label) -> None:
     request_id = uuid4()
     context = _context()
-    demand = _demand(location_requested_by="restaurant_admin", requester_id="447700900222")
 
     async def _resolve(_recipient, **_kwargs):  # agent_runner.resolve_rider_thread (R2)
         return {"thread_id": "t1"}
@@ -512,11 +631,11 @@ async def test_prompt_rider_via_agent_runs_graph_and_names_requester(monkeypatch
     )
     monkeypatch.setattr(WaLocation, "_prompt_message_id", _prompt_message_id)
 
-    await service._prompt_rider_via_agent(request_id, context, demand)
+    await service._prompt_rider_via_agent(request_id, context, requested_by)
 
     assert len(calls) == 1
     assert calls[0]["recipient"] == context.rider_id
-    assert "restaurant" in calls[0]["system_msg"]
+    assert label in calls[0]["system_msg"]
     assert calls[0]["state_update_dict"] == {"wa_location_request_id": str(request_id)}
 
 
@@ -565,7 +684,7 @@ async def test_prompt_rider_via_agent_retries_deterministically_then_marks_faile
     monkeypatch.setattr(WaLocation, "_request_status", _still_pending)
     monkeypatch.setattr(WaLocation, "mark_prompt_failed", _mark_failed)
 
-    await service._prompt_rider_via_agent(request_id, context, demand)
+    await service._prompt_rider_via_agent(request_id, context, demand.location_requested_by)
 
     # First call is the LLM cue, second is the forced deterministic retry.
     assert len(calls) == 2
@@ -621,7 +740,7 @@ async def test_prompt_rider_via_agent_skips_retry_when_tool_already_marked_faile
     monkeypatch.setattr(WaLocation, "_request_status", _already_failed)
     monkeypatch.setattr(WaLocation, "mark_prompt_failed", _mark_failed)
 
-    await service._prompt_rider_via_agent(request_id, context, demand)
+    await service._prompt_rider_via_agent(request_id, context, demand.location_requested_by)
 
     # Only the initial LLM-cue call runs; no forced retry, no re-marking.
     assert len(calls) == 1
@@ -661,7 +780,7 @@ async def test_prompt_rider_via_agent_contains_graph_failures(monkeypatch) -> No
     monkeypatch.setattr("ordelo.agents.agent_runner.clear_wa_location_request", _clear)
     monkeypatch.setattr(WaLocation, "mark_prompt_failed", _mark_failed)
 
-    await service._prompt_rider_via_agent(request_id, context, demand)
+    await service._prompt_rider_via_agent(request_id, context, demand.location_requested_by)
 
     assert failed == [(request_id, "RuntimeError")]
     assert cleared == [context.rider_id]

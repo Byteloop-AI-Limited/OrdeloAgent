@@ -177,7 +177,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "function": "job_t_receipt_refresh",
    "job": "job_t_receipt_refresh",
-   "line": 1214,
+   "line": 1222,
    "schedule": "5 seconds"
   },
   {
@@ -485,7 +485,7 @@
     "file_schedule": "5 seconds",
     "function": "job_t_receipt_refresh",
     "job": "job_t_receipt_refresh",
-    "line": 1214,
+    "line": 1222,
     "live_active": true,
     "live_schedule": "6 seconds",
     "purpose": "POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due."
@@ -10909,13 +10909,13 @@
      "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
      "function": "job_t_receipt_refresh",
      "job": "job_t_receipt_refresh",
-     "line": 1214,
+     "line": 1222,
      "schedule": "5 seconds"
     }
    ],
    "folder": "restaurant_admin",
-   "header_lines": 143,
-   "lines": 1260,
+   "header_lines": 146,
+   "lines": 1268,
    "objects": [
     {
      "description": "Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).",
@@ -11036,7 +11036,7 @@
     "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'\n           customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still\n           ready 2 h after ready_at (channel 'auto').\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Receipt customer fields and notes use restaurant_customer_disclosure: direct is unchanged, Ordelo is restricted.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_ready:          ok | already_ready | not_ready_state | not_found\n  restaurant_order_adjust_pickup:  ok | unchanged | not_ready_state | not_found\n  restaurant_order_collected:      ok | already_collected | not_ready_state (progress not_ready | not_in_progress) | not_found\n  t_order_ready / t_order_adjust_pickup / t_order_collected: the same, plus not_authorised (checked right after not_found)\nReceipt status keys (must match channels/telegram/rest_admin/receipts/model.py ReceiptStatus):\n  delivery: gone | done | picked_up | ready@HH:MI | open@HH:MI | rider_cancelled ; takeaway: gone | done | ready@HH:MI | open@HH:MI",
-    "LIVE CHECK": "2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.\n2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and\nt_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
+    "LIVE CHECK": "2026-12-14 (kitchen receipt Basic 2): t_receipt_snapshot() facts.rider_picked_up_at is NEW in this file\nand PENDING until the owner applies it. Read-only and additive: the UTC pickup stamp only while the selected\ndispatch row for this order is 'pickedup'; NULL in every other state. Python can default the absent key to None.\n2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.\n2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and\nt_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
     "OBJECTS": "fn     restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb\n    Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).\nfn     restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing.\nfn     restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb\n    Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.\nfn     t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb\n    Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().\nfn     t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb\n    Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().\nfn     t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb\n    Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().\nfn     t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text\n    Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).\nfn     t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb\n    Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.\nfn     t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb\n    Record a sent receipt copy and take OLDER receipt copies in that chat for deletion (D35).\nfn     t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)\n    List receipt copies whose status key no longer matches the database (read-only).\nfn     t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb\n    Claim one order's stale receipt copies for one refresh pass (state 'taken').\nfn     t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)\n    Return the destinations and reply target for a plain notice to a restaurant's Telegram admins (D36).\nfn     t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void\n    Write an audit row for a sent notice, closed at once (nothing to edit or delete later).\nfn     job_t_receipt_refresh() -> boolean\n    POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.",
     "PYTHON MODEL": "none",
     "REQUIRES": "dispatch/delivery_dispatch.sql\nnotifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)\nrestaurant_admin/restaurant_customer_disclosure.sql\ndispatch/delivery_inflight.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\ntelegram/t_order_alerts.sql\ntelegram/t_sent_messages.sql",
@@ -11640,6 +11640,92 @@
    "title": "Experimental live-tracking table (\"live-track\") written by utils_common/live_location/live_track_db_ops.py."
   },
   {
+   "called_by": {},
+   "cron": [],
+   "folder": "rider_location",
+   "header_lines": 58,
+   "lines": 408,
+   "objects": [
+    {
+     "description": "result: pin | limit_reached | prompt | waiting | replay | not_picked_up | not_inflight | no_access | not_delivery | invalid",
+     "kind": "function",
+     "name": "ordelo_wa_rider_location_request",
+     "signature": "ordelo_wa_rider_location_request(p_sender text, p_order_number text, p_message_id text) -> jsonb"
+    },
+    {
+     "description": "result: claimed | expired | missing. One-time (OrdeloAgent sends the rider prompt).",
+     "kind": "function",
+     "name": "ordelo_wa_rider_location_prompt_claim",
+     "signature": "ordelo_wa_rider_location_prompt_claim(p_ticket uuid) -> jsonb"
+    },
+    {
+     "description": "result: claimed | expired | missing. One-time (the chat sends the pin).",
+     "kind": "function",
+     "name": "ordelo_wa_rider_location_claim",
+     "signature": "ordelo_wa_rider_location_claim(p_ticket uuid) -> jsonb"
+    },
+    {
+     "description": "result: delivered | send_failed | missing",
+     "kind": "function",
+     "name": "ordelo_wa_rider_location_finish",
+     "signature": "ordelo_wa_rider_location_finish(p_ticket uuid, p_sent boolean) -> jsonb"
+    },
+    {
+     "description": "fulfilled, unclaimed chat tickets of the last 10 minutes (at most 50), for the minute sweep.",
+     "kind": "function",
+     "name": "ordelo_wa_rider_location_unclaimed",
+     "signature": "ordelo_wa_rider_location_unclaimed() -> TABLE(request_id uuid)"
+    }
+   ],
+   "path": "rider_location/ordelo_wa_rider_location.sql",
+   "path_line": "ordelo_datamodels/rider_location/ordelo_wa_rider_location.sql",
+   "requires": [
+    "rider_location/wa_location.sql (wa_location_request, wa_location_observation, wa_location_demand),",
+    "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription), agent_threads/ordelo_wa_threads.sql",
+    "(ordelo_wa_thread_for_destination), core/ordelo_config.sql, food_order, delivery_dispatch, delivery_inflight",
+    "(all read by plpgsql, resolved at run time), extension pg_net (net.http_post)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "ordelo_wa_rider_location_request, _claim, _finish: restaurant-agents peer (apps/ordelo_agg support_tools.py\n  rider_location, progress.py rider_location), directly over RPC.\nordelo_wa_rider_location_prompt_claim, _unclaimed: utils_common/ordelo_wa/rider_location.py (OrdeloAgent),\n  from watomation/routers/customer_support_hooks.py and watomation/routers/sweep_hooks.py.",
+    "GOTCHAS": "The open /wa-request-location route cannot ask as 'ordelo_wa' (its Pydantic Literal allows customer and\n  restaurant_admin only); only this service-role RPC can.\nA prompt that fails after 'prompt' is answered is marked failed by WaLocation (no message id, prompt time\n  cleared): it frees the cooldown and does not count toward the cap; the customer is not told.\nA lost pg_net POST for a prompt leaves the row pending with its prompt time: later asks coalesce for 5 minutes.\nAn ambiguous pin send is never repeated (finish false -> route_error 'send_failed').\nThe claim rechecks the chat's subscription, the exact inflight row and 'pickedup'; otherwise 'expired'.",
+    "HOW IT FITS": "Chat tool share_rider_location -> ordelo_wa_rider_location_request -> wa_location_demand (the shared rules:\n  5-minute reuse, 5-minute cooldown, at most 2 sent prompts per dispatch for the chat).\n'prompt': POST -> OrdeloAgent /customer-support/rider-location (204) -> background\n  ordelo_wa_rider_location_prompt_claim -> WaLocation.prompt_rider (rider agent, request_rider_current_location).\nThe rider shares -> WaLocation.receive_current_location fulfils every pending row -> route_fulfilled_request:\n  an 'ordelo_wa' row POSTs {ORDELO_WA_APP_URL}/rider-location-wake (X-Ordelo-Location: <request_id>) ->\n  chat ordelo_wa_rider_location_claim -> WhatsApp location pin -> ordelo_wa_rider_location_finish.\n'pin' / 'limit_reached' with an observation: the chat tool claims, sends and finishes in the same turn.\nThe minute sweep (customer_outbox_sweep) re-wakes ordelo_wa_rider_location_unclaimed() tickets.\nThe random request_id is the only authority (same as X-Ordelo-Instructions); there is no signing scheme.",
+    "HOW TO RUN": "Supabase SQL editor, whole file, after wa_location.sql. Idempotent (CREATE OR REPLACE). No BEGIN/COMMIT.\nApply before the peer code and the OrdeloAgent route that call it.",
+    "LIFECYCLE": "wa_location_request (ordelo_wa): pending -> fulfilled -> (claim: last_route_attempt_time set) -> delivered\n  | fulfilled with route_error 'send_failed' (never claimed again) | expired. A queued prompt is claimed once\n  by setting route_attempt_count 0 -> 1 while pending.",
+    "LIVE CHECK": "New 2026-12-14 (plans/ordelo-wa-rider-location). Applied to live with this change.",
+    "OBJECTS": "fn     ordelo_wa_rider_location_request(p_sender text, p_order_number text, p_message_id text) -> jsonb\n           result: pin | limit_reached | prompt | waiting | replay | not_picked_up | not_inflight\n                   | no_access | not_delivery | invalid\nfn     ordelo_wa_rider_location_prompt_claim(p_ticket uuid) -> jsonb\n           result: claimed | expired | missing. One-time (OrdeloAgent sends the rider prompt).\nfn     ordelo_wa_rider_location_claim(p_ticket uuid) -> jsonb\n           result: claimed | expired | missing. One-time (the chat sends the pin).\nfn     ordelo_wa_rider_location_finish(p_ticket uuid, p_sent boolean) -> jsonb\n           result: delivered | send_failed | missing\nfn     ordelo_wa_rider_location_unclaimed() -> TABLE(request_id uuid)\n           fulfilled, unclaimed chat tickets of the last 10 minutes (at most 50), for the minute sweep.",
+    "PYTHON MODEL": "utils_common/ordelo_wa/rider_location.py (prompt_claim, unclaimed wrappers); ordelo/wa_location.py (WaLocation).",
+    "REQUIRES": "rider_location/wa_location.sql (wa_location_request, wa_location_observation, wa_location_demand),\nnotifications/ordelo_wa_progress.sql (ordelo_wa_subscription), agent_threads/ordelo_wa_threads.sql\n(ordelo_wa_thread_for_destination), core/ordelo_config.sql, food_order, delivery_dispatch, delivery_inflight\n(all read by plpgsql, resolved at run time), extension pg_net (net.http_post).",
+    "SECURITY": "Functions are SECURITY DEFINER with a pinned search_path, revoked from PUBLIC, anon, authenticated;\nEXECUTE to service_role. The POST carries no phone, order or location.",
+    "SEE ALSO": "ordering/rider_instruction_update.sql (the same ticket and POST pattern), docs/location_overview.md,\ndocs/ordelo-wa-operations.md",
+    "SIDE EFFECTS": "request writes one wa_location_request row (location_requested_by 'ordelo_wa', requester_id = the chat\nphone, callback_url NULL) through wa_location_demand and, on 'prompt' only, queues one pg_net POST to\n{ORDELO_APP_URL}/customer-support/rider-location (header X-Ordelo-Location: <request_id>, body '{}'); pg_net\nsends it after commit. The claims and finish update that row's status and route columns. No table, column\nor cron job of its own.",
+    "TESTS": "tests/sql/test_ordelo_wa_rider_location_sql.py, tests/sql/test_wa_location_demand_sql.py"
+   },
+   "see_also": [
+    "ordering/rider_instruction_update.sql (the same ticket and POST pattern), docs/location_overview.md,",
+    "docs/ordelo-wa-operations.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_wa_rider_location_sql.py, tests/sql/test_wa_location_demand_sql.py"
+   ],
+   "title": "Rider location in the Ordelo WhatsApp chat: the chat's request, the rider prompt ticket and the pin ticket."
+  },
+  {
    "called_by": {
     "rider_location": [
      {
@@ -11812,6 +11898,16 @@
   },
   {
    "called_by": {
+    "wa_location_demand": [
+     {
+      "text": "ordelo/wa_location.py: WaLocation.request()",
+      "via": "python"
+     },
+     {
+      "text": "rider_location/ordelo_wa_rider_location.sql: ordelo_wa_rider_location_request()",
+      "via": "sql"
+     }
+    ],
     "wa_location_observation": [
      {
       "text": "ordelo/wa_location.py: WaLocation.observe_restaurant_confirmation(), WaLocation.receive_current_location(), WaLocation.request(), WaLocation.route_fulfilled_request()",
@@ -11827,8 +11923,8 @@
    },
    "cron": [],
    "folder": "rider_location",
-   "header_lines": 46,
-   "lines": 158,
+   "header_lines": 62,
+   "lines": 399,
    "objects": [
     {
      "description": "One rider location received on demand (rider GPS share, or the restaurant location inferred at confirmation).",
@@ -11841,6 +11937,12 @@
      "kind": "table",
      "name": "wa_location_request",
      "signature": "wa_location_request"
+    },
+    {
+     "description": "The one rider-location decision. result: not_found | forbidden | conflict | replay | pin | waiting | limit_reached | prompt",
+     "kind": "function",
+     "name": "wa_location_demand",
+     "signature": "wa_location_demand(p_requested_by text, p_requester_id text, p_order_number text, p_idempotency_key text, p_callback_url text) -> jsonb"
     }
    ],
    "path": "rider_location/wa_location.sql",
@@ -11866,26 +11968,28 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "wa_location_observation:\n  python    ordelo/wa_location.py: WaLocation.observe_restaurant_confirmation(), WaLocation.receive_current_location(), WaLocation.request(), WaLocation.route_fulfilled_request()\nwa_location_request:\n  python    ordelo/wa_location.py: WaLocation._expire(), WaLocation._expire_pending_for_context(), WaLocation._fulfil(), WaLocation._mark_delivered(), WaLocation._mark_prompt_failed(), WaLocation._prompt_message_id(), WaLocation._request_status(), WaLocation._save_prompt_message_id(), +5 more",
-    "GOTCHAS": "wa_location_request_callback_url_length_ck is NOT VALID: older rows were never checked.\nThe trigger expire_wa_location_requests_on_inflight_delete in migrations/create_wa_location_tables.sql was never created live.",
-    "HOW IT FITS": "ordelo/wa_location.py (WaLocation) owns both tables:\n    a customer or restaurant admin asks where the rider is -> wa_location_request (pending; coalesced with an open\n    request for the same order/rider) -> one channel-appropriate 'share your location' prompt to the rider\n    -> the rider shares current location (WhatsApp: watomation/on_wa_location_handler.py; Telegram, R5:\n       channels/telegram/rider/location.py) -> wa_location_observation\n    -> every pending request for that order is fulfilled and routed to its callback_url (delivered).\n  /wa-location-hooks routes (watomation/routers/wa_location_hooks.py) open requests; see docs/location_overview.md.",
+    "CALLED BY": "wa_location_observation:\n  python    ordelo/wa_location.py: WaLocation.observe_restaurant_confirmation(), WaLocation.receive_current_location(), WaLocation.request(), WaLocation.route_fulfilled_request()\nwa_location_request:\n  python    ordelo/wa_location.py: WaLocation._expire(), WaLocation._expire_pending_for_context(), WaLocation._fulfil(), WaLocation._mark_delivered(), WaLocation._mark_prompt_failed(), WaLocation._prompt_message_id(), WaLocation._request_status(), WaLocation._save_prompt_message_id(), +5 more\nwa_location_demand:\n  python    ordelo/wa_location.py: WaLocation.request()\n  sql       rider_location/ordelo_wa_rider_location.sql: ordelo_wa_rider_location_request()",
+    "GOTCHAS": "wa_location_request_callback_url_length_ck is NOT VALID: older rows were never checked.\nwa_location_demand is not SECURITY DEFINER and is revoked from PUBLIC, anon, authenticated: only the owner\n  (the OrdeloAgent pool) and SECURITY DEFINER callers run it.\nThe trigger expire_wa_location_requests_on_inflight_delete in migrations/create_wa_location_tables.sql was never created live.",
+    "HOW IT FITS": "ordelo/wa_location.py (WaLocation) owns both tables:\n    a customer or restaurant admin asks where the rider is -> wa_location_request (pending; coalesced with an open\n    request for the same order/rider) -> one channel-appropriate 'share your location' prompt to the rider\n    -> the rider shares current location (WhatsApp: watomation/on_wa_location_handler.py; Telegram, R5:\n       channels/telegram/rider/location.py) -> wa_location_observation\n    -> every pending request for that order is fulfilled and routed to its callback_url (delivered).\n  /wa-location-hooks routes (watomation/routers/wa_location_hooks.py) open requests; see docs/location_overview.md.\nEvery ask goes through wa_location_demand (lock, requester and inflight checks, 5-minute reuse, 5-minute\n  cooldown, and for the Ordelo WhatsApp chat ('ordelo_wa') at most 2 sent prompts per dispatch). The chat's\n  rows are routed back through rider_location/ordelo_wa_rider_location.sql, not callback_url.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "wa_location_observation.source: whatsapp_current (WhatsApp \"Share current location\"), telegram_current (the rider\n  bot's \"Share current location\" button, R5; wa_inbound_message_id holds 'tg:<chat>:<message>'), restaurant_confirmation\n  (inferred at pickup). The callback to requesters keeps its two-value wire vocabulary: telegram_current is sent\n  as 'whatsapp_current' (\"rider's current GPS\"; ordelo_datamodels/wa_location_pymodels.wire_source) until\n  restaurant-agents accepts the new value.\nwa_location_request.status: pending -> fulfilled -> delivered ; pending -> expired | failed\n(wa_location_request_fulfilment_ck keeps observation_id / wa_location_res_time consistent with the status).",
-    "LIVE CHECK": "R5 wa_location_observation_source_check allows 'telegram_current' (verified live on 2026-10-22);\nother objects were last compared with live on 2026-10-16.",
-    "OBJECTS": "table  wa_location_observation\n    One rider location received on demand (rider GPS share, or the restaurant location inferred at confirmation).\ntable  wa_location_request\n    One requester waiting for (or already sent) the rider's location for an order.",
+    "LIFECYCLE": "wa_location_observation.source: whatsapp_current (WhatsApp \"Share current location\"), telegram_current (the rider\n  bot's \"Share current location\" button, R5; wa_inbound_message_id holds 'tg:<chat>:<message>'), restaurant_confirmation\n  (inferred at pickup). The callback to requesters keeps its two-value wire vocabulary: telegram_current is sent\n  as 'whatsapp_current' (\"rider's current GPS\"; ordelo_datamodels/wa_location_pymodels.wire_source) until\n  restaurant-agents accepts the new value.\nwa_location_request.location_requested_by: customer | restaurant_admin (the open route) | ordelo_wa (the chat,\n  requester_id = the chat phone, callback_url NULL).\nwa_location_request.status: pending -> fulfilled -> delivered ; pending -> expired | failed\n(wa_location_request_fulfilment_ck keeps observation_id / wa_location_res_time consistent with the status).",
+    "LIVE CHECK": "R5 wa_location_observation_source_check allows 'telegram_current' (verified live on 2026-10-22);\nother objects were last compared with live on 2026-10-16. The 'ordelo_wa' requester and wa_location_demand are\nnew on 2026-12-14 (plans/ordelo-wa-rider-location), applied to live with that change.",
+    "OBJECTS": "table  wa_location_observation\n    One rider location received on demand (rider GPS share, or the restaurant location inferred at confirmation).\ntable  wa_location_request\n    One requester waiting for (or already sent) the rider's location for an order.\nfn     wa_location_demand(p_requested_by text, p_requester_id text, p_order_number text, p_idempotency_key text, p_callback_url text) -> jsonb\n    The one rider-location decision. result: not_found | forbidden | conflict | replay | pin | waiting\n    | limit_reached | prompt",
     "PYTHON MODEL": "none",
     "REQUIRES": "dispatch/delivery_dispatch.sql\ndelivery/delivery_summary.sql",
     "SECURITY": "wa_location_observation: RLS ON; service role only (anon/authenticated revoked)\nwa_location_request: RLS ON; service role only (anon/authenticated revoked)",
-    "SEE ALSO": "dispatch/delivery_inflight.sql\ndocs/location_overview.md\nmigrations/create_wa_location_tables.sql (history)",
-    "SIDE EFFECTS": "none",
-    "TESTS": "tests/watomation/routers/test_wa_location_hooks.py\ntests/sql/test_rider_telegram_r5_r6_migration_sql.py\ntests/ordelo/test_wa_location.py\ntests/channels/telegram/test_rider_location.py"
+    "SEE ALSO": "dispatch/delivery_inflight.sql\ndocs/location_overview.md\nmigrations/create_wa_location_tables.sql (history)\nrider_location/ordelo_wa_rider_location.sql",
+    "SIDE EFFECTS": "wa_location_demand inserts and updates wa_location_request rows (no HTTP; the caller sends the prompt).",
+    "TESTS": "tests/sql/test_wa_location_demand_sql.py\ntests/watomation/routers/test_wa_location_hooks.py\ntests/sql/test_rider_telegram_r5_r6_migration_sql.py\ntests/ordelo/test_wa_location.py\ntests/channels/telegram/test_rider_location.py"
    },
    "see_also": [
     "dispatch/delivery_inflight.sql",
     "docs/location_overview.md",
-    "migrations/create_wa_location_tables.sql (history)"
+    "migrations/create_wa_location_tables.sql (history)",
+    "rider_location/ordelo_wa_rider_location.sql"
    ],
    "tests": [
+    "tests/sql/test_wa_location_demand_sql.py",
     "tests/watomation/routers/test_wa_location_hooks.py",
     "tests/sql/test_rider_telegram_r5_r6_migration_sql.py",
     "tests/ordelo/test_wa_location.py",
@@ -15540,7 +15644,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 1155,
+   "line": 1163,
    "role": "definition",
    "signature": "job_t_receipt_refresh() -> boolean"
   },
@@ -16443,6 +16547,56 @@
    "line": 952,
    "role": "definition",
    "signature": "ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof."
+  },
+  "ordelo_wa_rider_location_claim": {
+   "called_by": [],
+   "description": "result: claimed | expired | missing. One-time (the chat sends the pin).",
+   "file": "rider_location/ordelo_wa_rider_location.sql",
+   "folder": "rider_location",
+   "kind": "function",
+   "line": 237,
+   "role": "definition",
+   "signature": "ordelo_wa_rider_location_claim(p_ticket uuid) -> jsonb"
+  },
+  "ordelo_wa_rider_location_finish": {
+   "called_by": [],
+   "description": "result: delivered | send_failed | missing",
+   "file": "rider_location/ordelo_wa_rider_location.sql",
+   "folder": "rider_location",
+   "kind": "function",
+   "line": 325,
+   "role": "definition",
+   "signature": "ordelo_wa_rider_location_finish(p_ticket uuid, p_sent boolean) -> jsonb"
+  },
+  "ordelo_wa_rider_location_prompt_claim": {
+   "called_by": [],
+   "description": "result: claimed | expired | missing. One-time (OrdeloAgent sends the rider prompt).",
+   "file": "rider_location/ordelo_wa_rider_location.sql",
+   "folder": "rider_location",
+   "kind": "function",
+   "line": 175,
+   "role": "definition",
+   "signature": "ordelo_wa_rider_location_prompt_claim(p_ticket uuid) -> jsonb"
+  },
+  "ordelo_wa_rider_location_request": {
+   "called_by": [],
+   "description": "result: pin | limit_reached | prompt | waiting | replay | not_picked_up | not_inflight | no_access | not_delivery | invalid",
+   "file": "rider_location/ordelo_wa_rider_location.sql",
+   "folder": "rider_location",
+   "kind": "function",
+   "line": 74,
+   "role": "definition",
+   "signature": "ordelo_wa_rider_location_request(p_sender text, p_order_number text, p_message_id text) -> jsonb"
+  },
+  "ordelo_wa_rider_location_unclaimed": {
+   "called_by": [],
+   "description": "fulfilled, unclaimed chat tickets of the last 10 minutes (at most 50), for the minute sweep.",
+   "file": "rider_location/ordelo_wa_rider_location.sql",
+   "folder": "rider_location",
+   "kind": "function",
+   "line": 376,
+   "role": "definition",
+   "signature": "ordelo_wa_rider_location_unclaimed() -> TABLE(request_id uuid)"
   },
   "ordelo_wa_stage_order_events": {
    "called_by": [],
@@ -17696,7 +17850,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 290,
+   "line": 293,
    "role": "definition",
    "signature": "restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -17719,7 +17873,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 460,
+   "line": 463,
    "role": "definition",
    "signature": "restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -17761,7 +17915,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 162,
+   "line": 165,
    "role": "definition",
    "signature": "restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb"
   },
@@ -18835,7 +18989,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 1125,
+   "line": 1133,
    "role": "definition",
    "signature": "t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void"
   },
@@ -18850,7 +19004,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 1074,
+   "line": 1082,
    "role": "definition",
    "signature": "t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)"
   },
@@ -18865,7 +19019,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 402,
+   "line": 405,
    "role": "definition",
    "signature": "t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb"
   },
@@ -19090,7 +19244,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 531,
+   "line": 534,
    "role": "definition",
    "signature": "t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb"
   },
@@ -19128,7 +19282,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 357,
+   "line": 360,
    "role": "definition",
    "signature": "t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb"
   },
@@ -19166,7 +19320,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 847,
+   "line": 855,
    "role": "definition",
    "signature": "t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb"
   },
@@ -19181,7 +19335,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 651,
+   "line": 654,
    "role": "definition",
    "signature": "t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb"
   },
@@ -19204,7 +19358,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 570,
+   "line": 573,
    "role": "definition",
    "signature": "t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text"
   },
@@ -19223,7 +19377,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 936,
+   "line": 944,
    "role": "definition",
    "signature": "t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)"
   },
@@ -19238,7 +19392,7 @@
    "file": "restaurant_admin/restaurant_ready_adjust_notices.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 996,
+   "line": 1004,
    "role": "definition",
    "signature": "t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb"
   },
@@ -19989,6 +20143,25 @@
    "role": "definition",
    "signature": "vavi_menu"
   },
+  "wa_location_demand": {
+   "called_by": [
+    {
+     "text": "ordelo/wa_location.py: WaLocation.request()",
+     "via": "python"
+    },
+    {
+     "text": "rider_location/ordelo_wa_rider_location.sql: ordelo_wa_rider_location_request()",
+     "via": "sql"
+    }
+   ],
+   "description": "The one rider-location decision. result: not_found | forbidden | conflict | replay | pin | waiting | limit_reached | prompt",
+   "file": "rider_location/wa_location.sql",
+   "folder": "rider_location",
+   "kind": "function",
+   "line": 207,
+   "role": "definition",
+   "signature": "wa_location_demand(p_requested_by text, p_requester_id text, p_order_number text, p_idempotency_key text, p_callback_url text) -> jsonb"
+  },
   "wa_location_observation": {
    "called_by": [
     {
@@ -20000,7 +20173,7 @@
    "file": "rider_location/wa_location.sql",
    "folder": "rider_location",
    "kind": "table",
-   "line": 52,
+   "line": 68,
    "role": "definition",
    "signature": "wa_location_observation"
   },
@@ -20015,7 +20188,7 @@
    "file": "rider_location/wa_location.sql",
    "folder": "rider_location",
    "kind": "table",
-   "line": 97,
+   "line": 113,
    "role": "definition",
    "signature": "wa_location_request"
   },

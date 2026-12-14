@@ -1,12 +1,17 @@
-"""Durable on-demand rider location orchestration (WhatsApp; Telegram from phase R5, D50).
+"""Durable on-demand rider location orchestration for rider-location requests and delivery.
 
 The rider answers on the channel of their job: WhatsApp's "Share current location" (watomation/on_wa_location_handler.py)
 or the rider bot's button (channels/telegram/rider/location.py). Both arrive here as a receipt with its source
 ('whatsapp_current' | 'telegram_current'); requesters always see the two-value wire vocabulary (wire_source).
 
-This module owns the delivery-authority checks, request/observation persistence,
-prompt coalescing, correlation, and response routing.  HTTP and PyWa adapters
-remain deliberately thin and must not duplicate these decisions.
+This module calls wa_location_demand for the atomic requester, freshness and
+cooldown decision; it persists observations, prompts the rider, and routes
+fulfilled requests. HTTP and PyWa adapters remain deliberately thin.
+  Functions/Classes:
+    . WaLocation, WaLocation.request, WaLocation.prompt_rider
+    . WaLocation.route_fulfilled_request, WaLocation.receive_current_location
+    . WaLocation.record_prompt_sent, WaLocation.mark_prompt_failed
+    . WaLocationNotFound, WaLocationForbidden, WaLocationConflict
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . delivery_detail (table, ordelo_datamodels/delivery/delivery_detail.sql): reads (SQL)
@@ -25,7 +30,7 @@ import asyncio
 import ipaddress
 import socket
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Callable
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -42,10 +47,6 @@ from ordelo_datamodels.wa_location_pymodels import (
     WhatsAppLocationReceipt,
     wire_source,
 )
-
-FRESHNESS = timedelta(minutes=5)
-PROMPT_COOLDOWN = timedelta(minutes=5)
-
 
 class WaLocationError(Exception):
     """Base class for deterministic WaLocation failures."""
@@ -115,143 +116,109 @@ class WaLocation:
         self._validate_rest_ref(demand)
         await self._validate_public_callback_url(demand.callback_url)
         pool = await pg_settings.get_pool()
-        decision: tuple[str, UUID, _DeliveryContext, str | None] | None = None
-
         async with pool.connection() as conn:
             async with conn.transaction():
                 async with conn.cursor(row_factory=dict_row) as cur:
                     await cur.execute(
-                        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                        (demand.order_number,),
-                    )
-                    context = await self._load_delivery_context(cur, demand.order_number)
-                    await self._validate_demand(cur, demand, context)
-
-                    if demand.idempotency_key:
-                        await cur.execute(
-                            """
-                            SELECT request_id, status, observation_id
-                            FROM wa_location_request
-                            WHERE idempotency_key = %s
-                            """,
-                            (demand.idempotency_key,),
-                        )
-                        existing = await cur.fetchone()
-                        if existing:
-                            return WaLocationRequestOutcome(
-                                request_id=existing["request_id"],
-                                status=(
-                                    "location_available"
-                                    if existing["status"] in {"fulfilled", "delivered"}
-                                    else "waiting_for_rider"
-                                ),
-                            )
-
-                    await cur.execute(
-                        """
-                        INSERT INTO wa_location_request (
-                            idempotency_key, order_number, dispatch_id, rider_id,
-                            location_requested_by, requester_id, callback_url
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
-                        RETURNING request_id
-                        """,
+                        "SELECT wa_location_demand(%s, %s, %s, %s, %s) AS decision",
                         (
-                            demand.idempotency_key,
-                            context.order_number,
-                            context.dispatch_id,
-                            context.rider_id,
                             demand.location_requested_by,
                             demand.requester_id,
+                            demand.order_number,
+                            demand.idempotency_key,
                             demand.callback_url,
                         ),
                     )
-                    request_id = (await cur.fetchone())["request_id"]
+                    row = await cur.fetchone()
 
-                    await cur.execute(
-                        """
-                        SELECT observation_id, source
-                        FROM wa_location_observation
-                        WHERE order_number = %s
-                          AND dispatch_id = %s
-                          AND rider_id = %s
-                          AND observed_at >= %s
-                        ORDER BY observed_at DESC
-                        LIMIT 1
-                        """,
-                        (
-                            context.order_number,
-                            context.dispatch_id,
-                            context.rider_id,
-                            utcnow() - FRESHNESS,
-                        ),
-                    )
-                    observation = await cur.fetchone()
-                    if observation:
-                        await self._fulfil(cur, request_id, observation["observation_id"])
-                        decision = ("route", request_id, context, observation["source"])
-                    else:
-                        await cur.execute(
-                            """
-                            SELECT request_id
-                            FROM wa_location_request
-                            WHERE order_number = %s
-                              AND dispatch_id = %s
-                              AND rider_id = %s
-                              AND status = 'pending'
-                              AND wa_location_prompt_time >= %s
-                            ORDER BY wa_location_prompt_time DESC
-                            LIMIT 1
-                            """,
-                            (
-                                context.order_number,
-                                context.dispatch_id,
-                                context.rider_id,
-                                utcnow() - PROMPT_COOLDOWN,
-                            ),
-                        )
-                        recent_prompt = await cur.fetchone()
-                        if recent_prompt:
-                            decision = ("wait", request_id, context, None)
-                        else:
-                            await cur.execute(
-                                """
-                                UPDATE wa_location_request
-                                SET wa_location_prompt_time = now(), updated_at = now()
-                                WHERE request_id = %s
-                                """,
-                                (request_id,),
-                            )
-                            decision = ("prompt", request_id, context, None)
-
-        assert decision is not None
-        action, request_id, context, source = decision
-        if action == "route":
+        decision = (row or {}).get("decision")
+        if not isinstance(decision, dict):
+            raise RuntimeError(f"unexpected wa_location_demand response: {decision!r}")
+        result = decision.get("result")
+        if result == "not_found":
+            raise WaLocationNotFound()
+        if result == "forbidden":
+            raise WaLocationForbidden(str(decision["code"]))
+        if result == "conflict":
+            raise WaLocationConflict(str(decision["code"]))
+        request_id = UUID(str(decision["request_id"]))
+        if result == "replay":
+            return WaLocationRequestOutcome(
+                request_id=request_id,
+                status="location_available" if decision["status"] in {"fulfilled", "delivered"} else "waiting_for_rider",
+            )
+        if result == "pin":
             route_status = await self.route_fulfilled_request(request_id)
             if route_status == "expired":
                 raise WaLocationConflict("delivery_not_inflight")
             if route_status != "delivered":
                 raise WaLocationCallbackDeliveryFailed()
             return WaLocationRequestOutcome(
-                request_id=request_id, status="location_available", source=wire_source(source)
+                request_id=request_id, status="location_available", source=wire_source(str(decision["source"]))
             )
-        if action == "wait":
+        if result == "waiting":
             return WaLocationRequestOutcome(
                 request_id=request_id, status="waiting_for_rider"
             )
-
+        if result == "limit_reached":
+            logger.error("wa_location_demand returned limit_reached for public requester={}", demand.location_requested_by)
+            return WaLocationRequestOutcome(request_id=request_id, status="waiting_for_rider")
+        if result != "prompt":
+            raise RuntimeError(f"unexpected wa_location_demand result: {result!r}")
+        context = _DeliveryContext(
+            order_number=demand.order_number,
+            customer_id="",
+            dispatch_id=int(decision["dispatch_id"]),
+            rider_id=str(decision["rider_id"]),
+            dispatch_status="",
+            admins=[],
+        )
         if not await self._exact_inflight_assignment_exists(context):
             await self._expire(request_id, "delivery_not_inflight")
             raise WaLocationConflict("delivery_not_inflight")
 
         if schedule is not None:
-            schedule(self._prompt_rider_via_agent, request_id, context, demand)
+            schedule(
+                self.prompt_rider,
+                request_id,
+                order_number=context.order_number,
+                dispatch_id=context.dispatch_id,
+                rider_id=context.rider_id,
+                requested_by=demand.location_requested_by,
+            )
         else:
-            await self._prompt_rider_via_agent(request_id, context, demand)
+            await self.prompt_rider(
+                request_id,
+                order_number=context.order_number,
+                dispatch_id=context.dispatch_id,
+                rider_id=context.rider_id,
+                requested_by=demand.location_requested_by,
+            )
 
         return WaLocationRequestOutcome(request_id=request_id, status="waiting_for_rider")
 
+    async def prompt_rider(
+        self,
+        request_id: UUID,
+        *,
+        order_number: str,
+        dispatch_id: int,
+        rider_id: str,
+        requested_by: str,
+    ) -> None:
+        """Prompt one exact inflight rider after a one-time request claim."""
+        context = _DeliveryContext(
+            order_number=order_number,
+            customer_id="",
+            dispatch_id=dispatch_id,
+            rider_id=rider_id,
+            dispatch_status="",
+            admins=[],
+        )
+        await self._prompt_rider_via_agent(request_id, context, requested_by)
+
     async def _prompt_rider_via_agent(
-        self, request_id: UUID, context: _DeliveryContext, demand: WaLocationDemand
+        self, request_id: UUID, context: _DeliveryContext, requested_by: str
     ) -> None:
         """Ask the rider agent to send the location prompt, keeping the thread coherent.
 
@@ -284,7 +251,7 @@ class WaLocation:
 
             requester = (
                 "customer"
-                if demand.location_requested_by == "customer"
+                if requested_by in {"customer", "ordelo_wa"}
                 else "restaurant"
             )
             await run_rider_agent_w_custom_msg(
@@ -553,6 +520,14 @@ class WaLocation:
                 row = await cur.fetchone()
         if not row:
             return "missing"
+        if row["location_requested_by"] == "ordelo_wa":
+            try:
+                from utils_common.ordelo_wa.rider_location import wake_rider_location
+
+                await wake_rider_location(request_id)
+            except Exception:
+                logger.exception("Failed to wake Ordelo WhatsApp rider location ticket={}", request_id)
+            return "woken"
 
         context = _DeliveryContext(
             order_number=row["order_number"],
@@ -668,58 +643,6 @@ class WaLocation:
         if demand.order_number.split("-", 1)[0].upper() != demand.rest_ref.upper():
             raise WaLocationForbidden("rest_ref_order_mismatch")
 
-    async def _load_delivery_context(self, cur: Any, order_number: str) -> _DeliveryContext:
-        await cur.execute(
-            """
-            SELECT summary.order_number, summary.customer_id, detail.dispatch_id,
-                   dispatch.rider_id, dispatch.status AS dispatch_status,
-                   COALESCE(restaurant.admins, ARRAY[]::TEXT[]) AS admins
-            FROM delivery_summary summary
-            JOIN delivery_detail detail ON detail.order_number = summary.order_number
-            JOIN delivery_dispatch dispatch ON dispatch.dispatch_id = detail.dispatch_id
-            LEFT JOIN restaurant_master restaurant ON restaurant.rest_ref = summary.rest_ref
-            WHERE summary.order_number = %s
-            """,
-            (order_number,),
-        )
-        row = await cur.fetchone()
-        if not row:
-            raise WaLocationNotFound()
-        return _DeliveryContext(
-            order_number=row["order_number"],
-            customer_id=row["customer_id"],
-            dispatch_id=row["dispatch_id"],
-            rider_id=row["rider_id"],
-            dispatch_status=row["dispatch_status"],
-            admins=list(row["admins"] or []),
-        )
-
-    async def _validate_demand(
-        self, cur: Any, demand: WaLocationDemand, context: _DeliveryContext
-    ) -> None:
-        if demand.location_requested_by == "customer":
-            if demand.requester_id != context.customer_id:
-                raise WaLocationForbidden("customer_order_mismatch")
-        elif demand.location_requested_by == "restaurant_admin":
-            if demand.requester_id not in context.admins:
-                raise WaLocationForbidden("restaurant_admin_not_authorized")
-        else:  # defensive: Pydantic has already limited the public value
-            raise WaLocationForbidden("unsupported_requester")
-
-        if not await self._exact_inflight_assignment_exists_in_cursor(cur, context):
-            raise WaLocationConflict("delivery_not_inflight")
-
-        if (
-            demand.location_requested_by == "customer"
-            and context.dispatch_status != "pickedup"
-        ):
-            raise WaLocationConflict("food_not_picked_up")
-        if (
-            demand.location_requested_by == "restaurant_admin"
-            and context.dispatch_status not in {"assigned", "pickedup"}
-        ):
-            raise WaLocationConflict("delivery_not_active")
-
     async def _exact_inflight_assignment_exists_in_cursor(
         self, cur: Any, context: _DeliveryContext
     ) -> bool:
@@ -739,17 +662,6 @@ class WaLocation:
         async with pool.connection() as conn:
             async with conn.cursor(row_factory=dict_row) as cur:
                 return await self._exact_inflight_assignment_exists_in_cursor(cur, context)
-
-    async def _fulfil(self, cur: Any, request_id: UUID, observation_id: UUID) -> None:
-        await cur.execute(
-            """
-            UPDATE wa_location_request
-            SET status = 'fulfilled', observation_id = %s,
-                wa_location_res_time = now(), updated_at = now()
-            WHERE request_id = %s
-            """,
-            (observation_id, request_id),
-        )
 
     async def _save_prompt_message_id(self, request_id: UUID, message_id: str) -> None:
         pool = await pg_settings.get_pool()

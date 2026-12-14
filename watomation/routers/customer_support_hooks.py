@@ -9,6 +9,8 @@
     . POST /customer-support/rider-instructions with header X-Ordelo-Instructions: <ticket uuid> (phase 4): 204 at once;
       BackgroundTasks does rider_instruction_claim -> rebuild notes -> rider_instruction_apply -> (applied) notify_rider
       (ordelo/rider_instructions.py, runs the rider agent and stamps rider_instruction_mark_notified itself on 'sent').
+    . POST /customer-support/rider-location with header X-Ordelo-Location: <ticket uuid>: 204 at once; BackgroundTasks
+      claims the queued chat request and prompts its exact rider once.
 
 Database objects (ordelo_datamodels/notifications/ordelo_wa_support_case.sql):
   . ordelo_wa_support_claim, ordelo_wa_support_record (via utils_common/ordelo_wa/support.py)
@@ -16,6 +18,10 @@ Called by database:
   . ordelo_wa_support_raise() via net.http_post with header X-Ordelo-Support (same base URL rule as app_hook_post), path /customer-support/overwatch-alert
 Database objects (ordelo_datamodels/ordering/rider_instruction_update.sql):
   . rider_instruction_claim, rider_instruction_apply (via utils_common/ordelo_wa/instructions.py)
+Database objects (ordelo_datamodels/rider_location/ordelo_wa_rider_location.sql):
+  . ordelo_wa_rider_location_prompt_claim (via utils_common/ordelo_wa/rider_location.py)
+Functions:
+  . process_ticket, overwatch_alert, process_instruction_ticket, rider_instructions, rider_location
 (end of database objects)
 """
 
@@ -28,6 +34,7 @@ from loguru import logger
 
 from channels.telegram.support_alerts import send_alerts
 from utils_common.ordelo_wa import instructions, support
+from utils_common.ordelo_wa.rider_location import process_prompt_ticket
 from utils_common.web_ordering.delivery_notes import rebuild_notes
 
 router = APIRouter(tags=["customer-support"])
@@ -104,4 +111,14 @@ async def rider_instructions(background_tasks: BackgroundTasks, x_ordelo_instruc
         logger.warning("rider instructions: missing or malformed ticket")
         return Response(status_code=204)
     background_tasks.add_task(process_instruction_ticket, ticket)
+    return Response(status_code=204)
+
+
+@router.post("/rider-location", include_in_schema=False, status_code=204)
+async def rider_location(
+    background_tasks: BackgroundTasks,
+    x_ordelo_location: uuid.UUID = Header(),
+) -> Response:
+    """Queue a one-time Ordelo WhatsApp rider-location prompt claim."""
+    background_tasks.add_task(process_prompt_ticket, x_ordelo_location)
     return Response(status_code=204)

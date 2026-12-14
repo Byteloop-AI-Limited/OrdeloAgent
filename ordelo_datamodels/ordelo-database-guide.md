@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**177 SQL files · 431 objects** 317 functions · 85 tables · 20 triggers · 9 views · 28 cron jobs
+**178 SQL files · 437 objects** 323 functions · 85 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -20,7 +20,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
 | [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 15 | 91 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
-| [`rider_location/`](rider_location/) | Rider location | 6 | 9 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
+| [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 6 | 20 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
 | [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
@@ -551,12 +551,18 @@ Admin dashboard reads and platform helpers.
 | [`job_null_or_outdated_location.sql`](rider_location/job_null_or_outdated_location.sql) | `job_null_or_outdated_location` | function | POST live jobs whose rider location is missing or stale to the null-or-outdated-location hook; returns whether it posted. |
 | [`job_process_owntracks.sql`](rider_location/job_process_owntracks.sql) | `job_process_owntracks` | function | Drain the 'owntracks' pgmq queue into rider_location / rider_location_event; returns how many messages it processed. |
 | [`live_track.sql`](rider_location/live_track.sql) | `live` | table | Device location samples (battery, lat/lon, topic, device and user ids) with range checks on lat/lon. |
+| [`ordelo_wa_rider_location.sql`](rider_location/ordelo_wa_rider_location.sql) | `ordelo_wa_rider_location_request` | function | result: pin \| limit_reached \| prompt \| waiting \| replay \| not_picked_up \| not_inflight \| no_access \| not_delivery \| invalid |
+| [`ordelo_wa_rider_location.sql`](rider_location/ordelo_wa_rider_location.sql) | `ordelo_wa_rider_location_prompt_claim` | function | result: claimed \| expired \| missing. One-time (OrdeloAgent sends the rider prompt). |
+| [`ordelo_wa_rider_location.sql`](rider_location/ordelo_wa_rider_location.sql) | `ordelo_wa_rider_location_claim` | function | result: claimed \| expired \| missing. One-time (the chat sends the pin). |
+| [`ordelo_wa_rider_location.sql`](rider_location/ordelo_wa_rider_location.sql) | `ordelo_wa_rider_location_finish` | function | result: delivered \| send_failed \| missing |
+| [`ordelo_wa_rider_location.sql`](rider_location/ordelo_wa_rider_location.sql) | `ordelo_wa_rider_location_unclaimed` | function | fulfilled, unclaimed chat tickets of the last 10 minutes (at most 50), for the minute sweep. |
 | [`rider_location.sql`](rider_location/rider_location.sql) | `rider_location` | table | One OwnTracks location fix: rider, optional customer/order, lat/lon, accuracy, battery and device timestamp (tst). |
 | [`rider_location_event.sql`](rider_location/rider_location_event.sql) | `rider_location_event` | table | One OwnTracks transition: rider, region id (rid), event enter\|leave, linked order/customer when known. |
 | [`rider_location_event.sql`](rider_location/rider_location_event.sql) | `rider_location_event_update` | function | Row trigger function: POST the new event to /location-hooks/notify-rider-location-event. |
 | [`rider_location_event.sql`](rider_location/rider_location_event.sql) | `trigger_rider_location_event_update` | trigger | AFTER INSERT ON rider_location_event FOR EACH ROW. |
 | [`wa_location.sql`](rider_location/wa_location.sql) | `wa_location_observation` | table | One rider location received on demand (rider GPS share, or the restaurant location inferred at confirmation). |
 | [`wa_location.sql`](rider_location/wa_location.sql) | `wa_location_request` | table | One requester waiting for (or already sent) the rider's location for an order. |
+| [`wa_location.sql`](rider_location/wa_location.sql) | `wa_location_demand` | function | The one rider-location decision. result: not_found \| forbidden \| conflict \| replay \| pin \| waiting \| limit_reached \| prompt |
 
 ### Rider shifts and availability pauses (`availability/`)
 

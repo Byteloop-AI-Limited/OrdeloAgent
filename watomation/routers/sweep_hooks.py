@@ -7,10 +7,13 @@ Thin hooks woken by pg_cron (ADR 0019: Postgres owns every schedule; FastAPI nev
   Routes:
     . POST /rider-hooks/invite-alerts   -> channels/telegram/rider/invite_alerts.sweep_pending()
     . POST /customer-hooks/outbox-sweep -> utils_common/notify/customer_notifier.sweep_pending()
+      and utils_common/ordelo_wa/rider_location.wake_rider_locations()
     . POST /web-hooks/lifecycle-sweep   -> utils_common/web_ordering/lifecycle.sweep()   (WEB expiry, prunes, payment release)
     . POST /web-hooks/price-audit       -> utils_common/web_ordering/monitoring.sweep()  (one claim per London day)
     . Each route runs its sweep in its own background task, so one failing sweep never skips another (the old
       in-process loop ran the three customer sweeps in one try block).
+  Functions:
+    . _run, rider_invite_alerts, customer_outbox_sweep, web_lifecycle_sweep, web_price_audit
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
 Called by database (SQL triggers / pg_cron jobs POST to these routes):
@@ -59,9 +62,11 @@ async def customer_outbox_sweep(background_tasks: BackgroundTasks):
     from utils_common.notify.customer_notifier import sweep_pending
 
     from utils_common.ordelo_wa.progress import wake_pending
+    from utils_common.ordelo_wa.rider_location import wake_rider_locations
 
     background_tasks.add_task(_run, "customer_outbox_sweep", sweep_pending)
     background_tasks.add_task(_run, "ordelo_wa_progress", wake_pending)
+    background_tasks.add_task(_run, "ordelo_wa_rider_location", wake_rider_locations)
     return {"status": "accepted"}
 
 
