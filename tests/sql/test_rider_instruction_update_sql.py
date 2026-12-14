@@ -2,7 +2,7 @@
 
 Covers every result of rider_instruction_save / claim / apply / mark_notified / acknowledge, consecutive revisions under
 concurrent saves (row lock on food_order), A -> B -> A staleness, duplicate acknowledgement, a deleted dispatch row (stale)
-row, kitchen_changed, the legacy 'unclear' guard, too_late after food_collected and the other late states, no_access,
+row, kitchen_changed, the legacy 'unclear' guard, saved after food_collected (owner, 14 Dec), too_late after the late states, no_access,
 the one-time claim, the guarded pg_net POST (header X-Ordelo-Instructions, empty body) and the grants.
 """
 import threading
@@ -147,10 +147,10 @@ def test_not_delivery_for_a_takeaway_order(db):
     assert posts(db) == []
 
 
-def test_too_late_after_food_collected(db):
+def test_saved_after_food_collected(db):
+    """Owner, 14 Dec 2026: the rider is on the way after pickup, the most useful time for "knock instead"."""
     event(db, "food_collected")
-    assert save(db) == {"result": "too_late"}
-    assert fetch_one(db, "SELECT count(*) FROM rider_instruction_update") == 0 and posts(db) == []
+    assert save(db)["result"] == "saved"
 
 
 def test_food_collected_estimate_does_not_block(db):
@@ -170,10 +170,14 @@ def test_too_late_for_final_delivery_summary_status(db, status):
     assert save(db) == {"result": "too_late"}
 
 
-@pytest.mark.parametrize("status", ["pickedup", "completed"])
-def test_too_late_when_a_dispatch_is_pickedup(db, status):
-    db.execute("INSERT INTO delivery_dispatch (order_number, rider_id, status) VALUES (%s, 'R1', %s)", (ORDER, status))
+def test_too_late_when_a_dispatch_is_completed(db):
+    db.execute("INSERT INTO delivery_dispatch (order_number, rider_id, status) VALUES (%s, 'R1', 'completed')", (ORDER,))
     assert save(db) == {"result": "too_late"}
+
+
+def test_saved_when_a_dispatch_is_pickedup(db):
+    db.execute("INSERT INTO delivery_dispatch (order_number, rider_id, status) VALUES (%s, 'R1', 'pickedup')", (ORDER,))
+    assert save(db)["result"] == "saved"
 
 
 def test_active_delivery_summary_is_not_too_late(db):
@@ -436,10 +440,17 @@ def test_acknowledge_after_the_delivery_row_is_gone_is_stale(db):
     assert rpc(db, "acknowledge", ORDER, rev, 91) == {"result": "stale"}
 
 
-def test_apply_after_pickup_is_too_late(db):
-    """A delayed background run must not change the notes once the food is collected (review finding, 12 Dec)."""
+def test_apply_after_pickup_writes_the_notes(db):
+    """Owner, 14 Dec 2026: updates after pickup reach the rider on the way."""
     rev = save(db)["revision"]
     db.execute("INSERT INTO delivery_dispatch (dispatch_id, order_number, rider_id, status) VALUES (95, %s, 'R1', 'pickedup')", (ORDER,))
+    assert rpc(db, "apply", ORDER, rev, "new notes", "No onions") == {"result": "applied"}
+
+
+def test_apply_after_delivery_is_too_late(db):
+    """A delayed background run must not change the notes once the order is delivered (review finding, 12 Dec)."""
+    rev = save(db)["revision"]
+    db.execute("INSERT INTO delivery_dispatch (dispatch_id, order_number, rider_id, status) VALUES (95, %s, 'R1', 'completed')", (ORDER,))
     before = db.execute("SELECT notes FROM food_order WHERE order_number = %s", (ORDER,)).fetchone()
     assert rpc(db, "apply", ORDER, rev, "new notes", "No onions") == {"result": "too_late"}
     assert db.execute("SELECT notes FROM food_order WHERE order_number = %s", (ORDER,)).fetchone() == before
