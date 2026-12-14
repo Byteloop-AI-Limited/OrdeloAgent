@@ -12,6 +12,7 @@ Restaurant guided demo: the ONE place that imports the real order-card and kitch
       docs/local-testing-runbook.md"); a test runs `--dry-run` in a bare interpreter to catch that early.
     . card_view / receipt_view build the REAL View (text, keyboard with ord: callbacks, rich form) for the dummy order.
       ordelo_surveys/demo/restaurant/render.py then translates it: banner on top, every OrderAction replaced by a DemoTap.
+      receipt_view also passes the demo's acceptance and actual pickup event times into ReceiptFacts when they are known.
     . The admin's phone (from the run) is used for BOTH Actor and Viewer, so 'You accepted' and the pickup buttons appear
       (Card._is_decider). It never appears in any text.
   Classes/Functions:
@@ -126,21 +127,24 @@ def _london_hhmi(at: datetime) -> str:
     return at.astimezone(ZoneInfo("Europe/London")).strftime("%H:%M")
 
 
-def receipt_view(dummy: dict, name: str, phone: str, kind: str, pickup_at: datetime, completed_at: datetime | None = None) -> Any:
+def receipt_view(dummy: dict, name: str, phone: str, kind: str, pickup_at: datetime, completed_at: datetime | None = None,
+                 accepted_at: datetime | None = None, rider_picked_up_at: datetime | None = None) -> Any:
     """The real kitchen-receipt View (HTML + rich) for the dummy order. kind: open | picked_up | done.
 
     The rider has a name and NO id (the real line would add the rider's phone) and the customer has an address and NO phone."""
     m = models()
-    facts = m.ReceiptFacts(
+    fact_values = dict(
         order_number=dummy["order_number"], order_type=dummy["order_type"], rest_name=dummy["rest_name"],
         rest_code=int(dummy["restaurant_code"]), pickup_at=pickup_at, pickup_initial=pickup_at, pickup_adjusted_by=None,
         ready_at=None, ready_by=None, rider_id=None, rider_name=dummy["rider_name"], customer_address=dummy["customer_address"],
         customer_phone=None,
         items=tuple(m.Line(i["qty"], i["name"], float(i["line_total"])) for i in _dummy_items(dummy)),
         small_order_fee=None, total=float(dummy["total"]), notes=None, pay_at_restaurant=False,
-        completed_at=completed_at if kind == "done" else None, accepted_by=m.Actor(name, phone), accepted_at=None,
+        completed_at=completed_at if kind == "done" else None, accepted_by=m.Actor(name, phone), accepted_at=accepted_at,
+        rider_picked_up_at=rider_picked_up_at,
         customer_owner="restaurant",  # the practice order shows the direct-storefront customer line (ADR 0022)
     )
+    facts = m.ReceiptFacts(**fact_values)
     status = f"open@{_london_hhmi(pickup_at)}" if kind == "open" else kind
     return m.Receipt(status, facts).view(m.Viewer(phone))
 

@@ -58,10 +58,16 @@ class FakeReceiptStore:
         o = self.db.orders[(order.order_type, order.order_number)]
         label = lambda p: {"label": self.db.labels.get(p) or f"…{p[-4:]}", "phone": p} if p else None  # noqa: E731
         delivery = order.order_type == "delivery"
+        inflight = o.get("inflight") or {}
+        picked_up_at = (
+            inflight.get("status_update_dtts")
+            if delivery and inflight.get("dispatch_id") == dispatch_id and inflight.get("status") == "pickedup"
+            else None
+        )
         return {
             "order_number": order.order_number, "order_type": order.order_type, "rest_name": o["rest_name"], "rest_code": 47,
             "pickup_at": o["pickup"], "pickup_initial": o["initial"], "pickup_adjusted_by": label(o["adjusted_by"]),
-            "ready_at": o["ready_at"], "ready_by": label(o["ready_by"]),
+            "ready_at": o["ready_at"], "ready_by": label(o["ready_by"]), "rider_picked_up_at": picked_up_at,
             "rider": {"id": "RIDER01", "name": "Sam"} if delivery else None,
             "customer": {"address": "1 Test Street, Orpington", "phone": "447448440754"} if delivery else None,
             "customer_owner": "restaurant", "customer_label": "Customer", "ordelo_rider_line": False,

@@ -1,7 +1,8 @@
 """Restaurant demo bubbles (ordelo_surveys/demo/restaurant/render.py) against the REAL order card and kitchen receipt builders.
-
-Most important test: no demo button carries an `ord:` callback (OrderCards.tap / Receipts.tap would act on a real order number);
-every callback of every bubble of every step starts with dm1:, found by a recursive walk of keyboards and rich messages.
+    . Most important test: no demo button carries an `ord:` callback (OrderCards.tap / Receipts.tap would act on a real order
+      number); every callback of every bubble of every step starts with dm1:, found by a recursive walk of keyboards and rich
+      messages.
+    . The receipt tests also pin the demo event times passed to ReceiptFacts: acceptance, and actual pickup only while picked up.
 """
 
 from __future__ import annotations
@@ -10,9 +11,13 @@ import json
 from datetime import datetime, timedelta, timezone
 from html import escape
 from re import sub
+from types import SimpleNamespace
 
 import pytest
-from aiogram.types import InlineKeyboardMarkup, InputRichBlockDivider, InputRichBlockParagraph, RichTextItalic
+from aiogram.types import (
+    InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockDetails, InputRichBlockDivider, InputRichBlockParagraph,
+    RichTextItalic,
+)
 
 from channels.telegram.callbacks import DemoTap, OrderAction
 from channels.telegram.rest_admin.order_cards.model import (
@@ -30,12 +35,15 @@ from .conftest import RDEFN, fresh
 PHONE = "447700900101"
 ORDERED = datetime(2026, 12, 10, 9, 44, tzinfo=timezone.utc)
 PICKUP = ORDERED + timedelta(minutes=15)
+ACCEPTED_AT = ORDERED + timedelta(minutes=1)
+PICKED_UP_AT = PICKUP + timedelta(minutes=1)
 RUN = 7
 
 
 def ctx(**kw):
     return render.Ctx(**{"defn": RDEFN, "name": "Ada", "phone": PHONE, "ordered": ORDERED, "pickup": PICKUP,
-                         "now": ORDERED + timedelta(minutes=30), **kw})
+                         "now": ORDERED + timedelta(minutes=30), "accepted_at": ACCEPTED_AT,
+                         "rider_picked_up_at": PICKED_UP_AT, **kw})
 
 
 def card_body(text: str) -> str:
@@ -143,23 +151,61 @@ def test_an_unexpected_real_button_fails_loudly(monkeypatch):
 # ---- kitchen receipt ------------------------------------------------------------------------------------------------------
 def real_receipt(kind):
     d = RDEFN["dummy"]
-    facts = ReceiptFacts(
+    values = dict(
         order_number=d["order_number"], order_type="delivery", rest_name=d["rest_name"], rest_code=23, pickup_at=PICKUP,
         pickup_initial=PICKUP, pickup_adjusted_by=None, ready_at=None, ready_by=None, rider_id=None, rider_name=d["rider_name"],
         customer_address=d["customer_address"], customer_phone=None, items=(Line(2, "Margherita Pizza", 19.0),),
         small_order_fee=None, total=19.0, notes=None, pay_at_restaurant=False,
         completed_at=ORDERED + timedelta(minutes=30) if kind == "done" else None, accepted_by=Actor("Ada", PHONE),
-        customer_owner="restaurant")
+        accepted_at=ACCEPTED_AT, customer_owner="restaurant")
+    values["rider_picked_up_at"] = PICKED_UP_AT if kind == "picked_up" else None
     status = "open@09:59" if kind == "open" else kind
-    return Receipt(status, facts).view(Viewer(PHONE))
+    return Receipt(status, ReceiptFacts(**values)).view(Viewer(PHONE))
 
 
-def test_the_open_receipt_shows_the_badge_progress_code_and_rider_without_a_phone():
+def test_the_demo_receipt_passes_acceptance_and_pickup_event_times_to_the_real_builder(monkeypatch):
+    calls = []
+
+    def fake_receipt_view(dummy, name, phone, kind, pickup_at, **kwargs):
+        calls.append((kind, kwargs["accepted_at"], kwargs["rider_picked_up_at"]))
+        return SimpleNamespace(text="BODY", keyboard=None, terminal=False, rich=None)
+
+    monkeypatch.setattr(render.builders, "receipt_view", fake_receipt_view)
+    for kind in ("open", "picked_up", "done"):
+        render.receipt(ctx(), RUN, kind)
+    assert calls == [
+        ("open", ACCEPTED_AT, None),
+        ("picked_up", ACCEPTED_AT, PICKED_UP_AT),
+        ("done", ACCEPTED_AT, None),  # like the live snapshot: completion does not keep the historical pickup stamp
+    ]
+
+
+def test_receipt_view_supplies_the_event_times_to_receipt_facts(monkeypatch):
+    class FactsCapture:
+        def __init__(self, rider_picked_up_at=None, **kwargs):
+            self.kwargs = {**kwargs, "rider_picked_up_at": rider_picked_up_at}
+
+    class ReceiptCapture:
+        def __init__(self, status, facts):
+            self.status, self.facts = status, facts
+
+        def view(self, viewer):
+            return SimpleNamespace(status=self.status, facts=self.facts, viewer=viewer)
+
+    monkeypatch.setattr(builders, "_MODELS", SimpleNamespace(
+        ReceiptFacts=FactsCapture, Receipt=ReceiptCapture, Line=lambda *args: args, Actor=lambda *args: args, Viewer=lambda phone: phone,
+    ))
+    view = builders.receipt_view(RDEFN["dummy"], "Ada", PHONE, "picked_up", PICKUP, accepted_at=ACCEPTED_AT,
+                                 rider_picked_up_at=PICKED_UP_AT)
+    assert view.facts.kwargs["accepted_at"] == ACCEPTED_AT
+    assert view.facts.kwargs["rider_picked_up_at"] == PICKED_UP_AT
+
+
+def test_the_open_receipt_shows_the_kitchen_facts_and_rider_without_a_phone():
     v = render.receipt(ctx(), RUN, "open")
     text = rich_text(v.rich)
-    for needle in ("🍳 Please start preparing now", "Rider found · ready for pickup at 9:59 AM", "📋 Preparing · pickup 9:59 AM",
-                   "Progress · step 2 of 5", "🔑 Restaurant code: 23", "🛵 Rider: Sam (demo rider)", "2 × Margherita Pizza — £19.00",
-                   "Total: £19.00", "🏠 Customer: 1 Demo Street, AB1 2CD", "✓ ✅ Accepted by You"):
+    for needle in ("🍳 Please start preparing now", fmt_uk_time(PICKUP), "Restaurant code", "Sam (demo rider)",
+                   "Margherita Pizza", "£19.00", "1 Demo Street, AB1 2CD"):
         assert needle in text, needle
     assert "🛵 Rider: Sam (demo rider) —" not in text  # no rider phone after the name
     assert text.index("🍳 Please start preparing now") < text.index("🧪 DEMO · Step 4/5 · Kitchen receipt")
@@ -180,44 +226,68 @@ def test_the_open_receipt_has_no_ready_plus_10_or_plus_20_in_any_form():
 def test_the_open_receipt_rich_form_equals_the_real_one_minus_ready_and_adjust_plus_the_banner_and_next():
     real = real_receipt("open")
     v = render.receipt(ctx(), RUN, "open")
-    assert card_body_rich(v.rich) == [b for b in real.rich.blocks if not _is_dropped_row(b)]
+    assert card_body_rich(v.rich) == without_real_actions(list(real.rich.blocks))
     assert v.rich.blocks[-1].buttons[0].text == "Next ▶" and v.rich.blocks[-1].buttons[0].callback_data == f"dm1:{RUN}:receipt:next"
 
 
-def _is_dropped_row(block) -> bool:
-    return getattr(block, "type", "") == "buttons" and all(
-        b.callback_data and OrderAction.unpack(b.callback_data).a in ("rdy", "adj") for b in block.buttons)
-
-
-def card_body_rich(rich) -> list:
-    """The receipt blocks, with the badge restored to its real callback."""
+def without_real_actions(blocks: list) -> list:
+    """The real receipt blocks with Ready / +N / Collected buttons removed, recursively (what the demo must show)."""
     out = []
-    for b in rich.blocks[:-4]:
-        if getattr(b, "type", "") == "buttons" and any(x.callback_data for x in b.buttons):
-            b = b.model_copy(update={"buttons": [x.model_copy(update={"callback_data": "ord:DEMO-0001:d:st:0"}) for x in b.buttons]})
-        out.append(b)
+    for block in blocks:
+        if isinstance(block, InputRichBlockButtons):
+            kept = [b for b in block.buttons if not (
+                b.callback_data and OrderAction.unpack(b.callback_data).a in ("rdy", "adj", "col"))]
+            if kept:
+                out.append(block.model_copy(update={"buttons": kept}))
+        elif isinstance(block, InputRichBlockDetails):
+            out.append(block.model_copy(update={"blocks": without_real_actions(list(block.blocks))}))
+        else:
+            out.append(block)
     return out
 
 
-def test_the_status_badge_is_a_dm1_tap_and_the_progress_steps_stay_disabled():
+def restore_st_callbacks(blocks: list) -> list:
+    """Demo blocks with every translated dm1 status-refresh callback restored to the real ord callback, recursively."""
+    out = []
+    for block in blocks:
+        if isinstance(block, InputRichBlockButtons):
+            buttons = []
+            for button in block.buttons:
+                if button.callback_data and button.callback_data.startswith("dm1:"):
+                    tap = DemoTap.unpack(button.callback_data)
+                    assert tap.a == "st"  # the only real receipt callback the demo keeps
+                    button = button.model_copy(update={"callback_data": "ord:DEMO-0001:d:st:0"})
+                buttons.append(button)
+            out.append(block.model_copy(update={"buttons": buttons}))
+        elif isinstance(block, InputRichBlockDetails):
+            out.append(block.model_copy(update={"blocks": restore_st_callbacks(list(block.blocks))}))
+        else:
+            out.append(block)
+    return out
+
+
+def card_body_rich(rich) -> list:
+    """The receipt blocks before the demo's divider/help/action/Next, with dm1 status callbacks restored for comparison."""
+    return restore_st_callbacks(list(rich.blocks[:-4]))
+
+
+def test_the_status_refresh_is_a_dm1_tap_and_next_is_the_only_other_tap():
     v = render.receipt(ctx(), RUN, "open")
-    buttons = rich_buttons_of(v.rich)
-    tappable = [b for b in buttons if "callback_data" in b]
-    assert [(b["text"], b["callback_data"]) for b in tappable] == [
-        ("📋 Preparing · pickup 9:59 AM", f"dm1:{RUN}:receipt:st"), ("Next ▶", f"dm1:{RUN}:receipt:next")]
-    disabled = [b for b in buttons if "disabled" in b]
-    assert len(disabled) == 5 and all("callback_data" not in b for b in disabled)  # the five progress steps, kept
+    tappable = [b for b in rich_buttons_of(v.rich) if "callback_data" in b]
+    assert [b["callback_data"] for b in tappable] == [f"dm1:{RUN}:receipt:st", f"dm1:{RUN}:receipt:next"]
+    assert tappable[-1]["text"] == "Next ▶"
+    assert all("ord:" not in b["callback_data"] for b in tappable)
 
 
 def test_the_picked_up_receipt_and_the_done_receipt():
     picked = render.receipt(ctx(), RUN, "picked_up")
-    assert picked.text.endswith("👉 Tap <b>Next</b> to simulate delivery.") and "🛵 Picked up by the rider" in picked.text
-    assert "<blockquote expandable><b>🔵 Order details" in picked.text and not picked.terminal
-    assert [(b["text"], b["callback_data"]) for b in rich_buttons_of(picked.rich) if "callback_data" in b] == [
-        ("🛵 Picked up by the rider", f"dm1:{RUN}:pickedup:st"), ("Next ▶", f"dm1:{RUN}:pickedup:next")]
+    assert picked.text.endswith("👉 Tap <b>Next</b> to simulate delivery.") and not picked.terminal
+    assert "10:00" in picked.text  # the actual pickup event, distinct from the 09:59 scheduled pickup
+    assert [b["callback_data"] for b in rich_buttons_of(picked.rich) if "callback_data" in b] == [
+        f"dm1:{RUN}:pickedup:st", f"dm1:{RUN}:pickedup:next"]
     assert [[b.callback_data for b in r] for r in picked.keyboard.inline_keyboard] == [[f"dm1:{RUN}:pickedup:next"]]
     done = render.receipt(ctx(), RUN, "done")
-    assert done.terminal and done.keyboard is None and "✅ Delivered 10:14 AM" in done.text
+    assert done.terminal and done.keyboard is None and "10:14" in done.text
     assert callbacks_in(done.rich) == [] and callbacks_in(done.keyboard) == []
     assert card_body(done.text) == real_receipt("done").text
 
@@ -358,7 +428,7 @@ def test_the_storyboard_lists_every_bubble_and_popup_in_order():
     labels = [i.label for i in items]
     assert labels[0].startswith("Step 0 ·") and labels[1].startswith("Step 1 · after Start") and "Decline pop-up" in labels[2]
     assert sum("RICH form" in label for label in labels) == 3 and sum("HTML fallback" in label for label in labels) == 3
-    assert any("status badge pop-up" in label for label in labels) and any("Delivered notice" in label for label in labels)
+    assert any("status refresh pop-up" in label for label in labels) and any("Delivered notice" in label for label in labels)
     assert labels[-2].startswith("Step 5 · after '👍") and labels[-1].startswith("Step 5 · after '🤔") and "ops alert" in labels[-1]
     assert all(i.text for i in items)
     for item in items:
@@ -370,7 +440,7 @@ def test_the_storyboard_lists_every_bubble_and_popup_in_order():
 
 def test_rich_summary_outlines_paragraphs_buttons_and_folds():
     s = render.rich_summary(render.receipt(ctx(), RUN, "open").rich)
-    assert "▸ Progress · step 2 of 5 (folded)" in s and "[✓ ✅ Accepted by You (disabled)]" in s and "[Next ▶]" in s
+    assert "▸ Progress" in s and "[Next ▶]" in s
     assert render.DIVIDER in s and "🧪 DEMO · Step 4/5" in s
 
 

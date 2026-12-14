@@ -175,9 +175,9 @@ async def test_ready_tap_notifies_the_rider_answers_and_redraws_every_copy(env, 
     assert nudges == [("rider", "RIDER01", "Elai")]
     ada, bob = edits_for(session, 111)[-1], edits_for(session, 222)[-1]
     assert "✅ Marked ready by You" in text_of(ada) and "✅ Marked ready by Ada" in text_of(bob)
-    assert text_of(ada).startswith("🧾 Kitchen receipt · 🚚 Delivery")
+    assert text_of(ada).startswith(f"Kitchen receipt  /  {ORDER}\nDelivery · Pickup scheduled for")
     assert "Please start preparing now" not in text_of(ada)
-    assert [d.split(":")[3] for d in button_data_of(ada)] == ["st", "adj", "adj"]  # badge, then +10 / +20 (no Ready)
+    assert [d.split(":")[3] for d in button_data_of(ada)] == ["st", "adj", "adj"]  # Refresh, then +10 / +20
     assert {r["status"] for r in store.live()} == {"ready@13:00"}
     assert inbox_db.rpc_names == ["t_inbox_claim", "t_inbox_finish"]
 
@@ -236,8 +236,8 @@ async def test_stale_ready_button_after_pickup_is_refused_and_copies_show_picked
     await tap(f"ord:{ORDER}:d:rdy:0", 111)
     assert session.answers == [("Food already picked up", False)] and nudges == []
     last = edits_for(session, 111)[-1]
-    assert "🛵 Picked up by the rider" in text_of(last)
-    assert [d.split(":")[3] for d in button_data_of(last)] == ["st"]  # only the badge: no Ready, no +N
+    assert "Sam picked up" in text_of(last)
+    assert [d.split(":")[3] for d in button_data_of(last)] == ["st"]
 
 
 async def test_tap_on_a_cancelled_riders_receipt(env, nudges):
@@ -272,14 +272,29 @@ async def test_whatsapp_ready_first_then_telegram_tap_loses_and_copies_catch_up(
 async def test_pickup_redraws_the_copy_as_rich_with_the_order_folded_into_order_details(env):
     receipts, store, session, db, tap, _ = env
     await receipts.send(DELIVERY, 10)
-    db.orders[("delivery", ORDER)]["inflight"]["status"] = "pickedup"
+    copies = {row["tcid"]: row["message_id"] for row in store.live()}
+    db.orders[("delivery", ORDER)]["inflight"].update(
+        status="pickedup", status_update_dtts="2026-10-15T12:08:00+00:00"
+    )
     await receipts.refresh(DELIVERY)
     last = edits_for(session, 111)[-1]
-    assert last.rich_message is not None                                      # a rich message is never edited down to HTML
-    above, folded = text_of(last).split("🔵 Order details", 1)
-    assert "🛵 Picked up by the rider" in above and "🔑 Restaurant code" in folded and "Items" in folded
-    assert "Items" not in above and "Ready" not in "".join(button_data_of(last))
-    assert [d.split(":")[3] for d in button_data_of(last)] == ["st"]          # only the badge is tappable
+    assert last.rich_message is not None
+    above, folded = text_of(last).split("Order details", 1)
+    assert "Sam picked up" in above and "13:08" in above
+    assert "Restaurant code" in folded and "Chicken Shawarma" in folded
+    assert "Chicken Shawarma" not in above
+    assert [d.split(":")[3] for d in button_data_of(last)] == ["st"]
+    assert {edit.chat_id: edit.message_id for edit in session.edits} == copies
+
+    store.completed.add(ORDER)
+    db.orders[("delivery", ORDER)]["inflight"]["status"] = "completed"
+    await receipts.refresh(DELIVERY)
+    delivered = edits_for(session, 111)[-1]
+    assert delivered.message_id == copies[111]
+    assert "Delivered" in text_of(delivered).split("Order details", 1)[0]
+    assert "13:08" not in text_of(delivered)
+    assert button_data_of(delivered) == []
+    assert len(all_sends(session)) == len(copies)
 
 
 async def test_whatsapp_tap_alone_is_caught_by_the_sweep_refresh(env):
@@ -340,8 +355,8 @@ async def test_takeaway_receipt_ready_tap_notifies_the_customer(env, nudges):
     receipts, store, session, db, tap, _ = env
     await receipts.send(TAKEAWAY, None)
     sent = [s for s in all_sends(session) if s.chat_id == 111][0]
-    assert "🥡 Takeaway" in text_of(sent)
-    assert button_data_of(sent) == ["ord:ELAS-TK-1:t:st:0", "ord:ELAS-TK-1:t:rdy:0"]  # badge, Ready
+    assert "Takeaway · Collection scheduled for" in text_of(sent)
+    assert button_data_of(sent) == ["ord:ELAS-TK-1:t:st:0", "ord:ELAS-TK-1:t:rdy:0"]  # Refresh, Ready
     await tap("ord:ELAS-TK-1:t:rdy:0", 111)
     assert session.answers == [("Marked ready — customer told", False)] and nudges == [("customer", "ELAS-TK-1", ADA_PHONE)]
     last = edits_for(session, 111)[-1]
@@ -395,21 +410,20 @@ async def test_cancel_then_refresh_then_reassign_deletes_the_cancelled_receipt(e
     assert len(store.live()) == 2 and all(r["dispatch_id"] == 11 for r in store.live())
 
 
-# ---- the rich receipt: badge, tap-to-refresh, and the HTML fallback ----------------------------------------------------
+# ---- the rich receipt: refresh and HTML fallback ---------------------------------------------------------------------
 
 
-async def test_badge_is_coloured_by_state_and_follows_the_order(env, nudges):
+async def test_refresh_is_available_before_and_after_ready(env, nudges):
     receipts, store, session, db, tap, _ = env
     await receipts.send(DELIVERY, 10)
     first = [s for s in all_sends(session) if s.chat_id == 111][0]
-    badge = rich_buttons_of(first.rich_message)[0]
-    assert (badge["text"], badge["style"]) == ("📋 Preparing · pickup 1:00 PM", "primary")
+    assert "Refresh status" in [button["text"] for button in rich_buttons_of(first.rich_message)]
     await tap(f"ord:{ORDER}:d:rdy:0", 111)
-    badge = rich_buttons_of(edits_for(session, 111)[-1].rich_message)[0]
-    assert (badge["text"], badge["style"]) == ("✅ Marked ready by You", "success")
+    updated = edits_for(session, 111)[-1]
+    assert "Refresh status" in [button["text"] for button in rich_buttons_of(updated.rich_message)]
 
 
-async def test_tapping_the_badge_only_redraws_stale_copies_and_never_reaches_the_order_card(env, nudges, card_store):
+async def test_status_refresh_only_redraws_stale_copies_and_never_reaches_the_order_card(env, nudges, card_store):
     receipts, store, session, db, tap, _ = env
     await receipts.send(DELIVERY, 10)
     await restaurant_actions.adjust_pickup(ORDER, WhatsAppActor(ADA_PHONE), target="2026-10-15T12:10:00+00:00")
@@ -438,6 +452,17 @@ async def test_telegram_rejecting_the_rich_form_sends_the_html_receipt_instead(e
     assert session.answers[-1] == ("Marked ready — rider told", False)
     last = edits_for(session, 111)[-1]
     assert last.rich_message is None and "✅ Marked ready by You" in last.text
+
+    db.orders[("delivery", ORDER)]["inflight"].update(
+        status="pickedup", status_update_dtts="2026-10-15T12:08:00+00:00"
+    )
+    await receipts.refresh(DELIVERY)
+    pickup = edits_for(session, 111)[-1]
+    assert pickup.message_id == last.message_id
+    assert pickup.rich_message is None
+    timeline, details = pickup.text.split("<blockquote expandable>", 1)
+    assert "Sam picked up" in timeline and "13:08" in timeline
+    assert "Chicken Shawarma" in details
 
 
 async def test_a_rejected_rich_edit_falls_back_to_the_html_edit(env):

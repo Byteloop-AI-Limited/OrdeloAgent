@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -440,6 +441,7 @@ def test_receipt_snapshot_fields_and_reply_to(db):
     assert f["pay_at_restaurant"] is False
     assert f["ready_by"] == {"label": "Ada", "phone": ADA} and f["ready_at"] is not None
     assert f["pickup_adjusted_by"] is None and "accepted_by" in f
+    assert f["rider_picked_up_at"] is None  # assigned, not yet picked up
     assert [(d["tcid"], d["reply_to"]) for d in snap["destinations"]] == [(111, 11), (222, 20)]
 
 
@@ -468,6 +470,59 @@ def test_snapshot_disclosure(db, storefront, kind, kitchen_note):
         assert f["customer"] is None
 
 
+def test_receipt_snapshot_rider_picked_up_at_while_pickedup_and_distinct_from_scheduled(db):
+    delivery(db, pickup="'2099-01-02 10:30:00+00'::timestamptz")
+    did = rider(db)
+    f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did))["facts"]
+    assert f["rider_picked_up_at"] is None
+
+    picked_up = datetime(2026, 1, 2, 10, 5, 6, 123456)
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup', status_update_dtts = %s WHERE dispatch_id = %s", (picked_up, did))
+    f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did))["facts"]
+    assert datetime.fromisoformat(f["rider_picked_up_at"]) == picked_up.replace(tzinfo=timezone.utc)
+    scheduled = datetime.fromisoformat(f["pickup_at"])
+    assert scheduled.astimezone(timezone.utc) == datetime(2099, 1, 2, 10, 30, tzinfo=timezone.utc)
+    assert f["rider_picked_up_at"] != f["pickup_at"]  # actual pickup, not the scheduled kitchen time
+
+
+def test_receipt_snapshot_rider_picked_up_at_uses_only_the_matching_dispatch(db):
+    delivery(db)
+    did1 = rider(db)
+    cancel_rider(db, did1)
+    db.execute("UPDATE public.delivery_dispatch SET status_update_dtts = %s WHERE dispatch_id = %s",
+               (datetime(2026, 1, 2, 10, 5), did1))
+    did2 = rider(db, rid="RID2", name="Sam")
+    picked_up = datetime(2026, 1, 2, 10, 25, 30)
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup', status_update_dtts = %s WHERE dispatch_id = %s", (picked_up, did2))
+
+    old = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did1))["facts"]
+    current = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did2))["facts"]
+    assert old["rider_picked_up_at"] is None  # the cancelled dispatch is no longer picked up
+    assert datetime.fromisoformat(current["rider_picked_up_at"]) == picked_up.replace(tzinfo=timezone.utc)
+
+    other = fetch_one(
+        db,
+        "INSERT INTO public.delivery_dispatch (order_number, rider_id, status, status_update_dtts) "
+        "VALUES ('ELAS-OTHER-1', 'RID3', 'pickedup', %s) RETURNING dispatch_id",
+        (datetime(2026, 1, 2, 10, 40),),
+    )
+    mismatched = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, other))["facts"]
+    assert mismatched["rider_picked_up_at"] is None  # never borrowed from a dispatch of another order
+
+
+def test_receipt_snapshot_rider_picked_up_at_is_null_once_completed(db):
+    delivery(db)
+    did = rider(db)
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup', status_update_dtts = %s WHERE dispatch_id = %s",
+               (datetime(2026, 1, 2, 10, 5), did))
+    db.execute("UPDATE public.delivery_dispatch SET status = 'completed', status_update_dtts = %s WHERE dispatch_id = %s",
+               (datetime(2026, 1, 2, 10, 45), did))
+    db.execute("DELETE FROM public.delivery_inflight WHERE dispatch_id = %s", (did,))
+    db.execute("UPDATE public.delivery_summary SET status = 'completed' WHERE order_number = %s", (ORDER,))
+    f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did))["facts"]
+    assert f["rider_picked_up_at"] is None  # completion overwrote status_update_dtts
+
+
 def test_receipt_snapshot_accepted_by_and_time(db):
     delivery(db)  # helper inserts restaurant_admin = ADA, restaurant_confirmation_status 'restaurant_accept'
     db.execute("UPDATE public.delivery_summary SET restaurant_update_dtts = now() - interval '5 minutes' WHERE order_number = %s", (ORDER,))
@@ -494,6 +549,7 @@ def test_receipt_snapshot_auto_accept_and_takeaway(db):
     takeaway(db)
     t = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'takeaway', NULL)", (BOT, TAKE))["facts"]
     assert t["accepted_by"]["phone"] == ADA and t["accepted_auto"] is False
+    assert t["rider_picked_up_at"] is None
 
 
 def test_receipt_snapshot_dispatch_none_means_current_rider_and_adjust_is_visible(db):

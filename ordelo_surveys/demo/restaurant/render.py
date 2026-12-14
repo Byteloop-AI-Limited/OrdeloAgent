@@ -7,12 +7,13 @@ bare shell: the real models come through ordelo_surveys/demo/restaurant/builders
       message (sent first). Only the Delivered notice is a copy (DELIVERED_TEMPLATE), pinned to restaurant_notifier.py by a test.
     . OrderAction -> DemoTap: the real views carry 'ord:' callbacks (OrderCards.tap / Receipts.tap would act on a real order
       number). Every button is rewritten to a dm1 DemoTap here and nothing else leaves this module: acc->accept, dec->decline,
-      pk+m->p<m>, st->st (the receipt status badge); rdy / adj / col (Ready, +10, +20, Collected) are DROPPED. Disabled progress
+      pk+m->p<m>, st->st (the receipt's manual status refresh); rdy / adj / col (Ready, +10, +20, Collected) are DROPPED. Disabled progress
       buttons (no callback) are kept. A callback that is not an OrderAction raises, so a change in the real builders is loud.
     . Rich form: a divider, italic help and the action follow the receipt. A rich [Next ▶] button block is appended, buttons
       are rewritten as above, recursively (the progress fold-out is an InputRichBlockDetails holding button blocks).
     . Dummy times: 'Ordered' is the moment of Start (ordered_ts in the run); the three pickup buttons are the real PICKUP_MINUTES
-      after it; the chosen one is pickup_ts. The admin's phone (from the run) is used for Viewer and Actor and never appears in text.
+      after it; the chosen one is pickup_ts. Acceptance and the simulated pickup handover carry their own event times so the
+      receipt timeline matches a real order. The admin's phone (from the run) is used for Viewer and Actor and never appears in text.
     . Bubble, DIVIDER and the placeholder/question helpers live in ordelo_surveys/demo/common.py (shared with every bot's demo).
   Classes/Functions:
     . Ctx, DemoView, StoryItem (Bubble and DIVIDER are re-exported from common)
@@ -51,7 +52,8 @@ STEP_OF_RECEIPT_KIND = {"open": "receipt", "picked_up": "pickedup", "done": "pic
 @dataclass(frozen=True)
 class Ctx:
     """What a bubble needs besides the JSON: the admin's first name, the admin's phone (Viewer and Actor, never shown), the
-    moment of Start (UTC) and, once chosen, the pickup time. `now` is the 'Delivered' time of the finished receipt."""
+    moment of Start (UTC) and, once chosen, the pickup time. `now` is the 'Delivered' time of the finished receipt;
+    accepted_at and rider_picked_up_at are the demo's event times for the receipt timeline."""
 
     defn: dict
     name: str
@@ -59,6 +61,8 @@ class Ctx:
     ordered: datetime
     pickup: datetime | None = None
     now: datetime | None = None
+    accepted_at: datetime | None = None
+    rider_picked_up_at: datetime | None = None
 
     @property
     def dummy(self) -> dict:
@@ -161,7 +165,7 @@ def html_to_rich(html: str) -> Any:
 
 
 def _blocks(blocks: list, run_id: int, status_step: str) -> list:
-    """Real receipt blocks -> demo blocks, recursively: status badge 'st' becomes a DemoTap, Ready / +N / Collected are dropped,
+    """Real receipt blocks -> demo blocks, recursively: manual-refresh 'st' becomes a DemoTap, Ready / +N / Collected are dropped,
     disabled buttons stay. Empty button rows disappear."""
     out: list = []
     for b in blocks:
@@ -189,8 +193,11 @@ def receipt(ctx: Ctx, run_id: int, kind: str) -> DemoView:
     step_id = STEP_OF_RECEIPT_KIND[kind]
     if ctx.pickup is None:
         raise RuntimeError("the demo receipt needs the chosen pickup time")
-    real = builders.receipt_view(ctx.dummy, ctx.name, _phone(ctx), kind, ctx.pickup,
-                                 completed_at=ctx.now or datetime.now(timezone.utc))
+    real = builders.receipt_view(
+        ctx.dummy, ctx.name, _phone(ctx), kind, ctx.pickup,
+        completed_at=ctx.now or datetime.now(timezone.utc), accepted_at=ctx.accepted_at,
+        rider_picked_up_at=ctx.rider_picked_up_at if kind == "picked_up" else None,
+    )
     step = _step(ctx.defn, step_id)
     copy = step["then"][0] if kind == "done" else step
     banner, action = fill(ctx, copy["banner"]), fill(ctx, copy["action"])
@@ -283,7 +290,11 @@ class StoryItem:
 def _ctx_for_story(defn: dict, name: str, now: datetime, minutes: int | None) -> Ctx:
     ordered = now.replace(microsecond=0)
     pickup = ordered + timedelta(minutes=minutes) if minutes is not None else None
-    return Ctx(defn, name, "447700900123", ordered, pickup, ordered + timedelta(minutes=30))  # a made-up phone, never printed
+    return Ctx(  # a made-up phone, never printed
+        defn, name, "447700900123", ordered, pickup, ordered + timedelta(minutes=30),
+        accepted_at=(ordered + timedelta(minutes=1)) if pickup else None,
+        rider_picked_up_at=(pickup + timedelta(minutes=1)) if pickup else None,
+    )
 
 
 def storyboard(defn: dict, admin_name: str = "Alex", now: datetime | None = None, run_id: int = 1) -> list[StoryItem]:
@@ -305,7 +316,7 @@ def storyboard(defn: dict, admin_name: str = "Alex", now: datetime | None = None
         items.append(StoryItem(f"{label} (RICH form, sent first)", rich_summary(v.rich) if v.rich else "(no rich form)", None, v.rich))
         items.append(StoryItem(f"{label} (HTML fallback, used if Telegram rejects the rich form)", v.text, v.keyboard))
         if kind == "open":
-            items.append(StoryItem("Step 4 · status badge pop-up (the badge is the only 'st' button)", status_popup(defn)))
+            items.append(StoryItem("Step 4 · status refresh pop-up (Refresh status is the only 'st' button)", status_popup(defn)))
     items.append(StoryItem("Step 5 · the Delivered notice, a reply to the receipt", *delivered(picked)))
     items.append(StoryItem("Step 5 · the recap question (sent in the same tap)", *question(picked, run_id)))
     for o in defn["question"]["options"]:

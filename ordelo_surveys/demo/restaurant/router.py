@@ -11,18 +11,19 @@ Restaurant-admin adapter of the guided demo engine: the admin's /demo practice o
     . on_tap: the guard runs first at EVERY tap of the run (an awaiting real order ends the run: abandoned, reason live_order,
       pop-up, no bubble). Then, by (step, action):
         intro start      -> order card (new order) sent; ordered_ts stored
-        order accept     -> card edited to 'You accepted - choose a pickup time' (the real card)
+        order accept     -> card edited to 'You accepted - choose a pickup time' (the real card); accepted_ts stored
         order decline    -> pop-up only, the card stays
         pickup p5/p15/p25 (the real PICKUP_MINUTES) -> card edited to the pickup-set hold view with Next; pickup_ts stored
         finding next     -> kitchen receipt sent as a reply to the card (rich first; the HTML form if Telegram rejects it);
                             None from TelegramIO.send is a failure, so the engine's send-failed path runs
-        receipt next     -> the receipt is edited to picked_up (Next)
+        receipt next     -> the receipt is edited to picked_up (Next); picked_up_ts stored
         pickedup next    -> the Delivered notice is sent as a reply to the receipt, the receipt is edited to done, then the
                             recap question is sent, all in that one tap
-        st (status badge) -> pop-up only
+        st (manual status refresh) -> pop-up only
     . Never calls OrderCards.tap, Receipts.tap, restaurant_actions.* or CardStore, never writes t_sent_messages: the demo
       messages have no ledger row, so no sweep or refresh can ever touch them. Their ids live in t_survey_run.message_ids
-      (intro, order, receipt, notice, question) beside the integers ordered_ts and pickup_ts (epoch seconds).
+      (intro, order, receipt, notice, question) beside the integers ordered_ts, accepted_ts, pickup_ts and picked_up_ts
+      (epoch seconds).
     . Viewer and Actor use the SAME phone, run.ref (the admin's roster phone): 'You accepted' and the time buttons appear.
       The phone never appears in any text.
     . Storage wrapper: ordelo_surveys/demo/runs.py (ordelo_datamodels/telegram/t_surveys.sql). Bubbles:
@@ -76,13 +77,17 @@ def _io(bot):
     return TelegramIO(bot)
 
 
+def _epoch(value) -> datetime | None:
+    return datetime.fromtimestamp(value, timezone.utc) if isinstance(value, (int, float)) else None
+
+
 def _ctx(defn: dict, name: str | None, phone: str | None, message_ids: dict | None = None) -> render.Ctx:
-    """ordered_ts and pickup_ts (epoch seconds, stored with the run) keep every bubble of one run on the same times."""
+    """The event times stored with the run (epoch seconds) keep every bubble of one run on the same times."""
     ids = message_ids or {}
-    ts, pts = ids.get("ordered_ts"), ids.get("pickup_ts")
-    ordered = datetime.fromtimestamp(ts, timezone.utc) if isinstance(ts, (int, float)) else _now()
-    pickup = datetime.fromtimestamp(pts, timezone.utc) if isinstance(pts, (int, float)) else None
-    return render.Ctx(defn, name or "", phone, ordered, pickup)
+    return render.Ctx(
+        defn, name or "", phone, _epoch(ids.get("ordered_ts")) or _now(), pickup=_epoch(ids.get("pickup_ts")),
+        accepted_at=_epoch(ids.get("accepted_ts")), rider_picked_up_at=_epoch(ids.get("picked_up_ts")),
+    )
 
 
 def _now() -> datetime:
@@ -189,6 +194,7 @@ def _start(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Move
 
 def _accept(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Move:
     ctx = _ctx(defn, run.name, run.ref, run.message_ids)
+    accepted = _now()
     bot, chat_id = query.bot, engine.chat_id(query)
 
     async def act() -> dict:
@@ -196,7 +202,8 @@ def _accept(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Mov
         await engine.edit(bot, chat_id, _message_id(query, run.message_ids.get("order")), bubble.text, bubble.markup, LOG)
         return {}
 
-    return engine.Move("order", "pickup", act, "pickup choice", toast=builders.tap_toast("acc"))
+    return engine.Move("order", "pickup", act, "pickup choice", ids={"accepted_ts": int(accepted.timestamp())},
+                       toast=builders.tap_toast("acc"))
 
 
 def _pickup(defn: dict, run: runs.ActiveRun, query: CallbackQuery, minutes: int) -> engine.Move:
@@ -230,6 +237,9 @@ def _receipt(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Mo
 
 def _picked_up(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Move:
     ctx = _ctx(defn, run.name, run.ref, run.message_ids)
+    now = _now()
+    picked_up = max(now, ctx.pickup or now)  # the compressed demo never collects before the chosen pickup time
+    ctx = replace(ctx, rider_picked_up_at=picked_up)
     bot, chat_id = query.bot, engine.chat_id(query)
 
     async def act() -> dict:
@@ -237,7 +247,7 @@ def _picked_up(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.
         await _edit_receipt(bot, chat_id, _message_id(query, run.message_ids.get("receipt")), view)
         return {}
 
-    return engine.Move("receipt", "pickedup", act, "picked-up receipt")
+    return engine.Move("receipt", "pickedup", act, "picked-up receipt", ids={"picked_up_ts": int(picked_up.timestamp())})
 
 
 def _delivered(defn: dict, run: runs.ActiveRun, query: CallbackQuery) -> engine.Move:
