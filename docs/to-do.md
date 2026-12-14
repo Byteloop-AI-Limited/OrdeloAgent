@@ -418,3 +418,14 @@ not fixed live.
     "already has it" while no recipient was reached.
   - `no_access` from the new tools does not show the Find order button.
   - A repeated save in the same inbound turn creates a second revision (no per-turn de-duplication).
+
+## Rider location in the Ordelo WhatsApp chat: accepted gaps (added 14 Dec 2026)
+
+Owner-accepted when the feature shipped (`plans/ordelo-wa-rider-location/PLAN.md` section 7; operations: `docs/ordelo-wa-operations.md` section 14).
+
+- A rider prompt that fails after the chat said "I've asked your rider" is not followed up. The request is marked `failed`, which frees the cooldown and does not count toward the 2-prompt cap; the customer's next ask prompts again.
+- A lost pg_net POST to `/customer-support/rider-location` leaves the row pending with its prompt time, so asks coalesce for up to 5 minutes before the next one prompts again.
+- An ambiguous pin send (the WhatsApp call raised) is finished as `route_error = 'send_failed'` and never repeated.
+- For Telegram shares `observed_at` is the message time, not the GPS fix time, and the pin label uses it.
+- The restaurant agents' `/wa-request-location` and its callback stay unsigned (ADR-0019); the chat path does not use or widen them.
+
