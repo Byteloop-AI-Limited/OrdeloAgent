@@ -266,6 +266,39 @@ def test_finish_not_sent_is_never_sent_again(db):
     assert unclaimed(db) == []
 
 
+def test_one_share_for_a_prompt_and_an_already_asked_row_is_one_pin(db):
+    """Live 14 Dec: the prompt row and the coalesced "already asked" row were both fulfilled by one share and each woke
+    the chat, which sent the same pin twice. The first claim takes both; the sibling's own claim is missing."""
+    assert ask(db, "wamid.1")["result"] == "prompt"
+    assert ask(db, "wamid.2")["result"] == "waiting"
+    fulfil_all(db, observe(db))
+    first, second = [r["request_id"] for r in rows(db)]
+    assert rpc(db, "claim", second)["result"] == "claimed"
+    assert rpc(db, "claim", first) == {"result": "missing"}
+    assert all(r["last_route_attempt_time"] is not None for r in rows(db)) and unclaimed(db) == []
+    assert rpc(db, "finish", second, True) == {"result": "delivered"}
+    assert [r["status"] for r in rows(db)] == ["delivered", "delivered"]
+
+
+def test_a_failed_send_marks_the_siblings_too(db):
+    ask(db, "wamid.1")
+    ask(db, "wamid.2")
+    fulfil_all(db, observe(db))
+    first, _ = [r["request_id"] for r in rows(db)]
+    rpc(db, "claim", first)
+    assert rpc(db, "finish", first, False) == {"result": "send_failed"}
+    assert [(r["status"], r["route_error"]) for r in rows(db)] == [("fulfilled", "send_failed")] * 2
+
+
+def test_claim_expiry_covers_the_siblings(db):
+    ask(db, "wamid.1")
+    ask(db, "wamid.2")
+    fulfil_all(db, observe(db))
+    db.execute("UPDATE ordelo_wa_subscription SET stopped_at = now() WHERE order_number = 'STRK-WRL-1'")
+    assert rpc(db, "claim", rows(db)[0]["request_id"]) == {"result": "expired"}
+    assert [(r["status"], r["route_error"]) for r in rows(db)] == [("expired", "not_active")] * 2
+
+
 # ---- unclaimed --------------------------------------------------------------------------------------------------------
 
 def unclaimed(db):

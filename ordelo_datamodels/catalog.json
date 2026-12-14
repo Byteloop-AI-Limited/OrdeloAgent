@@ -11644,7 +11644,7 @@
    "cron": [],
    "folder": "rider_location",
    "header_lines": 58,
-   "lines": 408,
+   "lines": 454,
    "objects": [
     {
      "description": "result: pin | limit_reached | prompt | waiting | replay | not_picked_up | not_inflight | no_access | not_delivery | invalid",
@@ -16554,7 +16554,7 @@
    "file": "rider_location/ordelo_wa_rider_location.sql",
    "folder": "rider_location",
    "kind": "function",
-   "line": 237,
+   "line": 240,
    "role": "definition",
    "signature": "ordelo_wa_rider_location_claim(p_ticket uuid) -> jsonb"
   },
@@ -16564,7 +16564,7 @@
    "file": "rider_location/ordelo_wa_rider_location.sql",
    "folder": "rider_location",
    "kind": "function",
-   "line": 325,
+   "line": 357,
    "role": "definition",
    "signature": "ordelo_wa_rider_location_finish(p_ticket uuid, p_sent boolean) -> jsonb"
   },
@@ -16594,7 +16594,7 @@
    "file": "rider_location/ordelo_wa_rider_location.sql",
    "folder": "rider_location",
    "kind": "function",
-   "line": 376,
+   "line": 422,
    "role": "definition",
    "signature": "ordelo_wa_rider_location_unclaimed() -> TABLE(request_id uuid)"
   },

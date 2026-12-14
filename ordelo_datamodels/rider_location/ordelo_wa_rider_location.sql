@@ -228,11 +228,14 @@ COMMENT ON FUNCTION public.ordelo_wa_rider_location_prompt_claim (uuid) IS 'Clai
 -- ---------------------------------------------------------------------------------------------
 -- function ordelo_wa_rider_location_claim(p_ticket uuid) -> jsonb
 --   Claim a fulfilled chat ticket once (last_route_attempt_time NULL -> now()), recheck, and return the pin and the thread.
+--   One share fulfils every pending chat row on the job (a prompt plus "already asked" rows), so the claim takes every
+--   fulfilled, unclaimed chat row with the same observation and destination together: the chat gets one pin, and a sibling
+--   ticket's later claim (its own wake or the sweep) is 'missing'. An advisory lock on the observation serialises them.
 --   result  claimed  {ticket, destination, order_number, latitude, longitude, source, observed_at, chat_thread_id,
 --                     thread_started}
 --           expired  the subscription is stopped or expired, the exact inflight row or 'pickedup' is gone, or no chat thread
 --                    can be resolved; the row is expired (route_error not_active | no_thread)
---           missing  unknown ticket, not a chat row, not fulfilled, or already claimed
+--           missing  unknown ticket, not a chat row, not fulfilled, or already claimed (also by a sibling's claim)
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.ordelo_wa_rider_location_claim (p_ticket uuid)
     RETURNS jsonb
@@ -241,26 +244,54 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_rider_location_claim (p_ticket uuid)
     SET search_path = public
     AS $$
 DECLARE
+    v_key record;
+    v_ids uuid[];
     v_row record;
     v_obs record;
     v_routing jsonb;
 BEGIN
-    UPDATE
+    SELECT
+        r.observation_id,
+        r.requester_id INTO v_key
+    FROM
         public.wa_location_request r
-    SET
-        last_route_attempt_time = now(),
-        route_attempt_count = r.route_attempt_count + 1,
-        updated_at = now()
     WHERE
         r.request_id = p_ticket
         AND r.location_requested_by = 'ordelo_wa'
-        AND r.status = 'fulfilled'
-        AND r.last_route_attempt_time IS NULL
-    RETURNING
-        * INTO v_row;
+        AND r.observation_id IS NOT NULL;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'missing');
     END IF;
+    PERFORM
+        pg_advisory_xact_lock(hashtextextended('ordelo_wa_pin:' || v_key.observation_id::text, 0));
+    WITH claimed AS (
+        UPDATE
+            public.wa_location_request r
+        SET
+            last_route_attempt_time = now(),
+            route_attempt_count = r.route_attempt_count + 1,
+            updated_at = now()
+        WHERE
+            r.location_requested_by = 'ordelo_wa'
+            AND r.status = 'fulfilled'
+            AND r.last_route_attempt_time IS NULL
+            AND r.observation_id = v_key.observation_id
+            AND r.requester_id = v_key.requester_id
+        RETURNING
+            r.request_id)
+    SELECT
+        array_agg(request_id) INTO v_ids
+    FROM
+        claimed;
+    IF v_ids IS NULL OR NOT p_ticket = ANY (v_ids) THEN
+        RETURN jsonb_build_object('result', 'missing');
+    END IF;
+    SELECT
+        * INTO v_row
+    FROM
+        public.wa_location_request
+    WHERE
+        request_id = p_ticket;
     IF NOT EXISTS (
         SELECT
             1
@@ -289,7 +320,7 @@ BEGIN
             route_error = 'not_active',
             updated_at = now()
         WHERE
-            request_id = p_ticket;
+            request_id = ANY (v_ids);
         RETURN jsonb_build_object('result', 'expired');
     END IF;
     v_routing := public.ordelo_wa_thread_for_destination (v_row.requester_id);
@@ -301,7 +332,7 @@ BEGIN
             route_error = 'no_thread',
             updated_at = now()
         WHERE
-            request_id = p_ticket;
+            request_id = ANY (v_ids);
         RETURN jsonb_build_object('result', 'expired');
     END IF;
     SELECT
@@ -319,7 +350,8 @@ COMMENT ON FUNCTION public.ordelo_wa_rider_location_claim (uuid) IS 'Claim a ful
 -- ---------------------------------------------------------------------------------------------
 -- function ordelo_wa_rider_location_finish(p_ticket uuid, p_sent boolean) -> jsonb
 --   After the send of a claimed ticket. sent -> 'delivered' (routed_at); not sent -> route_error 'send_failed' (the row stays
---   fulfilled and claimed, so it is never sent again).
+--   fulfilled and claimed, so it is never sent again). Applies to the ticket and the siblings its claim took (same
+--   observation and destination, claimed, not finished).
 --   result  delivered | send_failed | missing (unknown, not a chat row, not claimed, or already finished)
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.ordelo_wa_rider_location_finish (p_ticket uuid, p_sent boolean)
@@ -337,12 +369,19 @@ BEGIN
             routed_at = now(),
             route_error = NULL,
             updated_at = now()
-        WHERE
-            request_id = p_ticket
-            AND location_requested_by = 'ordelo_wa'
-            AND status = 'fulfilled'
-            AND last_route_attempt_time IS NOT NULL
-            AND route_error IS NULL;
+        WHERE (request_id = p_ticket
+            OR (observation_id, requester_id) = (
+                SELECT
+                    t.observation_id, t.requester_id
+                FROM
+                    public.wa_location_request t
+                WHERE
+                    t.request_id = p_ticket
+                    AND t.location_requested_by = 'ordelo_wa'))
+        AND location_requested_by = 'ordelo_wa'
+        AND status = 'fulfilled'
+        AND last_route_attempt_time IS NOT NULL
+        AND route_error IS NULL;
         IF FOUND THEN
             RETURN jsonb_build_object('result', 'delivered');
         END IF;
@@ -352,12 +391,19 @@ BEGIN
         SET
             route_error = 'send_failed',
             updated_at = now()
-        WHERE
-            request_id = p_ticket
-            AND location_requested_by = 'ordelo_wa'
-            AND status = 'fulfilled'
-            AND last_route_attempt_time IS NOT NULL
-            AND route_error IS NULL;
+        WHERE (request_id = p_ticket
+            OR (observation_id, requester_id) = (
+                SELECT
+                    t.observation_id, t.requester_id
+                FROM
+                    public.wa_location_request t
+                WHERE
+                    t.request_id = p_ticket
+                    AND t.location_requested_by = 'ordelo_wa'))
+        AND location_requested_by = 'ordelo_wa'
+        AND status = 'fulfilled'
+        AND last_route_attempt_time IS NOT NULL
+        AND route_error IS NULL;
         IF FOUND THEN
             RETURN jsonb_build_object('result', 'send_failed');
         END IF;
