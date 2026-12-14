@@ -135,6 +135,7 @@ MIGRATION_FILES = [
     "enquire_shift_availability.sql",
     "t_admin_pauses.sql",
     "wa_location.sql",
+    "ordelo_wa_rider_location.sql",  # plans/ordelo-wa-rider-location: the chat as a rider-location requester
     "web_order_request.sql",
     "order_access_grant.sql",
     "web_order_lookup.sql",
