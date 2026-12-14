@@ -322,7 +322,7 @@ class WaLocation:
 
         Correlation: the reply-to id must be the prompt this rider was sent (wa_request_message_id holds the prompt's MsgRef
         on both channels); without one (a Telegram button share is never a reply), exactly one pending request whose job is
-        still the rider's inflight job is accepted, otherwise the share is ignored (returns 0).
+        still the rider's inflight job is accepted (several pending rows on that one job count as one), otherwise the share is ignored (returns 0).
         """
 
         pool = await pg_settings.get_pool()
@@ -367,7 +367,11 @@ class WaLocation:
                                 ),
                             )
                         ]
-                        if len(candidates) != 1:
+                        # Several pending rows for one job (a prompt plus coalesced
+                        # "already asked" demands) are one match: the UPDATE below
+                        # fulfils them all. Only pending rows on different jobs are ambiguous.
+                        jobs = {(c["order_number"], c["dispatch_id"]) for c in candidates}
+                        if len(jobs) != 1:
                             logger.info(
                                 "Ignoring ambiguous or unsolicited WaLocation response for rider={}",
                                 receipt.rider_id,

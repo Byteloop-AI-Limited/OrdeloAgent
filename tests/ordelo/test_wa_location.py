@@ -867,3 +867,84 @@ async def test_receive_current_location_stores_the_receipts_source(monkeypatch, 
     # The WhatsApp entry point keeps its name and defaults to whatsapp_current.
     assert WhatsAppLocationReceipt(rider_id="1", latitude=0, longitude=0, observed_at=datetime.now(timezone.utc),
                                    inbound_message_id="w").source == "whatsapp_current"
+
+
+@pytest.mark.parametrize(
+    ("second_dispatch", "expected"),
+    [(17, 2), (18, 0)],
+    ids=["two-rows-one-job-fulfils-both", "rows-on-two-jobs-are-ambiguous"],
+)
+async def test_a_button_share_without_reply_to_matches_several_pending_rows_on_one_job(
+    monkeypatch, second_dispatch, expected
+) -> None:
+    """A Telegram button share is never a reply. A prompt plus a coalesced "already asked" demand
+    on the same job are one match (both fulfilled); pending rows on two different jobs stay ambiguous."""
+    from ordelo_datamodels.wa_location_pymodels import WhatsAppLocationReceipt
+
+    first, second, observation_id = uuid4(), uuid4(), uuid4()
+    candidates = [
+        {"request_id": first, "order_number": "SFCS-123", "dispatch_id": 17, "rider_id": "447700900111"},
+        {"request_id": second, "order_number": "SFCS-123" if second_dispatch == 17 else "SFCS-124",
+         "dispatch_id": second_dispatch, "rider_id": "447700900111"},
+    ]
+    fetchone = iter([None, {"observation_id": observation_id}])  # no reply-to match; INSERT ... RETURNING
+    fetchall = iter([candidates, [{"request_id": first}, {"request_id": second}]])
+    executed: list[str] = []
+
+    class _Cursor:
+        async def execute(self, sql, params=()):
+            executed.append(" ".join(sql.split()))
+
+        async def fetchone(self):
+            return next(fetchone)
+
+        async def fetchall(self):
+            return next(fetchall)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class _Ctx:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class _Connection(_Ctx):
+        def cursor(self, *_args, **_kwargs):
+            return _Cursor()
+
+        def transaction(self):
+            return _Ctx()
+
+    class _Pool:
+        def connection(self):
+            return _Connection()
+
+    async def _pool(_self):
+        return _Pool()
+
+    service = WaLocation()
+    routed = []
+
+    async def _inflight(_cur, _context):
+        return True
+
+    async def _route(rid):
+        routed.append(rid)
+        return "woken"
+
+    monkeypatch.setattr(PgSetting, "get_pool", _pool)
+    monkeypatch.setattr(service, "_exact_inflight_assignment_exists_in_cursor", _inflight)
+    monkeypatch.setattr(service, "route_fulfilled_request", _route)
+    receipt = WhatsAppLocationReceipt(
+        rider_id="447700900111", latitude=51.07, longitude=-1.79, observed_at=datetime.now(timezone.utc),
+        inbound_message_id="tg:111:42", reply_to_message_id=None, source="telegram_current",
+    )
+    assert await service.receive_current_location(receipt) == expected
+    assert routed == ([first, second] if expected else [])
+    assert any(s.startswith("INSERT INTO wa_location_observation") for s in executed) == bool(expected)
