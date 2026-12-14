@@ -3,6 +3,12 @@
 Open items that are known but deliberately not fixed yet. Each entry says where it was found, why it matters and
 what "done" looks like. Remove an entry when it is done and say so in the commit message.
 
+## Ordelo WhatsApp database follow-ups (14 Dec 2026)
+
+- [ ] **Commit the live-applied SQL.** Live is ahead of the repository commit; re-applying the owner files from `de52c02` would revert the unpaid checkout and grace changes. Compare and commit the working definitions; see the [run report](releases/verify-test-order-local-setup-2026-12-14-ordelo-wa-unpaid-checkout.md).
+- [ ] **Account for the checkout grace config row.** `ORDELO_WA_CHECKOUT_GRACE_MINUTES = '15'` was added to `ordelo_config` on 14 Dec, with other columns copied from the stale-minutes row. Record its lifecycle alongside the committed rollout.
+- [ ] **Find an appropriate checkout name source.** The claim's `customer_name` fallback is normally null: checkout stores a synthetic W-key, not a typed customer name. Decide whether and where to collect a name before relying on this fallback.
+
 ## Database findings (live check, 16 Oct 2026)
 
 Found while organising `ordelo_datamodels/` (plan: [`plans/ordelo-database-organisation-plan.md`](../plans/ordelo-database-organisation-plan.md),

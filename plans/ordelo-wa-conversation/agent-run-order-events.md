@@ -1,5 +1,7 @@
 # Ordelo chat: agent-run order events, payment receipt, one order progress
 
+> **14 Dec 2026: An unpaid event without an active chat is dropped as `no_chat`; a paid claim can start a new chat. Check status now goes through the model with `order_status` first, not the historical `status_button` node. See [ADR-0033](../../../restaurant-agents/docs/adr/0033-ordelo-unpaid-checkouts-not-chat-orders.md).**
+
 Status: **in progress, 8 Dec 2026.** Owner decisions are below (grilling session, Q1 to Q20). The owner authorised live SQL applies and test inserts for this run (8 Dec 2026); commits and pushes still wait for the owner's OK.
 
 **Progress log** (newest last; coordinator-maintained):

@@ -54,19 +54,19 @@ SELECT id, rider_id, rider_name, town, vehicle_type, status, is_in_shift,
        channel, tuid, tcid, t_username, t_first_name, t_linked_at,
        phone_verified, invite_profile_update_id
 FROM public.rider_master
-WHERE rider_id = '<PHONE_NUMBER>';
+WHERE rider_id = '447448440754';
 
 -- 1b. Safety check: MUST return 0 rows before unlinking (never unlink an inflight rider):
 SELECT *
 FROM public.delivery_inflight
-WHERE rider_id = '<PHONE_NUMBER>';
+WHERE rider_id = '447448440754';
 
 -- 1c. Pending / claimed personal rider invites in t_invites (NEVER select invite_code):
 SELECT bot_key, phone_number, status, created_at, claimed_at,
        telegram_user_id, rider_claim_update_id, rider_alert_result, rider_alert_next_at
 FROM public.t_invites
 WHERE bot_key = 'rider'
-  AND phone_number = '<PHONE_NUMBER>'
+  AND phone_number = '447448440754'
 ORDER BY created_at DESC
 LIMIT 10;
 
@@ -74,17 +74,17 @@ LIMIT 10;
 SELECT id, role, principal_id, wa_number, revoked
 FROM public.auth_sessions
 WHERE role = 'rider'
-  AND principal_id = '<PHONE_NUMBER>'
+  AND principal_id = '447448440754'
   AND NOT revoked;
 
 -- 1e. Optional: check any active rider pause or web registration rows:
-SELECT public.pause_current('rider', '<PHONE_NUMBER>', NULL) AS current_pause;
+SELECT public.pause_current('rider', '447448440754', NULL) AS current_pause;
 
 SELECT id, rider_id, full_name, phone, phone_verified, area, vehicle_type,
        manual_onboard, rider_status_active, inserted_at
 FROM public.rider_registrations
-WHERE rider_id = '<PHONE_NUMBER>'
-   OR regexp_replace(coalesce(phone, ''), '\D', '', 'g') = '<PHONE_NUMBER>'
+WHERE rider_id = '447448440754'
+   OR regexp_replace(coalesce(phone, ''), '\D', '', 'g') = '447448440754'
 ORDER BY inserted_at DESC;
 
 
@@ -92,7 +92,7 @@ ORDER BY inserted_at DESC;
 -- STEP 2 — Revoke any pending personal rider invite (safe no-op if none pending)
 -- ---------------------------------------------------------------------------------------------
 -- Returns {"result": "ok"} | {"result": "no_pending"}. Claimed rows are left intact as audit trail.
-SELECT public.t_rider_invite_revoke('<PHONE_NUMBER>') AS revoke_pending_invite;
+SELECT public.t_rider_invite_revoke('447448440754') AS revoke_pending_invite;
 
 
 -- ---------------------------------------------------------------------------------------------
@@ -103,7 +103,7 @@ SELECT public.t_rider_invite_revoke('<PHONE_NUMBER>') AS revoke_pending_invite;
 --     is_in_shift=true; skips town/vehicle picker because profile is already complete).
 --   - Personal invite (?start=ri_... -> t_rider_invite_claim() links without phone share and keeps
 --     existing town/vehicle/status).
--- Guarded so it does nothing if <PHONE_NUMBER> is currently on an inflight delivery.
+-- Guarded so it does nothing if 447448440754 is currently on an inflight delivery.
 -- trigger_rider_dashboard_revoke_link automatically revokes rider rows in public.auth_sessions.
 UPDATE public.rider_master AS r
 SET tuid = NULL,
@@ -115,7 +115,7 @@ SET tuid = NULL,
     invite_profile_update_id = NULL,
     channel = 'whatsapp',
     is_in_shift = FALSE
-WHERE r.rider_id = '<PHONE_NUMBER>'
+WHERE r.rider_id = '447448440754'
   AND NOT EXISTS (
       SELECT 1
       FROM public.delivery_inflight AS d
@@ -148,7 +148,7 @@ RETURNING r.rider_id, r.rider_name, r.status, r.town, r.vehicle_type,
 --     town = 'TBD',
 --     vehicle_type = 'TBD',
 --     status = 'inactive'
--- WHERE r.rider_id = '<PHONE_NUMBER>'
+-- WHERE r.rider_id = '447448440754'
 --   AND NOT EXISTS (
 --       SELECT 1
 --       FROM public.delivery_inflight AS d
@@ -164,7 +164,7 @@ RETURNING r.rider_id, r.rider_name, r.status, r.town, r.vehicle_type,
 SELECT rider_id, rider_name, town, vehicle_type, status, is_in_shift,
        channel, tuid, tcid, phone_verified, invite_profile_update_id
 FROM public.rider_master
-WHERE rider_id = '<PHONE_NUMBER>';
+WHERE rider_id = '447448440754';
 -- Expected: tuid IS NULL, tcid IS NULL, phone_verified = false,
 --           invite_profile_update_id IS NULL, channel = 'whatsapp'.
 
@@ -181,7 +181,7 @@ WHERE rider_id = '<PHONE_NUMBER>';
 --
 -- Path 2 (personal one-time invite, skips phone share):
 --   In terminal (venv active, PYTHONPATH="$PWD"):
---     python scripts/create_rider_invite.py <PHONE_NUMBER>
+--     python scripts/create_rider_invite.py 447448440754
 --   Open the printed https://t.me/ByteloopRidersBot?start=ri_... URL in Telegram and tap Start.
 --   (Tip: do not print/commit the ri_... code; it is a bearer secret.)
 --
@@ -190,13 +190,13 @@ SELECT rider_id, rider_name, town, vehicle_type, status, is_in_shift,
        channel, tuid, tcid, t_username, t_first_name, t_linked_at,
        phone_verified, invite_profile_update_id
 FROM public.rider_master
-WHERE rider_id = '<PHONE_NUMBER>';
+WHERE rider_id = '447448440754';
 
 SELECT bot_key, phone_number, status, claimed_at, telegram_user_id,
        rider_claim_update_id, rider_alert_result, rider_alert_next_at
 FROM public.t_invites
 WHERE bot_key = 'rider'
-  AND phone_number = '<PHONE_NUMBER>'
+  AND phone_number = '447448440754'
 ORDER BY created_at DESC
 LIMIT 5;
 
@@ -210,5 +210,5 @@ LIMIT 5;
 --     town = '<ORIGINAL_TOWN>',          -- e.g. 'Salisbury' or 'dummy'
 --     vehicle_type = '<ORIGINAL_VEHICLE>', -- e.g. 'car' or 'bicycle'
 --     is_in_shift = TRUE
--- WHERE rider_id = '<PHONE_NUMBER>'
+-- WHERE rider_id = '447448440754'
 -- RETURNING rider_id, status, town, vehicle_type, is_in_shift, channel, tuid;

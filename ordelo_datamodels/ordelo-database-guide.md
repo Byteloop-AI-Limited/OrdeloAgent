@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**178 SQL files · 437 objects** 323 functions · 85 tables · 20 triggers · 9 views · 28 cron jobs
+**178 SQL files · 439 objects** 325 functions · 85 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -22,7 +22,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
-| [`agent_threads/`](agent_threads/) | Agent threads | 6 | 20 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
+| [`agent_threads/`](agent_threads/) | Agent threads | 6 | 22 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
 | [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
 | [`platform/`](platform/) | Platform and operations | 8 | 9 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
@@ -288,7 +288,7 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_stop` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_status` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_stage_order_events` | function |  |
-| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_order_event_claim` | function | claimed carries 'town' (storefront slug from web_session_meta, or null). |
+| [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_order_event_claim` | function | claimed includes town, previous_thread_id and customer_name (nullable). |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_order_event_finish` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_offer` | function |  |
 | [`ordelo_wa_progress.sql`](notifications/ordelo_wa_progress.sql) | `ordelo_wa_rich_start` | function | true = private link and handover code (false: summary only). |
@@ -592,6 +592,8 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_thread_current` | function | The chat's active peer thread under the same lock, without creating or touching anything. |
 | [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_thread_close` | function | Close exactly this peer thread (never another agent's row, never every thread of the phone). |
 | [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_stale_minutes` | function | Idle minutes before a peer thread is stale: ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES (integer 1-1440), else 10. |
+| [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_checkout_grace_minutes` | function |  |
+| [`ordelo_wa_threads.sql`](agent_threads/ordelo_wa_threads.sql) | `ordelo_wa_thread_close_due` | function |  |
 | [`rider_job_history_access.sql`](agent_threads/rider_job_history_access.sql) | `thread` | additions | Server-only access to the restaurant-agent-owned conversation index. |
 | [`rider_job_history_access.sql`](agent_threads/rider_job_history_access.sql) | `checkpoints` | additions | Server-only access to LangGraph checkpoint metadata. |
 | [`rider_job_history_access.sql`](agent_threads/rider_job_history_access.sql) | `checkpoint_blobs` | additions | Server-only access to serialized LangGraph state. |

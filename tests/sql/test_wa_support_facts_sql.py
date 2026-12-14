@@ -17,7 +17,7 @@ def status(db):
 
 
 @pytest.fixture
-def bound(placed):
+def bound(placed):  # noqa: F811
     placed.execute("INSERT INTO ordelo_wa_subscription(order_number,destination,expires_at) VALUES (%s,%s,now()+interval '1 hour')",
                    (ORDER, CHAT))
     return placed
@@ -78,6 +78,8 @@ def test_payment_state_released_and_refunded(bound, captured, state):
 
 
 def test_payment_state_is_text_and_never_null(bound):
+    assert bound.execute("SELECT ordelo_wa_status(%s,%s)", (CHAT, ORDER)).fetchone()[0] == []
+    paid(bound)
     s = status(bound)
     assert isinstance(s["payment_state"], str)
     assert all(v is not None for v in s.values())
@@ -85,6 +87,7 @@ def test_payment_state_is_text_and_never_null(bound):
 
 
 def test_restaurant_phone_from_public_phone_column(bound):
+    paid(bound)
     ref = ORDER.split("-", 1)[0]
     assert "restaurant_phone" not in status(bound)
     bound.execute(
@@ -93,7 +96,7 @@ def test_restaurant_phone_from_public_phone_column(bound):
     assert status(bound)["restaurant_phone"] == "01689 000000"
 
 
-def test_public_phone_backfill_fills_only_nulls(placed):
+def test_public_phone_backfill_fills_only_nulls(placed):  # noqa: F811
     from pathlib import Path
     sql = Path("ordelo_datamodels/migrations/restaurant_public_phone.sql").read_text()
     placed.execute("INSERT INTO restaurant_master (rest_ref, rest_name) VALUES ('BNAT', 'B'), ('CRMS', 'C')"

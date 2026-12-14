@@ -13,6 +13,10 @@ Linked orders get updates here. Reply STOP to opt out.
 The welcome message needs to be changed as part of golive
 web_enbaled, web_hold, whatsapp msgs, ordering_page. 
 
+## The instructions for both delivery and rider appear far apart, so it might be confusing. I need to bring them together.Delivery instructions (optional)
+
+## Check of turning off the restaurant on the rest_admin actually works
+
 ## the 'Press Send in WhatsApp. Ordelo replies with a 6-digit code: enter it here.' option in web, failed to send the code, after
 ![alt text](image.png) 
 ## new, admins_bkp column in restaurant_master table, that can be use for the 'switch_'

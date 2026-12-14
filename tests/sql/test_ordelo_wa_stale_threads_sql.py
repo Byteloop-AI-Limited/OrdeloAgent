@@ -3,7 +3,7 @@
 import pytest
 from psycopg.types.json import Jsonb
 
-from tests.sql.test_ordelo_wa_sql import CHAT_THREAD, bind, chat_thread, order  # noqa: F401
+from tests.sql.test_ordelo_wa_sql import CHAT, CHAT_THREAD, ORDER, bind, chat_thread, order  # noqa: F401
 
 PEER = "https://peer.example/thread-hooks/ORDELO_WA/terminate-stale-active-threads"
 
@@ -67,6 +67,7 @@ def test_checkpoint_retains_the_peer_until_the_24_hour_cap(peer):
 
 
 def test_latest_root_checkpoint_overrides_legacy_thread_and_subscription_retention(peer):
+    peer.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
     bind(peer)
     peer.execute("UPDATE ordelo_wa_subscription SET chat_thread_id=%s", (CHAT_THREAD,))
     peer.execute("UPDATE thread SET retain_thread=true WHERE thread_id=%s", (CHAT_THREAD,))
@@ -82,7 +83,7 @@ def test_latest_root_checkpoint_overrides_legacy_thread_and_subscription_retenti
 
 
 @pytest.mark.parametrize("claimed", [False, True], ids=["unused-link", "claimed-checkout"])
-def test_entry_link_does_not_retain_an_idle_chat(peer, claimed):
+def test_entry_claim_delays_but_does_not_retain_an_idle_chat(peer, claimed):
     checkpoint(peer, False)
     token_hash = "ab" * 32
     assert peer.execute(
@@ -101,7 +102,64 @@ def test_entry_link_does_not_retain_an_idle_chat(peer, claimed):
             "SELECT ordelo_wa_entry_claim(decode(%s, 'hex'), 'WEB-RETENTION')", (token_hash,),
         ).fetchone() == (True,)
     posted, report = run_job(peer)
-    assert posted == [CHAT_THREAD] and report["retained_count"] == 0
+    assert posted == ([] if claimed else [CHAT_THREAD]) and report["retained_count"] == 0
+    if claimed:
+        peer.execute("UPDATE ordelo_wa_entry_checkout SET claimed_at=now()-interval '16 minutes'")
+        assert run_job(peer)[0] == [CHAT_THREAD]
+
+
+def close_due(db):
+    return db.execute("SELECT ordelo_wa_thread_close_due(%s, %s)", (CHAT_THREAD, CHAT)).fetchone()[0]
+
+
+def subscription(db):
+    db.execute("INSERT INTO ordelo_wa_subscription(order_number,destination,expires_at) "
+               "VALUES (%s,%s,now()+interval '1 hour')", (ORDER, CHAT))
+
+
+@pytest.mark.parametrize("value,expected", [(None, 15), ('0', 0), ('000', 0), ('30', 30), ('31', 15), ('-1', 15), ('abc', 15)])
+def test_grace_config(peer, value, expected):
+    if value is not None:
+        peer.execute("INSERT INTO ordelo_config(config_key,config_value) VALUES ('ORDELO_WA_CHECKOUT_GRACE_MINUTES',%s)", (value,))
+    assert peer.execute("SELECT ordelo_wa_checkout_grace_minutes()").fetchone()[0] == expected
+
+
+def test_checkout_deadline_and_job_recheck(peer):
+    idle(peer, minutes=12)
+    checkpoint(peer, False)
+    assert close_due(peer)
+    assert not peer.execute("SELECT ordelo_wa_thread_close_due(%s,%s)", (CHAT_THREAD, '447700900002')).fetchone()[0]
+    peer.execute("INSERT INTO ordelo_wa_entry(token_hash,destination,expires_at) VALUES (decode(%s,'hex'),%s,now()+interval '1 hour')", ('ab' * 32, CHAT))
+    peer.execute("INSERT INTO ordelo_wa_entry_checkout(thread_id,token_hash,claimed_at) VALUES ('WEB-1',decode(%s,'hex'),now()-interval '5 minutes')", ('ab' * 32,))
+    assert not close_due(peer)
+    assert run_job(peer)[0] == []
+    peer.execute("INSERT INTO ordelo_config(config_key,config_value) VALUES ('ORDELO_WA_CHECKOUT_GRACE_MINUTES','0')")
+    assert close_due(peer) and run_job(peer)[0] == [CHAT_THREAD]
+    peer.execute("UPDATE ordelo_config SET config_value='15' WHERE config_key='ORDELO_WA_CHECKOUT_GRACE_MINUTES'")
+    idle(peer, minutes=1441)
+    assert run_job(peer)[0] == [CHAT_THREAD]
+
+
+@pytest.mark.parametrize('minutes,payment,expected', [(14, 'requires_payment', False), (16, 'requires_payment', True), (5, 'paid', True), (36, 'requires_payment', True)])
+def test_unpaid_order_grace(peer, minutes, payment, expected):
+    idle(peer, minutes=20)
+    subscription(peer)
+    peer.execute("UPDATE food_order SET order_dtts=now()-make_interval(mins => %s),payment_status=%s WHERE order_number=%s", (minutes, payment, ORDER))
+    assert close_due(peer) is expected
+    peer.execute("SET LOCAL TIME ZONE 'America/New_York'")
+    assert close_due(peer) is expected
+
+
+def test_unpaid_event_extends_grace_only_inside_accept_window(peer):
+    idle(peer, minutes=20)
+    subscription(peer)
+    peer.execute("UPDATE food_order SET order_dtts=now()-interval '30 minutes' WHERE order_number=%s", (ORDER,))
+    peer.execute("INSERT INTO ordelo_wa_order_event(subscription_id,order_number,version,milestone,events,created_at) SELECT id,order_number,1,'{}'::jsonb,'[]'::jsonb,now()-interval '2 minutes' FROM ordelo_wa_subscription WHERE order_number=%s", (ORDER,))
+    assert not close_due(peer)
+    peer.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    assert close_due(peer)
+    peer.execute("UPDATE food_order SET payment_status='requires_payment',order_dtts=now()-interval '36 minutes' WHERE order_number=%s", (ORDER,))
+    assert close_due(peer)
 
 
 def test_restaurant_threads_keep_the_checkpoint_rule(db):

@@ -4,16 +4,17 @@
 -- =============================================================================================
 -- LIVE CHECK    This file (ORDELO_WA in the shared selection): SQL applied live 7 Dec 2026 22:4x UTC (ADR-0029 cutover),
 --               with migrations/ordelo_wa_order_event_cleanup.sql. Checkpoint retention and the cap applied 8 Dec 2026.
+--               ORDELO_WA idle test via ordelo_wa_thread_close_due (checkout grace) applied live 14 Dec 2026 ~18:05 UTC.
 -- OBJECTS       fn     job_terminate_stale_active_threads_new() -> jsonb
 --                      Batch idle agent threads by service (restaurants and ORDELO_WA) and POST them to each service thread hook; returns a jsonb report.
 --               fn     job_terminate_stale_active_threads() -> boolean
 --                      Inactive shim that posts to OrdeloAgent.
 -- REQUIRES      thread, checkpoints, restaurant_master, ordelo_config, pgsql-http, pg_cron;
---                 agent_threads/ordelo_wa_threads.sql (ordelo_wa_stale_minutes, the ORDELO_WA idle timeout);
+--                 agent_threads/ordelo_wa_threads.sql (ordelo_wa_thread_close_due, idle and checkout grace);
 -- HOW TO RUN    Apply the whole file in one transaction. Cron registrations are idempotent.
 -- SIDE EFFECTS  Posts a batch per service with eligible stale threads. Applying only registers the schedules.
 -- HOW IT FITS   The latest root checkpoint's retain_thread controls retention. ORDELO_WA uses its
---               configured idle period and a 24-hour idle cap that overrides retention.
+--               configured idle and checkout grace deadlines and a 24-hour idle cap that overrides retention and grace.
 --               Each service receives {job_run_id, threads:[{thread_id, recipient}]} at
 --               /thread-hooks/<rest_ref>/terminate-stale-active-threads and queues eligible threads.
 -- LIFECYCLE     none
@@ -41,8 +42,8 @@ retention state and posts one batch directly to each service.
 Routing and eligibility rules:
   * rest_ref is the uppercase prefix before the first '-' in thread.thread_id.
   * restaurant_master.rest_stale_active_threads_minutes supplies the timeout for restaurants.
-  * ORDELO_WA uses ordelo_wa_stale_minutes() (ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES, default 10)
-    and has no restaurant_master row.
+  * ORDELO_WA uses ordelo_wa_thread_close_due() for its idle and checkout grace deadlines
+    and has no restaurant_master row; the peer's ThreadDatabase.stale() rechecks the same predicate.
   * only the latest root checkpoint (checkpoint_ns = '') is inspected.
   * ORDELO_WA threads idle at least 24 hours are eligible even with no checkpoint or a retained checkpoint.
   * only JSON boolean true at channel_values.retain_thread retains a thread.
@@ -83,14 +84,11 @@ BEGIN
     WHERE
         t.is_active IS TRUE
         AND t.last_access_dtts IS NOT NULL
-        AND (t.last_access_dtts < CURRENT_TIMESTAMP - make_interval(mins => CASE WHEN upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA'
-                AND t.agent = 'ORDELO_WA' THEN
-                public.ordelo_wa_stale_minutes ()
-            ELSE
-                rm.rest_stale_active_threads_minutes
+        AND (CASE WHEN upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA' AND t.agent = 'ORDELO_WA'
+            THEN public.ordelo_wa_thread_close_due (t.thread_id, t.recipient)
+                OR t.last_access_dtts <= CURRENT_TIMESTAMP - interval '24 hours'
+            ELSE t.last_access_dtts < CURRENT_TIMESTAMP - make_interval(mins => rm.rest_stale_active_threads_minutes)
             END)
-            OR (t.agent = 'ORDELO_WA' AND upper(split_part(t.thread_id, '-', 1)) = 'ORDELO_WA'
-                AND t.last_access_dtts <= CURRENT_TIMESTAMP - interval '24 hours'))
 ),
 with_checkpoint AS (
     SELECT
