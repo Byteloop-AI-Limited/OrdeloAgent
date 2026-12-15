@@ -6527,8 +6527,8 @@
    "called_by": {},
    "cron": [],
    "folder": "notifications",
-   "header_lines": 54,
-   "lines": 317,
+   "header_lines": 63,
+   "lines": 366,
    "objects": [
     {
      "description": "",
@@ -6541,6 +6541,12 @@
      "kind": "function",
      "name": "ordelo_wa_dual_stop",
      "signature": "ordelo_wa_dual_stop(p_sender text) -> jsonb"
+    },
+    {
+     "description": "\"No more offers\": suppress Ordelo marketing only; order updates, receipts and tracking untouched.",
+     "kind": "function",
+     "name": "ordelo_wa_marketing_withdraw",
+     "signature": "ordelo_wa_marketing_withdraw(p_sender text) -> jsonb"
     },
     {
      "description": "Whether an idle close may ask (due) or must close without a card (suppressed/settled/cooldown).",
@@ -6590,16 +6596,16 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "ordelo_wa_dual_stop: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.reply().\nordelo_wa_consent_due, _issue, _sent, _choose: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/\n  conversation.py ConversationStore (consent_due(), consent_issue(), consent_sent(), consent()),\n  over the peer's direct pool.",
+    "CALLED BY": "ordelo_wa_dual_stop: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.reply().\nordelo_wa_marketing_withdraw: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py\n  Progress.withdraw_marketing().\nordelo_wa_consent_due, _issue, _sent, _choose: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/\n  conversation.py ConversationStore (consent_due(), consent_issue(), consent_sent(), consent()),\n  over the peer's direct pool.",
     "GOTCHAS": "No restaurant, customer_master or cust_rest_map row is read or written: a restaurant Yes gives no Ordelo\n  permission and an Ordelo choice changes no restaurant preference.\n'unsubscribe', 'stop updates', 'cancel updates' stay order-progress-only (ordelo_wa_stop), per ADR-0028.",
-    "HOW IT FITS": "Bare STOP -> peer Progress.reply(\"stop\") -> ordelo_wa_dual_stop (REST, service_role).\nIdle close (later slice) -> ordelo_wa_consent_due -> ordelo_wa_consent_issue -> peer sends the Yes/No card\n  -> ordelo_wa_consent_sent. Tap -> pywa CallbackButtonHandler -> peer consent.ConsentCallback ->\n  ConversationStore.consent() -> ordelo_wa_consent_choose and the deterministic close event on the same\n  connection, one transaction; the acknowledgement is sent only after commit.\nEvery function takes pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || sender, 0)), the\n  same lock as the thread allocator, so STOP, a tap and a new inbound turn are serialised per chat.",
+    "HOW IT FITS": "Bare STOP -> peer Progress.reply(\"stop\") -> ordelo_wa_dual_stop (REST, service_role). Legacy: kept for\n  already-issued STOP cards (retire-stop-plan.md step 2.3); no new STOP cards are issued.\nMarketing withdrawal (\"no more offers\") -> peer withdraw_marketing tool -> Progress.withdraw_marketing()\n  -> ordelo_wa_marketing_withdraw (REST, service_role), no confirmation card, ack after the write.\nIdle close (later slice) -> ordelo_wa_consent_due -> ordelo_wa_consent_issue -> peer sends the Yes/No card\n  -> ordelo_wa_consent_sent. Tap -> pywa CallbackButtonHandler -> peer consent.ConsentCallback ->\n  ConversationStore.consent() -> ordelo_wa_consent_choose and the deterministic close event on the same\n  connection, one transaction; the acknowledgement is sent only after commit.\nEvery function takes pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || sender, 0)), the\n  same lock as the thread allocator, so STOP, a tap and a new inbound turn are serialised per chat.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent. New table only.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_dual_stop:      stopped (+ subscriptions: n stopped now) | invalid\n  ordelo_wa_consent_due:    due | suppressed | settled | cooldown_no | cooldown_attempt | invalid\n  ordelo_wa_consent_issue:  issued (+ generation) | no_thread | suppressed | settled | cooldown_no |\n                            cooldown_attempt | invalid\n  ordelo_wa_consent_choose: yes | no (+ thread_id closed) | stale | invalid\nchoice: NULL (never answered) -> true | false (decided_at). A No re-asks after 30 days; an unanswered\n  prompt suppresses asking for 30 days from the attempt. STOP sets suppressed_at, which never expires and\n  overrides an earlier Yes. Silence, purchases, invitations and order proof never write a choice.\nprompt: issued (generation n) -> consumed by the first valid tap | superseded (new prompt, new inbound\n  activity, STOP) | expired (prompt_expires_at). Every change bumps generation.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_dual_stop:      stopped (+ subscriptions: n stopped now) | invalid\n  ordelo_wa_marketing_withdraw: withdrawn (+ already: suppressed before this call) | invalid\n  ordelo_wa_consent_due:    due | suppressed | settled | cooldown_no | cooldown_attempt | invalid\n  ordelo_wa_consent_issue:  issued (+ generation) | no_thread | suppressed | settled | cooldown_no |\n                            cooldown_attempt | invalid\n  ordelo_wa_consent_choose: yes | no (+ thread_id closed) | stale | invalid\nchoice: NULL (never answered) -> true | false (decided_at). A No re-asks after 30 days; an unanswered\n  prompt suppresses asking for 30 days from the attempt. STOP sets suppressed_at, which never expires and\n  overrides an earlier Yes. Silence, purchases, invitations and order proof never write a choice.\nprompt: issued (generation n) -> consumed by the first valid tap | superseded (new prompt, new inbound\n  activity, STOP) | expired (prompt_expires_at). Every change bumps generation.",
     "LIVE CHECK": "New in the conversational release (plans/ordelo-wa-conversation/marketing-consent.md, ADR-0028).\nApplied to live 7 Dec 2026.",
-    "OBJECTS": "table  ordelo_wa_marketing_consent       one row per exact 7-15 digit sender: choice, STOP, pending prompt.\nfn     ordelo_wa_dual_stop(p_sender text) -> jsonb\n    Bare STOP: suppress Ordelo marketing and stop every live order-progress subscription, atomically.\nfn     ordelo_wa_consent_due(p_sender text) -> jsonb\n    Whether an idle close may ask (due) or must close without a card (suppressed/settled/cooldown).\nfn     ordelo_wa_consent_issue(p_sender, p_thread_id, p_yes_hash, p_no_hash, p_ttl_minutes) -> jsonb\n    Record a new prompt for the chat's exact active thread (supersedes any earlier prompt).\nfn     ordelo_wa_consent_sent(p_sender text, p_generation bigint, p_message_id text) -> boolean\n    Bind the provider message id of the prompt actually sent (the callback context must match it).\nfn     ordelo_wa_consent_choose(p_sender text, p_token_hash bytea, p_context_id text) -> jsonb\n    A tapped button: store Yes/No and close exactly the prompt's original thread, or 'stale'.",
+    "OBJECTS": "table  ordelo_wa_marketing_consent       one row per exact 7-15 digit sender: choice, STOP, pending prompt.\nfn     ordelo_wa_dual_stop(p_sender text) -> jsonb\n    Bare STOP: suppress Ordelo marketing and stop every live order-progress subscription, atomically.\nfn     ordelo_wa_marketing_withdraw(p_sender text) -> jsonb\n    \"No more offers\": suppress Ordelo marketing only; order updates, receipts and tracking untouched.\nfn     ordelo_wa_consent_due(p_sender text) -> jsonb\n    Whether an idle close may ask (due) or must close without a card (suppressed/settled/cooldown).\nfn     ordelo_wa_consent_issue(p_sender, p_thread_id, p_yes_hash, p_no_hash, p_ttl_minutes) -> jsonb\n    Record a new prompt for the chat's exact active thread (supersedes any earlier prompt).\nfn     ordelo_wa_consent_sent(p_sender text, p_generation bigint, p_message_id text) -> boolean\n    Bind the provider message id of the prompt actually sent (the callback context must match it).\nfn     ordelo_wa_consent_choose(p_sender text, p_token_hash bytea, p_context_id text) -> jsonb\n    A tapped button: store Yes/No and close exactly the prompt's original thread, or 'stale'.",
     "PYTHON MODEL": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/consent.py (ConsentData)",
     "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription); restaurant-agents public.thread.\nagent_threads/ordelo_wa_threads.sql (applied after this file) clears a pending prompt on new activity.",
-    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated, service_role. ordelo_wa_dual_stop:\n  SECURITY DEFINER, service_role only (the peer's REST client, like ordelo_wa_stop). The consent\n  functions: owner only (the peer's direct DSN). Only token hashes are stored.",
+    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated, service_role. ordelo_wa_dual_stop:\n  SECURITY DEFINER, service_role only (the peer's REST client, like ordelo_wa_stop); likewise\n  ordelo_wa_marketing_withdraw. The consent\n  functions: owner only (the peer's direct DSN). Only token hashes are stored.",
     "SEE ALSO": "notifications/ordelo_wa_progress.sql; agent_threads/ordelo_wa_threads.sql;\nplans/ordelo-wa-conversation/marketing-consent.md",
     "SIDE EFFECTS": "none when applied.",
     "TESTS": "tests/sql/test_ordelo_wa_consent_sql.py; restaurant-agents apps/ordelo_agg/tests/test_consent.py"
@@ -16010,7 +16016,7 @@
    "file": "notifications/ordelo_wa_consent.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 237,
+   "line": 282,
    "role": "definition",
    "signature": "ordelo_wa_consent_choose(p_sender text, p_token_hash bytea, p_context_id text) -> jsonb"
   },
@@ -16020,7 +16026,7 @@
    "file": "notifications/ordelo_wa_consent.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 123,
+   "line": 168,
    "role": "definition",
    "signature": "ordelo_wa_consent_due(p_sender text) -> jsonb"
   },
@@ -16030,7 +16036,7 @@
    "file": "notifications/ordelo_wa_consent.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 159,
+   "line": 204,
    "role": "definition",
    "signature": "ordelo_wa_consent_issue(p_sender, p_thread_id, p_yes_hash, p_no_hash, p_ttl_minutes) -> jsonb"
   },
@@ -16040,7 +16046,7 @@
    "file": "notifications/ordelo_wa_consent.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 206,
+   "line": 251,
    "role": "definition",
    "signature": "ordelo_wa_consent_sent(p_sender text, p_generation bigint, p_message_id text) -> boolean"
   },
@@ -16050,7 +16056,7 @@
    "file": "notifications/ordelo_wa_consent.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 85,
+   "line": 94,
    "role": "definition",
    "signature": "ordelo_wa_dual_stop(p_sender text) -> jsonb"
   },
@@ -16255,9 +16261,19 @@
    "file": "notifications/ordelo_wa_consent.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 55,
+   "line": 64,
    "role": "definition",
    "signature": "ordelo_wa_marketing_consent       one row per exact 7-15 digit sender: choice, STOP, pending prompt."
+  },
+  "ordelo_wa_marketing_withdraw": {
+   "called_by": [],
+   "description": "\"No more offers\": suppress Ordelo marketing only; order updates, receipts and tracking untouched.",
+   "file": "notifications/ordelo_wa_consent.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 132,
+   "role": "definition",
+   "signature": "ordelo_wa_marketing_withdraw(p_sender text) -> jsonb"
   },
   "ordelo_wa_order": {
    "called_by": [],

@@ -7,6 +7,8 @@
 -- OBJECTS       table  ordelo_wa_marketing_consent       one row per exact 7-15 digit sender: choice, STOP, pending prompt.
 --               fn     ordelo_wa_dual_stop(p_sender text) -> jsonb
 --                   Bare STOP: suppress Ordelo marketing and stop every live order-progress subscription, atomically.
+--               fn     ordelo_wa_marketing_withdraw(p_sender text) -> jsonb
+--                   "No more offers": suppress Ordelo marketing only; order updates, receipts and tracking untouched.
 --               fn     ordelo_wa_consent_due(p_sender text) -> jsonb
 --                   Whether an idle close may ask (due) or must close without a card (suppressed/settled/cooldown).
 --               fn     ordelo_wa_consent_issue(p_sender, p_thread_id, p_yes_hash, p_no_hash, p_ttl_minutes) -> jsonb
@@ -19,7 +21,10 @@
 --               agent_threads/ordelo_wa_threads.sql (applied after this file) clears a pending prompt on new activity.
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent. New table only.
 -- SIDE EFFECTS  none when applied.
--- HOW IT FITS   Bare STOP -> peer Progress.reply("stop") -> ordelo_wa_dual_stop (REST, service_role).
+-- HOW IT FITS   Bare STOP -> peer Progress.reply("stop") -> ordelo_wa_dual_stop (REST, service_role). Legacy: kept for
+--                 already-issued STOP cards (retire-stop-plan.md step 2.3); no new STOP cards are issued.
+--               Marketing withdrawal ("no more offers") -> peer withdraw_marketing tool -> Progress.withdraw_marketing()
+--                 -> ordelo_wa_marketing_withdraw (REST, service_role), no confirmation card, ack after the write.
 --               Idle close (later slice) -> ordelo_wa_consent_due -> ordelo_wa_consent_issue -> peer sends the Yes/No card
 --                 -> ordelo_wa_consent_sent. Tap -> pywa CallbackButtonHandler -> peer consent.ConsentCallback ->
 --                 ConversationStore.consent() -> ordelo_wa_consent_choose and the deterministic close event on the same
@@ -28,6 +33,7 @@
 --                 same lock as the thread allocator, so STOP, a tap and a new inbound turn are serialised per chat.
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 ordelo_wa_dual_stop:      stopped (+ subscriptions: n stopped now) | invalid
+--                 ordelo_wa_marketing_withdraw: withdrawn (+ already: suppressed before this call) | invalid
 --                 ordelo_wa_consent_due:    due | suppressed | settled | cooldown_no | cooldown_attempt | invalid
 --                 ordelo_wa_consent_issue:  issued (+ generation) | no_thread | suppressed | settled | cooldown_no |
 --                                           cooldown_attempt | invalid
@@ -38,12 +44,15 @@
 --               prompt: issued (generation n) -> consumed by the first valid tap | superseded (new prompt, new inbound
 --                 activity, STOP) | expired (prompt_expires_at). Every change bumps generation.
 -- CALLED BY     ordelo_wa_dual_stop: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.reply().
+--               ordelo_wa_marketing_withdraw: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py
+--                 Progress.withdraw_marketing().
 --               ordelo_wa_consent_due, _issue, _sent, _choose: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/
 --                 conversation.py ConversationStore (consent_due(), consent_issue(), consent_sent(), consent()),
 --                 over the peer's direct pool.
 -- PYTHON MODEL  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/consent.py (ConsentData)
 -- SECURITY      RLS on, no policies; table revoked from PUBLIC, anon, authenticated, service_role. ordelo_wa_dual_stop:
---                 SECURITY DEFINER, service_role only (the peer's REST client, like ordelo_wa_stop). The consent
+--                 SECURITY DEFINER, service_role only (the peer's REST client, like ordelo_wa_stop); likewise
+--                 ordelo_wa_marketing_withdraw. The consent
 --                 functions: owner only (the peer's direct DSN). Only token hashes are stored.
 -- TESTS         tests/sql/test_ordelo_wa_consent_sql.py; restaurant-agents apps/ordelo_agg/tests/test_consent.py
 -- GOTCHAS       No restaurant, customer_master or cust_rest_map row is read or written: a restaurant Yes gives no Ordelo
@@ -112,6 +121,42 @@ BEGIN
         AND stopped_at IS NULL;
     GET DIAGNOSTICS v_stopped = ROW_COUNT;
     RETURN jsonb_build_object('result', 'stopped', 'subscriptions', v_stopped);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- function ordelo_wa_marketing_withdraw(p_sender text) -> jsonb
+--   Marketing-only withdrawal. Same sender lock and prompt invalidation as dual STOP, but no subscription is touched,
+--   so order updates, receipts and tracking keep working. Idempotent: suppressed_at keeps its first timestamp.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.ordelo_wa_marketing_withdraw (p_sender text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_already boolean;
+BEGIN
+    IF p_sender IS NULL OR p_sender !~ '^[1-9][0-9]{6,14}$' THEN
+        RETURN jsonb_build_object('result', 'invalid');
+    END IF;
+    PERFORM
+        pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || p_sender, 0));
+    SELECT
+        suppressed_at IS NOT NULL INTO v_already
+    FROM
+        public.ordelo_wa_marketing_consent
+    WHERE
+        sender = p_sender;
+    INSERT INTO public.ordelo_wa_marketing_consent AS c (sender, suppressed_at, generation)
+        VALUES (p_sender, now(), 1)
+    ON CONFLICT (sender)
+        DO UPDATE SET
+            suppressed_at = coalesce(c.suppressed_at, now()), generation = c.generation + 1, prompt_yes_hash = NULL,
+            prompt_no_hash = NULL, prompt_thread_id = NULL, prompt_expires_at = NULL, prompt_message_id = NULL,
+            updated_at = now();
+    RETURN jsonb_build_object('result', 'withdrawn', 'already', coalesce(v_already, FALSE));
 END;
 $$;
 
@@ -299,13 +344,17 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.ordelo_wa_dual_stop (text), public.ordelo_wa_consent_due (text), public.ordelo_wa_consent_issue (text, text, bytea, bytea, integer), public.ordelo_wa_consent_sent (text, bigint, text), public.ordelo_wa_consent_choose (text, bytea, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ordelo_wa_dual_stop (text), public.ordelo_wa_marketing_withdraw (text), public.ordelo_wa_consent_due (text), public.ordelo_wa_consent_issue (text, text, bytea, bytea, integer), public.ordelo_wa_consent_sent (text, bigint, text), public.ordelo_wa_consent_choose (text, bytea, text) FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_dual_stop (text) TO service_role;
+
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_marketing_withdraw (text) TO service_role;
 
 COMMENT ON TABLE public.ordelo_wa_marketing_consent IS 'Ordelo-brand WhatsApp marketing choice, STOP suppression and the pending one-use Yes/No prompt, per sender.';
 
 COMMENT ON FUNCTION public.ordelo_wa_dual_stop (p_sender text) IS 'Bare STOP: suppress Ordelo marketing and stop all live order-progress subscriptions, atomically.';
+
+COMMENT ON FUNCTION public.ordelo_wa_marketing_withdraw (p_sender text) IS 'No more offers: suppress Ordelo marketing only; order subscriptions untouched.';
 
 COMMENT ON FUNCTION public.ordelo_wa_consent_due (p_sender text) IS 'Whether an idle close may ask for marketing consent.';
 
