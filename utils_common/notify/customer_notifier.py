@@ -32,7 +32,7 @@ from loguru import logger
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from config.params import get_restaurant_webhook_url_async
+from config.params import WEBHOOK_PATHS, get_restaurant_webhook_url_async
 from config.pg_setting import pg_settings, client_ordelo
 from utils_common.order_management.customer_keys import is_web_customer_key
 
@@ -269,6 +269,8 @@ async def dispatch(outbox_id: int) -> None:
                 error = (
                     "Restaurant channel incompatible with order origin or subscription"
                 )
+            elif row["data"].get("webhook_type") not in WEBHOOK_PATHS:
+                error = "No restaurant-app webhook for this event"  # e.g. rider_instructions_acknowledged
             else:
                 await RestaurantAppWebhookAdapter().send(rest_ref, row["data"])
                 status = "sent"

@@ -134,6 +134,7 @@ def test_versions_continue_across_subscription_replacement(order):  # noqa: F811
 
 
 def test_event_with_no_stored_thread_routes_after_chat_closed(order):  # noqa: F811
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
     bind(order)
     assert order.execute("SELECT chat_thread_id FROM ordelo_wa_subscription").fetchone() == (None,)
     other = chat_thread(order, "ORDELO_WA-00000000-0000-0000-0000-000000000049", "447700900002")

@@ -4,7 +4,8 @@ Mapping (D45, D49, D50):
     say             send_message, WhatsApp-style text -> HTML (formatting.wa_to_html); header in bold on its own line, footer
                     in italics; LinkButton -> one inline URL button; reply_to (same chat only) -> ReplyParameters
     send_place      send_venue (named pin) or send_location (blank name, like the drop-off pin)
-    request_location  send_message with a one-time "📍 Share current location" reply keyboard
+    request_location  send_message with a one-time "📍 Share current location" reply keyboard, plus TAP_THE_BUTTON (the button
+                    sits under the message box, where riders miss it); a normal send, so it notifies the rider
     send_contact    send_contact
     mark            set_message_reaction 👍 / 👎 (Telegram's reaction set has no ✅ / ❌)
     job_card        send_message with the view's inline buttons (rider_job_card_markup: rj1 / rc1 / rr1 callbacks)
@@ -36,6 +37,11 @@ from .models import ContactCard, JobOffer, LinkButton, MsgRef, OfferClosedReason
 
 REACTION_OK = "👍"
 REACTION_FAIL = "👎"
+# The request_location button lives in the reply-keyboard area under the message box, not on the message, so say where it is.
+TAP_THE_BUTTON = (
+    "👇 Tap <b>📍 Share current location</b> at the bottom of your screen.\n"
+    "<i>Can't see it? Tap the ⌨️ keyboard icon next to the message box.</i>"
+)
 
 CLOSED_TEXT: dict[str, str] = {
     "taken": "❌ Taken by another rider · <b>{order}</b>",
@@ -85,7 +91,8 @@ class TelegramRiderMessenger:
         return tg_ref(self.tcid, sent.message_id)
 
     async def request_location(self, prompt: str) -> MsgRef:
-        sent = await self.bot.send_message(self.tcid, wa_to_html(prompt), reply_markup=location_request_kb())
+        text = f"{wa_to_html(prompt)}\n\n{TAP_THE_BUTTON}"
+        sent = await self.bot.send_message(self.tcid, text, reply_markup=location_request_kb())
         return tg_ref(self.tcid, sent.message_id)
 
     async def send_contact(self, contact: ContactCard) -> MsgRef:
@@ -131,6 +138,12 @@ class TelegramRiderMessenger:
         except TelegramAPIError as e:
             logger.warning(f"telegram[rider]: job card {ref} edit failed: {e}")
             return None
+
+    async def instructions_updated(self, view: JobCardView, *, reply_to: MsgRef | None = None) -> MsgRef:
+        sent = await self.bot.send_message(
+            self.tcid, self._card_body(view), reply_parameters=self._reply(reply_to), reply_markup=rider_job_card_markup(view)
+        )
+        return tg_ref(self.tcid, sent.message_id)
 
     async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef | None:
         sent = await self.bot.send_message(

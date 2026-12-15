@@ -1,4 +1,6 @@
-"""ordelo_surveys/cli.py for the restaurant guided_demo file: dry-run, --report (phone masked), refusals, and wrong_kind both ways."""
+"""ordelo_surveys/cli.py for the restaurant guided_demo file.
+    . Dry-run of the current rich/HTML receipt, --report (phone masked), refusals, and wrong_kind both ways.
+"""
 
 from __future__ import annotations
 
@@ -34,10 +36,10 @@ def test_dry_run_prints_every_bubble_keyboard_and_popup_and_touches_nothing(db, 
     for needle in (
         "DRY RUN", "restaurant-demo-v1", "rest_admin/restaurant_admin", "[▶️ Start demo]", "🔔 New order — accept or decline",
         "[✅ Accept] [❌ Decline]", "Decline pop-up", "In a real order, Decline turns the order down", "✅ You accepted — choose a pickup time",
-        "(+5, +15, +25 min)", "Don&#x27;t start cooking yet", "[Next ▶]", "RICH form", "HTML fallback", "[📋 Preparing · pickup",
+        "(+5, +15, +25 min)", "Don&#x27;t start cooking yet", "[Next ▶]", "RICH form", "HTML fallback", "[Refresh status]",
         "▸ Progress · step 2 of 5 (folded)", "🔑 Restaurant code: 23", "🛵 Rider: Sam (demo rider)",
-        "When the delivery rider arrives at the pickup time, share the 2 digit code", "status badge pop-up",
-        "In a real order, tapping the status refreshes it.", "🛵 Picked up by the rider", "✅ Delivered — <b>DEMO-0001</b>",
+        "When the delivery rider arrives at the pickup time, share the 2 digit code", "status refresh pop-up",
+        "In a real order, tapping the status refreshes it.", "Sam (demo rider) picked up", "✅ Delivered — <b>DEMO-0001</b>",
         "[👍 Yes, all clear]", "[🤔 Not quite yet]", "[🔁 Replay]", "ops alert",
     ):
         assert needle in out, needle

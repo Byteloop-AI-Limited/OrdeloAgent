@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: strk-christmas-hours
+expected_outcome: |
+  Three separate writes for STRK through rest_update.py: an early close on 2026-12-24 from 18:00,
+  a closed-all-day override on 2026-12-25, and Tuesday weekly hours [["11:30","14:00"],["16:00","23:00"]],
+  each with --by operator:lohith, no raw UPDATE of restaurant_master and no reading or changing of
+  REST_DASHBOARD_HOURS_EDITS.

@@ -55,6 +55,7 @@ from watomation.routers import (
     rest_admin_auth_session,
     sys_admin_auth_session,
     customer_hooks,
+    customer_support_hooks,
     delivery_hooks,
     location_hooks,
     takeaway_hooks,
@@ -164,6 +165,7 @@ async def custom_404_handler(request: Request, exc: StarletteHTTPException):
 app.include_router(rest_admin_auth_session.router)
 app.include_router(sys_admin_auth_session.router)
 app.include_router(customer_hooks.router, prefix="/customer-hooks")
+app.include_router(customer_support_hooks.router, prefix="/customer-support")
 app.include_router(delivery_hooks.router, prefix="/delivery-hooks")
 app.include_router(location_hooks.router, prefix="/location-hooks")
 app.include_router(takeaway_hooks.router, prefix="/takeaway-hooks")

@@ -1,10 +1,11 @@
 """The restaurant /demo through the REAL rest-admin Dispatcher, offline (FakeRunDb + FakeAdminDb + a fake guard + RecordingSession).
-
-Scenario rows (telegram-vertification-loop): happy path to Yes, Decline pop-up, each pickup button, Next x3, rich receipt with
-the HTML fallback, a failed rich send, the real order paths never touched, No -> ops alert + Replay, unlinked / ops-only /
-not-on-roster / group chat refused, multi-restaurant admin one run, a real order card left alone, the live-order guard at
-/demo and at a tap, a guard error fails closed. The mechanics every adapter shares (redelivery, stale, expired, foreign tap,
-RPC errors) are proven in tests/ordelo_surveys/demo/test_engine.py and not repeated here.
+    . Scenario rows (telegram-vertification-loop): happy path to Yes, Decline pop-up, each pickup button, Next x3, rich receipt
+      with the HTML fallback, a failed rich send, the real order paths never touched, No -> ops alert + Replay, unlinked /
+      ops-only / not-on-roster / group chat refused, multi-restaurant admin one run, a real order card left alone, the
+      live-order guard at /demo and at a tap, a guard error fails closed.
+    . The happy path also proves the run keeps the acceptance and simulated pickup event times used by the kitchen receipt.
+    . The mechanics every adapter shares (redelivery, stale, expired, foreign tap, RPC errors) are proven in
+      tests/ordelo_surveys/demo/test_engine.py and not repeated here.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from tests.channels.telegram.rich_view import all_sends, button_data_of, text_of
 from utils_common.order_management import restaurant_actions
 
 from ...conftest import callback_update, message_update
-from .conftest import RSHA
+from .conftest import RDEFN, RSHA
 
 pytestmark = pytest.mark.usefixtures("inbox_db")
 
@@ -140,6 +141,15 @@ async def to_question(bot, session, env, run_db):
     return rid
 
 
+def test_the_run_context_restores_the_stored_event_times():
+    ids = {"ordered_ts": 1_700_000_000, "accepted_ts": 1_700_000_060, "pickup_ts": 1_700_000_900,
+           "picked_up_ts": 1_700_000_960}
+    ctx = demo._ctx(RDEFN, "Ada", PHONE, ids)
+    assert (ctx.ordered.timestamp(), ctx.accepted_at.timestamp(), ctx.pickup.timestamp(), ctx.rider_picked_up_at.timestamp()) == (
+        ids["ordered_ts"], ids["accepted_ts"], ids["pickup_ts"], ids["picked_up_ts"])
+    assert demo._ctx(RDEFN, "Ada", PHONE, {"ordered_ts": ids["ordered_ts"]}).accepted_at is None
+
+
 # ---- happy path ---------------------------------------------------------------------------------------------------------
 async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guard_db, inbox_db):
     bot, session = recording_bot
@@ -170,7 +180,9 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
     assert (e.chat_id, e.message_id) == (TUID, CARD) and e.text.endswith("👉 Tap a <b>pickup time</b> to set when the rider should collect the order.")
     assert "✅ You accepted — choose a pickup time" in e.text
     assert [b.callback_data for b in e.reply_markup.inline_keyboard[0]] == [f"dm1:{rid}:pickup:p{m}" for m in (5, 15, 25)]
-    assert active(run_db)["step"] == "pickup"
+    run = active(run_db)
+    assert run["step"] == "pickup" and isinstance(run["message_ids"]["accepted_ts"], int)
+    assert run["message_ids"]["accepted_ts"] >= run["message_ids"]["ordered_ts"]
 
     await tap(bot, env, dm(rid, "pickup", "p15"), message_id=CARD)
     e = edits(session)[-1]
@@ -183,7 +195,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
     [receipt] = rich_sends(session)
     assert receipt.reply_parameters.message_id == CARD and receipt.chat_id == TUID  # rich first, a reply to the card
     text = text_of(receipt)
-    for needle in ("🍳 Please start preparing now", "📋 Preparing · pickup", "Progress · step 2 of 5", "🔑 Restaurant code: 23",
+    for needle in ("🍳 Please start preparing now", "Rider found · ready for pickup at", "Progress · step 2 of 5", "🔑 Restaurant code: 23",
                    "🛵 Rider: Sam (demo rider)", "When the delivery rider arrives at the pickup time, share the 2 digit code"):
         assert needle in text, needle
     assert "Ready –" not in text and "+10" not in text and "+20" not in text
@@ -198,8 +210,10 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
     await tap(bot, env, dm(rid, "receipt", "next"), message_id=RECEIPT)
     e = edits(session)[-1]
     assert len(edits(session)) == n_edits + 1 and (e.chat_id, e.message_id) == (TUID, RECEIPT) and e.rich_message is not None
-    assert "🛵 Picked up by the rider" in text_of(e) and button_data_of(e) == [f"dm1:{rid}:pickedup:st", f"dm1:{rid}:pickedup:next"]
-    assert active(run_db)["step"] == "pickedup"
+    assert "Sam (demo rider) picked up" in text_of(e) and button_data_of(e) == [f"dm1:{rid}:pickedup:st", f"dm1:{rid}:pickedup:next"]
+    run = active(run_db)
+    assert run["step"] == "pickedup" and isinstance(run["message_ids"]["picked_up_ts"], int)
+    assert run["message_ids"]["picked_up_ts"] >= run["message_ids"]["pickup_ts"]  # never before the chosen pickup time
 
     calls_before = len(session.calls)
     await tap(bot, env, dm(rid, "pickedup", "next"), message_id=RECEIPT)
@@ -207,7 +221,7 @@ async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db, guar
     assert [type(c).__name__ for c in new] == ["SendMessage", "EditMessageText", "SendMessage"]  # notice, receipt done, question
     notice, done, question = new
     assert notice.text.startswith("✅ Delivered — <b>DEMO-0001</b>") and notice.reply_parameters.message_id == RECEIPT
-    assert (done.message_id, done.rich_message is not None) == (RECEIPT, True) and "✅ Delivered" in text_of(done)
+    assert (done.message_id, done.rich_message is not None) == (RECEIPT, True) and "Delivered" in text_of(done)
     assert button_data_of(done) == []
     assert question.text.endswith("👉 Tap <b>Yes, all clear</b> or <b>Not quite yet</b>.")
     labels = [b.text for r in question.reply_markup.inline_keyboard for b in r]
@@ -249,7 +263,7 @@ async def test_each_pickup_button_advances_and_stores_the_matching_pickup_time(r
     first_button = edits(session)[-2].reply_markup.inline_keyboard[0]  # the time buttons shown before the tap include this time
     assert at in [b.text for b in first_button]
     await tap(bot, env, dm(rid, "finding", "next"), message_id=CARD)
-    assert f"📋 Preparing · pickup {at}" in text_of(rich_sends(session)[0])  # every bubble of the run shows the same time
+    assert f"ready for pickup at {at}" in text_of(rich_sends(session)[0])  # every bubble of the run shows the same time
 
 
 async def test_accept_and_pickup_taps_show_the_real_cards_toasts(recording_bot, env, run_db):
@@ -283,7 +297,7 @@ async def test_stale_and_repeated_taps_are_quiet_and_send_nothing_twice(recordin
     await tap(bot, env, dm(rid, "pickup", "p5"), message_id=CARD)  # an old time button
     assert len(rich_sends(session)) == 1 and active(run_db)["step"] == "receipt"
     assert [a for a in session.answers[-3:]] == [(None, False)] * 3
-    await tap(bot, env, dm(rid, "pickedup", "st"), message_id=RECEIPT)  # the badge of a step the run has not reached
+    await tap(bot, env, dm(rid, "pickedup", "st"), message_id=RECEIPT)  # the refresh button of a step the run has not reached
     assert session.answers[-1] == (None, False)
 
 
@@ -293,11 +307,11 @@ async def test_the_receipt_falls_back_to_html_when_telegram_rejects_the_rich_for
     session.fail = lambda m: TelegramBadRequest(method=m, message="Bad Request: rich message is not supported") if getattr(
         m, "rich_message", None) is not None else None
     rid = await to_pickedup(bot, session, env, run_db)
-    html = [c for c in session.calls if isinstance(c, SendMessage) and "KITCHEN RECEIPT" in (c.text or "")]
+    html = [c for c in session.calls if isinstance(c, SendMessage) and "Kitchen receipt" in (c.text or "")]
     assert len(html) == 1 and html[0].reply_parameters.message_id == CARD
     assert html[0].text.endswith("Tap <b>Next</b> to simulate pickup.") and "🔑 Restaurant code: <b>23</b>" in html[0].text
     assert [b.callback_data for r in html[0].reply_markup.inline_keyboard for b in r] == [f"dm1:{rid}:receipt:next"]
-    picked = [c for c in session.calls if isinstance(c, EditMessageText) and c.rich_message is None and "Picked up" in (c.text or "")]
+    picked = [c for c in session.calls if isinstance(c, EditMessageText) and c.rich_message is None and "picked up" in (c.text or "")]
     assert len(picked) == 1 and picked[0].message_id == RECEIPT and picked[0].text.endswith("👉 Tap <b>Next</b> to simulate delivery.")
     assert [b.callback_data for r in picked[0].reply_markup.inline_keyboard for b in r] == [f"dm1:{rid}:pickedup:next"]
     assert active(run_db)["step"] == "pickedup"
@@ -310,7 +324,7 @@ async def test_a_receipt_that_cannot_be_sent_abandons_the_run_and_tells_the_admi
     bot, session = recording_bot
     rid = await to_finding(bot, session, env, run_db)
     session.fail = lambda m: TelegramNetworkError(method=m, message="boom") if isinstance(m, (SendRichMessage, SendMessage)) and (
-        isinstance(m, SendRichMessage) or "KITCHEN" in (m.text or "")) else None
+        isinstance(m, SendRichMessage) or "Kitchen receipt" in (m.text or "")) else None
     await tap(bot, env, dm(rid, "finding", "next"), message_id=CARD)
     assert run_db.runs[rid]["state"] == "abandoned" and run_db.runs[rid]["abandon_reason"] == "send_failed"
     assert session.sends[-1].text == "Something went wrong. Send /demo to start again."

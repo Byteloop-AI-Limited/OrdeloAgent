@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ordelo Restaurant Update"
+  short_description: "Add or remove restaurant admins, change city, hours and acceptance"
+  default_prompt: "Use $ordelo-restaurant-update to add a restaurant admin and give me the Telegram link-up message."

@@ -6,7 +6,7 @@ description: Prepare or carry out Ordelo restaurant onboarding with restaurant_m
 # Ordelo Restaurant Onboarding
 
 Produce a restaurant-specific plan and reviewable SQL/code changes from the current
-implementation. The CRMS example is a starting point, not a set of defaults for
+implementation. Last verified 2026-12-15 (CHAI). The CHAI bundle is a starting point, not a set of defaults for
 every restaurant. Creating an onboarding skill or SQL bundle does not authorize
 running that SQL, deploying services, changing Meta settings, or enabling checkout.
 Respect any execution authorization already supplied by the user.
@@ -19,8 +19,7 @@ whether the restaurant is web-only or also needs a WhatsApp agent. Ask only for
 missing consequential inputs; continue independent preparation while waiting.
 
 Read [the onboarding procedure](references/onboarding.md) for required inputs,
-SQL deliverables, menu creation, service dependencies, and launch checks. It maps
-the CRMS source files and explicitly identifies their obsolete instructions.
+SQL deliverables, menu creation, service dependencies, and launch checks. It maps the CHAI bundle and distinguishes the historical CRDO/CRMS examples.
 Read the current consumers before copying configuration keys or changing routing.
 
 For database reads/writes, use the sibling
@@ -35,8 +34,7 @@ Unless the user chooses other paths, write a new `plans/onboard-{slug}-plan.md`
 and `notebooks/db_queries/restaurant_queries/onboarding_{slug}/`. Include read-only
 preflight, `restaurant_master` insertion, per-restaurant configuration, **`core/menus.sql`
 to create `public.{slug}_menu`**, supplied menu seed data, test-window/go-live SQL,
-and scoped rollback. Keep the shared `ordelo_datamodels/core/menus.sql` as the schema
-reference rather than replacing its CRMS table for a new restaurant.
+and scoped rollback. Add the new table to shared `ordelo_datamodels/core/menus.sql` as well as the bundle, regenerate the database guide and run the drift check after authorized live changes.
 
 Use standalone statements with `RETURNING` or verification `SELECT`s for manual
 SQL. Do not copy the CRMS transaction wrappers or routine `DO` blocks. Clearly
@@ -50,6 +48,7 @@ that changes `admins`, `service_hours_json` or `city` is refused. Do not re-run 
 upsert. Use the sys-admin page or `admin_membership_add` / `admin_membership_remove`
 for the regular roster and the settings writers for hours and city. In `test`, edits
 to hours and city are temporary; use `live` or `closed` to change the regular values.
+After onboarding, use the `ordelo-restaurant-update` skill for admin, city, hours and acceptance changes.
 
 Implement backend/frontend registration only within the requested scope. Keep
 new web ordering paused until menu, payment, fulfilment, and operational evidence

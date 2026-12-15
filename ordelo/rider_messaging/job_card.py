@@ -20,6 +20,9 @@ Database objects (none; JobCardDetails mirrors delivery_dispatch, delivery_summa
     . rider_note - the customer notes a rider should see (no kitchen note, no markup, capped)
     . phase_of - the phase a dispatch status means
     . job_card_view - the view for one phase
+    . instructions_update_view - phase 4: the NEW "📝 Heads up" message after the customer updated the delivery
+      instructions (latest notes and, on Telegram, the optional 👍 Got it button for that revision); the card itself is
+      redrawn in place with job_card_view
 """
 
 from __future__ import annotations
@@ -36,10 +39,11 @@ from .models import (
     CANCEL_YES_TITLE,
     JOB_CARD_ACTIONS,
     JOB_CARD_CANCEL_TITLE,
+    GOT_IT_TITLE,
 )
 
 JobCardPhase = Literal["assigned", "confirm", "picked_up", "cancelled", "reason_given", "delivered"]
-JobCardAction = Literal["pk", "dr", "cc", "cx", "cy", "cn", "rr"]  # cy/cn = confirm yes/no, rr = reason
+JobCardAction = Literal["pk", "dr", "cc", "cx", "cy", "cn", "rr", "ri"]  # cy/cn = confirm yes/no, rr = reason, ri = got it (value = revision)
 
 NOT_GIVEN_PREFIX = "not given"
 RIDER_NOTE_LIMIT = 300  # a WhatsApp interactive body is capped at 1024 characters; the card text is about 450
@@ -171,6 +175,10 @@ def _btn(code: str) -> JobCardButton:
     return JobCardButton(code, JOB_CARD_ACTIONS[code][0])  # type: ignore[arg-type]
 
 
+def _ack_btn(revision: int) -> JobCardButton:
+    return JobCardButton("ri", GOT_IT_TITLE, str(revision))
+
+
 def job_card_view(
     d: JobCardDetails,
     phase: JobCardPhase | None = None,
@@ -212,3 +220,18 @@ def job_card_view(
         raise ValueError(f"unknown job card phase {phase!r}")
 
     return JobCardView(dispatch_id=d.dispatch_id, phase=phase, header=header, text=text, rows=rows)
+
+
+def instructions_update_view(d: JobCardDetails, revision: int) -> JobCardView:
+    """Phase 4: the NEW message telling the rider the customer updated the delivery instructions. It is sent under the job
+    card (which is redrawn in place with the same notes) so it lands at the bottom of the chat, like the pickup-time
+    "Heads up". Shows the latest customer notes and one row: the optional 👍 Got it (value = the revision; the WhatsApp
+    adapter sends the text only)."""
+    who = f" {d.rider_name}" if d.rider_name else ""
+    text = f"📝 *Heads up{who}, the customer has updated the delivery instructions:*"
+    if d.rider_note:
+        text += "\n\n" + "\n".join(f"  {line}" for line in d.rider_note.splitlines())
+    return JobCardView(
+        dispatch_id=d.dispatch_id, phase=phase_of(d), header=f"🌟 {d.order_number} 🌟", text=text,
+        rows=((_ack_btn(revision),),),
+    )

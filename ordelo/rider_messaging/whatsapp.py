@@ -116,6 +116,10 @@ class WhatsAppRiderMessenger:
         """WhatsApp cannot edit the card: a no-op for every phase. Returns None (nothing edited)."""
         return None
 
+    async def instructions_updated(self, view: JobCardView, *, reply_to: MsgRef | None = None) -> MsgRef:
+        """The text only (no Got it on WhatsApp), as a reply to the card."""
+        return await self.say(view.text, reply_to=reply_to, header=view.header)
+
     async def ask_cancel_reason(self, dispatch_id, order_number, reasons) -> MsgRef | None:
         """The reason list as a new message. The callback carries only action, dispatch_id and code; the tap handler takes
         the rider from the sender."""

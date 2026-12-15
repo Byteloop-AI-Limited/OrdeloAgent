@@ -491,6 +491,8 @@ The rider agent follows this flow during a normal delivery:
 3. **Dropoff Verification** — After delivery, the rider provides the customer confirmation code. The agent calls `verify_customer_confirmation_code`. On success, `dispatch_complete_func` is called (see Phase 6) and the thread is closed.
 4. **Job Closure** — The agent calls `terminate_delivery_job` only after a completed delivery; it closes the conversation without a tracking link. A cancelled job is closed by the system, not by this tool.
 
+While the job is assigned or picked up, a [customer update from the Ordelo WhatsApp chat](ordelo-wa-operations.md#13-customer-delivery-instruction-updates) can edit the rider's Telegram job card in place and send a new **📝 Heads up** reply with the latest notes. WhatsApp riders get the text reply only. Updates are refused once the order is delivered or finished (owner decision, 14 Dec 2026: the rider on the way is when "knock instead" matters most).
+
 During the delivery, the rider may request re-sends of pickup/dropoff locations or customer contact details. The dedicated WaLocation handler separately processes an authorised WhatsApp current-location request when needed.
 
 ##### Pre-Pickup Cancellation Flow

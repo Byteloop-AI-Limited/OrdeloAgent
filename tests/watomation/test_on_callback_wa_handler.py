@@ -157,6 +157,7 @@ async def test_sim_order_invalid_sender_does_not_get_a_link(monkeypatch, sender)
 
 
 async def test_dispatch_response_handles_missing_and_inflight_orders(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": "RIDER01"}]))
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[]))
     await handler.dispatch_response(fake_async_wa, FakeMessage(sender="RIDER01", data=_dispatch_payload()))
     assert fake_async_wa.sent[-1].kwargs["text"] == "Sorry, This job is no longer available"
@@ -173,6 +174,7 @@ async def test_dispatch_response_handles_missing_and_inflight_orders(patch_supab
 
 async def test_dispatch_response_accept_marks_the_offer_accepted_without_a_message(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
     """Since R4 the rules run in ordelo.dispatch_actions.respond_to_offer (shared with Telegram, D48)."""
+    patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": "RIDER01"}]))
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[{"status": "unassigned"}]))
     patch_supabase_client.register(table="delivery_inflight", verb="select", response=FakeSupabaseResponse(data=[]))
 
@@ -183,6 +185,7 @@ async def test_dispatch_response_accept_marks_the_offer_accepted_without_a_messa
 
 
 async def test_dispatch_response_sends_the_unchanged_whatsapp_texts(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": "RIDER01"}]))
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[]))
     await handler.dispatch_response(fake_async_wa, FakeMessage(sender="RIDER01", data=_dispatch_payload()))
     assert fake_async_wa.sent[-1].kwargs == {"to": "RIDER01", "text": "Sorry, This job is no longer available"}
@@ -199,13 +202,64 @@ async def test_dispatch_response_sends_the_unchanged_whatsapp_texts(patch_supaba
     assert fake_async_wa.sent[-1].kwargs == {"to": "RIDER01", "text": "Sorry, You are already on a job ELAS-ABCD-1"}
 
 
+def _wa_threads(monkeypatch, **fields):
+    from ordelo.agents import rider_threads
+    thread = SimpleNamespace(rider_id="RIDER01", is_active=True, dispatch_status="assigned", thread_id="thread-1", inflight=True)
+    thread.__dict__.update(fields)
+    lookup = AsyncMock(return_value=thread)
+    monkeypatch.setattr(rider_threads, "for_dispatch", lookup)
+    return thread
+
+
+async def test_dispatch_response_refuses_another_riders_offer(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": "OTHER"}]))
+    patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[{"status": "unassigned"}]))
+    patch_supabase_client.register(table="delivery_inflight", verb="select", response=FakeSupabaseResponse(data=[]))
+    await handler.dispatch_response(fake_async_wa, FakeMessage(sender="RIDER01", data=_dispatch_payload()))
+    assert fake_async_wa.sent[-1].kwargs == {"to": "RIDER01", "text": "This offer isn't for you."}
+    assert [c for c in patch_supabase_client.calls if c.verb == "update"] == []
+
+
+async def test_request_location_refuses_payload_phone_that_is_not_the_sender(monkeypatch, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    run = AsyncMock()
+    monkeypatch.setattr(handler, "run_rider_agent_w_custom_msg", run)
+    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, i: SimpleNamespace(status="assigned", rider_id="RIDER01")))
+    _wa_threads(monkeypatch)
+    data = json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="ATTACKER", data=data))
+    assert fake_async_wa.sent[-1].kwargs == {"to": "ATTACKER", "text": "This delivery is no longer assigned to you."}
+    run.assert_not_awaited()
+    # the sender is the payload phone but the dispatch is someone else's
+    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, i: SimpleNamespace(status="assigned", rider_id="OTHER")))
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="RIDER01", data=data))
+    run.assert_not_awaited()
+
+
+async def test_request_location_and_cancel_confirm_need_the_job_inflight(monkeypatch, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    run = AsyncMock()
+    monkeypatch.setattr(handler, "run_rider_agent_w_custom_msg", run)
+    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, i: SimpleNamespace(status="assigned", rider_id="RIDER01")))
+    thread = _wa_threads(monkeypatch, inflight=False)
+    loc = json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})
+    conf = json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "[cancel-confirm:12345678:yes]"})
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="RIDER01", data=loc))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This delivery is no longer assigned to you."
+    await handler.rider_cancel_confirm(fake_async_wa, FakeMessage(sender="RIDER01", data=conf))
+    assert fake_async_wa.sent[-1].kwargs["text"] == "This delivery is no longer assigned to you."
+    run.assert_not_awaited()
+    thread.inflight = True
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="RIDER01", data=loc))
+    await handler.rider_cancel_confirm(fake_async_wa, FakeMessage(sender="RIDER01", data=conf))
+    assert run.await_count == 2
+
+
 async def test_rider_request_location_handles_completed_missing_and_active_dispatch(monkeypatch, fake_async_wa: FakeAsyncWhatsApp) -> None:
     monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, dispatch_id: (_ for _ in ()).throw(ValueError("missing"))))
-    await handler.rider_request_location(fake_async_wa, FakeMessage(data=json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})))
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="RIDER01", data=json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})))
     assert fake_async_wa.sent == []
 
-    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, dispatch_id: SimpleNamespace(status="completed")))
-    await handler.rider_request_location(fake_async_wa, FakeMessage(data=json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})))
+    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, dispatch_id: SimpleNamespace(status="completed", rider_id="RIDER01")))
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="RIDER01", data=json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})))
     assert fake_async_wa.sent[-1].kwargs["text"] == "This job is expired."
 
     calls = []
@@ -213,9 +267,10 @@ async def test_rider_request_location_handles_completed_missing_and_active_dispa
     async def _fake_run(**kwargs):
         calls.append(kwargs)
 
-    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, dispatch_id: SimpleNamespace(status="assigned")))
+    monkeypatch.setattr(handler.DeliveryDispatch, "from_dispatch_id", classmethod(lambda cls, dispatch_id: SimpleNamespace(status="assigned", rider_id="RIDER01")))
     monkeypatch.setattr(handler, "run_rider_agent_w_custom_msg", _fake_run)
-    await handler.rider_request_location(fake_async_wa, FakeMessage(data=json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})))
+    _wa_threads(monkeypatch)
+    await handler.rider_request_location(fake_async_wa, FakeMessage(sender="RIDER01", data=json.dumps({"dispatch_id": 1, "recipient": "RIDER01", "human_msg": "pickup"})))
     assert calls == [{"recipient": "RIDER01", "human_msg": "pickup", "dispatch_id": 1}]  # that dispatch's thread (R2)
 
 
@@ -680,7 +735,7 @@ async def test_takeaway_collected_button_checks_state_and_repeats(actions_db, mo
 async def test_rider_cancel_confirmation_checks_actor_and_active_thread(monkeypatch, fake_async_wa):
     from ordelo.agents import rider_threads
     from unittest.mock import AsyncMock
-    thread = SimpleNamespace(rider_id="RIDER01", is_active=True, dispatch_status="assigned", thread_id="thread-10")
+    thread = SimpleNamespace(rider_id="RIDER01", is_active=True, dispatch_status="assigned", thread_id="thread-10", inflight=True)
     lookup = AsyncMock(return_value=thread)
     run = AsyncMock()
     monkeypatch.setattr(rider_threads, "for_dispatch", lookup)

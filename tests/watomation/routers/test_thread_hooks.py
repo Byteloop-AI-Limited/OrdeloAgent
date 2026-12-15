@@ -16,11 +16,24 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from langchain_core.messages import HumanMessage
 
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
 from watomation.routers import thread_hooks
+
+LOCAL_URL = "http://localhost:3100"
+DEBUG_PATH = "/thread-hooks/debug-state-by-thread"
+DEBUG_THREAD_PATHS = (DEBUG_PATH, "/thread-hooks/debug-thread")
+PEER_THREAD_ID = "ORDELO_WA-0b5d6f0e-3c1a-4b8e-9f2d-7a6c5e4d3b21"
+
+
+def _thread_app():
+    app = FastAPI()
+    app.include_router(thread_hooks.router, prefix="/thread-hooks")
+    return app
 
 
 async def test_run_system_message_uses_recipient_or_fetches_active_thread(
@@ -97,12 +110,8 @@ async def test_debug_endpoint_wrappers_delegate_to_agent_runner(monkeypatch) -> 
     async def _state(recipient):
         return {"recipient": recipient, "state": True}
 
-    async def _thread(thread_id):
-        return {"thread_id": thread_id}
-
     monkeypatch.setattr(thread_hooks, "debug_state_values", _values)
     monkeypatch.setattr(thread_hooks, "debug_state", _state)
-    monkeypatch.setattr(thread_hooks, "debug_thread", _thread)
 
     assert await thread_hooks.debug_state_values_path("RIDER01") == {
         "recipient": "RIDER01",
@@ -116,11 +125,9 @@ async def test_debug_endpoint_wrappers_delegate_to_agent_runner(monkeypatch) -> 
         "recipient": "ADMIN01",
         "state": True,
     }
-    assert await thread_hooks.debug_thread_path("thread-1") == {"thread_id": "thread-1"}
-
-
+@pytest.mark.parametrize("route", DEBUG_THREAD_PATHS)
 async def test_debug_state_by_thread_path_builds_graph_config(
-    monkeypatch, patch_supabase_client, patch_pg_pool
+    monkeypatch, patch_supabase_client, patch_pg_pool, route,
 ) -> None:
     patch_supabase_client.register(
         table="thread",
@@ -134,7 +141,7 @@ async def test_debug_state_by_thread_path_builds_graph_config(
     class _Graph:
         async def aget_state(self, config):
             seen["config"] = config
-            return SimpleNamespace(values={"messages": ["hello"], "dispatch_id": 10})
+            return SimpleNamespace(values={"messages": [HumanMessage(content="hello")], "dispatch_id": 10})
 
     class _Builder:
         def compile(self, checkpointer=None):
@@ -145,18 +152,92 @@ async def test_debug_state_by_thread_path_builds_graph_config(
     monkeypatch.setattr(
         thread_hooks, "AsyncPostgresSaver", lambda pool: SimpleNamespace(pool=pool)
     )
-    monkeypatch.setattr(
-        thread_hooks,
-        "get_state_values",
-        lambda values: {"dispatch_id": values["dispatch_id"]},
-    )
-    monkeypatch.setattr(
-        thread_hooks, "shorten_state_messages", lambda messages: ["short"]
-    )
-
-    result = await thread_hooks.debug_state_by_thread_path("thread-1")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_thread_app()), base_url=LOCAL_URL) as client:
+        result = await client.get(route, params={"thread_id": "thread-1"})
 
     assert seen["config"] == {
         "configurable": {"thread_id": "thread-1", "recipient": "RIDER01"}
     }
-    assert result == {"dispatch_id": 10, "messages": ["short"]}
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == {
+        "dispatch_id": 10,
+        "messages": [{"HumanMessage": {"content": "hello", "additional_kwargs": {}}}],
+    }
+
+
+@pytest.mark.parametrize("route", DEBUG_THREAD_PATHS)
+@pytest.mark.parametrize(
+    "client_host,base_url,headers",
+    [
+        ("203.0.113.1", LOCAL_URL, {}),
+        ("127.0.0.1", "https://rider-agent-test.ordelo.app", {}),
+        ("127.0.0.1", LOCAL_URL, {"CF-Ray": "test"}),
+        ("127.0.0.1", LOCAL_URL, {"X-Forwarded-For": "127.0.0.1"}),
+    ],
+)
+async def test_debug_state_by_thread_refuses_remote_and_proxied_requests(
+    monkeypatch, patch_supabase_client, client_host, base_url, headers, route,
+) -> None:
+    async def _no_peer(*args):
+        pytest.fail("Remote requests must not reach the peer")
+
+    monkeypatch.setattr(thread_hooks, "_read_peer_debug_state", _no_peer)
+    transport = httpx.ASGITransport(app=_thread_app(), client=(client_host, 54321))
+    async with httpx.AsyncClient(transport=transport, base_url=base_url) as client:
+        result = await client.get(route, params={"thread_id": PEER_THREAD_ID}, headers=headers)
+
+    assert result.status_code == 403
+    assert "http://localhost:3100/docs" in result.json()["detail"]
+    assert patch_supabase_client.calls == []
+
+
+@pytest.mark.parametrize("route", DEBUG_THREAD_PATHS)
+@pytest.mark.parametrize("peer_status,expected_status", [(200, 200), (404, 404), (503, 503), (None, 503)])
+async def test_debug_state_by_thread_delegates_a_local_peer_thread(
+    monkeypatch, patch_supabase_client, peer_status, expected_status, route,
+) -> None:
+    payload = {"thread_id": PEER_THREAD_ID, "is_active": False, "state": {"messages": ["saved message"]}}
+    app_client = httpx.AsyncClient(transport=httpx.ASGITransport(app=_thread_app()), base_url=LOCAL_URL)
+
+    def _peer_response(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "127.0.0.1"
+        assert request.url.port == 3101
+        assert request.url.path == DEBUG_PATH
+        assert dict(request.url.params) == {"thread_id": PEER_THREAD_ID}
+        assert "cookie" not in request.headers
+        if peer_status is None:
+            raise httpx.ConnectError("peer offline", request=request)
+        return httpx.Response(peer_status, json=payload)
+
+    def _peer_client(**kwargs):
+        assert kwargs["trust_env"] is False
+        return async_client(transport=httpx.MockTransport(_peer_response), **kwargs)
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(thread_hooks.httpx, "AsyncClient", _peer_client)
+    async with app_client:
+        result = await app_client.get(route, params={"thread_id": PEER_THREAD_ID}, headers={"Cookie": "local=1"})
+
+    assert result.status_code == expected_status
+    if expected_status == 200:
+        assert result.json() == payload
+        assert result.headers["cache-control"] == "no-store"
+    else:
+        assert "state" not in result.json()
+    assert patch_supabase_client.calls == []
+
+
+@pytest.mark.parametrize("rows", [[], [{"recipient": "RIDER01", "agent": "ORDELO_WA"}]])
+async def test_debug_state_by_thread_reports_missing_and_peer_owned_rows(monkeypatch, patch_supabase_client, rows):
+    patch_supabase_client.register(table="thread", verb="select", response=FakeSupabaseResponse(data=rows))
+
+    async def _no_pool():
+        pytest.fail("Cannot read a checkpoint for a missing or peer-owned thread")
+
+    monkeypatch.setattr(thread_hooks, "pg_settings", SimpleNamespace(get_pool=_no_pool))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_thread_app()), base_url=LOCAL_URL) as client:
+        result = await client.get(DEBUG_PATH, params={"thread_id": "thread-1"})
+
+    assert result.status_code == 404
+    assert result.json() == {"detail": "Thread not found"}

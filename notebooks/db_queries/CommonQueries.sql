@@ -530,3 +530,7 @@ SELECT
 FROM public.ordelo_wa_hold_interaction
 WHERE campaign_key = 'pre-launch-interactions'
 ORDER BY first_seen_at DESC, sender_phone;
+
+
+select * from ordelo_wa_marketing_consent ;
+delete from ordelo_wa_marketing_consent where sender='447448440754';

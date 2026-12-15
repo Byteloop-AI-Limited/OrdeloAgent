@@ -162,6 +162,7 @@ async def test_cancel_delivery_before_pickup_reads_rider_name_from_state_not_con
 
 
 async def test_dispatch_decline_for_same_inflight_dispatch_reaches_cancel_logic(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
+    patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": "RIDER01"}]))
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[{"status": "inflight"}]))
     patch_supabase_client.register(table="delivery_inflight", verb="select", response=FakeSupabaseResponse(data=[{"rider_id": "RIDER01", "dispatch_id": 10, "order_number": "ELAS-ABCD-1"}]))
     # The assigned dispatch is found (the decline is for the rider's own live job) -> the cancel-before-pickup flow.

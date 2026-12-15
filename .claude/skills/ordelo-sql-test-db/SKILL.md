@@ -88,7 +88,7 @@ pg_ctl -D "$PGTEST_DIR" -m fast stop; rm -rf "$PGTEST_DIR"
 
 ## 5. Cloud sandbox variant (no Postgres on the machine)
 
-When the work happens in the Claude cloud container instead (no access to the Mac's Postgres): the container has Postgres 16 (`service postgresql start`, then `su postgres -c "psql -c \"ALTER USER postgres PASSWORD 'pw'\""`), tar `tests/sql tests/__init__.py ordelo_datamodels` on the device, stage the tarball, extract under a scratch dir, create a venv with `pip install "psycopg[binary]" pytest`, set `ORDELO_TEST_DB_URI=postgresql://postgres:pw@localhost:5432/postgres` and `PYTHONPATH` to the scratch dir, and run `pytest tests/sql`. Stop the service afterwards, and delete any temporary files left in the repo.
+When the work happens in the Claude cloud container instead (no access to the Mac's Postgres): the container has Postgres 16 (`service postgresql start`, then `su postgres -c "psql -c \"ALTER USER postgres PASSWORD 'pw'\""`), tar `tests/sql tests/__init__.py ordelo_datamodels` on the device, stage the tarball, extract under a scratch dir, create a venv with `pip install "psycopg[binary]" pytest`, set `PGTEST_PORT=5432` and `ORDELO_TEST_DB_URI=postgresql://postgres:pw@localhost:5432/postgres` (the conftest guard only accepts the port named by `PGTEST_PORT`, default 5544) and `PYTHONPATH` to the scratch dir, and run `pytest tests/sql`. Stop the service afterwards, and delete any temporary files left in the repo.
 
 ## Reporting
 

@@ -5,7 +5,28 @@
 2. Prepare for launch - webhow
 3. Call Vinay
 
-## remove customer details from the msgs / kitche receipt to restaurant admins. Very Important.
+## investigate all the release gates
+
+## Restaurant checklist
+### review the opening and closing hrs
+### Review admins are onboarded and are linked
+### Check the commission rate are correct
+
+## debug_thread - https://rider-agent-test.ordelo.app/thread-hooks/debug-state-by-thread?thread_id=ORDELO_WA-070a4304-8d61-406e-8f17-177d02fac83d - debug thread not working
+cust_rest_map
+
+## Hi, 10hith! Tap Open menu.
+Linked orders get updates here. Reply STOP to opt out.
+The welcome message needs to be changed as part of golive
+web_enbaled, web_hold, whatsapp msgs, ordering_page. 
+
+## cookie consent to be introduced on the town, ttl, use of cache, etc. - Frontend change.
+## Make the input of postcode really obvious
+
+## Check of turning off the restaurant on the rest_admin actually works
+
+## the 'Press Send in WhatsApp. Ordelo replies with a 6-digit code: enter it here.' option in web, failed to send the code, after
+![alt text](image.png) 
 ## new, admins_bkp column in restaurant_master table, that can be use for the 'switch_'
 
 ## Rider agent tuneup - The customer confirmation code 39 is accepted. The delivery is now completed. Thank you for your work! If you need to close the job or have any other requests, just let me know.

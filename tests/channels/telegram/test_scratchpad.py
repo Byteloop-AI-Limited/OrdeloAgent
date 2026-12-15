@@ -570,6 +570,6 @@ async def test_receipt_phases_demo_steps_through_every_real_state_and_wraps_arou
     for i, status in enumerate(RECEIPT_PHASES):
         text = rich_text(demo_receipt(i))
         assert "DEMO-PHASE-1" in text and f"(now: {status.partition('@')[0]})" in text
-    assert "🔵 Order details" in rich_text(demo_receipt(2)) and "🔵 Order details" not in rich_text(demo_receipt(1))
+    assert "Order details" in rich_text(demo_receipt(2)) and "Order details" not in rich_text(demo_receipt(1))
     await tap(dp, bot, "rp_next", len(RECEIPT_PHASES))                     # wraps back to the first state
-    assert "Preparing" in rich_text(session.edits[-1].rich_message)
+    assert "Please start preparing now" in rich_text(session.edits[-1].rich_message)

@@ -70,7 +70,9 @@ def test_stale_thread_dispatch_index_supports_prefix_and_age_lookup():
 
 def test_peer_uses_the_shared_stale_thread_batch():
     sql = _squash(_new_job_definition())
-    assert _squash("t.agent = 'ORDELO_WA' THEN public.ordelo_wa_stale_minutes ()") in sql
+    # ORDELO_WA's idle test is the shared predicate (idle timeout plus checkout grace) the peer's recheck also calls.
+    assert _squash("t.agent = 'ORDELO_WA' THEN public.ordelo_wa_thread_close_due (t.thread_id, t.recipient)") in sql
+    assert "ordelo_wa_stale_minutes" not in sql
     assert _squash("'threads', v_restaurant_batch -> 'threads'") in sql
     assert "conversation-idle-wake" not in sql
     assert "ordelo_wa_idle_threads" not in sql

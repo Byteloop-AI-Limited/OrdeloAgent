@@ -7,6 +7,8 @@
 --               8 Dec 2026: ordelo_wa_order_event_claim 'town' key applied live.
 --               8 Dec 2026 (P2): ordelo_wa_redeem_invitation 'receipt' key in the repo, NOT yet applied live; apply
 --                 notifications/ordelo_wa_receipt.sql first (redeem calls ordelo_wa_receipt_take).
+--               14 Dec 2026: unpaid claim/status guard and order-start keys (previous_thread_id, customer_name) applied
+--                 live ~18:05 UTC (ordelo_wa_status and ordelo_wa_order_event_claim only).
 --               8 Dec 2026 (P4): ordelo_wa_progress_state and ordelo_wa_status read order_progress(); NOT yet applied
 --                 live. Apply notifications/order_progress.sql first and run its cutover guard (0 rows).
 -- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
@@ -29,10 +31,10 @@
 --               fn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid
 --                                              order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).
 --               fn     ordelo_wa_stop(text) -> void
---               fn     ordelo_wa_status(text, text) -> jsonb          sender-scoped milestone, optional timing and rich details.
+--               fn     ordelo_wa_status(text, text) -> jsonb          sender-scoped non-unpaid milestone, optional timing and rich details.
 --               fn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.
---               fn     ordelo_wa_order_event_claim(uuid) -> jsonb                   claimed, superseded, dropped or missing;
---                                              claimed carries 'town' (storefront slug from web_session_meta, or null).
+--               fn     ordelo_wa_order_event_claim(uuid) -> jsonb  claimed, superseded, dropped, no_chat or missing;
+--                   claimed includes town, previous_thread_id and customer_name (nullable).
 --               fn     ordelo_wa_order_event_finish(uuid, boolean) -> void
 --               fn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.
 --               fn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;
@@ -47,9 +49,11 @@
 --               fn     ordelo_wa_purge() -> jsonb                       retention, daily.
 -- REQUIRES      ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,
 --                 takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,
---                 ordering/web_session_meta.sql and web_order_request (claim 'town'),
+--                 ordering/web_session_meta.sql and web_order_request (claim 'town'), core/customer_master.sql (claim name),
+--                 agent_threads/ordelo_wa_threads.sql (destination and current thread),
 --                 notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),
---                 notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first).
+--                 notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first),
+--                 core/restaurant_master.sql (public_phone, read by ordelo_wa_status).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
 --                 DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).
 -- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after
@@ -61,8 +65,9 @@
 --                 job_customer_outbox_sweep -> /customer-hooks/outbox-sweep -> wake_pending() POSTs /order-event-wake.
 --                 Pending replacements carry events forward. The latest ticket claims the current milestone and
 --                 determines whether a WhatsApp update is due. The peer updates the graph and finishes the ticket.
---               Each sending claim resolves the destination via ordelo_wa_thread_for_destination; the legacy
---               chat_thread_id fields and the invitation RPC argument are pending cleanup.
+--               An unpaid event claim resolves only the active thread; no active chat drops the ticket without changing
+--               subscription state. Other event claims and proof claims use ordelo_wa_thread_for_destination.
+--               The legacy chat_thread_id fields and the invitation RPC argument are pending cleanup.
 -- LIFECYCLE     invitation: issued -> redeemed | expired -> purged after 7 days.
 --               subscription: active -> stopped | expired -> destination cleared after 30 days (row kept).
 --               milestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |
@@ -80,7 +85,7 @@
 --                 (from watomation/routers/sweep_hooks.py customer_outbox_sweep).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.status() -> ordelo_wa_status;
 --                 Progress.order_event() -> ordelo_wa_order_event_claim, ordelo_wa_order_event_finish
---                 (reads claim["town"] to store the order-page URL {storefront}/town/{town}/orders/{order} in state).
+--                 (claim town builds the order-page URL; previous_thread_id and customer_name seed an order-started chat).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/graph.py: redeem() -> ordelo_wa_redeem_invitation;
 --                 its 'receipt' key: RA ordelo_wa_agent progress.py / graph.py redeem (P2-PEER, pending).
 --               S3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->
@@ -90,7 +95,7 @@
 --                 after an order event for an assigned rider or a delivery on its way).
 --               utils_common/web_ordering/order_access.py verify() reads source_grant_id (chat_issued).
 --               ordelo_wa_purge: pg_cron 'job_ordelo_wa_purge' only, no Python caller.
--- PYTHON MODEL  none
+-- PYTHON MODEL  ordelo_wa_status JSON is read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py (timing.rider_picked_up_at, payment_state, restaurant_phone).
 -- SECURITY      RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and
 --                 destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.
 --                 ordelo_wa_purge: no role but the owner (pg_cron). The random order-event ticket is an operation-specific claim.
@@ -105,6 +110,8 @@
 --                 Details/proof claims return NULL for an unlinked or inactive chat without recording a send.
 --                 A purged destination is NULL; stop, status and claim never match it.
 --                 One active chat per order and 10-minute invitations (owner, 7 Dec); restaurant WhatsApp orders are excluded.
+--                 Checkout stores a synthetic W-key in customer_master.cust_name, not a typed name; return NULL for that
+--                 placeholder. A distinct nonblank customer_master.cust_name is the order recipient's recorded name.
 --                 The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.
 -- SEE ALSO      ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;
 --                 ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md
@@ -451,8 +458,9 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_stop (p_sender text)
         AND stopped_at IS NULL;
 $$;
 
--- Read up to five current subscriptions for p_sender, optionally filtered by order number.
--- Timing is a read-only projection. The milestone used by the queue keeps its existing shape.
+-- Read up to five current non-unpaid subscriptions for p_sender, optionally filtered by order number.
+-- Additive keys: timing.rider_picked_up_at (delivery only, from order_progress), top-level payment_state
+-- (order_progress payment.state; absent when null) and restaurant_phone (restaurant_master.public_phone; absent when null). Timing is a read-only projection. The milestone used by the queue keeps its existing shape.
 -- Use the first recorded instant for each event type. A completion timestamp also needs the current terminal state.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_number text)
     RETURNS jsonb
@@ -467,8 +475,10 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_numbe
             s.order_number
         FROM
             ordelo_wa_subscription s
+            JOIN food_order f ON f.order_number = s.order_number
         WHERE
-            destination = p_sender
+            f.payment_status IS DISTINCT FROM 'requires_payment'
+            AND destination = p_sender
             AND stopped_at IS NULL
             AND expires_at > now()
             AND (p_order_number IS NULL
@@ -482,11 +492,13 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_numbe
         coalesce(jsonb_agg(m.state || jsonb_build_object('order_number', s.order_number)
                 || CASE WHEN r.subscription_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('details', r.details) END
                 || CASE WHEN timing.facts = '{}'::jsonb THEN '{}'::jsonb ELSE jsonb_build_object('timing', timing.facts) END
+                || CASE WHEN p.progress->'payment'->>'state' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('payment_state', p.progress->'payment'->>'state') END
+                || CASE WHEN rm.public_phone IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('restaurant_phone', rm.public_phone) END
                 ORDER BY s.order_number), '[]'::jsonb)
     FROM
         scoped s
-    JOIN food_order f USING (order_number)
     LEFT JOIN ordelo_wa_rich r ON r.subscription_id = s.id
+    LEFT JOIN restaurant_master rm ON rm.rest_ref = split_part(s.order_number, '-', 1)
     CROSS JOIN LATERAL (SELECT public.order_progress(s.order_number) AS progress) p
     CROSS JOIN LATERAL (SELECT p.progress->'milestone' AS state) m
     CROSS JOIN LATERAL (SELECT p.progress->'timing' AS facts) timing;
@@ -618,6 +630,7 @@ END;
 $$;
 
 -- Claim the current ticket once. Resolve the destination via agent_threads/ordelo_wa_threads.sql.
+-- Unpaid claims use only an active thread, returning no_chat and dropping the ticket when none exists.
 -- Only claimed results include routing data and the order snapshot.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_order_event_claim (p_ticket uuid)
     RETURNS jsonb
@@ -631,6 +644,8 @@ DECLARE
     candidate ordelo_wa_order_event%ROWTYPE;
     SNAPSHOT jsonb;
     due boolean;
+    v_payment_status text;
+    v_previous_thread_id text;
 BEGIN
     SELECT
         s.* INTO binding
@@ -680,7 +695,18 @@ BEGIN
         RETURN jsonb_build_object('result', 'dropped');
     END IF;
 
-    routing := ordelo_wa_thread_for_destination(binding.destination);
+    SELECT f.payment_status INTO v_payment_status
+    FROM food_order f WHERE f.order_number = binding.order_number;
+    IF v_payment_status = 'requires_payment' THEN
+        routing := ordelo_wa_thread_current(binding.destination);
+        IF routing ->> 'result' IS DISTINCT FROM 'active' THEN
+            UPDATE ordelo_wa_order_event SET outcome = 'dropped' WHERE id = p_ticket;
+            RETURN jsonb_build_object('result', 'no_chat');
+        END IF;
+        routing := jsonb_build_object('chat_thread_id', routing ->> 'thread_id', 'thread_started', FALSE);
+    ELSE
+        routing := ordelo_wa_thread_for_destination(binding.destination);
+    END IF;
     IF routing IS NULL THEN
         UPDATE
             ordelo_wa_order_event
@@ -689,6 +715,14 @@ BEGIN
         WHERE
             id = p_ticket;
         RETURN jsonb_build_object('result', 'dropped');
+    END IF;
+    IF (routing ->> 'thread_started')::boolean THEN
+        SELECT t.thread_id INTO v_previous_thread_id
+        FROM thread t
+        WHERE t.agent = 'ORDELO_WA' AND t.recipient = binding.destination AND t.is_active IS FALSE
+            AND t.thread_id <> routing ->> 'chat_thread_id'
+        ORDER BY t.last_access_dtts DESC NULLS LAST, t.thread_id DESC
+        LIMIT 1;
     END IF;
     SNAPSHOT := ordelo_wa_progress_state (binding.order_number);
     due := SNAPSHOT IS DISTINCT FROM binding.sent_state;
@@ -722,7 +756,10 @@ BEGIN
                 web_order_request r
                 JOIN web_session_meta m USING (thread_id)
             WHERE
-                r.order_number = binding.order_number)) || routing;
+                r.order_number = binding.order_number), 'previous_thread_id', v_previous_thread_id, 'customer_name', (
+            SELECT NULLIF(btrim(cm.cust_name), '')
+            FROM food_order f JOIN customer_master cm ON cm.cust_id = f.recipient
+            WHERE f.order_number = binding.order_number AND cm.cust_name IS DISTINCT FROM cm.cust_id)) || routing;
 END;
 $$;
 

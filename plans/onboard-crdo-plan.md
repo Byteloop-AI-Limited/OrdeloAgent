@@ -13,7 +13,7 @@ paused, nothing committed. Bundle: `notebooks/db_queries/restaurant_queries/onbo
 | lat / lon | 51.374745918702864, 0.09894222729275585 |
 | Hours | Mon-Fri 10:00-22:00; Sat-Sun 09:00-22:00 |
 | Channel | Web only (`webOnly: true`, no `CRDO_APP_URL`) |
-| Admins and timings | Copied from STRK's live rows: 3 admins, auto_accept, commission 0.1, cutoffs 15/15, stale threads 10, pickup 30/30, dispatch timeout 5, confirmation timeout 3, Telegram alert offsets `0,15,30,35` |
+| Admins and timings | Historical STRK effective-row snapshot: 3 admins, auto_accept, commission 0.1, cutoffs 15/15, stale threads 10, pickup 30/30, dispatch timeout 5, confirmation timeout 3, Telegram alert offsets `0,15,30,35` (effective admins can be test-mode testers, not regular memberships; see [CHAI plan](onboard-chai-plan.md)). |
 | Web offer | 5% (`ordeloOffers`), so `CRDO_WEB_MAX_DISCOUNT_PERCENT = 5` (STRK's 0 is not copied) |
 | Menu | 146 Deliveroo items, 24 categories, Deliveroo prices and image URLs; 2 out of stock (Telugu Thali, Madras Thali) |
 

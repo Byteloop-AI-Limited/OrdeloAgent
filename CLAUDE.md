@@ -12,6 +12,8 @@ Follow the [local testing runbook](docs/local-testing-runbook.md) to start the l
 
 To verify a change live by placing TEST3100 orders and acting in Telegram, use the project [verify-test-order-local-setup skill](.claude/skills/verify-test-order-local-setup/SKILL.md).
 
+To add or remove a restaurant admin (and get the Telegram link-up message), or change an existing restaurant's city, weekly hours, closed dates, auto-accept or pickup minutes, use the project [ordelo-restaurant-update skill](.claude/skills/ordelo-restaurant-update/SKILL.md). It writes only through the audited database functions, one `rest_ref` at a time.
+
 To send a Telegram survey or readiness check to riders, report on it, remind non-responders or close it, or to invite riders to the `/demo` practice delivery (rider bot) or practice order (restaurant bot) and report on demo results, use the project [rider-survey skill](.claude/skills/rider-survey/SKILL.md) (reference: [docs/telegram-surveys.md](docs/telegram-surveys.md)).
 
 For aiogram bot changes, use the project [Telegram Vertification Loop skill](.claude/skills/telegram-vertification-loop/SKILL.md) to verify dispatcher, webhook, database, and live Telegram evidence.
@@ -43,6 +45,7 @@ uv sync
 The FastAPI app lives in `watomation/fapp_ordelo_agent.py`. It initializes the WhatsApp async client, registers message/callback/flow handlers, and includes routers:
 
 - `watomation/routers/delivery_hooks.py` — delivery webhook endpoints (triggered by DB events)
+- `watomation/routers/customer_support_hooks.py` — one-time database tickets for Overwatch alerts, rider-instruction updates and the chat's rider-location prompts
 - `watomation/routers/location_hooks.py` — live location tracking
 - `watomation/routers/wa_location_hooks.py` — open on-demand rider-location requests
 - `watomation/routers/takeaway_hooks.py` — takeaway restaurant flow
@@ -102,7 +105,7 @@ Full details in `docs/delivery_process.md`.
 | `watomation/` | FastAPI app, routers, WhatsApp handlers |
 | `ordelo_datamodels/` | Pydantic models and SQL schema definitions |
 | `channels/telegram/` | Telegram bots (aiogram): registry, routers, DB wrappers over RPCs. See `docs/telegram-layer.md` |
-| `utils_common/ordelo_wa/` | Ordelo WhatsApp (ORDELO_WA peer in restaurant-agents) backend wrappers: progress (invitations, peer wake-ups, order details), saved details (`profile.py`), postcode hints (`hint.py`), the one-order-at-a-time check (`entry.py`, peer `/entry-status`). SQL in `ordelo_datamodels/{ordering,notifications,admin_dashboard}/ordelo_wa_*.sql`. Stop, rollback, retention and worker fencing: `docs/ordelo-wa-operations.md` |
+| `utils_common/ordelo_wa/` | Ordelo WhatsApp (ORDELO_WA peer in restaurant-agents) backend wrappers: progress (invitations, peer wake-ups, order details), saved details (`profile.py`), postcode hints (`hint.py`), the one-order-at-a-time check (`entry.py`, peer `/entry-status`), Overwatch cases (`support.py`), rider-instruction updates (`instructions.py`) and the chat's rider-location prompts and pin wakes (`rider_location.py`). SQL in `ordelo_datamodels/{ordering,notifications,admin_dashboard}/ordelo_wa_*.sql` (including `notifications/ordelo_wa_support_case.sql`), `ordelo_datamodels/ordering/rider_instruction_update.sql` and `ordelo_datamodels/rider_location/ordelo_wa_rider_location.sql`. Stop, rollback, retention and worker fencing: `docs/ordelo-wa-operations.md` |
 | `utils_common/db_utils/` | Supabase REST + psycopg async pool operations |
 | `utils_common/thread_management/` | LangGraph thread CRUD (ThreadHandler) |
 | `utils_common/waba_utils/` | WhatsApp message senders |

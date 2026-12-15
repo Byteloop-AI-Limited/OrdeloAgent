@@ -76,6 +76,11 @@ restaurants:
     # Riders are shared with STRK: moving them when CRDO leaves test would take them out of town 'dummy'
     # while STRK is still in test (plan P21). Only STRK moves the test riders.
     riders: []
+  CHAI:
+    kind: restaurant
+    rest_ref: CHAI
+    # Shared test riders are moved only by STRK, as for CRDO.
+    riders: []
   INDI:
     kind: restaurant
     rest_ref: INDI

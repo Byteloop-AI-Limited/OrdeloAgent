@@ -10,7 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardBu
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from loguru import logger
 
-from .callbacks import AdminChannels, AdminPause, InviteDecision, RiderCancelConfirm, RiderCancelReason, RiderJobAction, RiderOffer, RiderPause, RiderSignup, RiderInviteSignup
+from .callbacks import AdminChannels, AdminPause, InviteDecision, RiderCancelConfirm, RiderCancelReason, RiderInstructionAck, RiderJobAction, RiderOffer, RiderPause, RiderSignup, RiderInviteSignup
 
 if TYPE_CHECKING:
     from ordelo.rider_messaging.job_card import JobCardView
@@ -97,6 +97,8 @@ def rider_job_card_markup(view: "JobCardView") -> InlineKeyboardMarkup | None:
             try:
                 if btn.action in ("pk", "dr", "cc", "cx"):
                     packed = RiderJobAction(d=view.dispatch_id, a=btn.action).pack()
+                elif btn.action == "ri":
+                    packed = RiderInstructionAck(d=view.dispatch_id, r=int(btn.value)).pack()
                 elif btn.action in ("cy", "cn"):
                     packed = RiderCancelConfirm(d=view.dispatch_id, t=btn.value, a="y" if btn.action == "cy" else "n").pack()
                     style = "danger" if btn.action == "cy" else "success"

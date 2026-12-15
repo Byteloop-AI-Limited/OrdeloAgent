@@ -1,0 +1,2 @@
+"run_id","restaurant_slug","branch_name","started_at","finished_at","categories_found","items_found","items_new","items_changed","items_deactivated","is_complete","notes"
+"chai-orpington-202612150023","chai","Orpington","2026-12-15T00:23:24Z","2026-12-15T00:23:24Z","14","93","93","0","0","true","Source: Deliveroo embedded page data (__NEXT_DATA__); selection limits and prices exact, no dialogs opened. No unlimited groups. No follow-up (nested) groups. 4 uncategorised records in page data skipped (hidden/option products). is_default not exposed by the site; all false."

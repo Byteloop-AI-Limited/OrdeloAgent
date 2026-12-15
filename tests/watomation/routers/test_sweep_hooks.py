@@ -1,7 +1,10 @@
 """watomation/routers/sweep_hooks.py: thin routes woken by pg_cron (ADR 0019), tested with a minimal FastAPI app.
 
 Each route answers 200 {"status": "accepted"} at once, ignores the body and runs its sweeps in BackgroundTasks; a failing
-sweep is logged by class and never raised.
+sweep is logged by class and never raised. customer_outbox_sweep also re-wakes Ordelo WhatsApp rider-location tickets.
+Functions:
+  . test_each_customer_route_schedules_only_its_own_sweep
+  . test_one_failing_customer_sweep_does_not_affect_the_others
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from loguru import logger
 from channels.telegram.rider import invite_alerts
 from utils_common.notify import customer_notifier
 from utils_common.ordelo_wa import progress
+from utils_common.ordelo_wa import rider_location
 from utils_common.web_ordering import lifecycle, monitoring
 from watomation.routers import sweep_hooks
 
@@ -95,9 +99,10 @@ def test_each_customer_route_schedules_only_its_own_sweep(client, monkeypatch, l
         monkeypatch.setattr(m, a, _recorder(calls, n, result=2))
     monkeypatch.setattr(invite_alerts, "sweep_pending", _recorder(calls, "rider_invite_alerts"))
     monkeypatch.setattr(progress, "wake_pending", _recorder(calls, "ordelo_wa_progress", result=1))
+    monkeypatch.setattr(rider_location, "wake_rider_locations", _recorder(calls, "ordelo_wa_rider_location", result=1))
     r = client.post(path, json=body) if body is not None else client.post(path)
     assert r.status_code == 200 and r.json() == {"status": "accepted"}
-    expected = [name, "ordelo_wa_progress"] if name == "customer_outbox_sweep" else [name]
+    expected = [name, "ordelo_wa_progress", "ordelo_wa_rider_location"] if name == "customer_outbox_sweep" else [name]
     assert calls == expected
     assert any(f"sweep[{name}]: done result=2" in line for line in logs)
 
@@ -109,10 +114,11 @@ def test_one_failing_customer_sweep_does_not_affect_the_others(client, monkeypat
         err = RuntimeError("detail that must not be logged") if n == failing else None
         monkeypatch.setattr(m, a, _recorder(calls, n, result=0, error=err))
     monkeypatch.setattr(progress, "wake_pending", _recorder(calls, "ordelo_wa_progress", result=1))
+    monkeypatch.setattr(rider_location, "wake_rider_locations", _recorder(calls, "ordelo_wa_rider_location", result=1))
     for path, *_ in CUSTOMER_ROUTES:
         r = client.post(path)
         assert r.status_code == 200 and r.json() == {"status": "accepted"}
-    assert calls == ["customer_outbox_sweep", "ordelo_wa_progress", "web_lifecycle_sweep", "web_price_audit"]
+    assert calls == ["customer_outbox_sweep", "ordelo_wa_progress", "ordelo_wa_rider_location", "web_lifecycle_sweep", "web_price_audit"]
     text = "\n".join(logs)
     for *_, n in CUSTOMER_ROUTES:
         if n == failing:

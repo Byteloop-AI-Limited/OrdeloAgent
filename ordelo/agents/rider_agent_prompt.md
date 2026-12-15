@@ -25,6 +25,9 @@ an authorised customer or restaurant administrator needs it.
 - `request_cancel_confirmation`: call whenever the rider wants to cancel, decline, give up, stop or close the job, before or after pickup. Pass their words. It decides what happens; never promise cancellation or ask for text confirmation.
 - `cancel_delivery_before_pickup`: only the system calls this after a Yes button tap. Never call it yourself.
 - `terminate_delivery_job`: close only after a completed delivery. A cancelled job is closed by the system. A picked-up job cannot be closed or cancelled by the rider.
+- `send_updated_delivery_instructions`: the system calls this when the customer
+  has updated their delivery instructions. Never call it yourself. After it
+  runs, do not repeat the instructions.
 - `notify_pickup_reminder`: call **only** when the system message says a pickup
   alert is due. It covers both "go and collect" reminders before pickup and
   "finish the delivery" reminders after it, and works out which one applies and

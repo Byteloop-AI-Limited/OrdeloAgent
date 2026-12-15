@@ -5,14 +5,15 @@ ORDELO_TEST_DB_URI is set. They reset the `public` schema, so they refuse to run
 is not a local server (host localhost/127.0.0.1/::1 or a unix-socket directory). Never point this at the
 shared Supabase database; preparing SQL does not authorise applying it (database-operations skill).
 
-    ORDELO_TEST_DB_URI=postgresql://postgres@localhost:5432/postgres pytest tests/sql -q
+    ORDELO_TEST_DB_URI=postgresql://postgres@localhost:5544/postgres pytest tests/sql -q
+
+The port must be 5544 (the ordelo-sql-test-db cluster) unless PGTEST_PORT names another throwaway port.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -34,11 +35,30 @@ HERE = Path(__file__).parent
 pytestmark = pytest.mark.skipif(not URI, reason="ORDELO_TEST_DB_URI not set (isolated Postgres required)")
 
 
+def _expected_port() -> int:
+    port = int(os.environ.get("PGTEST_PORT") or 5544)
+    if port == 5432:
+        raise RuntimeError("PGTEST_PORT may not name the everyday Postgres port 5432")
+    return port
+
+
 def _assert_local(uri: str) -> None:
-    parsed = urlparse(uri)
-    host = parsed.hostname or parse_qs(parsed.query).get("host", [""])[0]
+    """Checks the parameters libpq will actually use (query parameters override the URI authority), not a URL view.
+    The suite runs DROP SCHEMA public CASCADE, so only the disposable cluster on port 5544 (ordelo-sql-test-db skill),
+    or the throwaway port PGTEST_PORT names, is accepted; _connect then checks the server's own port."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    params = conninfo_to_dict(uri)
+    host, port = str(params.get("host") or ""), str(params.get("port") or "")
+    if "," in host or "," in port or params.get("hostaddr") or params.get("service"):
+        raise RuntimeError("ORDELO_TEST_DB_URI must name exactly one local endpoint (no host lists, hostaddr or service)")
     if host not in ("localhost", "127.0.0.1", "::1") and not host.startswith("/"):
         raise RuntimeError(f"ORDELO_TEST_DB_URI must be a local throwaway database, got host {host!r}")
+    expected = _expected_port()
+    if not port.isdigit() or int(port) != expected:
+        raise RuntimeError(
+            f"ORDELO_TEST_DB_URI must use the disposable cluster on port {expected} (PGTEST_PORT), got port {port!r}"
+        )
 
 
 def pytest_collection_modifyitems(config, items):
@@ -52,6 +72,10 @@ def _connect(autocommit: bool = True):
     import psycopg
 
     conn = psycopg.connect(URI, autocommit=autocommit)
+    served = int(conn.execute("SELECT current_setting('port')").fetchone()[0])
+    if served != _expected_port():  # the server we reached, whatever the URI said
+        conn.close()
+        raise RuntimeError(f"connected server listens on port {served}, not the disposable {_expected_port()}")
     conn.execute("SET TIME ZONE 'UTC'")  # tests compare ISO strings; do not depend on the server or PGTZ
     return conn
 
@@ -111,6 +135,7 @@ MIGRATION_FILES = [
     "enquire_shift_availability.sql",
     "t_admin_pauses.sql",
     "wa_location.sql",
+    "ordelo_wa_rider_location.sql",  # plans/ordelo-wa-rider-location: the chat as a rider-location requester
     "web_order_request.sql",
     "order_access_grant.sql",
     "web_order_lookup.sql",
@@ -136,6 +161,8 @@ MIGRATION_FILES = [
     # The projection must exist when Postgres validates the chat adapter's SQL body.
     "order_progress.sql",
     "ordelo_wa_progress.sql",
+    "rider_instruction_update.sql",  # wa-support phase 4: customer delivery-instruction updates
+    "ordelo_wa_support_case.sql",  # wa-support phase 3: Overwatch support cases (reads subscriptions and admin_roster)
     # S1a saved details: the checkout session table it reads, the entry claims its link proof reads
     # (ordelo_wa_profile_session is LANGUAGE sql, validated at create time), then the profile file.
     "web_session_meta.sql",

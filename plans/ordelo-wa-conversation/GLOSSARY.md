@@ -1,5 +1,7 @@
 # Ordelo WhatsApp, membership and settlement
 
+> **14 Dec 2026: Only paid, non-terminal orders retain or block a chat; unpaid checkouts are not chat orders. Checkout grace extends close due, subject to the 24-hour cap. See [ADR-0033](../../../restaurant-agents/docs/adr/0033-ordelo-unpaid-checkouts-not-chat-orders.md).**
+
 The existing [Ordelo chat glossary](../ordelo-whatsapp-aggregator/GLOSSARY.md) defines the shopping link, chat-started order, linked chat, postcode hint and saved delivery address. These distinctions apply to the proposed extension.
 
 **Order-page chat code check.** The customer enters a code sent to the linked Ordelo chat on the full page for that order. Passing the check establishes that the page holder controls that chat for the stated purpose.

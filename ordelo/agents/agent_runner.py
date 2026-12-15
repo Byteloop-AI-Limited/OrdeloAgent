@@ -26,6 +26,7 @@ Core agent runner for Ordelo's delivery workflow system
     . run_rider_agent_w_custom_msg - Resolves the thread (recipient / dispatch_id / thread_id) and runs the graph; None if none is open
     . clear_wa_location_request - Clears a stale wa_location request id from graph state after a failed prompt
     . clear_pickup_alert_cue - Disarms a spent pickup-alert cue so it cannot re-fire on a later turn
+    . clear_instruction_cue - Disarms a spent updated-instructions cue (ordelo/rider_instructions.notify_rider)
     . init_ordelo_graph - Initializes delivery workflow for given detail
     . debug_state - Returns shortened graph state for debugging
     . debug_state_values - Returns state values for debugging
@@ -291,6 +292,11 @@ async def clear_pickup_alert_cue(recipient: str, *, dispatch_id: int | None = No
     the run is over. Mirrors clear_wa_location_request.
     """
     await _clear_state(recipient, {"pickup_alert_offset": None, "pickup_alert_phase": None}, dispatch_id=dispatch_id)
+
+
+async def clear_instruction_cue(recipient: str, *, dispatch_id: int | None = None) -> None:
+    """Disarms instruction_revision after an updated-instructions run (seeded before the graph runs; single use)."""
+    await _clear_state(recipient, {"instruction_revision": None}, dispatch_id=dispatch_id)
 
 
 # %% Init Ordelo graph

@@ -2,7 +2,10 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
 -- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices.
 -- =============================================================================================
--- LIVE CHECK    2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.
+-- LIVE CHECK    2026-12-14 (kitchen receipt Basic 2): t_receipt_snapshot() facts.rider_picked_up_at is NEW in this file
+--               and PENDING until the owner applies it. Read-only and additive: the UTC pickup stamp only while the selected
+--               dispatch row for this order is 'pickedup'; NULL in every other state. Python can default the absent key to None.
+--               2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.
 --               2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and
 --               t_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.
 --               Python defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).
@@ -642,7 +645,7 @@ REVOKE ALL ON FUNCTION public.t_receipt_status (text, text, integer) FROM PUBLIC
 --              ready_at, ready_by:{label,phone}|null, rider:{id,name}|null, customer:{address, phone}|null,
 --              customer_owner, customer_label, ordelo_rider_line, items:[{qty, name, line_total, mods[]}],
 --              small_order_fee, total, notes, pay_at_restaurant, completed_at,
---              accepted_by, accepted_at, accepted_auto, can_collect},
+--              accepted_by, accepted_at, accepted_auto, can_collect, rider_picked_up_at},
 --    can_collect (P5): takeaway that is pickup_confirmed and ready, so the receipt offers Collected. completed_at for a takeaway is
 --    the 'collected' customer event's time (web orders; NULL for a WhatsApp-origin order).
 --       destinations:[{tcid, tuid, phone, label, reply_to}]}      reply_to = message_id of the newest existing order-card copy in that chat
@@ -675,6 +678,7 @@ DECLARE
     v_rcs text;
     v_ta_status text;
     v_can_collect boolean := FALSE;
+    v_rider_picked_up_at timestamptz;
 BEGIN
     IF p_order_type = 'delivery' THEN
         SELECT
@@ -722,11 +726,15 @@ BEGIN
                         m.rider_name
                     FROM public.rider_master m
                     WHERE
-                        m.rider_id = d.rider_id LIMIT 1)) INTO v_rider
+                        m.rider_id = d.rider_id LIMIT 1)),
+            CASE WHEN d.status = 'pickedup' THEN
+                d.status_update_dtts AT TIME ZONE 'UTC'
+            END INTO v_rider, v_rider_picked_up_at
         FROM
             public.delivery_dispatch d
         WHERE
-            d.dispatch_id = v_dispatch;
+            d.dispatch_id = v_dispatch
+            AND d.order_number = p_order_number;
         SELECT
             max(d.status_update_dtts) INTO v_completed
         FROM
@@ -810,7 +818,7 @@ BEGIN
                 jsonb_build_object('label', public.restaurant_admin_label (v_acc_by), 'phone', v_acc_by)
             END, 'accepted_at', CASE WHEN v_adj_at IS NULL THEN
                 v_acc_at
-            END, 'accepted_auto', COALESCE(v_rcs = 'auto_accept', FALSE), 'can_collect', v_can_collect), 'destinations', COALESCE((
+            END, 'accepted_auto', COALESCE(v_rcs = 'auto_accept', FALSE), 'can_collect', v_can_collect, 'rider_picked_up_at', v_rider_picked_up_at), 'destinations', COALESCE((
             SELECT
                 jsonb_agg(jsonb_build_object('tcid', d.tcid, 'tuid', d.tuid, 'phone', d.phone, 'label', d.label, 'reply_to', (
                             SELECT

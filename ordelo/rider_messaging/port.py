@@ -64,6 +64,11 @@ class RiderMessenger(Protocol):
         cannot show it here (the caller decides the fallback)."""
         ...
 
+    async def instructions_updated(self, view: JobCardView, *, reply_to: MsgRef | None = None) -> MsgRef:
+        """Phase 4: ONE NEW message saying the customer updated the delivery instructions (job_card.instructions_update_view),
+        threaded under the job card. Telegram carries view.rows (the 👍 Got it); WhatsApp sends the text only."""
+        ...
+
     async def ask_cancel_reason(
         self, dispatch_id: int, order_number: str | None, reasons: Sequence[ReasonLike]
     ) -> MsgRef | None:

@@ -4,6 +4,8 @@ Key Functions:
   - test_dual_stop_suppresses_marketing_and_stops_progress_atomically
   - test_dual_stop_without_a_row_and_repeated_is_idempotent
   - test_aliases_stay_order_only
+  - test_marketing_withdraw_keeps_order_updates
+  - test_marketing_withdraw_beats_an_old_yes_and_is_idempotent
   - test_issue_needs_the_exact_active_thread_and_a_due_prompt
   - test_choose_yes_and_no_close_exactly_the_original_thread
   - test_stale_taps_write_nothing
@@ -91,6 +93,32 @@ def test_aliases_stay_order_only(order):  # noqa: F811
     bind(order)
     fn(order, "ordelo_wa_stop", CHAT)  # 'unsubscribe' / 'stop updates' / 'cancel updates'
     assert row(order) is None
+
+
+def test_marketing_withdraw_keeps_order_updates(order):  # noqa: F811
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    tid = thread(order)
+    assert issue(order, tid)["result"] == "issued"
+    assert fn(order, "ordelo_wa_marketing_withdraw", CHAT) == {"result": "withdrawn", "already": False}
+    assert row(order) == (None, False, True, False)  # prompt invalidated, suppressed, no choice written
+    assert fn(order, "ordelo_wa_consent_due", CHAT) == {"result": "suppressed"}
+    assert fn(order, "ordelo_wa_consent_choose", CHAT, YES, None) == {"result": "stale"}
+    assert fetch_one(order, "SELECT count(*) FROM ordelo_wa_subscription WHERE stopped_at IS NULL") == 1
+    assert fn(order, "ordelo_wa_stage_order_events", ORDER) is not None
+    assert active(order, tid) is True
+
+
+def test_marketing_withdraw_beats_an_old_yes_and_is_idempotent(db):
+    sender = "447700900216"
+    issue(db, thread(db, sender), sender)
+    assert fn(db, "ordelo_wa_consent_choose", sender, YES, None)["result"] == "yes"
+    assert fn(db, "ordelo_wa_marketing_withdraw", sender) == {"result": "withdrawn", "already": False}
+    first = fetch_one(db, "SELECT suppressed_at FROM ordelo_wa_marketing_consent WHERE sender = %s", (sender,))
+    assert fn(db, "ordelo_wa_consent_due", sender) == {"result": "suppressed"}
+    assert fn(db, "ordelo_wa_marketing_withdraw", sender) == {"result": "withdrawn", "already": True}
+    assert fetch_one(db, "SELECT suppressed_at FROM ordelo_wa_marketing_consent WHERE sender = %s", (sender,)) == first
+    assert fn(db, "ordelo_wa_marketing_withdraw", "+44770") == {"result": "invalid"}
 
 
 # --- prompt and choice --------------------------------------------------------------------------------------------
@@ -237,8 +265,10 @@ def test_grants(db, role):
                 db.execute(sql)
         if role == "service_role":
             assert db.execute("SELECT public.ordelo_wa_dual_stop('447700900215')").fetchone()[0]["result"] == "stopped"
+            assert db.execute("SELECT public.ordelo_wa_marketing_withdraw('447700900215')").fetchone()[0]["result"] == "withdrawn"
         else:
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                db.execute("SELECT public.ordelo_wa_dual_stop('447700900215')")
+            for name in ("ordelo_wa_dual_stop", "ordelo_wa_marketing_withdraw"):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    db.execute(f"SELECT public.{name}('447700900215')")
     finally:
         db.execute("RESET ROLE")

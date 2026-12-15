@@ -3,6 +3,21 @@
 Open items that are known but deliberately not fixed yet. Each entry says where it was found, why it matters and
 what "done" looks like. Remove an entry when it is done and say so in the commit message.
 
+## Ordelo WhatsApp database follow-ups (14 Dec 2026)
+
+- [ ] **Commit the live-applied SQL.** Live is ahead of the repository commit; re-applying the owner files from `de52c02` would revert the unpaid checkout and grace changes. Compare and commit the working definitions; see the [run report](releases/verify-test-order-local-setup-2026-12-14-ordelo-wa-unpaid-checkout.md).
+- [ ] **Account for the checkout grace config row.** `ORDELO_WA_CHECKOUT_GRACE_MINUTES = '15'` was added to `ordelo_config` on 14 Dec, with other columns copied from the stale-minutes row. Record its lifecycle alongside the committed rollout.
+- [ ] **Find an appropriate checkout name source.** The claim's `customer_name` fallback is normally null: checkout stores a synthetic W-key, not a typed customer name. Decide whether and where to collect a name before relying on this fallback.
+
+## Restaurant menu link from the Ordelo WhatsApp chat (deferred, 15 Dec 2026)
+
+The owner planned this and chose not to build it yet. The full plan is in
+[`plans/ordelo-wa-conversation/restaurant-menu-link-plan.md`](../plans/ordelo-wa-conversation/restaurant-menu-link-plan.md). It covers the owner decisions D1-D9, a code map with every call site, the Codex workers and the agent-chrome checks.
+
+- [ ] **Open menu goes straight to the named restaurant.** When a customer explicitly asks to order from one restaurant ("order from Chai Place"), the card should open `/town/<town>/<restaurant_slug>?via=wa&entry=…` instead of the town page. Today it always opens the town (`restaurant-agents` peer `links.py`, `storefront.py`, `graph.py` `ConversationActions.menu`). Done when the plan's release steps (section 8) are complete and ADR-0029 has its amendment.
+- [ ] **Known storefront bug, also needed for the item above:** a `via=wa` link that lands directly on a restaurant page loses `entry`. This happens in restaurant-frontend `app/(web)/town/[town]/[rest]/page.tsx`, where the basket redirect and the old-slug and wrong-town redirects rebuild the URL without it. The order is then not linked to the chat. No chat link lands there today, so nothing is affected yet. Done when all three redirects keep `entry` and a test covers landing directly on the page (plan section 4.1).
+- [ ] **Before starting:** commit the 15 Dec loose-name matching, agent instructions and storefront nicknames on `feature/wa-support` (plan section 0) if they are not committed by then. Check the plan's line numbers again too.
+
 ## Database findings (live check, 16 Oct 2026)
 
 Found while organising `ordelo_datamodels/` (plan: [`plans/ordelo-database-organisation-plan.md`](../plans/ordelo-database-organisation-plan.md),
@@ -63,6 +78,7 @@ Not fixed by that plan unless a phase says so.
 - [ ] **Rename `wa_location*`** to channel-neutral names now that Telegram locations are built (R5: `receive_current_location`, with `receive_whatsapp_location` kept as an alias). Cosmetic; touches many files.
 - [ ] **Retire the location wire-source mapping.** Telegram locations are stored as `telegram_current` but sent to restaurant-agents as `whatsapp_current` (`wire_source()` in `ordelo_datamodels/wa_location_pymodels.py`), because its callback validates exactly two values. Done when restaurant-agents accepts `telegram_current` and the mapping is removed.
 - [ ] **Admin roster P2 and P3.** P1 is built (roster, contact-share link, `/channels`, sys-admin UI) but unapplied. P2 flips `WHATSAPP_FOLLOWS_CHANNELS` and makes `whatsapp_phones()` honour channels (linking stops WhatsApp). P3 deletes the TRANSITION invite fallbacks and retires `t_invites`. Plan: `plans/restaurant-admin-roster-onboarding-plan.md`.
+- [ ] **Admin membership changes are not in the settings audit** (15 Dec 2026). `admin_membership_add/remove/reorder`, `admin_set_name` and `admin_set_tester` keep only `added_by` / `removed_by` on the membership row and write no `restaurant_settings_audit` row (`p_by` is "reserved" in the person functions). The ordelo-restaurant-update skill accepts this for now and reports before/after itself. An audited operator wrapper would be a SQL change (plan: `plans/restaurant-update-skill-plan.md`, D6).
 - [ ] **The last unpaused admin cannot pause alerts** (D52). The guard checks the roster in force: active memberships in `live` or `closed`, global testers in `test`. `/off` is refused if no other rostered admin would remain unpaused. Manage regular memberships in the sys-admin page or via the membership RPCs; adding a regular member does not change the test roster.
 - [ ] **Bring the pause sweep onto its planned schedule.** Live `job_pause_sweep` is active at `*/5 * * * *` (confirmed 23 Oct); `availability/job_pause_sweep.sql` targets `* * * * *`. Apply the whole job file when the owner wants one-minute messages, then verify `cron.job.schedule`, `command` and `active`. The five-minute schedule only delays reminder and back-on messages; `is_paused()` still changes availability on time.
 - [ ] **Pause taps and the inbox review.** `rp1:` / `ap1:` taps use `process_once` (so a redelivered tap cannot restart a break after `/on`); include them in the inbox review below.
@@ -353,3 +369,79 @@ the same change. The items below are older and unrelated; the owner decides whet
   hand after a rebuild, or make them part of the files.
 - [ ] **Local drift runs cannot check `documents`, `elaivec`, `match_documents` and `search_documents`** (the local
   cluster has no `vector` extension). Compare them on a scratch database that has pgvector.
+
+## WhatsApp customer support run (wa-support phase 0, 12 Dec 2026)
+
+Found while planning and reviewing the WhatsApp customer support release (`plans/ordelo-wa-support-release/`). Recorded,
+not fixed live.
+
+- [ ] **A stale WhatsApp offer Decline starts the cancel flow.** `ordelo/dispatch_actions.py` (the Decline branch, about
+  lines 97-105) treats a Decline on an old offer as a cancellation of the current assignment. Done when a Decline on an
+  offer that is no longer open only answers "this offer has closed".
+- [ ] **A failed delivery payment capture leaves no record.** `capture_delivery_payment`
+  (`watomation/routers/delivery_hooks.py`, about lines 217-257) logs and returns: no `payment_event`, no status change, no
+  alert. Local simulated orders stay "authorised" after pickup because of this (not because of the W-id gate), and a
+  non-storefront order with a phone-number recipient would never show as captured. Done when a failed capture writes a
+  `payment_event` and alerts Overwatch.
+- [ ] **Restaurant phones are a hard-coded registry (column added, Python copies remain).** Since wa-support phase 2,
+  `restaurant_master.public_phone` holds the public number (backfilled by `migrations/restaurant_public_phone.sql`; CHKS,
+  ELAB, INDI and WREN have none).
+  The WhatsApp chat reads it through `ordelo_wa_status`. `RESTAURANTS` in `utils_common/web_ordering/common.py` is
+  keyed by order prefix, with a copy in restaurant-agents `apps/elas/.../identity.py`. Done when both repositories read
+  the column and there is a check that the number is public, not an admin's.
+- [ ] **The ORDELO_WA peer's inbound de-duplication is in memory only.** restaurant-agents
+  `apps/ordelo_agg/src/ordelo_wa_agent/inbound.py` (about lines 21, 32-34) marks a message seen before the run, so Meta's
+  retry after a crash or restart is ignored and the customer gets no reply. A durable fix needs a new table (owner
+  decision: list it, do not add it in this release).
+- [ ] **`ordelo_wa_support_purge()` is not scheduled.** Support cases (`notifications/ordelo_wa_support_case.sql`, wa-support
+  phase 3) keep the verified chat number and the customer's summary until purged. Done when a pg_cron job runs the purge
+  with the same retention as `ordelo_wa_subscription`.
+- [ ] **Overwatch support alerts have no automatic retry.** If OrdeloAgent is down or every Telegram send fails, the case
+  stays with `recipients_ok = 0` and is re-alerted only when the customer asks again (after 1 minute). Done when a
+  scheduled sweep re-alerts unalerted open cases.
+- [ ] **Rider-instruction updates are best effort after the chat confirms them** (`ordering/rider_instruction_update.sql`,
+  wa-support phase 4). The chat says "updated for your rider" once the revision is saved; a lost pg_net POST, a
+  `kitchen_changed` or `too_late` apply, or a failed rider-agent run is only logged, and the consumed ticket cannot be
+  retried. Done when a sweep retries unapplied latest revisions or the customer hears the later outcome.
+- [ ] **A 👍 Got it tap in the moment between the Heads up message arriving and `notified_at` being stamped is answered as stale**
+  (`ordelo/rider_instructions.py` stamps after the agent run). Done when the stamp is taken with the send, or an
+  in-progress notification is told apart from a stale revision.
+- [ ] **Rider-instruction revisions have no purge.** `rider_instruction_update` keeps customer text with no scheduled
+  cleanup. Agree a retention period and a cleanup rule that also accounts for notes copied to `food_order.notes`.
+- [ ] **The rider-instruction cue lives in shared checkpoint state.** `instruction_revision` is seeded with
+  `aupdate_state` before the run (like `pickup_alert_offset`), so a rider message arriving in between can take the
+  forced instruction-update branch, and two close revisions can clear each other's cue. Done when the cue is
+  invocation-local or runs are serialised per dispatch.
+- [ ] **The rider acknowledgement reaches the customer at most once, not exactly once.** A crash between
+  `rider_instruction_acknowledge` and `publish`, or a failed WhatsApp send of the fixed line, loses the message and a
+  second tap answers `duplicate`. The line is quoted from the chat's single stored receipt, so with two linked orders it
+  can arrive unquoted. Done when the event is recorded with the acknowledgement and the peer keeps per-order receipts.
+- [ ] **Rider notes drop the characters `* _ ~` and backticks** (`utils_common/web_ordering/delivery_notes.py`, as
+  `job_card.rider_note` already does), so "press * then 0123" loses the star. Done when notes keep literal text and
+  each transport escapes it.
+- [ ] **WhatsApp support: open points from the whole-branch review (12 Dec 2026), for owner review.** Each is in
+  restaurant-agents `apps/ordelo_agg` unless named.
+  - A support reply about order B can quote A's receipt when B has no stored receipt (decision 39).
+  - With two linked open orders and no reference, an instruction or escalation silently targets the selected order;
+    an order-specific concern with no selection can become an orderless case. Ask which order instead.
+  - Fresh facts are marked authoritative while the prompt still says the pickup time comes only from `order_status`;
+    the existing on-its-way wording says "will be with you shortly" with no arrival estimate; post-pickup payment
+    wording can sound like capture is confirmed.
+  - Escalation policy: "cancel my order" while assigned and preparing escalates at once (restaurant-first rule says
+    otherwise); a redispatch is not exposed as `rider_changed`; every wrong or missing item report escalates instead
+    of restaurant first.
+  - `ordelo_wa_support_raise` answers `raised` even when its POST failed, and a repeat within a minute says support
+    "already has it" while no recipient was reached.
+  - `no_access` from the new tools does not show the Find order button.
+  - A repeated save in the same inbound turn creates a second revision (no per-turn de-duplication).
+
+## Rider location in the Ordelo WhatsApp chat: accepted gaps (added 14 Dec 2026)
+
+Owner-accepted when the feature shipped (`plans/ordelo-wa-rider-location/PLAN.md` section 7; operations: `docs/ordelo-wa-operations.md` section 14).
+
+- A rider prompt that fails after the chat said "I've asked your rider" is not followed up. The request is marked `failed`, which frees the cooldown and does not count toward the 2-prompt cap; the customer's next ask prompts again.
+- A lost pg_net POST to `/customer-support/rider-location` leaves the row pending with its prompt time, so asks coalesce for up to 5 minutes before the next one prompts again.
+- An ambiguous pin send (the WhatsApp call raised) is finished as `route_error = 'send_failed'` and never repeated.
+- For Telegram shares `observed_at` is the message time, not the GPS fix time, and the pin label uses it.
+- The restaurant agents' `/wa-request-location` and its callback stay unsigned (ADR-0019); the chat path does not use or widen them.
+

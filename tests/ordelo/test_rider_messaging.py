@@ -195,6 +195,10 @@ async def test_tg_location_request_uses_the_one_tap_button(tg):
     await m.request_location("Please share your current location.")
     kb = session.calls[-1].reply_markup
     assert isinstance(kb, ReplyKeyboardMarkup) and kb.keyboard[0][0].request_location is True
+    # The button sits under the message box, so the prompt says where to tap; a normal (notifying) send.
+    text = session.calls[-1].text
+    assert text.startswith("Please share your current location.") and "at the bottom of your screen" in text
+    assert not session.calls[-1].disable_notification
 
 
 async def test_tg_contact_and_reactions(tg):

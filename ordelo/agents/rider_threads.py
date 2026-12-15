@@ -55,6 +55,7 @@ class RiderThread:
     dispatch_status: str | None = None
     channel: str = "whatsapp"
     tcid: int | None = None
+    inflight: bool = False  # delivery_inflight holds this dispatch for this rider; missing in the snapshot = False (fail closed)
 
     @property
     def is_dispatch_thread(self) -> bool:
@@ -100,6 +101,7 @@ def _thread(data: dict) -> RiderThread | None:
         dispatch_status=data.get("dispatch_status"),
         channel=data.get("channel") or "whatsapp",
         tcid=data.get("tcid"),
+        inflight=data.get("inflight") is True,
     )
 
 

@@ -21,6 +21,9 @@ LangGraph agent implementation for rider delivery workflow
     . AgentState - TypedDict for agent state management
     . notify_food_ready_for_pickup - Notifies rider about food readiness
     . notify_pickup_time_adjusted - Notifies rider of an adjusted pickup time (reads state pickup_time)
+    . send_updated_delivery_instructions - Phase 4: redraws the job card in place and sends a new "📝 Heads up" message with
+      the customer's updated delivery instructions (on Telegram with the optional 👍 Got it button); forced by
+      instruction_revision in state, no LLM choice
     . notify_pickup_reminder - Reminds the rider at a pickup or delivery checkpoint, cued by pickup_alert_offset in state
     . send_pickup_location - Sends restaurant location to rider
     . send_dropoff_location - Sends customer location to rider
@@ -119,6 +122,7 @@ class AgentState(TypedDict):
     force_wa_location_prompt: bool
     pickup_alert_offset: int
     pickup_alert_phase: str
+    instruction_revision: int | None  # transient cue (phase 4): the revision of updated delivery instructions to resend
     card_note: str | None  # transient: a line restoreCard says only when the card could not be redrawn
 
 
@@ -276,6 +280,51 @@ async def notify_pickup_time_adjusted(
             ]
         }
     )
+
+
+# %%
+INSTRUCTIONS_SENT = "/dontRespond: Updated delivery instructions sent to the rider."
+INSTRUCTIONS_NOT_SENT = "/dontRespond: Updated delivery instructions not sent."
+
+
+async def send_updated_delivery_instructions(
+    revision: int,
+    state: Annotated[dict, InjectedState],
+    tool_call_id: Annotated[str, InjectedToolCallId],
+    runtime: ToolRuntime[ContextSchema],
+) -> dict:
+    """
+    Tells the rider the customer updated the delivery instructions: the job card is redrawn in place and a new
+    "📝 Heads up" message with the latest notes is sent under it (ordelo/rider_job_card.announce_updated).
+
+    Driven by ordelo/rider_instructions.notify_rider, which seeds instruction_revision into state; the graph then calls
+    this tool without asking the model. The latest notes are read from the order now. On Telegram the new message carries
+    an optional "Got it" button for this revision; WhatsApp riders get the text only.
+
+    Args:
+        revision (int): The delivery-instruction revision being sent.
+
+    Returns:
+        dict: Command with ToolMessage and an AIMessage that stops the turn (the message is already sent).
+    """
+    ctx = runtime.context
+    dispatch_id = state.get("dispatch_id", None)
+    cue = state.get("instruction_revision", None)
+    ref = None
+    # Trusted only when the system seeded this exact revision: the tool is also visible to the rider model, and a
+    # model-made call must not send a card with an arbitrary acknowledgement revision (branch review 12 Dec).
+    if dispatch_id is not None and cue is not None and int(cue) == int(revision):
+        ref = await rider_job_card.announce_updated(
+            ctx.messenger, state.get("reply_to_msg_id", None), dispatch_id, int(revision),
+            rider_name=state.get("rider_name", None),
+        )
+    update: dict[str, Any] = {"instruction_revision": None}  # always disarm the cue; reply_to_msg_id stays the card
+    update["messages"] = [
+        ToolMessage("Updated delivery instructions sent." if ref else "Updated delivery instructions not sent.",
+                    tool_call_id=tool_call_id),
+        AIMessage(INSTRUCTIONS_SENT if ref else INSTRUCTIONS_NOT_SENT),
+    ]
+    return Command(update=update)
 
 
 # %%
@@ -1366,6 +1415,7 @@ _rider_agent_tools = [
     send_delivery_instructions,
     notify_food_ready_for_pickup,
     notify_pickup_time_adjusted,
+    send_updated_delivery_instructions,
     notify_pickup_reminder,
     send_pickup_location,
     send_dropoff_location,
@@ -1399,6 +1449,15 @@ EXPIRED_NOTE = "That button has expired. Tell me again if you want to cancel."
 
 # %% rider_agent_node
 def agent_node(state: AgentState) -> Command[Literal["toolNode", "respondNode", "restoreCard", END]]:
+    if state.get("instruction_revision") is not None and not isinstance(state["messages"][-1], ToolMessage):
+        # Phase 4: trusted server cue (ordelo/rider_instructions.notify_rider); the tool is forced, no LLM.
+        ai_msg = AIMessage(
+            content="",
+            tool_calls=[{"name": "send_updated_delivery_instructions",
+                         "args": {"revision": int(state["instruction_revision"])}, "id": f"instr_{uuid4().hex}"}],
+        )
+        return Command(update={"messages": [ai_msg]}, goto="toolNode")
+
     if state.get("force_wa_location_prompt") and state.get("wa_location_request_id"):
         tool_call_id = f"wa_location_{uuid4().hex}"
         ai_msg = AIMessage(

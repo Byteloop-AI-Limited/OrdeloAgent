@@ -78,7 +78,7 @@ def offers(monkeypatch):
 def threads(monkeypatch):
     class Threads:
         active: RiderThread | None = RiderThread("ORDELO-dispatch-7", PHONE, dispatch_id=7, order_number=ORDER,
-                                                 dispatch_status="assigned", channel="telegram", tcid=111)
+                                                 dispatch_status="assigned", channel="telegram", tcid=111, inflight=True)
         by_dispatch: dict[int, RiderThread] = {}
         touched: list[bool] = []
 
@@ -272,6 +272,36 @@ async def test_job_card_tap_on_another_riders_job_is_refused(recording_bot, ride
     assert await spawned() == [] and session.answers == [(jobs.NOT_YOURS, True)]
 
 
+@pytest.mark.parametrize("make_data", [lambda: RiderJobAction(d=7, a="pk").pack(), lambda: RiderJobAction(d=7, a="cx").pack(),
+                                       lambda: __import__("channels.telegram.callbacks", fromlist=["x"]).RiderCancelConfirm(d=7, t="12345678", a="y").pack()])
+async def test_job_card_and_cancel_confirm_taps_are_refused_when_not_inflight(recording_bot, linked, threads, spawned, make_data):
+    bot, session = recording_bot
+    threads.by_dispatch[7] = RiderThread("ORDELO-dispatch-7", PHONE, dispatch_id=7, order_number=ORDER,
+                                         dispatch_status="assigned", channel="telegram", tcid=111, inflight=False)
+    await feed(bot, callback_update(make_data()))
+    assert await spawned() == []
+    assert session.answers == [(jobs.NOT_ASSIGNED, True)]
+    assert jobs.NOT_ASSIGNED == "This delivery is no longer assigned to you."
+
+
+async def test_snapshot_without_the_inflight_field_fails_closed(recording_bot, linked, threads, spawned):
+    from ordelo.agents.rider_threads import _thread
+    old = _thread({"result": "found", "thread_id": "ORDELO-dispatch-7", "rider_id": PHONE, "is_active": True, "dispatch_id": 7,
+                   "dispatch_status": "assigned", "channel": "telegram"})  # SQL not applied yet: no 'inflight' key
+    assert old.inflight is False
+    assert _thread({"result": "found", "thread_id": "t", "rider_id": PHONE, "inflight": True}).inflight is True
+    threads.by_dispatch[7] = old
+    bot, session = recording_bot
+    await feed(bot, callback_update(RiderJobAction(d=7, a="pk").pack()))
+    assert await spawned() == [] and session.answers == [(jobs.NOT_ASSIGNED, True)]
+
+
+async def test_offer_and_reason_taps_do_not_need_inflight(recording_bot, linked, offers, threads):
+    bot, _ = recording_bot
+    await feed(bot, callback_update(RiderOffer(d=7, a="a").pack()))  # before assignment: never inflight
+    assert offers.calls == [(PHONE, 7, ORDER, True)]
+
+
 # ---- /job ----------------------------------------------------------------------------------------------------------
 async def test_job_command_shows_the_current_job(recording_bot, linked, threads, monkeypatch):
     bot, session = recording_bot
@@ -434,7 +464,7 @@ async def test_cancel_job_tap_on_a_closed_job_strips_buttons_and_says_expired(re
     from aiogram.methods import EditMessageReplyMarkup
     bot, session = recording_bot
     threads.by_dispatch[7] = RiderThread("ORDELO-dispatch-7", PHONE, dispatch_id=7, order_number=ORDER,
-                                         dispatch_status="declined", channel="telegram", tcid=111, is_active=False)
+                                         dispatch_status="declined", channel="telegram", tcid=111, is_active=False, inflight=True)
     await feed(bot, callback_update(RiderJobAction(d=7, a="cx").pack()))
     assert await spawned() == []
     assert session.answers == [(jobs.EXPIRED, False)]

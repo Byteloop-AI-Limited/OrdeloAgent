@@ -4,6 +4,7 @@
 -- =============================================================================================
 -- LIVE CHECK    New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Original allocator applied 7 Dec 2026.
 --               Destination resolution applied and verified live 8 Dec 2026.
+--               Checkout grace (ordelo_wa_checkout_grace_minutes, ordelo_wa_thread_close_due) applied live 14 Dec 2026 ~18:05 UTC.
 -- OBJECTS       index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.
 --               fn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb
 --                   Resume the chat's active peer thread or create one; optionally mark the turn as activity.
@@ -16,7 +17,10 @@
 --               fn     ordelo_wa_stale_minutes() -> integer
 --                   Idle minutes before a peer thread is stale: ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES
 --                   (integer 1-1440), else 10.
--- REQUIRES      ordelo_config (ordelo_wa_stale_minutes); notifications/ordelo_wa_consent.sql (a touching turn supersedes a pending marketing prompt).
+--               fn     ordelo_wa_checkout_grace_minutes() -> integer  checkout grace (0-30, default 15).
+--               fn     ordelo_wa_thread_close_due(text, text) -> boolean  shared idle and checkout deadline.
+-- REQUIRES      ordering/ordelo_wa_entry.sql, notifications/ordelo_wa_progress.sql, food_order;
+--               ordelo_config (ordelo_wa_stale_minutes); notifications/ordelo_wa_consent.sql (a touching turn supersedes a pending marketing prompt).
 --               restaurant-agents: public.thread, with recipient varchar(15)
 --                 (restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (CREATE ... IF NOT EXISTS / OR REPLACE).
@@ -36,15 +40,16 @@
 --               ordelo_wa_thread_for_turn, ordelo_wa_thread_current, ordelo_wa_thread_close:
 --                 restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py: ThreadDatabase
 --                 (allocate(), current(), close()), over the peer's psycopg pool (PgSetting.get_pool).
---               ordelo_wa_stale_minutes: agent_threads/job_terminate_stale_active_threads.sql (which threads to post)
+--               ordelo_wa_thread_close_due and ordelo_wa_stale_minutes: agent_threads/job_terminate_stale_active_threads.sql (which threads to post)
 --                 and restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py ThreadDatabase.stale()
 --                 (the peer's re-check before closing), so both always use the same timeout.
 -- PYTHON MODEL  restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py (ThreadDatabase)
 -- SECURITY      All functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the
 --                 peer's direct DSN executes them. No REST exposure.
--- TESTS         tests/sql/test_ordelo_wa_threads_sql.py; tests/sql/test_ordelo_wa_order_event_sql.py
+-- TESTS         tests/sql/test_ordelo_wa_stale_threads_sql.py; tests/sql/test_ordelo_wa_threads_sql.py; tests/sql/test_ordelo_wa_order_event_sql.py
 --               restaurant-agents apps/ordelo_agg/tests/test_conversation.py
--- GOTCHAS       The recipient is the exact 7-15 digit WhatsApp id, stored as text; no country or length rule beyond that.
+-- GOTCHAS       last_access_dtts is a UTC wall-clock timestamp; activity timestamps are timestamptz.
+--               The recipient is the exact 7-15 digit WhatsApp id, stored as text; no country or length rule beyond that.
 --               The allocator never adopts or mutates a row of another agent or a NULL agent.
 --               Serialised per chat with pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || recipient, 0)).
 --               It does not close an idle thread: the idle/consent flow owns closing (a plain elapsed-time rollover here
@@ -230,3 +235,63 @@ $$;
 REVOKE ALL ON FUNCTION public.ordelo_wa_stale_minutes () FROM PUBLIC, anon, authenticated, service_role;
 
 COMMENT ON FUNCTION public.ordelo_wa_stale_minutes () IS 'ORDELO_WA idle minutes: ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES (1-1440), else 10.';
+
+-- Checkout grace in minutes, with zero disabling it. Reads ordelo_config; invalid values default to 15.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_checkout_grace_minutes ()
+    RETURNS integer
+    LANGUAGE sql
+    STABLE
+    SET search_path = public
+    AS $$
+    SELECT coalesce((SELECT btrim(config_value)::integer FROM ordelo_config
+        WHERE config_key = 'ORDELO_WA_CHECKOUT_GRACE_MINUTES'
+        AND CASE WHEN btrim(config_value) ~ '^0*[0-9]{1,2}$'
+            THEN btrim(config_value)::integer BETWEEN 0 AND 30 ELSE FALSE END), 15);
+$$;
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_checkout_grace_minutes () FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.ordelo_wa_checkout_grace_minutes () IS 'ORDELO_WA checkout grace minutes (0-30), else 15; zero disables grace.';
+
+-- True only after both the idle and latest qualifying checkout deadlines; false for a missing/mismatched thread.
+-- Reads thread, entry claims, subscriptions, unpaid web orders and their events. The 24-hour cap is handled by callers.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_thread_close_due (p_thread_id text, p_recipient text)
+    RETURNS boolean
+    LANGUAGE sql
+    STABLE
+    SET search_path = public
+    AS $$
+    SELECT coalesce((
+        SELECT now() > greatest(
+            (t.last_access_dtts AT TIME ZONE 'UTC') + make_interval(mins => public.ordelo_wa_stale_minutes()),
+            activity.last_at + make_interval(mins => public.ordelo_wa_checkout_grace_minutes()))
+        FROM public.thread t
+        LEFT JOIN LATERAL (
+            SELECT max(a.at) AS last_at FROM (
+                SELECT c.claimed_at AS at
+                FROM public.ordelo_wa_entry_checkout c
+                JOIN public.ordelo_wa_entry e ON e.token_hash = c.token_hash
+                WHERE e.destination = p_recipient
+                UNION ALL
+                SELECT f.order_dtts
+                FROM public.ordelo_wa_subscription s
+                JOIN public.food_order f ON f.order_number = s.order_number
+                WHERE s.destination = p_recipient AND f.origin_channel = 'web'
+                    AND f.payment_status = 'requires_payment' AND now() < f.order_dtts + interval '35 minutes'
+                UNION ALL
+                SELECT ev.created_at
+                FROM public.ordelo_wa_subscription s
+                JOIN public.food_order f ON f.order_number = s.order_number
+                JOIN public.ordelo_wa_order_event ev ON ev.subscription_id = s.id AND ev.order_number = f.order_number
+                WHERE s.destination = p_recipient AND f.origin_channel = 'web'
+                    AND f.payment_status = 'requires_payment' AND now() < f.order_dtts + interval '35 minutes'
+            ) a WHERE public.ordelo_wa_checkout_grace_minutes() > 0
+        ) activity ON TRUE
+        WHERE t.thread_id = p_thread_id AND t.recipient = p_recipient
+            AND t.agent = 'ORDELO_WA' AND t.is_active IS TRUE AND t.last_access_dtts IS NOT NULL
+    ), FALSE);
+$$;
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_thread_close_due (text, text) FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.ordelo_wa_thread_close_due (text, text) IS 'ORDELO_WA idle deadline with checkout grace; the 24-hour cap is applied by callers.';

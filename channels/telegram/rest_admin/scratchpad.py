@@ -471,7 +471,7 @@ RECEIPT_PHASES = ("open@13:00", "ready@13:00", "picked_up", "done", "rider_cance
 def demo_receipt(index: int) -> InputRichMessage:
     """The REAL Receipt.view() for a fake delivery in each state, plus a 'Next state' control (a Demo callback).
 
-    Stateless: the state index is in the callback data. The receipt's own Ready / +N / badge buttons carry real
+    Stateless: the state index is in the callback data. The receipt's Ready, pickup adjustment and refresh buttons carry real
     OrderAction data for the fake order DEMO-PHASE-1; the orders router answers them with 'no longer available'."""
     from .order_cards.model import Viewer
     from .receipts.model import Receipt, ReceiptSnapshot
@@ -495,6 +495,7 @@ def demo_receipt(index: int) -> InputRichMessage:
                   {"qty": 1, "name": "Fries", "line_total": 3.5, "mods": []}],
         "small_order_fee": 1.0, "total": 21.5, "notes": "Please ring the bell twice (demo)", "pay_at_restaurant": False,
         "completed_at": iso(25) if status == "done" else None,
+        "rider_picked_up_at": iso(12) if status == "picked_up" else None,
         "accepted_by": ada, "accepted_at": iso(-20), "accepted_auto": False,
     }
     snap = ReceiptSnapshot.from_json({"status": status, "rest_ref": "DEMO", "dispatch_id": 1, "facts": facts})

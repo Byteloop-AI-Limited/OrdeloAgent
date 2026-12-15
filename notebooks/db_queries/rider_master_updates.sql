@@ -9,8 +9,13 @@ select * from rider_master where town='Orpington' and tuid is not null order by 
 
 select rider_id, rider_name from rider_master where town='Orpington' and status='active' order by shift_response_dtts desc, is_in_shift desc, status;
 
-select * from rider_master order by channel;;
-select * from rider_master order bydtts desc;
+select * from rider_master 
+where rider_id in ('447448440754', '447929843965', '447446933210') order by channel;
+
+select * from rider_master where 
+town='Orpington'  
+-- and length(abs(tuid)::text) <= 1 
+order by dtts desc, channel;
 
 -- trying onboarding flow
 delete from rider_master where rider_name='lohithNwg';
@@ -29,7 +34,11 @@ select * from public.bnat_menu;
 -- where town='Salisbury';
 -- update rider_master set status='active' where rider_id='447448440754';
 update rider_master set is_in_shift=true, town ='Salisbury', vehicle_type='car' where rider_name='Lohith';
-update rider_master set is_in_shift=true, town ='Dummy', vehicle_type='car' where rider_name='Rahul';
+update rider_master set status='active', town ='Dummy', vehicle_type='car' where rider_name='lohith';
+update rider_master set  rider_name='Mohammed Haseeb'
+-- , vehicle_type='bike', town='dummy', is_in_shift=true, status='active' 
+where rider_id='447774050024';
+
 
 update rider_registrations set bank_account_name='REHAN ALI AWAN'
 where id=42;

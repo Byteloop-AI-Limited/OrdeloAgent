@@ -48,9 +48,10 @@ def test_registry_towns_and_phones():
     assert RESTAURANTS["CRMS"] == {"town": "orpington", "phone": "01689838792"}
     assert RESTAURANTS["BNAT"] == {"town": "orpington", "phone": "01689637476"}
     assert RESTAURANTS["CRDO"] == {"town": "orpington", "phone": "01689332664"}
+    assert RESTAURANTS["CHAI"] == {"town": "orpington", "phone": "01689497910"}
 
 
-@pytest.mark.parametrize("rest_refs", [("BNAT", "CRMS"), ("CRMS", "BNAT")])
+@pytest.mark.parametrize("rest_refs", [("BNAT", "CRMS"), ("CRMS", "BNAT"), ("CHAI", "CRDO")])
 async def test_orpington_delivery_eligibility(monkeypatch, rest_refs):
     monkeypatch.setattr(
         availability, "geocode", AsyncMock(return_value={"lat": 51.37, "lng": 0.10})
