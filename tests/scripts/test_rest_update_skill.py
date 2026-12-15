@@ -29,7 +29,7 @@ class FakeDb:
     """Records calls; answers like the live functions for one restaurant."""
 
     def __init__(self, mode="live", members=(OTHER,), riders=("orpington",), others=(), person=None, overwatch=False,
-                 results=None, state=None, valid=True, day_hours=None):
+                 results=None, state=None, valid=True, day_hours=None, test_refs=("STRK",), testers=()):
         self.mode = mode
         self.members = list(members)
         self.riders = riders
@@ -40,11 +40,15 @@ class FakeDb:
         self.state = state
         self.valid = valid
         self.day_hours = day_hours if day_hours is not None else [["12:00", "15:00"], ["17:00", "22:00"]]
+        self.test_refs = test_refs
+        self.testers = testers
         self.calls: list[tuple[str, str, dict]] = []
         self.paths: list[dict] = []
 
     def select(self, table, columns, **eq):
         self.calls.append(("select", table, eq))
+        if table == "restaurant_master" and "mode" in eq:
+            return [{"rest_ref": r} for r in self.test_refs] if eq["mode"] == "test" else []
         if table == "restaurant_master":
             if eq.get("rest_ref") != "CRDO":
                 return []
@@ -53,6 +57,8 @@ class FakeDb:
                      "regular_hours_json": {"mon": [["12:00", "22:00"]]}, "service_hours_json": {}}]
         if table == "admin_roster":
             return [{"rest_ref": r} for r in self.others] + ([{"rest_ref": "CRDO"}] if eq["phone"] in self.members else [])
+        if table == "restaurant_admin" and "is_tester" in eq:
+            return [{"phone": p} for p in self.testers]
         if table == "restaurant_admin":
             return [self.person_row] if self.person_row else []
         if table == "rider_master":
@@ -246,6 +252,33 @@ def test_person_commands_need_membership_of_the_rest_ref():
     db = FakeDb(members=(OTHER,))
     code, _, _ = run(["admin-name", "--rest-ref", "CRDO", "--phone", PHONE, "--name", "X", *BY], db)
     assert code == 2 and db.writes() == []
+
+
+def test_admin_tester_on_names_every_test_restaurant():
+    db = FakeDb(person={"phone": PHONE, "name": "Asha", "is_tester": False, "tuid": None}, test_refs=("CRDO", "STRK"))
+    code, lines, _ = run(["admin-tester", "--phone", "07700 900123", "--set", "on", *BY], db)
+    assert code == 0
+    assert [c[2] for c in db.writes()] == [{"p_phone": PHONE, "p_is_tester": True, "p_by": "operator:lohith"}]
+    assert any("CRDO, STRK" in n for n in lines[-1]["notes"])
+
+
+def test_admin_tester_off_last_tester_is_a_note_not_a_stop():
+    db = FakeDb(person={"phone": PHONE, "is_tester": True}, testers=(PHONE,))
+    code, lines, _ = run(["admin-tester", "--phone", PHONE, "--set", "off", *BY], db)
+    assert code == 0 and db.writes()[0][2]["p_is_tester"] is False
+    assert any("last tester" in n for n in lines[-1]["notes"])
+
+
+def test_admin_tester_unchanged_skips_write():
+    db = FakeDb(person={"phone": PHONE, "is_tester": True})
+    code, _, _ = run(["admin-tester", "--phone", PHONE, "--set", "on", *BY], db)
+    assert code == 0 and db.writes() == []
+
+
+def test_admin_tester_without_a_record_reports_not_found():
+    db = FakeDb(results={"admin_set_tester": {"result": "not_found"}})
+    code, lines, _ = run(["admin-tester", "--phone", PHONE, "--set", "on", *BY], db)
+    assert code == 3 and any("No admin record" in n for n in lines[-1]["notes"])
 
 
 # ---------------------------------------------------------------- city and hours

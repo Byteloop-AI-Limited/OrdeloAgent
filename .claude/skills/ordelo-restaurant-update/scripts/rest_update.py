@@ -49,6 +49,7 @@ WRAPPERS: dict[str, tuple[str, Callable[[dict], tuple]]] = {
     "admin_set_name": ("set_name", lambda a: (a["p_phone"], a["p_name"], a["p_by"])),
     "admin_set_channels": ("set_channels", lambda a: (a["p_phone"], a["p_channels"], a["p_by"])),
     "admin_unlink_telegram": ("unlink_telegram", lambda a: (a["p_phone"], a["p_by"])),
+    "admin_set_tester": ("set_tester", lambda a: (a["p_phone"], a["p_is_tester"], a["p_by"])),
     "admin_memberships": ("memberships", lambda a: (a["p_rest_ref"],)),
     "admin_roster_status": ("roster_status", lambda a: (a["p_rest_ref"],)),
 }
@@ -405,6 +406,32 @@ def cmd_admin_unlink(run: Run) -> int:
     return run.finish(leftovers=None if run.args.dry_run else _leftovers(run, phone, ref))
 
 
+def cmd_admin_tester(run: Run) -> int:
+    """Global tester flag (restaurant_admin.is_tester). Not per restaurant: testers are the roster of every test-mode
+    restaurant (ADR 0023), so the report names each test restaurant whose roster changes."""
+    a = run.args
+    by, phone, want = check_by(a.by), normalise_phone(a.phone), a.set == "on"
+    person = run.person(phone)
+    test_refs = sorted(r["rest_ref"] for r in run.db.select("restaurant_master", "rest_ref", mode="test"))
+    testers = [r["phone"] for r in run.db.select("restaurant_admin", "phone", is_tester=True)]
+    others = run.other_restaurants(phone, "")
+    if person is None:
+        run.note("No admin record for this number yet, so the database will answer not_found. admin-add on any "
+                 "restaurant creates the record.")
+    if others:
+        run.note(f"Also a regular admin of {', '.join(others)}; that does not change.")
+    if test_refs:
+        run.note(f"The roster of every test-mode restaurant changes: {', '.join(test_refs)}.")
+    if not want and testers == [phone] and test_refs:
+        run.note(f"This is the last tester: {', '.join(test_refs)} will have no admins while in test mode.")
+    run.emit("preflight", phone=phone, person=person, set_tester=want, testers=len(testers), test_restaurants=test_refs)
+    if person is not None and bool(person.get("is_tester")) == want:
+        run.note(f"Already {'a tester' if want else 'not a tester'}; nothing to change.")
+        return run.finish()
+    run.write("admin_set_tester", {"p_phone": phone, "p_is_tester": want, "p_by": by})
+    return run.finish(person=None if a.dry_run else run.person(phone))
+
+
 def cmd_admin_reorder(run: Run) -> int:
     a = run.args
     ref, by = check_rest_ref(a.rest_ref), check_by(a.by)
@@ -596,6 +623,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--channels", required=True, help="telegram, whatsapp or telegram,whatsapp")
     command("admin-unlink", cmd_admin_unlink, help_text="clear an admin's Telegram link (per person)").add_argument(
         "--phone", required=True)
+    sp = command("admin-tester", cmd_admin_tester, rest_ref=False,
+                 help_text="add or remove a person from the global tester pool (every test-mode restaurant)")
+    sp.add_argument("--phone", required=True)
+    sp.add_argument("--set", choices=("on", "off"), required=True)
     command("admin-reorder", cmd_admin_reorder, help_text="set the admin order").add_argument(
         "--phones", required=True, help="comma-separated, every active admin once")
     command("link-status", cmd_link_status, write=False, help_text="roster in force and Telegram link state").add_argument(

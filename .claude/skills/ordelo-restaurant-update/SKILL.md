@@ -1,6 +1,6 @@
 ---
 name: ordelo-restaurant-update
-description: Change an existing Ordelo restaurant's settings safely - add or remove a restaurant admin (phone + name) for a rest_ref and hand back the Telegram link-up message, rename an admin, change their alert channels, unlink their Telegram, reorder admins, change the city, regular weekly hours, closed dates or special hours, and auto-accept or default pickup minutes. Use it whenever the owner says things like "add 07... as admin for CRDO", "make Priya an admin at Strikers", "remove this number from STRK", "we're closed on the 25th", "close early on Christmas Eve", "open 12-10 on Tuesdays" or "set pickup to 25 minutes", even without saying database or restaurant_master. Writes go only through the audited database functions the portals use, one exact rest_ref at a time, never a raw UPDATE or DELETE on restaurant_master or ordelo_config. New restaurants go to ordelo-restaurant-onboarding and live/test/closed switches to python -m ordelo_env.
+description: Change an existing Ordelo restaurant's settings safely - add or remove a restaurant admin (phone + name) for a rest_ref and hand back the Telegram link-up message, rename an admin, change their alert channels, unlink their Telegram, reorder admins, add or remove someone from the tester pool, change the city, regular weekly hours, closed dates or special hours, and auto-accept or default pickup minutes. Use it whenever the owner says things like "add 07... as admin for CRDO", "make Priya an admin at Strikers", "remove this number from STRK", "we're closed on the 25th", "close early on Christmas Eve", "open 12-10 on Tuesdays" or "set pickup to 25 minutes", even without saying database or restaurant_master. Writes go only through the audited database functions the portals use, one exact rest_ref at a time, never a raw UPDATE or DELETE on restaurant_master or ordelo_config. New restaurants go to ordelo-restaurant-onboarding and live/test/closed switches to python -m ordelo_env.
 ---
 
 # Ordelo restaurant update
@@ -124,6 +124,21 @@ python $RU admin-reorder  --rest-ref CRDO --phones 447700900123,447700900456 --b
 - Unlink clears the Telegram link, sets channels back to WhatsApp and ends their portal sessions; use it to let someone
   re-link a new Telegram account. It affects every restaurant they admin.
 - Reorder takes every active admin once. The first admin is the one some WhatsApp messages treat as primary.
+
+## Tester pool
+
+```bash
+python $RU admin-tester --phone 447700900123 --set on  --by operator:lohith   # add to the tester pool
+python $RU admin-tester --phone 447700900123 --set off --by operator:lohith   # remove from it
+```
+
+`restaurant_admin.is_tester` is one **global** flag, not a per-restaurant setting (ADR 0023: testers are always the same
+developers). While a restaurant is in `test` its roster in force is every tester, so this command takes no
+`--rest-ref`: the database function `admin_set_tester` changes the person's flag and its trigger re-derives the admin
+list of every test-mode restaurant. The report names those restaurants, says when you are removing the last tester
+(test restaurants would then have no admins), and skips the write if the flag is already set. It needs an existing admin
+record: a number that was never added anywhere answers `not_found`, so `admin-add` it to a restaurant first. Regular
+memberships are untouched, and the flag has no effect on `live` or `closed` restaurants.
 
 ## City
 
