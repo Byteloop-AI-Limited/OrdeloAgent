@@ -56,6 +56,8 @@ def main():
             sku = f"{sku}_{cat_slug}"
             notes.append(f"duplicate title '{it['title']}' in {it['category']} -> sku {sku}")
         availability = it["availability"]
+        # The Deliveroo tag is incorrect for CHAI's Egg Curry.
+        dietary_requirements = None if sku == "egg_curry" else it["dietary_requirements"]
 
         addons, step = {}, 0
         for g in sorted(groups.get(it["item_key"], []), key=lambda x: int(x["step_index"])):
@@ -84,7 +86,7 @@ def main():
             "(%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)" % (
                 n, lit(it["title"]), lit(sku), lit(it["description"]), lit(availability),
                 num(it["price"]), lit(image), lit(it["category"]), "'none'",
-                "NULL", lit(it["dietary_requirements"]), addons_sql,
+                "NULL", lit(dietary_requirements), addons_sql,
             )
         )
 

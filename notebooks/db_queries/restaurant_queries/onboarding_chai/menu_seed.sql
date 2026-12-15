@@ -47,7 +47,7 @@ SELECT v.* FROM (VALUES
 (40,'Fish curry meals','fish_curry_meals','King fish curry with rice (500 gm)','in stock',11.50,'https://ordelo-restaurants.s3.eu-west-2.amazonaws.com/chai_menu/40-fish_curry_meals.jpg','Chettinadu Curry','none',NULL,NULL,NULL),
 (41,'Mutton','mutton','This tender, intensely rich meat is slow-cooked to bring robust depth to traditional Indian recipes.','in stock',15.99,'https://ordelo-restaurants.s3.eu-west-2.amazonaws.com/chai_menu/41-mutton.jpg','Chettinadu Curry','none',NULL,NULL,NULL),
 (42,'Chicken','chicken','This versatile, high-protein meat is a staple ingredient cooked in a variety of traditional styles.','in stock',14.99,'https://ordelo-restaurants.s3.eu-west-2.amazonaws.com/chai_menu/42-chicken.jpg','Chettinadu Curry','none',NULL,NULL,NULL),
-(43,'Egg Curry','egg_curry','Boiled egg curry with right spices, best compliment for rice, dosa or roti','in stock',10.99,NULL,'Chettinadu Curry','none',NULL,'vegetarian',NULL),
+(43,'Egg Curry','egg_curry','Boiled egg curry with right spices, best compliment for rice, dosa or roti','in stock',10.99,NULL,'Chettinadu Curry','none',NULL,NULL,NULL),
 (44,'Veg','veg','A versatile assortment of fresh, seasonal greens and garden produce is prepared using traditional Indian spices.','in stock',13.99,NULL,'Chettinadu Curry','none',NULL,NULL,NULL),
 (45,'Mixed vegetable Sambar','mixed_vegetable_sambar','Mixed vegetable lentil soup made with dal ace veggies, best accompaniment for rice, idly or dosa','in stock',9.99,NULL,'Chettinadu Curry','none',NULL,NULL,NULL),
 (46,'Veg Puffs','veg_puffs','Served with ketchup','in stock',4.49,'https://ordelo-restaurants.s3.eu-west-2.amazonaws.com/chai_menu/46-veg_puffs.jpg','Puffs','none',NULL,NULL,NULL),

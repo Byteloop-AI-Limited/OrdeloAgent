@@ -9,6 +9,15 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
 - [ ] **Account for the checkout grace config row.** `ORDELO_WA_CHECKOUT_GRACE_MINUTES = '15'` was added to `ordelo_config` on 14 Dec, with other columns copied from the stale-minutes row. Record its lifecycle alongside the committed rollout.
 - [ ] **Find an appropriate checkout name source.** The claim's `customer_name` fallback is normally null: checkout stores a synthetic W-key, not a typed customer name. Decide whether and where to collect a name before relying on this fallback.
 
+## Restaurant menu link from the Ordelo WhatsApp chat (deferred, 15 Dec 2026)
+
+The owner planned this and chose not to build it yet. The full plan is in
+[`plans/ordelo-wa-conversation/restaurant-menu-link-plan.md`](../plans/ordelo-wa-conversation/restaurant-menu-link-plan.md). It covers the owner decisions D1-D9, a code map with every call site, the Codex workers and the agent-chrome checks.
+
+- [ ] **Open menu goes straight to the named restaurant.** When a customer explicitly asks to order from one restaurant ("order from Chai Place"), the card should open `/town/<town>/<restaurant_slug>?via=wa&entry=…` instead of the town page. Today it always opens the town (`restaurant-agents` peer `links.py`, `storefront.py`, `graph.py` `ConversationActions.menu`). Done when the plan's release steps (section 8) are complete and ADR-0029 has its amendment.
+- [ ] **Known storefront bug, also needed for the item above:** a `via=wa` link that lands directly on a restaurant page loses `entry`. This happens in restaurant-frontend `app/(web)/town/[town]/[rest]/page.tsx`, where the basket redirect and the old-slug and wrong-town redirects rebuild the URL without it. The order is then not linked to the chat. No chat link lands there today, so nothing is affected yet. Done when all three redirects keep `entry` and a test covers landing directly on the page (plan section 4.1).
+- [ ] **Before starting:** commit the 15 Dec loose-name matching, agent instructions and storefront nicknames on `feature/wa-support` (plan section 0) if they are not committed by then. Check the plan's line numbers again too.
+
 ## Database findings (live check, 16 Oct 2026)
 
 Found while organising `ordelo_datamodels/` (plan: [`plans/ordelo-database-organisation-plan.md`](../plans/ordelo-database-organisation-plan.md),
