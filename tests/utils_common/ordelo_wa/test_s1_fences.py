@@ -7,21 +7,17 @@ first peer thread write".
 Key Functions:
   - test_close_threads_never_touches_a_peer_thread_without_agent
   - test_run_system_message_refuses_a_peer_thread
-  - test_debug_thread_refuses_a_peer_thread
-  - test_debug_state_by_thread_refuses_a_peer_thread
+  - test_debug_state_by_thread_refuses_a_malformed_peer_id
   - test_sweep_only_fans_out_to_channels_this_worker_supports
 """
 
 from __future__ import annotations
 
 import uuid
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
-
-from tests.fixtures.fake_supabase import FakeSupabaseResponse
+from fastapi import HTTPException, Request, Response
 
 from utils_common.notify import customer_notifier as n
 from utils_common.ordelo_wa.keys import format_peer_thread_id
@@ -70,39 +66,17 @@ async def test_run_system_message_refuses_a_peer_thread(monkeypatch) -> None:
     run.assert_not_awaited()
 
 
-async def test_debug_thread_refuses_a_peer_thread(monkeypatch) -> None:
-    debug = AsyncMock(return_value={})
-    monkeypatch.setattr(thread_hooks, "debug_thread", debug)
-    with pytest.raises(HTTPException):
-        await thread_hooks.debug_thread_path(PEER_THREAD)
-    debug.assert_not_awaited()
+async def test_debug_state_by_thread_refuses_a_malformed_peer_id(monkeypatch, patch_supabase_client) -> None:
+    """Malformed peer IDs never fall through to a local checkpoint or reach the peer."""
+    def _no_client(**kwargs):
+        pytest.fail("Malformed peer IDs must not initiate an HTTP request")
 
+    monkeypatch.setattr(thread_hooks.httpx, "AsyncClient", _no_client)
+    request = Request({"type": "http", "client": ("127.0.0.1", 12345), "headers": [(b"host", b"localhost:3100")]})
+    result = await thread_hooks.debug_state_by_thread_path("ordelo_wa-malformed", request, Response())
 
-async def test_debug_state_by_thread_refuses_a_peer_thread(monkeypatch, patch_supabase_client, patch_pg_pool) -> None:
-    """Exact-ID checkpoint read must check stored ownership before any graph read."""
-    patch_supabase_client.register(
-        table="thread",
-        verb="select",
-        response=FakeSupabaseResponse(data=[{"thread_id": PEER_THREAD, "recipient": SAME_PHONE}]),
-    )
-    reads = []
-
-    class _Graph:
-        async def aget_state(self, config):
-            reads.append(config)
-            return SimpleNamespace(values={"messages": []})
-
-    class _Builder:
-        def compile(self, checkpointer=None):
-            return _Graph()
-
-    monkeypatch.setattr(thread_hooks, "builder", _Builder())
-    monkeypatch.setattr(thread_hooks, "AsyncPostgresSaver", lambda pool: SimpleNamespace(pool=pool))
-    monkeypatch.setattr(thread_hooks, "get_state_values", lambda values: {})
-    monkeypatch.setattr(thread_hooks, "shorten_state_messages", lambda messages: [])
-    with pytest.raises(HTTPException):
-        await thread_hooks.debug_state_by_thread_path(PEER_THREAD)
-    assert reads == []
+    assert result.status_code == 404
+    assert patch_supabase_client.calls == []
 
 
 async def test_sweep_only_fans_out_to_channels_this_worker_supports(monkeypatch, patch_pg_pool) -> None:

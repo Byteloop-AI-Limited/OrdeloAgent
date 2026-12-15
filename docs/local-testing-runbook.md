@@ -25,6 +25,13 @@ uv run --package ordelo-wa-agent uvicorn ordelo_wa_agent.main:app \
 
 Its app (`apps/ordelo_agg/src/ordelo_wa_agent/app.py`, `create_ordelo_wa_app`) has no `/internal/cache/reset` route; that route belongs to the per-restaurant apps built by `restaurant_agent_runtime/web/app_factory.py`.
 
+### Inspect a saved thread
+
+In [OrdeloAgent's local Swagger](http://localhost:3100/docs), execute `GET /thread-hooks/debug-thread`
+or `GET /thread-hooks/debug-state-by-thread` with the full `thread_id`. Both routes read saved checkpoints
+for active and closed threads. OrdeloAgent forwards `ORDELO_WA` lookups to the local WhatsApp agent on
+port 3101. The public OrdeloAgent tunnel returns `403` and points to local Swagger.
+
 ## 1. Prepare the Python shell
 
 Use **zsh**. Before running any Python script or Python-based command, change to its project root, activate its virtual environment, set `PYTHONPATH`, and load its `.env`. Repeat this in each new terminal; environment changes do not carry between terminals.

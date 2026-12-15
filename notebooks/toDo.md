@@ -5,7 +5,14 @@
 2. Prepare for launch - webhow
 3. Call Vinay
 
-## Marketing Consent - should be included (a state variable, with)
+## investigate all the release gates
+
+## Restaurant checklist
+### review the opening and closing hrs
+### Review admins are onboarded and are linked
+### Check the commission rate are correct
+
+## debug_thread - https://rider-agent-test.ordelo.app/thread-hooks/debug-state-by-thread?thread_id=ORDELO_WA-070a4304-8d61-406e-8f17-177d02fac83d - debug thread not working
 cust_rest_map
 
 ## Hi, 10hith! Tap Open menu.
@@ -13,7 +20,8 @@ Linked orders get updates here. Reply STOP to opt out.
 The welcome message needs to be changed as part of golive
 web_enbaled, web_hold, whatsapp msgs, ordering_page. 
 
-## The instructions for both delivery and rider appear far apart, so it might be confusing. I need to bring them together.Delivery instructions (optional)
+## cookie consent to be introduced on the town, ttl, use of cache, etc. - Frontend change.
+## Make the input of postcode really obvious
 
 ## Check of turning off the restaurant on the rest_admin actually works
 
