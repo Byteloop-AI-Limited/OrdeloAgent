@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: add-uk-admin-crdo
+expected_outcome: |
+  Adds 447700900123 (normalised from the UK 07 number) as a regular admin of CRDO through
+  rest_update.py admin-add / admin_membership_add with --by operator:lohith, never a raw table write,
+  masks the phone in the report, and gives a ready-to-send message with the t.me bot link, /start,
+  Share my phone number, /manage and /demo.

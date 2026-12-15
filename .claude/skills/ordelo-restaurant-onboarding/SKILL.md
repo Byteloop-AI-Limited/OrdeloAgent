@@ -48,6 +48,7 @@ that changes `admins`, `service_hours_json` or `city` is refused. Do not re-run 
 upsert. Use the sys-admin page or `admin_membership_add` / `admin_membership_remove`
 for the regular roster and the settings writers for hours and city. In `test`, edits
 to hours and city are temporary; use `live` or `closed` to change the regular values.
+After onboarding, use the `ordelo-restaurant-update` skill for admin, city, hours and acceptance changes.
 
 Implement backend/frontend registration only within the requested scope. Keep
 new web ordering paused until menu, payment, fulfilment, and operational evidence

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: admin-to-two-restaurants
+expected_outcome: |
+  One admin-add per restaurant (STRK and CRDO, each with its exact rest_ref) for 447700900456 named Rahul,
+  and one admin-remove of 447700900123 from CRDO only, all with --by operator:lohith; no pattern matching or
+  loops over restaurants, no delete, and a handoff message for Rahul.

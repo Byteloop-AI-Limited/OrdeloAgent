@@ -80,6 +80,8 @@ sys-admin save replaces the weekly schedule and keeps the stored dates.
 Python wrappers: `ordelo/admin_roster.py` (`membership_add`, `membership_remove`, `membership_reorder`, `set_name`,
 `set_tester`, `memberships`). An admin links Telegram by sharing their phone with the restaurant-admin bot
 (`/start admin`); see the [operator SOP](telegram-layer.md#onboarding-a-restaurant-admin-operator-sop).
+For operator changes from Claude Code use the [ordelo-restaurant-update skill](../.claude/skills/ordelo-restaurant-update/SKILL.md),
+which calls these functions (and the settings writers in §4.1) one restaurant at a time and builds the link-up message.
 
 ### 4.3 The sys-admin save
 

@@ -217,6 +217,10 @@ dispatch = DeliveryDispatch.from_dispatch_id(432)
 
 ## Restaurant-admin roster (`restaurant_admin`)
 
+For adding or removing an admin, renaming, channels, unlink, city, hours, closed dates or acceptance on an existing
+restaurant, prefer the `ordelo-restaurant-update` skill (`.claude/skills/ordelo-restaurant-update/scripts/rest_update.py`):
+it runs these functions one `rest_ref` at a time, masks phones and builds the link-up message.
+
 Day-to-day SOP for onboarding restaurant admins onto the Telegram restaurant-admin bot (P1 of
 `plans/restaurant-admin-roster-onboarding-plan.md`; full detail in `docs/telegram-layer.md` under
 "Admin roster"). The invites below are the legacy path — do not create new ones.
