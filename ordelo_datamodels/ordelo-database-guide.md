@@ -5,13 +5,13 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**178 SQL files · 439 objects** 325 functions · 85 tables · 20 triggers · 9 views · 28 cron jobs
+**178 SQL files · 440 objects** 325 functions · 86 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
-| [`core/`](core/) | Core master data | 9 | 19 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
+| [`core/`](core/) | Core master data | 9 | 20 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
 | [`ordering/`](ordering/) | Ordering and web checkout | 20 | 59 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 9 | 54 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
@@ -177,6 +177,7 @@ Admin dashboard reads and platform helpers.
 | [`menus.sql`](core/menus.sql) | `chks_menu` | table | CHKS menu. |
 | [`menus.sql`](core/menus.sql) | `vavi_menu` | table | VAVI menu. |
 | [`menus.sql`](core/menus.sql) | `crdo_menu` | table | Crispy Dosa (CRDO, Orpington) menu. |
+| [`menus.sql`](core/menus.sql) | `chai_menu` | table | The Chai Place (CHAI, Orpington) menu. |
 | [`ordelo_config.sql`](core/ordelo_config.sql) | `ordelo_config` | table | Key/value runtime configuration. config_key is the primary key; per-restaurant keys are prefixed with the rest_ref. |
 | [`ordelo_config.sql`](core/ordelo_config.sql) | `parse_alert_offsets` | function | Parse a config value like '-15, -5, x, 5' into a sorted distinct int[] ({-15,-5,5}). |
 | [`restaurant_master.sql`](core/restaurant_master.sql) | `restaurant_master` | table | Master record per restaurant; rest_ref (e.g. ELAS) is the key and the prefix of every order number. |

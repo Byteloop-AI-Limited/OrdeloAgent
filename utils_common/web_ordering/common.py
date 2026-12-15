@@ -14,6 +14,7 @@ RESTAURANTS = {
     "CRMS": {"town": "orpington", "phone": "01689838792"},
     "CRDO": {"town": "orpington", "phone": "01689332664"},
     "STRK": {"town": "orpington", "phone": "01689637100"},
+    "CHAI": {"town": "orpington", "phone": "01689497910"},
 }
 MAX_ORDER_LINES = 20
 LATE_PAYMENT_MINUTES = 35

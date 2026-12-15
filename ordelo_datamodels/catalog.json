@@ -3211,6 +3211,12 @@
       "via": "nothing"
      }
     ],
+    "chai_menu": [
+     {
+      "text": "restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CHAI'): adds the TEST3100 item when CHAI enters test",
+      "via": "sql"
+     }
+    ],
     "chks_menu": [
      {
       "text": "found (no code, trigger, cron job or other SQL refers to it)",
@@ -3256,8 +3262,8 @@
    },
    "cron": [],
    "folder": "core",
-   "header_lines": 72,
-   "lines": 296,
+   "header_lines": 79,
+   "lines": 328,
    "objects": [
     {
      "description": "Creams Cafe (Orpington) menu.",
@@ -3306,6 +3312,12 @@
      "kind": "table",
      "name": "crdo_menu",
      "signature": "crdo_menu"
+    },
+    {
+     "description": "The Chai Place (CHAI, Orpington) menu.",
+     "kind": "table",
+     "name": "chai_menu",
+     "signature": "chai_menu"
     }
    ],
    "path": "core/menus.sql",
@@ -3328,16 +3340,16 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "crms_menu:\n  frontend  restaurant-frontend/app/test-crms-menu/page.tsx\nelas_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nsfcs_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nbnat_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nstrk_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nchks_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nvavi_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\ncrdo_menu:\n  sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'):\n            adds the TEST3100 item when CRDO enters test",
+    "CALLED BY": "crms_menu:\n  frontend  restaurant-frontend/app/test-crms-menu/page.tsx\nelas_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nsfcs_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nbnat_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nstrk_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nchks_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\nvavi_menu:\n  nothing found (no code, trigger, cron job or other SQL refers to it)\ncrdo_menu:\n  sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'):\n            adds the TEST3100 item when CRDO enters test\nchai_menu:\n  sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CHAI'):\n            adds the TEST3100 item when CHAI enters test",
     "GOTCHAS": "The column sets differ between restaurants (each was created from that restaurant's source); there is no shared shape.\nid is NOT NULL but none of these tables has a primary key.\nelas_menu_before_march is an old copy kept in _orphans/core.sql.\nThe web price audit (utils_common/web_ordering/monitoring.py MENU_FLOOR) uses discounted_price when it is numeric,\n  else price.\nbnat_menu's column defaults are stale copies from sfcs_menu (branch_link https://sfc-salisbury.co.uk, branch_name\n  Salisbury); inserts must set both. Recorded in docs/to-do.md; no DDL change yet.",
     "HOW IT FITS": "Each restaurant's menu lives in its own table named <rest_ref lower case>_menu. The menu API (MENU_API_URL) and\n  restaurant-agents' menu tools read them; restaurant-frontend reads crms_menu directly and builds table names from\n  config/restaurants.ts. utils_common/web_ordering/monitoring.py audits web prices against them.\n  Onboarding a restaurant creates its table (.claude/skills/ordelo-restaurant-onboarding).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "loaded and refreshed from the restaurant's menu source (e.g. the Deliveroo menu downloader); rows replaced in bulk.\nbnat_menu is refreshed against Deliveroo by .claude/skills/ordelo-menu-refresh (not replaced in bulk): price holds the\n  Deliveroo reference (\"was\") price, discounted_price (text) the BNAT price customers pay, and items Deliveroo no\n  longer sells are availability = 'out of stock' rather than deleted. A bulk reload would undo this.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.\ncrdo_menu added to this file 2026-12-12 from the live catalogue (it existed on live with no file); drift check clean.",
-    "OBJECTS": "table  crms_menu\n    Creams Cafe (Orpington) menu.\ntable  elas_menu\n    ELAS menu.\ntable  sfcs_menu\n    SFCS menu.\ntable  bnat_menu\n    BNAT menu.\ntable  strk_menu\n    Strikers (STRK) menu.\ntable  chks_menu\n    CHKS menu.\ntable  vavi_menu\n    VAVI menu.\ntable  crdo_menu\n    Crispy Dosa (CRDO, Orpington) menu.",
+    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.\ncrdo_menu added to this file 2026-12-12 from the live catalogue (it existed on live with no file); drift check clean.\nchai_menu created on live 2026-12-15 (CHAI onboarding, 93 rows from Deliveroo); drift check below.",
+    "OBJECTS": "table  crms_menu\n    Creams Cafe (Orpington) menu.\ntable  elas_menu\n    ELAS menu.\ntable  sfcs_menu\n    SFCS menu.\ntable  bnat_menu\n    BNAT menu.\ntable  strk_menu\n    Strikers (STRK) menu.\ntable  chks_menu\n    CHKS menu.\ntable  vavi_menu\n    VAVI menu.\ntable  crdo_menu\n    Crispy Dosa (CRDO, Orpington) menu.\ntable  chai_menu\n    The Chai Place (CHAI, Orpington) menu.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
-    "SECURITY": "crms_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nelas_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nsfcs_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nbnat_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nstrk_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nchks_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nvavi_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\ncrdo_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)",
+    "SECURITY": "crms_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nelas_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nsfcs_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nbnat_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nstrk_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nchks_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nvavi_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\ncrdo_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)\nchai_menu: RLS OFF; Supabase default grants, same as crdo_menu (verified 2026-12-15)",
     "SEE ALSO": ".claude/skills/ordelo-restaurant-onboarding/SKILL.md\n.claude/skills/ordelo-menu-refresh/SKILL.md\n_orphans/core.sql",
     "SIDE EFFECTS": "none (DDL only)",
     "TESTS": "none"
@@ -14284,7 +14296,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 153,
+   "line": 160,
    "role": "definition",
    "signature": "bnat_menu"
   },
@@ -14303,6 +14315,21 @@
    "role": "definition",
    "signature": "businesses"
   },
+  "chai_menu": {
+   "called_by": [
+    {
+     "text": "restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CHAI'): adds the TEST3100 item when CHAI enters test",
+     "via": "sql"
+    }
+   ],
+   "description": "The Chai Place (CHAI, Orpington) menu.",
+   "file": "core/menus.sql",
+   "folder": "core",
+   "kind": "table",
+   "line": 289,
+   "role": "definition",
+   "signature": "chai_menu"
+  },
   "chks_menu": {
    "called_by": [
     {
@@ -14314,7 +14341,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 204,
+   "line": 211,
    "role": "definition",
    "signature": "chks_menu"
   },
@@ -14393,7 +14420,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 257,
+   "line": 264,
    "role": "definition",
    "signature": "crdo_menu"
   },
@@ -14427,7 +14454,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 78,
+   "line": 85,
    "role": "definition",
    "signature": "crms_menu"
   },
@@ -15031,7 +15058,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 102,
+   "line": 109,
    "role": "definition",
    "signature": "elas_menu"
   },
@@ -18619,7 +18646,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 128,
+   "line": 135,
    "role": "definition",
    "signature": "sfcs_menu"
   },
@@ -18634,7 +18661,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 180,
+   "line": 187,
    "role": "definition",
    "signature": "strk_menu"
   },
@@ -20173,7 +20200,7 @@
    "file": "core/menus.sql",
    "folder": "core",
    "kind": "table",
-   "line": 229,
+   "line": 236,
    "role": "definition",
    "signature": "vavi_menu"
   },
