@@ -21,7 +21,7 @@ Use the [database-operations skill](../.claude/skills/database-operations/SKILL.
 | 3 | `01_ordelo_config_chai_keys.sql` | Insert supported keys before restaurant insertion. |
 | 4 | `02_restaurant_master.sql` | Insert closed with real admins, hours and city; guard the placeholder and existing ref. Never write real admin numbers into files. |
 | 5 | `core/menus.sql`, `menu_seed.sql`, `menu_verify.sql` | Create, seed and verify the menu. |
-| 6 | `03_test_mode.sql` | After menu creation, switch closed to test with `ordelo_env plan` and `apply --to test <REF>`. This adds TEST3100, projects testers, 24-hour hours and city dummy, and moves shared test riders. |
+| 6 | `03_test_mode.sql` | Add the seed tester first (`rest_update.py admin-tester --rest-ref <REF> --phone 447448440754 --set on --by operator:NAME`), or entry returns `no_testers`. After menu creation, switch closed to test with `ordelo_env plan` and `apply --to test <REF>`. This adds TEST3100, projects testers, 24-hour hours and city dummy, and moves shared test riders. |
 | 7 | `04_go_live.sql` | Use `ordelo_env plan` and `apply --to live <REF>` when approved, then verify mode. Live refuses `no_members` without real admins. |
 | 8 | `99_rollback.sql` | Use `ordelo_env plan` and `apply --to closed <REF>`, then verify mode. Deletion needs explicit approval and dependency checks. |
 

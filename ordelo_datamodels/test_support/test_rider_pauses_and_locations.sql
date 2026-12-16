@@ -16,9 +16,10 @@
 -- PYTHON MODEL  none
 -- SECURITY      Use only your own linked test accounts and owner-approved STRK configuration.
 -- TESTS         tests/sql/test_rider_pauses_and_locations_script_sql.py
--- GOTCHAS       In test mode STRK uses global testers, so adding a regular member won't affect its active roster.
+-- GOTCHAS       In test mode STRK uses its own testers (restaurant_tester_membership, ADR 0024; global testers
+--               before rollout), so adding a regular member won't affect its active roster.
 --               Stage 7 needs two reachable admins on the effective roster for a successful pause; with one,
---               verify the refusal only. Do not change the global tester pool just to test pauses.
+--               verify the refusal only. Do not change STRK's testers just to test pauses.
 -- SEE ALSO      docs/live-order-test-harness.md, docs/telegram-layer.md, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md
 -- =============================================================================================
 

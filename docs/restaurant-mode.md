@@ -297,8 +297,8 @@ This snapshot predates the 16 December changes; INDI was subsequently removed. D
 
 ## 12. Testing a restaurant end to end
 
-1. Put the restaurant in test: `python -m ordelo_env apply --to test STRK` (STRK moves the shared test riders to
-   `dummy`). Switch services to the local hosts only if you are testing local code (runbook section 5).
+1. Put the restaurant in test: `python -m ordelo_env apply --to test STRK` (after the ADR 0024 rollout, every switch
+   into test moves the shared `test_riders` pool to `dummy`). Switch services to the local hosts only if you are testing local code (runbook section 5).
 2. Place a `TEST3100` order and act on it in Telegram with the
    [verify-test-order-local-setup skill](../.claude/skills/verify-test-order-local-setup/SKILL.md). Its
    `chrome_order.py` works with Telegram Web's split view (two accounts side by side): panes are matched to Telegram

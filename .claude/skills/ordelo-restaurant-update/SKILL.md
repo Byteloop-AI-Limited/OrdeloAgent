@@ -1,6 +1,6 @@
 ---
 name: ordelo-restaurant-update
-description: Change an existing Ordelo restaurant's settings safely - add or remove a restaurant admin (phone + name) for a rest_ref and hand back the Telegram link-up message, rename an admin, change their alert channels, unlink their Telegram, reorder admins, add or remove someone from the tester pool, change the city, regular weekly hours, closed dates or special hours, and auto-accept or default pickup minutes. Use it whenever the owner says things like "add 07... as admin for CRDO", "make Priya an admin at Strikers", "remove this number from STRK", "we're closed on the 25th", "close early on Christmas Eve", "open 12-10 on Tuesdays" or "set pickup to 25 minutes", even without saying database or restaurant_master. Writes go only through the audited database functions the portals use, one exact rest_ref at a time, never a raw UPDATE or DELETE on restaurant_master or ordelo_config. New restaurants go to ordelo-restaurant-onboarding and live/test/closed switches to python -m ordelo_env.
+description: Change an existing Ordelo restaurant's settings safely - add or remove a restaurant admin (phone + name) for a rest_ref and hand back the Telegram link-up message, rename an admin, change their alert channels, unlink their Telegram, reorder admins, add or remove a restaurant's test admins (testers, seed 754), change the city, regular weekly hours, closed dates or special hours, and auto-accept or default pickup minutes. Use it whenever the owner says things like "add 07... as admin for CRDO", "make Priya an admin at Strikers", "remove this number from STRK", "we're closed on the 25th", "close early on Christmas Eve", "open 12-10 on Tuesdays" or "set pickup to 25 minutes", even without saying database or restaurant_master. Writes go only through the audited database functions the portals use, one exact rest_ref at a time, never a raw UPDATE or DELETE on restaurant_master or ordelo_config. New restaurants go to ordelo-restaurant-onboarding and live/test/closed switches to python -m ordelo_env.
 ---
 
 # Ordelo restaurant update
@@ -76,8 +76,8 @@ python $RU admin-add --rest-ref CRDO --phone "07700 900123" --name "Asha" --by o
    only strips non-digits (`admin_phone_digits`): `07…` would be stored as is and would never match the `44…` number
    Telegram shares, so the admin could never link.
 2. **Preflight** reads the restaurant, its members, other restaurants this phone already admins, the person's name,
-   tester flag, Telegram link and overwatch membership. Read the `notes`:
-   - *test mode*: the membership is saved but the roster in force is the tester pool until the restaurant goes live,
+   tester restaurants, Telegram link and overwatch membership. Read the `notes`:
+   - *test mode*: the membership is saved but the roster in force is this restaurant's testers until it goes live,
      so linking answers `not_on_roster`. Tell the owner and point to `python -m ordelo_env`.
    - *name changes from X to Y*: names are per person, so the new name shows for every restaurant they admin. The
      owner decided the new name wins.
