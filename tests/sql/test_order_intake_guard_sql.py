@@ -38,6 +38,7 @@ def setup(db):
     wipe()
     db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins, service_hours_json) VALUES ('GARD', 'Guard', %s, %s)",
                ([ADA], json.dumps(WEEK)))
+    assert fetch_one(db, "SELECT public.admin_tester_add('GARD', %s, NULL, 'test')", (ADA,))['result'] == 'ok'
     db.execute("INSERT INTO public.gard_menu VALUES (1, 'Chicken  Biryani', 'Mains', 'available', 9), (2, 'Naan', 'Sides', 'out_of_stock', 2),"
                " (3, 'chicken biryani', 'Mains', 'available', 10), (4, 'Lassi', 'Drinks', 'available', 3)")
     yield
@@ -122,6 +123,13 @@ def test_hidden_item_refuses_the_order_and_writes_nothing(db):
     assert json.loads(e.value.diag.message_detail) == {"result": "hidden_items", "hidden": [" naan "]}
     assert fetch_one(db, "SELECT count(*) FROM public.food_order WHERE order_id = 'GARD-2'") == 0
     assert order(db, 3, ["Chicken Biryani"])["item_count"] == 1  # other items still sell
+
+
+def test_live_test_item_is_hidden_on_menu_but_accepted_with_test_payment(db):
+    assert 'test3100' in fetch_one(db, "SELECT public.menu_hidden_keys('GARD')")
+    result = order(db, 72, ['TEST3100'])
+    assert result['item_count'] == 1 and result['order']['payment_mode'] == 'test'
+    assert fetch_one(db, "SELECT public.order_has_test_item('GARD-X-72')") is True
 
 
 def test_closed_date_refuses_the_order(db):

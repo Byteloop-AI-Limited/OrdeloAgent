@@ -7,15 +7,15 @@
 
 ---
 
-## 0. Owner decisions still open (answer before launch)
+## 0. Owner decisions (resolved 16 Dec 2026)
 
-| # | Question | Why it blocks | Recommendation |
-|---|---|---|---|
-| Q1 | What is INDI's real city? | Production has INDI `regular_city = 'dummy'`. Leaving test now always moves the pool to the restaurant's regular city, so INDI → live would be refused with `no_regular_city`. | Set it with the ordelo-restaurant-update skill (`city`) before Phase B. If INDI has no real town yet, keep INDI in test and accept the refusal. |
-| Q2 | Should INDI use `vavi_menu`? | `restaurant_menu_table('INDI')` looks for `indi_menu`, which does not exist. The TEST3100 upsert raises `Missing menu table` when INDI enters test again. ELAB and WREN have no menu table, so they cannot enter test. | Keep this as a documented limitation for now. Adding a `rest_ref` → menu-table map is a separate change. |
-| Q3 | Which terra model? | "codex-terra-medium" matches both `openai-codex/gpt-6.1-terra` and `openai-codex/gpt-5.6-terra`. | `openai-codex/gpt-6.1-terra`, `--thinking medium` (newest, 500K context). Pi 1.10.0 OAuth was `ready` on 16 Dec. |
-| Q5 | Missing or empty `ordelo_config.test_riders` | The plan fails closed: every switch into or out of test returns `bad_riders` and changes nothing until the pool is configured. The alternative is to switch anyway and move no riders. | Fail closed. Phase B step 5 writes the row before anyone switches. |
-| Q4 | New restaurants inserted directly in test mode | Onboarding (`onboarding_*/03_test_mode.sql`, onboarding skill) used to inherit the global testers. Now they get an empty roster: the INSERT trigger projects, and `no_testers` only guards `restaurant_set_mode`. | Onboarding adds a tester with `admin_tester_add` before the restaurant enters test mode. Update the onboarding skill (section 5.6). |
+| # | Question | Decision |
+|---|---|---|
+| Q1/Q2 | INDI (Vasantha Vilas) has city `dummy` and no `indi_menu` | **INDI is removed from `restaurant_master`** (owner, 16 Dec). The single-row delete is a separate owner-approved operation done before this plan runs (section 2.1). After it, **no restaurant is in test mode**, so turning on the rider pool needs no "don't move now" special case. Remove the `INDI` entry from `config/environments.yaml` (3.7). ELAB and WREN have no `<ref>_menu` table, so `restaurant_set_mode(…,'test')` keeps raising `Missing menu table` for them. That stays a documented limitation. |
+| Q3 | Worker model | **Pinned: `openai-codex/gpt-6.1-terra`, `--thinking medium`** (Pi 1.10.0, ChatGPT OAuth `ready` on 16 Dec). |
+| Q4 | New restaurants inserted directly in test mode | **OK.** Onboarding adds a tester with `admin_tester_add` before the restaurant enters test mode. Update the onboarding skill (section 4). |
+| Q6 | Should a live restaurant refuse a TEST3100 basket at intake? (Found in 5.2: `order_intake_block` checks only `menu_item_hidden`, not `menu_hidden_keys`.) | **No: keep today's behaviour** (owner, 16 Dec). Live mode only hides TEST3100 from menus. The intake guard is unchanged (`order_intake_guard.sql` not modified), and the live-order harness (`test_restaurant_notices.sql`) keeps creating STRK TEST3100 orders while STRK is live. Known risk: a crafted basket can still place a test-payment order at a live restaurant. |
+| Q5 | Missing or empty `ordelo_config.test_riders` | **Refuse the switch** (`bad_riders`, no writes). The owner keeps `test_riders` always populated in `ordelo_config`. |
 
 ---
 
@@ -26,7 +26,7 @@
 2. In test mode, `restaurant_master.admins` is that restaurant's active testers, ordered by `added_at, id`. In live and closed mode, it is the regular members (unchanged).
 3. `restaurant_set_mode(..., 'test')` returns `{result: 'no_testers'}` and writes nothing when the restaurant has no active tester.
 4. Removing the last active tester while the restaurant is in test returns `last_tester`. Removal is allowed in live and closed mode.
-5. Seed: `447448440754` is the tester for all 11 restaurants (BNAT, CHAI, CHKS, CRDO, CRMS, ELAB, ELAS, INDI, SFCS, STRK, WREN).
+5. Seed: `447448440754` is the tester for every restaurant in `restaurant_master` at seed time. After INDI is removed that is 10: BNAT, CHAI, CHKS, CRDO, CRMS, ELAB, ELAS, SFCS, STRK and WREN.
 6. `restaurant_admin.is_tester`, `admin_set_tester()`, `restaurant_mode_tester_changed_fn()` and trigger `restaurant_mode_tester_changed` are dropped in this rollout. The column is dropped last in Phase B.
 7. **The API contract is kept.** `admin_memberships()` and `admin_roster_status()` still return the key `is_tester`. It is now computed as "is an active tester of this `rest_ref`". The deployed sys-admin frontend (`AdminsSection.tsx:21-24, :65`, `admins.ts:66`) keeps working unchanged.
 8. Testers are managed one `rest_ref` at a time through the ordelo-restaurant-update skill. The database-operations skill's switch section names the table as part of the mode switch.
@@ -60,7 +60,7 @@
    - invalid JSON, a non-object entry, a non-numeric `rider_id`, duplicates, or an unknown rider;
    - an empty pool when a move is due.
 6. Test delivery offers go only to otherwise eligible riders whose town is `dummy`. No `overwatch_list` check. This is already done locally and uncommitted (section 2.2).
-7. **Activation does not move anyone.** The Phase B script writes the config row only. Riders move on the next switch.
+7. **Activation does not move anyone.** The Phase B script writes the config row only. Riders move on the next switch. With INDI removed, no restaurant is in test at activation, so this matches the rule.
 8. Accepted consequences:
    - Switching a Salisbury restaurant out of test sends all three riders to Salisbury.
    - After an exit, the riders stay in shift on bicycles in a real town, so they can receive live customer offers.
@@ -70,7 +70,7 @@
 ## 2. Starting state
 
 ### 2.1 Production, read-only check on 16 Dec 2026
-- Modes: BNAT, CHAI, CHKS, CRDO, CRMS, ELAB, ELAS, SFCS, STRK and WREN are live. INDI is in test with `city = regular_city = 'dummy'`.
+- Modes: BNAT, CHAI, CHKS, CRDO, CRMS, ELAB, ELAS, SFCS, STRK and WREN are live. INDI (Vasantha Vilas) is in test with `city = regular_city = 'dummy'`, 1 admin (…754), 0 memberships, 0 `cust_rest_map`/`t_invites` rows, 0 hidden items, 8 historical `food_order` rows (no FK), config key `VAVI_APP_URL`. The owner asked on 16 Dec for it to be deleted from `restaurant_master` (a separate approved delete before Phase B).
 - Global testers: only `…754` (`is_tester = true`).
 - `ordelo_config.test_riders`: absent. `restaurant_set_mode` in production has no `test_riders` logic.
 - The `menu_hidden_keys` live-hide rule **is live**.
@@ -80,7 +80,8 @@
   - `chai_menu`, `crdo_menu`, `crms_menu` and `strk_menu` have `id bigint NOT NULL` with no default, so inserts need `max(id)+1` under a lock;
   - none has a unique constraint on title.
 
-### 2.2 Uncommitted local work this plan builds on (keep, then adjust)
+### 2.2 Work this plan builds on (keep, then adjust)
+Committed on `release/15-dec` as `b4981b7` "Shared test rider pool, dummy-town test dispatch and TEST3100 hiding (in progress)". It is not yet applied to production, except the `menu_hidden_keys` rule.
 | File | State | Action in this plan |
 |---|---|---|
 | `ordelo_datamodels/dispatch/job_create_dispatch.sql:215-218` | TEST3100 → `lower(town)='dummy'` (overwatch removed) | keep |
@@ -93,7 +94,7 @@
 | `scripts/restaurant_mode/shared_test_riders.sql` | stores `town`; moves riders if any restaurant is in test | **rewrite**: config only, no move |
 | `.claude/skills/database-operations/SKILL.md:339-343`, `docs/restaurant-mode.md:12`, `docs/test-orders.md:65` | describe the old "last leaving → Orpington" rule | **rewrite** |
 
-The tree also has many unrelated modified files (onboarding notebooks, `CONTEXT.md`, `docs/adr/0023…`, `config/feature_flags.py`, and others). **Workers must not revert or reformat them** (section 7.2 baseline).
+At launch (16 Dec, HEAD `b4981b7`) the tree was clean apart from this plan. **Workers must not revert or reformat files outside the plan** (section 7.2 baseline).
 
 ---
 
@@ -192,7 +193,7 @@ Use the full 13-section header from the `agents.md` SQL standard. Copy patterns 
    - `COMMIT`. There is no reproject here: at this point production's projection still reads the global flag, so an INDI check would prove nothing.
 1b. **`2026-12-16_testers_reproject.sql`** (run after the new `restaurant_mode.sql`):
    - `SELECT restaurant_mode_project(rest_ref,'admins') FROM restaurant_master WHERE mode='test'`;
-   - assert that each test-mode restaurant's `admins` equals its active `restaurant_tester_membership` phones (INDI = `{447448440754}`).
+   - assert that each test-mode restaurant's `admins` equals its active `restaurant_tester_membership` phones. With INDI gone, expect no test-mode restaurant, so also assert `admin_roster_status` and `admin_memberships` return the per-`rest_ref` `is_tester` for STRK.
 2. **`2026-12-16_test3100_normalise.sql`**:
    - one transaction; `SET LOCAL` only, never a bare `SET`, because a session SET leaks over the pooler;
    - for each of `bnat_menu`, `chai_menu`, `crdo_menu`, `crms_menu`, `strk_menu`: `LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE`, then update-or-insert the normalised row (bnat uses identity `id`; the others use `max(id)+1`);
@@ -216,7 +217,7 @@ Use the full 13-section header from the `agents.md` SQL standard. Copy patterns 
 | `ordelo/admin_roster.py` | 1-35 docstring, 85, 192-201 | remove `set_tester`. Add `tester_add(rest_ref, phone, name, by)`, `tester_remove(rest_ref, phone, by)` and `testers(rest_ref)` (`asyncio.to_thread`, outcome dataclasses). `MembershipEntry.is_tester` keeps its meaning (this restaurant). Map each function to its RPC in the module docstring. |
 | `ordelo_env/model.py` | 14-17, 44, 98 | delete `Rider`. `Restaurant` keeps only `rest_ref`, so `Restaurant(row["rest_ref"])`. Reject a `riders` key in YAML with a clear error so stale config fails loudly. |
 | `ordelo_env/adapters/restaurant.py` | 13, 20, 37-41, 85-89 | drop the `riders` plumbing: `set_mode(ref, mode, actor)`. Surface `no_testers` and `no_regular_city` results unchanged. |
-| `config/environments.yaml` | 64-87 | remove every `riders:` list and the P21 comments. Add a comment that the pool lives in `ordelo_config.test_riders`. |
+| `config/environments.yaml` | 64-87 | remove every `riders:` list and the P21 comments, and remove the `INDI` restaurant entry (`:84-87`). Add a comment that the pool lives in `ordelo_config.test_riders`. |
 | `utils_common/order_management/test_order_dispatch.py`, `watomation/routers/delivery_hooks.py`, `ordelo/offer_reminders.py` | — | already done (2.2) |
 
 ### 3.8 Ops skill script: `.claude/skills/ordelo-restaurant-update/scripts/rest_update.py`
@@ -236,7 +237,7 @@ Use the full 13-section header from the `agents.md` SQL standard. Copy patterns 
 | `tests/sql/test_admin_membership_sql.py:57, 104-143, 187` | `is_tester` now per `rest_ref`; delete the `admin_set_tester` cases |
 | `tests/sql/test_admin_roster_sql.py:222-224`, `test_admin_roster_regression_sql.py:79-92`, `test_admin_dashboard_sql.py:244`, `test_admin_pauses_sql.py:89`, `test_restaurant_service_hours_sql.py:198` | `admin_set_tester(phone,true)` → `admin_tester_add(ref, phone, NULL, 'test')` |
 | `tests/sql/test_restaurant_mode_migration_sql.py` | replays `migrations/restaurant_mode_p1.sql`, which writes `is_tester`. **Retire it** (delete, plus a note in the plan log) because the migration is history and its target column is gone. If the worker finds the fixture can pin the old schema cheaply, keep it pinned instead. Record the choice in the report. |
-| `tests/sql/test_order_intake_guard_sql.py` | add: a live restaurant refuses a basket containing hidden `TEST3100` (P0C02 `hidden_items`). Prove it, do not assume it. |
+| `tests/sql/test_order_intake_guard_sql.py` | Q6: **no guard change.** Add a test that **pins today's behaviour**: a live restaurant accepts a TEST3100 basket (payment_mode test), so a future change has to be deliberate. |
 | `tests/sql/test_rider_onboarding_sql.py` | already covers dummy-town eligibility (2.2). Keep it. |
 | `tests/ordelo/test_restaurant_mode.py:10-40` | 3-arg contract; remove the riders params; `no_testers` refusal case |
 | `tests/ordelo/test_admin_roster.py:126-133` | tester wrappers |
@@ -338,14 +339,14 @@ NODE_OPTIONS=--no-experimental-webstorage npx vitest run app/sys-admin app/api/s
 
 ### Phase B: production apply (conductor only, after explicit owner approval)
 Prepare the shell as in `docs/local-testing-runbook.md` §1. Apply through the database-operations skill. Use `BEGIN READ ONLY` for checks and `SET LOCAL` only.
-0. Answer Q1 and Q2. If INDI gets a real city, set it through the ordelo-restaurant-update skill (`city`).
+0. Check that the INDI row is gone (`SELECT count(*) FROM restaurant_master WHERE rest_ref='INDI'` = 0) and no restaurant is in test mode.
 1. Pre-checks (read only):
    - `SELECT proname FROM pg_proc WHERE prosrc ILIKE '%is_tester%'`: only the known functions;
    - `pg_depend` on `restaurant_admin.is_tester`: no views;
    - current modes;
    - the five TEST3100 rows (snapshot for rollback).
-2. Apply `admin_roster.sql` (plpgsql `admin_roster_status`; the column stays until step 9), then `restaurant_admin/tester_membership.sql`. Run `scripts/restaurant_mode/2026-12-16_testers_seed.sql`. Check: 11 active tester rows.
-3. Apply `admin_membership.sql` and `restaurant_mode.sql`, then run `2026-12-16_testers_reproject.sql` (asserts INDI's `admins = {447448440754}` from the **new** table). Run `NOTIFY pgrst, 'reload schema'`. Check that only the 3-arg `restaurant_set_mode` exists and grants are `service_role` only. From now on, run `python -m ordelo_env` only from the new checkout; it runs locally and is the only caller of `restaurant_set_mode`.
+2. Apply `admin_roster.sql` (plpgsql `admin_roster_status`; the column stays until step 9), then `restaurant_admin/tester_membership.sql`. Run `scripts/restaurant_mode/2026-12-16_testers_seed.sql`. Check: one active tester row per `restaurant_master` row (10).
+3. Apply `admin_membership.sql` and `restaurant_mode.sql`, then run `2026-12-16_testers_reproject.sql` (asserts every test-mode restaurant's roster comes from the **new** table). Run `NOTIFY pgrst, 'reload schema'`. Check that only the 3-arg `restaurant_set_mode` exists and grants are `service_role` only. From now on, run `python -m ordelo_env` only from the new checkout; it runs locally and is the only caller of `restaurant_set_mode`.
 4. **Dispatch rule: backend deploy plus SQL, together.**
    - The deployed backend does not call `restaurant_set_mode`, but it does run the TEST3100 send-time filter (`delivery_hooks.py`, `test_order_dispatch.py`, `offer_reminders.py`).
    - The conductor prepares a commit or PR of the reviewed change set (only the files this plan touched, not the unrelated dirty files). The owner approves and merges it, and the owner deploys OrdeloAgent by the usual release route.
@@ -385,7 +386,7 @@ Follow `docs/local-testing-runbook.md` §2-§5 (local OrdeloAgent on 3100, resta
 | C6 | `python -m ordelo_env apply --to live STRK` | STRK live, regular admins, regular hours and city. Pool riders `town=Orpington`, `vehicle_type=bicycle`, `is_in_shift` **unchanged** from C5. TEST3100 hidden on the storefront. |
 | C7 | Multi-restaurant rule: CRDO → test, STRK → test, then STRK → live | after STRK → live the pool is in Orpington **even though CRDO is still in test**. Then return CRDO → live. |
 | C8 | `no_testers`: in the isolated DB only (do not empty a production list) | covered by Phase A |
-| C9 | Restore routing: `python -m ordelo_env apply --to prod …` (runbook §7) and `status --json`. If the owner asks, take the pool riders off shift. | all services prod; STRK and CRDO **live**; INDI as before; no extra CRDO tester; pool rider shift state as the owner decided |
+| C9 | Restore routing: `python -m ordelo_env apply --to prod …` (runbook §7) and `status --json`. If the owner asks, take the pool riders off shift. | all services prod; STRK and CRDO **live**; no restaurant in test; no extra CRDO tester; pool rider shift state as the owner decided |
 
 Record the order number, dispatch ids, and before/after rider rows (mask phone numbers to the last 3 digits) in the work log.
 

@@ -10,14 +10,14 @@ import asyncio
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from ..model import RESTAURANT_STATES, UNKNOWN, Restaurant, Rider, origin
+from ..model import RESTAURANT_STATES, UNKNOWN, Restaurant, origin
 from . import TIMEOUT, Adapter, Change, HttpClient, Observation, Result
 from .ordelo_config_url import ConfigReader, service_db
 
 
 class ModeClient(Protocol):
     async def read_mode(self, ref: str) -> tuple[str, str | None]: ...
-    async def set_mode(self, ref: str, mode: str, riders: list[Rider], actor: str) -> Result: ...
+    async def set_mode(self, ref: str, mode: str, actor: str) -> Result: ...
 
 
 class RestaurantClient:
@@ -34,10 +34,10 @@ class RestaurantClient:
 
         return await asyncio.to_thread(read)
 
-    async def set_mode(self, ref: str, mode: str, riders: list[Rider], actor: str) -> Result:
+    async def set_mode(self, ref: str, mode: str, actor: str) -> Result:
         from ordelo.restaurant_mode import set_mode
 
-        outcome = await set_mode(ref, mode, riders, by=actor)
+        outcome = await set_mode(ref, mode, by=actor)
         return Result(outcome.result, outcome.details)
 
 
@@ -83,10 +83,7 @@ class RestaurantAdapter(Adapter):
         if retry_reset:
             detail: dict[str, Any] = {"retry": True}
         else:
-            # Unknown + --force may be leaving test; SQL ignores the list on
-            # non-test transitions and owns the actual rider business rules.
-            riders = list(self.restaurant.riders) if target == "test" or current.actual in ("test", UNKNOWN) else []
-            outcome = await self.mode.set_mode(ref, target, riders, actor)
+            outcome = await self.mode.set_mode(ref, target, actor)
             detail = {**outcome.detail, "mode_result": outcome.result}
             if outcome.result == "same_mode":
                 return Result("unchanged", detail)

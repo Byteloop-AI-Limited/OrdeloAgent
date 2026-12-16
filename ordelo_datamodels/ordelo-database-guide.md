@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**178 SQL files · 441 objects** 326 functions · 86 tables · 20 triggers · 9 views · 28 cron jobs
+**179 SQL files · 445 objects** 329 functions · 87 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -18,7 +18,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 15 | 91 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 16 | 95 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
@@ -391,7 +391,6 @@ Admin dashboard reads and platform helpers.
 | [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_membership_remove` | function | Soft remove an active member; keep at least one regular member in live and closed modes. |
 | [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_membership_reorder` | function | Set the order of exactly the active members. |
 | [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_set_name` | function | Set or clear the operator name for an existing admin record. |
-| [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_set_tester` | function | Change an existing admin record's global tester flag. |
 | [`admin_membership.sql`](restaurant_admin/admin_membership.sql) | `admin_memberships` | function | List active regular members in order plus removed membership rows. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_phone_digits` | function | Digits only; NULL unless 8-15 digits. The one phone rule of the roster. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `is_overwatch` | function | The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard. |
@@ -422,13 +421,14 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_before_fn` | function | Seed regular values on INSERT; reject direct derived writes on UPDATE. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_seed_fn` | function | Seed regular memberships from the INSERT roster, then project all values. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_membership_changed_fn` | function | Project admins after a membership write. |
-| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_tester_changed_fn` | function | Project admins of test restaurants after a tester flag changes. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_tester_membership_changed_fn` | function | Project affected admins after tester membership changes. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_queue_reset_fn` | function | Queue cache resets when a projected value changes. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_before` | trigger | BEFORE INSERT OR UPDATE: seed regular values or protect derived values. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_master_seed` | trigger | AFTER INSERT: seed regular memberships and project all values. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_membership_changed` | trigger | AFTER INSERT OR UPDATE OR DELETE: project admins. |
-| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_tester_changed` | trigger | AFTER UPDATE OF is_tester: project admins of test restaurants. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_tester_membership_changed` | trigger | AFTER INSERT OR UPDATE OR DELETE: project affected admins. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_queue_reset` | trigger | AFTER UPDATE: queue cache resets on an actual derived change. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_test_item` | function | Canonical TEST3100 values for mode switches and the one-off normalisation script. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_set_mode` | function | Change mode atomically with menu and rider setup. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_basket_has_test_item` | function | Check for any item whose product_name is exactly TEST3100. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_intake` | function | Allow or refuse a new order according to the current mode. |
@@ -477,6 +477,10 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_revert` | function | Sys-admin undo of one change when its mode and target value still match. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `sysadmin_restaurant_save` | function | Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically. |
 | [`t_admin_awaiting_order.sql`](restaurant_admin/t_admin_awaiting_order.sql) | `t_admin_awaiting_order` | function | Count the admin's real orders (delivery and takeaway) still awaiting Accept / Decline; read-only. |
+| [`tester_membership.sql`](restaurant_admin/tester_membership.sql) | `restaurant_tester_membership` | table | Active and removed per-restaurant tester memberships. |
+| [`tester_membership.sql`](restaurant_admin/tester_membership.sql) | `admin_tester_add` | function | Add a tester, creating a person if needed. |
+| [`tester_membership.sql`](restaurant_admin/tester_membership.sql) | `admin_tester_remove` | function | Soft-remove a tester, protecting the last tester in test mode. |
+| [`tester_membership.sql`](restaurant_admin/tester_membership.sql) | `admin_testers` | function | List active testers and history. |
 
 ### Telegram layer (`telegram/`)
 

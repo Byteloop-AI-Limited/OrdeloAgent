@@ -18,7 +18,7 @@ T_A1, T_A2, T_A3, T_NONE = 990000000301, 990000000302, 990000000303, 99000000039
 
 @pytest.fixture(autouse=True)
 def clean(db):
-    db.execute("TRUNCATE public.restaurant_admin_membership, public.restaurant_admin")
+    db.execute("TRUNCATE public.restaurant_tester_membership, public.restaurant_admin_membership, public.restaurant_admin")
     db.execute("DELETE FROM public.delivery_summary WHERE order_number LIKE 'GRD%'")      # not TRUNCATE: other tables reference the summaries
     db.execute("DELETE FROM public.takeaway_summary WHERE order_number LIKE 'GRD%'")
     db.execute("DELETE FROM public.restaurant_master WHERE rest_ref IN ('GRD1', 'GRD2', 'GRD3')")

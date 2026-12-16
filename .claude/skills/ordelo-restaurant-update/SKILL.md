@@ -128,17 +128,13 @@ python $RU admin-reorder  --rest-ref CRDO --phones 447700900123,447700900456 --b
 ## Tester pool
 
 ```bash
-python $RU admin-tester --phone 447700900123 --set on  --by operator:lohith   # add to the tester pool
-python $RU admin-tester --phone 447700900123 --set off --by operator:lohith   # remove from it
+python $RU admin-tester --rest-ref CRDO --phone 447700900123 --name "Asha" --set on --by operator:lohith
+python $RU admin-tester --rest-ref CRDO --phone 447700900123 --set off --by operator:lohith
 ```
 
-`restaurant_admin.is_tester` is one **global** flag, not a per-restaurant setting (ADR 0023: testers are always the same
-developers). While a restaurant is in `test` its roster in force is every tester, so this command takes no
-`--rest-ref`: the database function `admin_set_tester` changes the person's flag and its trigger re-derives the admin
-list of every test-mode restaurant. The report names those restaurants, says when you are removing the last tester
-(test restaurants would then have no admins), and skips the write if the flag is already set. It needs an existing admin
-record: a number that was never added anywhere answers `not_found`, so `admin-add` it to a restaurant first. Regular
-memberships are untouched, and the flag has no effect on `live` or `closed` restaurants.
+`restaurant_tester_membership` is per restaurant (ADR 0024, pending rollout). While that restaurant is in `test`, its active testers are its roster. The command requires `--rest-ref`, lists the current testers and mode, and skips an already-satisfied change. `admin_tester_add` creates a WhatsApp-only person if needed; `admin_tester_remove` returns `last_tester` when removal would empty a test roster. Regular memberships are untouched. Entering test with no tester returns `no_testers`.
+
+**Seed tester:** `447448440754` (ending 754) is the standard test admin for every `rest_ref`. Every restaurant, including a newly onboarded one, gets it as a tester; add other testers only when the owner names them, and do not remove 754 unless the owner asks.
 
 ## City
 

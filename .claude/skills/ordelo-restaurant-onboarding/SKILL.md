@@ -42,7 +42,7 @@ label incomplete drafts; never execute unresolved values. Check whether existing
 rows/table/data belong to this restaurant before proposing an import.
 
 A first `restaurant_master` INSERT seeds regular hours, regular city and admin memberships.
-Explicitly insert new restaurants in `closed` with their real admins, hours and city; the column defaults to `live`. After the menu exists, use `ordelo_env` to switch from closed to test and add TEST3100. On an existing restaurant, an `ON CONFLICT DO UPDATE`
+Explicitly insert new restaurants in `closed` with their real admins, hours and city; the column defaults to `live`. After the row exists, add its tester with `python .claude/skills/ordelo-restaurant-update/scripts/rest_update.py admin-tester --rest-ref NEW --phone 447448440754 --set on --by operator:NAME` (with approval). Create its menu table before switching: then `ordelo_env` can switch from closed to test and upsert TEST3100. Direct test-mode insertion is permitted, but cannot itself create the required prior membership because of the restaurant FK and does not perform the switch side effects. On an existing restaurant, an `ON CONFLICT DO UPDATE`
 that changes `admins`, `service_hours_json` or `city` is refused. Do not re-run that
 upsert. Use the sys-admin page or `admin_membership_add` / `admin_membership_remove`
 for the regular roster and the settings writers for hours and city. In `test`, edits

@@ -226,7 +226,7 @@ Day-to-day SOP for onboarding restaurant admins onto the Telegram restaurant-adm
 "Admin roster"). The invites below are the legacy path — do not create new ones.
 
 1. Add the admin's phone in the sys-admin page or with `admin_membership_add`. Memberships
-   supply the roster in `live` and `closed`; in `test` the roster is the global tester pool.
+   supply the roster in `live` and `closed`; after the pending ADR 0024 rollout, in `test` it is that restaurant's tester list. Until rollout production uses the global tester pool.
    Telegram linking checks the roster in force (or overwatch), not membership alone.
 2. Send them the fixed bot link `t.me/<bot>?start=admin`, built from
    `ordelo_config.TGRAM_REST_ADMIN_BOT_USERNAME` (`OrdeloRestaurantBot` on live). Same link for
@@ -337,10 +337,10 @@ Service routing uses `test` / `prod`; restaurant mode uses `live` / `test` / `cl
 
 After applying a switch, run `python -m ordelo_env status <target> --json` and report the observed mode and any cache reset failures or skips.
 
-- **Restaurant test mode.** The database creates the exact `TEST3100` marker when needed, sets `service_hours_json` to 24/7, and sets the city to `dummy`. The storefront hides the marker in live mode. Returning to live restores regular admins, hours and city.
-- **Shared test admins.** Every `rest_ref` uses the same pool from `restaurant_admin.is_tester`. The agreed production pool contains only the number ending **754**. Use the [restaurant update skill](../ordelo-restaurant-update/SKILL.md) for membership changes.
-- **Shared test riders.** The approved pool is the numbers ending **210, 754 and 965**. After rollout, the first restaurant entering test moves them to `dummy` as cars in shift. The last restaurant leaving test returns them to Orpington on bicycles while preserving their current shift state. Test delivery offers require normal rider eligibility and town `dummy`. Overwatch membership is unnecessary under the new rule.
-- **Rollout verification.** As of 16 December 2026, the storefront rule and shared test admin pool were live. The rider changes passed local tests and awaited a coordinated backend and database rollout. Verify the deployed offer checks, SQL selector and `ordelo_config.test_riders` before treating the rider changes as active. During the pending rollout, STRK's YAML list controls rider moves, and production test offers still require Overwatch.
+- **Restaurant test mode.** On every entry, the database upserts exact `TEST3100` at £50 in category `Test`, opens hours 24/7 and sets the city to `dummy`. The live storefront hides it, but live intake still accepts a crafted TEST3100 basket with test payment (owner Q6). Returning live restores regular admins, hours and city.
+- **Test admins.** `restaurant_tester_membership` holds the active testers per `rest_ref`, whose roster is in force in test. Entry refuses `no_testers`; removing the last while in test returns `last_tester`. Use the [restaurant update skill](../ordelo-restaurant-update/SKILL.md), e.g. `admin-tester --rest-ref CRDO --phone PHONE --set on --by operator:NAME`. The seed tester for every `rest_ref` is `447448440754` (ending 754); a new restaurant gets it at onboarding.
+- **Shared test riders.** The approved pool is numbers ending **210, 754 and 965**, in `ordelo_config.test_riders`. Every test entry moves them to `dummy` as cars in shift. Every exit sends them to that restaurant's regular city using configured vehicle or bicycle, preserving shift, even if another restaurant remains in test. In-shift riders can then receive live offers. Test offers require normal eligibility and town `dummy`, not Overwatch. Missing, empty, invalid or unknown pool riders refuse the switch (`bad_riders`).
+- **Rollout verification.** As of 16 December 2026, the storefront rule and shared test admin pool were live. The per-restaurant testers, normalised item and rider changes await coordinated backend and database rollout. Verify the deployed offer checks, SQL selector and `ordelo_config.test_riders` before treating these changes as active. Until rollout, production may still use its older global tester and Overwatch dispatch rules.
 
 ## Reference Scripts
 

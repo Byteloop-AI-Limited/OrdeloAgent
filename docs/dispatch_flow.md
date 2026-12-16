@@ -100,7 +100,7 @@ Behavior:
   - **Accept** → callback data `{ "command": "/dispatchResponse", "dispatch_id": ..., "order_number": ..., "status": "accepted" }`
   - **Decline** → same but `status: "declined"`.
 
-**TEST3100 rider restriction:** An order containing the exact `TEST3100` item is offered only to normally eligible riders in `overwatch_list`, independent of the ordering customer's number. `get_available_riders` filters candidates before ranking, batching and dispatch-row creation. The dispatch and missed-notice senders recheck marker classification and current membership. Town, vehicle, shift, prior-offer and inflight exclusions remain; no eligible overwatch rider means the existing timeout path, with no fallback to ordinary riders. An ordinary basket placed by an overwatch customer uses the normal rider pool. See [test-orders.md](test-orders.md).
+**TEST3100 rider restriction:** An order containing the exact `TEST3100` item is offered only to normally eligible riders whose town is `dummy`, independent of the ordering customer's number. `overwatch_list` membership is not required. `get_available_riders` filters candidates before ranking, batching and dispatch-row creation. The dispatch and missed-notice senders recheck the marker and the rider's current town (`read_dummy_riders`). Vehicle, shift, prior-offer and inflight exclusions still apply. If no eligible rider is in `dummy`, the existing timeout path runs, with no fallback to ordinary riders. The shared test rider pool (`ordelo_config.test_riders`) is moved into `dummy` whenever a restaurant enters test mode (see [restaurant-mode.md](restaurant-mode.md)). See [test-orders.md](test-orders.md).
 
 ### 4. Rider Response Callback (WhatsApp → API)
 

@@ -1,19 +1,13 @@
-"""Non-secret service destinations and restaurant rider profiles."""
+"""Non-secret service destinations and restaurant targets."""
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NotRequired, TypedDict
 from urllib.parse import urlsplit
 
 UNKNOWN = "unknown"
 SERVICE_STATES = ("test", "prod")
 RESTAURANT_STATES = ("live", "test", "closed")
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "config" / "environments.yaml"
-
-
-class Rider(TypedDict):
-    rider_id: str
-    vehicle_type: NotRequired[str]
 
 
 def origin(url: str | None) -> str | None:
@@ -41,7 +35,6 @@ class Service:
 @dataclass(frozen=True)
 class Restaurant:
     rest_ref: str
-    riders: tuple[Rider, ...]
 
 
 @dataclass(frozen=True)
@@ -95,7 +88,9 @@ def load_environments(path: Path = DEFAULT_FILE) -> Environments:
     for name, row in document["restaurants"].items():
         if row["kind"] != "restaurant" or row["rest_ref"] != name:
             raise ValueError(f"{name}: restaurant entry must match rest_ref")
-        restaurants[name] = Restaurant(row["rest_ref"], tuple(row["riders"]))
+        if "riders" in row:
+            raise ValueError(f"{name}: riders belong in ordelo_config.test_riders, not YAML")
+        restaurants[name] = Restaurant(row["rest_ref"])
     aliases = document.get("aliases", {})
     for name, targets in aliases.items():
         if name in services or name == "all" or not targets or any(target not in services for target in targets):

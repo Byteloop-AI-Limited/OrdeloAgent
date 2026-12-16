@@ -4,6 +4,8 @@ status: accepted and applied 12 Dec 2026
 
 # ADR 0023: Restaurant mode derives the admin roster, hours and city
 
+Superseded in part by [ADR 0024](0024-testers-are-per-restaurant-and-the-rider-pool-moves-on-every-switch.md) for tester scope and rider moves (pending rollout).
+
 16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop (plans/remove-web-ordering-gates.md).
 
 Accepted and applied to the live database on 12 December 2026. How it works and how to apply settings now:

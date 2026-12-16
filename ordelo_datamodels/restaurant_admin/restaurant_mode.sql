@@ -15,8 +15,8 @@
 --                   Seed regular memberships from the INSERT roster, then project all values.
 --               fn     restaurant_mode_membership_changed_fn() -> trigger
 --                   Project admins after a membership write.
---               fn     restaurant_mode_tester_changed_fn() -> trigger
---                   Project admins of test restaurants after a tester flag changes.
+--               fn     restaurant_mode_tester_membership_changed_fn() -> trigger
+--                   Project affected admins after tester membership changes.
 --               fn     restaurant_mode_queue_reset_fn() -> trigger
 --                   Queue cache resets when a projected value changes.
 --               trg    restaurant_mode_master_before on restaurant_master
@@ -25,24 +25,28 @@
 --                   AFTER INSERT: seed regular memberships and project all values.
 --               trg    restaurant_mode_membership_changed on restaurant_admin_membership
 --                   AFTER INSERT OR UPDATE OR DELETE: project admins.
---               trg    restaurant_mode_tester_changed on restaurant_admin
---                   AFTER UPDATE OF is_tester: project admins of test restaurants.
+--               trg    restaurant_mode_tester_membership_changed on restaurant_tester_membership
+--                   AFTER INSERT OR UPDATE OR DELETE: project affected admins.
 --               trg    restaurant_mode_queue_reset on restaurant_master
 --                   AFTER UPDATE: queue cache resets on an actual derived change.
---               fn     restaurant_set_mode(p_rest_ref text, p_mode text, p_riders jsonb DEFAULT '[]', p_by text DEFAULT NULL) -> jsonb
+--               fn     restaurant_mode_test_item() -> jsonb
+--                   Canonical TEST3100 values for mode switches and the one-off normalisation script.
+--               fn     restaurant_set_mode(p_rest_ref text, p_mode text, p_by text DEFAULT NULL) -> jsonb
 --                   Change mode atomically with menu and rider setup.
 --               fn     restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean
 --                   Check for any item whose product_name is exactly TEST3100.
 --               fn     restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text
 --                   Allow or refuse a new order according to the current mode.
--- REQUIRES      core/restaurant_master.sql, core/rider_master.sql, restaurant_admin/admin_membership.sql,
+-- REQUIRES      core/restaurant_master.sql, core/rider_master.sql, restaurant_admin/admin_roster.sql,
+--               restaurant_admin/tester_membership.sql, restaurant_admin/admin_membership.sql,
 --               ordering/menu_item_visibility.sql (restaurant_menu_table), ordelo_config and pg_net.
 -- HOW TO RUN    Apply after REQUIRES, before deploying callers. Safe to re-run. Existing rows were filled once by
 --               migrations/restaurant_mode_p1.sql (history); new restaurants are seeded by the INSERT triggers.
--- SIDE EFFECTS  INSERT seeds regular memberships; mode switch may update menus and riders; projections may queue cache resets.
---               test_riders in ordelo_config stores the shared JSON list of rider IDs and return towns/vehicles.
+-- SIDE EFFECTS  INSERT seeds regular memberships; mode switch upserts the normalised TEST3100 item and may update riders;
+--               projections may queue cache resets. restaurant_mode_test_item() owns the shared canonical values.
+--               test_riders in ordelo_config stores the shared JSON list of rider IDs and optional return vehicles.
 -- HOW IT FITS   Existing readers still use admins, service_hours_json and city; membership and mode now determine their values.
--- LIFECYCLE     Mode switch: ok | same_mode | no_members | not_found | bad_mode | no_regular_city | bad_riders.
+-- LIFECYCLE     Mode switch: ok | same_mode | no_members | no_testers | not_found | bad_mode | no_regular_city | bad_riders.
 --               Intake: ok | mode_closed | test_only | mode_check_failed.
 -- CALLED BY     The five triggers above; order_intake_block and create_food_order_with_items;
 --               ordelo/restaurant_mode.py: set_mode, called by ordelo_env/adapters/restaurant.py
@@ -100,7 +104,8 @@ BEGIN
 
     IF p_what IN ('admins', 'all') THEN
         IF v_mode = 'test' THEN
-            v_admins := ARRAY (SELECT phone FROM restaurant_admin WHERE is_tester ORDER BY phone);
+            v_admins := ARRAY (SELECT phone FROM restaurant_tester_membership
+                               WHERE rest_ref = p_rest_ref AND removed_at IS NULL ORDER BY added_at, id);
         ELSE
             v_admins := ARRAY (SELECT phone FROM restaurant_admin_membership
                                WHERE rest_ref = p_rest_ref AND removed_at IS NULL ORDER BY ord, id);
@@ -229,19 +234,21 @@ BEGIN
 END;
 $$;
 
--- A flag change refreshes only the current test rosters, never their edited hours or city.
-CREATE OR REPLACE FUNCTION public.restaurant_mode_tester_changed_fn ()
+-- A tester membership change refreshes only the affected roster(s), never their hours or city.
+CREATE OR REPLACE FUNCTION public.restaurant_mode_tester_membership_changed_fn ()
     RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = public, pg_temp
     AS $$
-DECLARE
-    v_ref text;
 BEGIN
-    PERFORM pg_advisory_xact_lock(hashtextextended('ordelo.restaurant_mode_testers', 0));
-    FOR v_ref IN SELECT rest_ref FROM restaurant_master WHERE mode = 'test' ORDER BY rest_ref LOOP
-        PERFORM restaurant_mode_project (v_ref, 'admins');
-    END LOOP;
+    IF TG_OP = 'DELETE' THEN
+        PERFORM restaurant_mode_project (OLD.rest_ref, 'admins');
+    ELSE
+        IF TG_OP = 'UPDATE' AND OLD.rest_ref IS DISTINCT FROM NEW.rest_ref THEN
+            PERFORM restaurant_mode_project (OLD.rest_ref, 'admins');
+        END IF;
+        PERFORM restaurant_mode_project (NEW.rest_ref, 'admins');
+    END IF;
     RETURN NULL;
 END;
 $$;
@@ -287,11 +294,12 @@ DROP TRIGGER IF EXISTS restaurant_mode_membership_changed ON public.restaurant_a
 CREATE TRIGGER restaurant_mode_membership_changed AFTER INSERT OR UPDATE OR DELETE ON public.restaurant_admin_membership
     FOR EACH ROW EXECUTE FUNCTION public.restaurant_mode_membership_changed_fn ();
 
--- Synchronize test rosters after an actual flag change.
+-- Retire the global flag trigger; synchronize only the affected tester memberships.
 DROP TRIGGER IF EXISTS restaurant_mode_tester_changed ON public.restaurant_admin;
-CREATE TRIGGER restaurant_mode_tester_changed AFTER UPDATE OF is_tester ON public.restaurant_admin
-    FOR EACH ROW WHEN (NEW.is_tester IS DISTINCT FROM OLD.is_tester)
-    EXECUTE FUNCTION public.restaurant_mode_tester_changed_fn ();
+DROP FUNCTION IF EXISTS public.restaurant_mode_tester_changed_fn ();
+DROP TRIGGER IF EXISTS restaurant_mode_tester_membership_changed ON public.restaurant_tester_membership;
+CREATE TRIGGER restaurant_mode_tester_membership_changed AFTER INSERT OR UPDATE OR DELETE ON public.restaurant_tester_membership
+    FOR EACH ROW EXECUTE FUNCTION public.restaurant_mode_tester_membership_changed_fn ();
 
 -- Queue resets only when a value read by the caches actually changes.
 DROP TRIGGER IF EXISTS restaurant_mode_queue_reset ON public.restaurant_master;
@@ -299,9 +307,20 @@ CREATE TRIGGER restaurant_mode_queue_reset AFTER UPDATE ON public.restaurant_mas
     FOR EACH ROW WHEN ((NEW.admins, NEW.service_hours_json, NEW.city) IS DISTINCT FROM (OLD.admins, OLD.service_hours_json, OLD.city))
     EXECUTE FUNCTION public.restaurant_mode_queue_reset_fn ();
 
+-- Canonical values shared by the switch and scripts/restaurant_mode/2026-12-16_test3100_normalise.sql.
+CREATE OR REPLACE FUNCTION public.restaurant_mode_test_item ()
+    RETURNS jsonb
+    LANGUAGE sql
+    IMMUTABLE
+    SET search_path = public, pg_temp
+    AS $$
+    SELECT '{"title":"TEST3100","sku":"test_3100","description":"Test item","availability":"in stock","price":50.00,"discounted_price":null,"currency":"GBP","category":"Test","sub_category":null,"image_link":null,"addons":{}}'::jsonb;
+$$;
+
 -- Switch mode, project all current values, ensure the exact-title test item and move named riders atomically.
 -- Return a result for expected validation failures; a database error aborts the entire switch.
-CREATE OR REPLACE FUNCTION public.restaurant_set_mode (p_rest_ref text, p_mode text, p_riders jsonb DEFAULT '[]', p_by text DEFAULT NULL)
+DROP FUNCTION IF EXISTS public.restaurant_set_mode (text, text, jsonb, text);
+CREATE OR REPLACE FUNCTION public.restaurant_set_mode (p_rest_ref text, p_mode text, p_by text DEFAULT NULL)
     RETURNS jsonb
     LANGUAGE plpgsql
     SECURITY DEFINER
@@ -312,9 +331,8 @@ DECLARE
     v_table regclass;
     v_item_exists boolean;
     v_generated_id boolean;
-    v_sku boolean;
     v_columns text;
-    v_values text;
+    v_item jsonb := restaurant_mode_test_item ();
     v_riders_locked int;
     v_shared_riders jsonb;
     v_move_riders boolean;
@@ -327,31 +345,6 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'not_found');
     END IF;
-    IF p_mode = 'test' OR v_rest.mode = 'test' THEN
-        SELECT config_value::jsonb INTO v_shared_riders
-        FROM ordelo_config WHERE config_key = 'test_riders';
-    END IF;
-    IF v_shared_riders IS NOT NULL THEN
-        p_riders := v_shared_riders;
-    END IF;
-    IF jsonb_typeof(p_riders) IS DISTINCT FROM 'array' THEN
-        RETURN jsonb_build_object('result', 'bad_riders');
-    END IF;
-    IF EXISTS (
-        SELECT 1 FROM jsonb_array_elements(p_riders) AS r
-        WHERE jsonb_typeof(r) <> 'object'
-           OR jsonb_typeof(r -> 'rider_id') IS DISTINCT FROM 'string'
-           OR (r ->> 'rider_id') !~ '^[0-9]{1,12}$'
-           OR (v_shared_riders IS NOT NULL AND
-               (jsonb_typeof(r -> 'town') IS DISTINCT FROM 'string'
-                OR lower(btrim(r ->> 'town')) IN ('', 'dummy')))
-           OR (r ? 'vehicle_type' AND jsonb_typeof(r -> 'vehicle_type') NOT IN ('null', 'string'))
-           OR (r ->> 'vehicle_type' IS NOT NULL AND (btrim(r ->> 'vehicle_type') = '' OR length(r ->> 'vehicle_type') > 15))
-    ) OR jsonb_array_length(p_riders) <> (
-        SELECT count(DISTINCT r ->> 'rider_id') FROM jsonb_array_elements(p_riders) AS r
-    ) THEN
-        RETURN jsonb_build_object('result', 'bad_riders');
-    END IF;
     IF p_mode = v_rest.mode THEN
         RETURN jsonb_build_object('result', 'same_mode');
     END IF;
@@ -360,21 +353,43 @@ BEGIN
     ) THEN
         RETURN jsonb_build_object('result', 'no_members');
     END IF;
-    IF v_shared_riders IS NULL AND v_rest.mode = 'test' AND jsonb_array_length(p_riders) > 0
-        AND (v_rest.regular_city IS NULL OR v_rest.regular_city = 'dummy') THEN
-        RETURN jsonb_build_object('result', 'no_regular_city');
+    IF p_mode = 'test' AND NOT EXISTS (
+        SELECT 1 FROM restaurant_tester_membership WHERE rest_ref = p_rest_ref AND removed_at IS NULL
+    ) THEN
+        RETURN jsonb_build_object('result', 'no_testers');
     END IF;
-    -- The shared pool stays in dummy until the last test restaurant leaves test mode.
-    v_move_riders := (p_mode = 'test' OR v_rest.mode = 'test')
-        AND (v_shared_riders IS NULL OR NOT EXISTS (
-            SELECT 1 FROM restaurant_master WHERE mode = 'test' AND rest_ref <> p_rest_ref
-        ));
+    v_move_riders := p_mode = 'test' OR v_rest.mode = 'test';
     IF v_move_riders THEN
-        -- Lock the supplied riders before changing anything; a stale or mistyped ID is not a partial success.
-        PERFORM rm.rider_id FROM rider_master rm JOIN jsonb_array_elements(p_riders) AS r
+        BEGIN
+            SELECT config_value::jsonb INTO v_shared_riders
+            FROM ordelo_config WHERE config_key = 'test_riders';
+        EXCEPTION WHEN invalid_text_representation THEN
+            RETURN jsonb_build_object('result', 'bad_riders');
+        END;
+        IF jsonb_typeof(v_shared_riders) IS DISTINCT FROM 'array' THEN
+            RETURN jsonb_build_object('result', 'bad_riders');
+        END IF;
+        IF jsonb_array_length(v_shared_riders) = 0 OR EXISTS (
+            SELECT 1 FROM jsonb_array_elements(v_shared_riders) AS r
+            WHERE jsonb_typeof(r) <> 'object'
+               OR jsonb_typeof(r -> 'rider_id') IS DISTINCT FROM 'string'
+               OR (r ->> 'rider_id') !~ '^[0-9]{1,12}$'
+               OR r ? 'town'
+               OR (r ? 'vehicle_type' AND jsonb_typeof(r -> 'vehicle_type') NOT IN ('null', 'string'))
+               OR (r ->> 'vehicle_type' IS NOT NULL AND (btrim(r ->> 'vehicle_type') = '' OR length(r ->> 'vehicle_type') > 15))
+        ) OR jsonb_array_length(v_shared_riders) <> (
+            SELECT count(DISTINCT r ->> 'rider_id') FROM jsonb_array_elements(v_shared_riders) AS r
+        ) THEN
+            RETURN jsonb_build_object('result', 'bad_riders');
+        END IF;
+        IF v_rest.mode = 'test' AND p_mode <> 'test'
+            AND (v_rest.regular_city IS NULL OR lower(v_rest.regular_city) = 'dummy') THEN
+            RETURN jsonb_build_object('result', 'no_regular_city');
+        END IF;
+        PERFORM rm.rider_id FROM rider_master rm JOIN jsonb_array_elements(v_shared_riders) AS r
           ON rm.rider_id = r ->> 'rider_id' ORDER BY rm.rider_id FOR UPDATE OF rm;
         GET DIAGNOSTICS v_riders_locked = ROW_COUNT;
-        IF v_riders_locked <> jsonb_array_length(p_riders) THEN
+        IF v_riders_locked <> jsonb_array_length(v_shared_riders) THEN
             RETURN jsonb_build_object('result', 'bad_riders');
         END IF;
     END IF;
@@ -389,32 +404,33 @@ BEGIN
         EXECUTE format('LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE', v_table);
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE title = $1)', v_table)
             INTO v_item_exists USING 'TEST3100';
-        IF NOT v_item_exists THEN
+        -- Menu shapes differ; only assign canonical columns actually present on this table.
+        SELECT string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum) INTO v_columns
+        FROM pg_attribute a
+        WHERE a.attrelid = v_table AND a.attnum > 0 AND NOT a.attisdropped AND v_item ? a.attname;
+        IF v_item_exists THEN
+            EXECUTE format('UPDATE %1$s SET (%2$s) = (SELECT %2$s FROM jsonb_populate_record(NULL::%1$s, $1)) WHERE title = $2',
+                           v_table, v_columns) USING v_item, 'TEST3100';
+        ELSE
             SELECT attidentity <> '' OR atthasdef INTO v_generated_id FROM pg_attribute
             WHERE attrelid = v_table AND attname = 'id' AND NOT attisdropped;
-            v_sku := EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = v_table AND attname = 'sku' AND NOT attisdropped);
-            v_columns := 'title, availability, price';
-            v_values := '$1, $2, $3';
-            IF v_sku THEN
-                v_columns := v_columns || ', sku';
-                v_values := v_values || ', $4';
+            IF v_generated_id THEN
+                EXECUTE format('INSERT INTO %1$s (%2$s) SELECT %2$s FROM jsonb_populate_record(NULL::%1$s, $1)',
+                               v_table, v_columns) USING v_item;
+            ELSE
+                EXECUTE format('INSERT INTO %1$s (id, %2$s) SELECT (SELECT coalesce(max(id), 0) + 1 FROM %1$s), %2$s FROM jsonb_populate_record(NULL::%1$s, $1)',
+                               v_table, v_columns) USING v_item;
             END IF;
-            IF NOT v_generated_id THEN
-                v_columns := v_columns || ', id';
-                v_values := v_values || format(', (SELECT coalesce(max(id), 0) + 1 FROM %s)', v_table);
-            END IF;
-            EXECUTE format('INSERT INTO %s (%s) VALUES (%s)', v_table, v_columns, v_values)
-                USING 'TEST3100', 'in stock', 10.00, 'test_3100';
         END IF;
 
     END IF;
     IF v_move_riders AND p_mode = 'test' THEN
         UPDATE rider_master rm SET town = 'dummy', vehicle_type = 'car', is_in_shift = true
-        FROM jsonb_array_elements(p_riders) AS r WHERE rm.rider_id = r ->> 'rider_id';
+        FROM jsonb_array_elements(v_shared_riders) AS r WHERE rm.rider_id = r ->> 'rider_id';
     ELSIF v_move_riders THEN
-        UPDATE rider_master rm SET town = CASE WHEN v_shared_riders IS NOT NULL THEN r ->> 'town' ELSE v_rest.regular_city END,
+        UPDATE rider_master rm SET town = v_rest.regular_city,
             vehicle_type = coalesce(r ->> 'vehicle_type', 'bicycle')
-        FROM jsonb_array_elements(p_riders) AS r WHERE rm.rider_id = r ->> 'rider_id';
+        FROM jsonb_array_elements(v_shared_riders) AS r WHERE rm.rider_id = r ->> 'rider_id';
     END IF;
     RETURN jsonb_build_object('result', 'ok');
 END;
@@ -454,11 +470,11 @@ $$;
 
 REVOKE ALL ON FUNCTION public.restaurant_mode_hours (text, jsonb), public.restaurant_mode_apply_projection (text, text, text),
     public.restaurant_mode_project (text, text), public.restaurant_mode_master_before_fn (), public.restaurant_mode_master_seed_fn (),
-    public.restaurant_mode_membership_changed_fn (), public.restaurant_mode_tester_changed_fn (), public.restaurant_mode_queue_reset_fn (),
-    public.restaurant_set_mode (text, text, jsonb, text), public.restaurant_mode_basket_has_test_item (jsonb),
+    public.restaurant_mode_membership_changed_fn (), public.restaurant_mode_tester_membership_changed_fn (), public.restaurant_mode_queue_reset_fn (),
+    public.restaurant_mode_test_item (), public.restaurant_set_mode (text, text, text), public.restaurant_mode_basket_has_test_item (jsonb),
     public.restaurant_mode_intake (text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.restaurant_mode_hours (text, jsonb), public.restaurant_mode_project (text, text),
-    public.restaurant_set_mode (text, text, jsonb, text), public.restaurant_mode_basket_has_test_item (jsonb),
+    public.restaurant_mode_test_item (), public.restaurant_set_mode (text, text, text), public.restaurant_mode_basket_has_test_item (jsonb),
     public.restaurant_mode_intake (text, jsonb) TO service_role;
 
 COMMENT ON FUNCTION public.restaurant_mode_hours (text, jsonb) IS 'Return the current weekly and date hours for one restaurant mode.';
@@ -467,13 +483,14 @@ COMMENT ON FUNCTION public.restaurant_mode_project (text, text) IS 'Recompute ad
 COMMENT ON FUNCTION public.restaurant_mode_master_before_fn () IS 'Seed saved regular place on insert and protect derived fields on update.';
 COMMENT ON FUNCTION public.restaurant_mode_master_seed_fn () IS 'Seed regular memberships from an inserted roster and project current values.';
 COMMENT ON FUNCTION public.restaurant_mode_membership_changed_fn () IS 'Refresh derived admins after a regular membership changes.';
-COMMENT ON FUNCTION public.restaurant_mode_tester_changed_fn () IS 'Refresh derived admins for test restaurants after a tester flag changes.';
+COMMENT ON FUNCTION public.restaurant_mode_tester_membership_changed_fn () IS 'Refresh affected derived rosters after a tester membership changes.';
 COMMENT ON FUNCTION public.restaurant_mode_queue_reset_fn () IS 'Queue post-commit cache resets on an actual derived restaurant change.';
-COMMENT ON FUNCTION public.restaurant_set_mode (text, text, jsonb, text) IS 'Atomically switch the restaurant mode, ensure the test item and move the supplied riders.';
+COMMENT ON FUNCTION public.restaurant_mode_test_item () IS 'Return the canonical TEST3100 menu values shared with one-off normalisation.';
+COMMENT ON FUNCTION public.restaurant_set_mode (text, text, text) IS 'Atomically switch mode, require testers for test, upsert the normalised TEST3100 and move the shared rider pool on every test entry/exit.';
 COMMENT ON FUNCTION public.restaurant_mode_basket_has_test_item (jsonb) IS 'Whether a basket contains a product_name exactly equal to TEST3100.';
 COMMENT ON FUNCTION public.restaurant_mode_intake (text, jsonb) IS 'Evaluate the restaurant mode for a new order; fail closed on lookup errors.';
 COMMENT ON TRIGGER restaurant_mode_master_before ON public.restaurant_master IS 'Seed regular place and protect derived columns.';
 COMMENT ON TRIGGER restaurant_mode_master_seed ON public.restaurant_master IS 'Seed memberships and project the inserted restaurant.';
 COMMENT ON TRIGGER restaurant_mode_membership_changed ON public.restaurant_admin_membership IS 'Refresh affected derived rosters.';
-COMMENT ON TRIGGER restaurant_mode_tester_changed ON public.restaurant_admin IS 'Refresh test rosters after a tester flag changes.';
+COMMENT ON TRIGGER restaurant_mode_tester_membership_changed ON public.restaurant_tester_membership IS 'Refresh affected rosters after tester membership changes.';
 COMMENT ON TRIGGER restaurant_mode_queue_reset ON public.restaurant_master IS 'Queue cache resets only after a derived value changed.';

@@ -207,6 +207,7 @@ NEW = "447700900933"
 
 def switch(db, mode):
     if mode == "test":
+        assert fetch_one(db, "SELECT public.admin_tester_add('SET1', %s, NULL, 'test')", (ADA,))['result'] in ('ok', 'already_tester')
         db.execute("CREATE TABLE IF NOT EXISTS public.set1_menu "
                    "(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, availability text, price numeric)")
     assert fetch_one(db, "SELECT public.restaurant_set_mode('SET1', %s)", (mode,))["result"] == "ok"
@@ -350,7 +351,7 @@ def test_sysadmin_save_membership_diff_and_order(db, mode):
         switch(db, mode)
     out = save(db, {"admins": [third, NEW, ADA], "names": {NEW: "New admin", ADA: "Ada"}})
     assert out["result"] == "ok"
-    assert out["restaurant"]["admins"] == ([] if mode == "test" else [third, NEW, ADA])
+    assert out["restaurant"]["admins"] == ([ADA] if mode == "test" else [third, NEW, ADA])
     roster = fetch_one(db, "SELECT public.admin_memberships('SET1')")
     assert [(m["phone"], m["ord"], m["name"]) for m in roster["members"]] == [
         (third, 1, None), (NEW, 2, "New admin"), (ADA, 3, "Ada"),

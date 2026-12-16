@@ -9,9 +9,7 @@ This page is the operator and developer guide. It covers what the database does,
 change, the `ordelo_env` tool, what the storefront and sys-admin page show, and how to rebuild the database objects from
 the files.
 
-**Rollout status as of 16 December 2026.** The storefront visibility rule is live for every restaurant reference.
-The shared production test admin pool contains only the number ending **754**. The shared rider pool and
-dummy-town-only test dispatch rule passed local checks and await the coordinated backend and database rollout.
+**Rollout status as of 16 December 2026.** ADR 0024's per-restaurant testers, normalised test item and shared rider rules are implemented locally, **not yet applied to production**. The storefront visibility rule is live; the rider selector and backend checks await coordinated rollout. Until approval and rollout, production retains the global tester flag and its existing rider rules.
 Use the [database-operations skill](../.claude/skills/database-operations/SKILL.md#switching-testproduction-environments) for switch and verification steps.
 
 ## 1. The idea in one paragraph
@@ -27,7 +25,7 @@ through `python -m ordelo_env`.
 | mode | `admins` (who gets order cards, who can sign in) | `service_hours_json` | `city` | new orders |
 |---|---|---|---|---|
 | `live` | active memberships, in order | `regular_hours_json` | `regular_city` | everyone |
-| `test` | every tester (global pool) | open 24 hours, every day | `dummy` | only baskets that contain an item titled exactly `TEST3100` |
+| `test` | this restaurant's active testers, in added order | open 24 hours, every day | `dummy` | only baskets that contain an item titled exactly `TEST3100` |
 | `closed` | active memberships (they still get alerts for orders already placed) | closed every day | `regular_city` | nobody, overwatch included |
 
 - A test basket may also contain ordinary items: `TEST3100` plus a burger is accepted in test mode. The `TEST3100`
@@ -35,8 +33,7 @@ through `python -m ordelo_env`.
 - `closed` is the per-restaurant stop across every channel. A closed date is separate, and `WEB_HOLD` is a town-level stop.
   Web checkout and the restaurant WhatsApp agents both create orders through
   `create_food_order_with_items`, which runs the mode check.
-- While a restaurant is in test, its real admins are not on its roster. They get no cards for it and cannot sign in to
-  its dashboard through it (ADR 0023 section 6).
+- While a restaurant is in test, a regular admin is on its roster only if also an active tester for that restaurant. Other regular admins get no cards for it and cannot sign in through it.
 
 ## 3. Where the data lives
 
@@ -47,12 +44,11 @@ through `python -m ordelo_env`.
 | `restaurant_master.admins`, `service_hours_json`, `city` | Values in force (what every reader uses) | the projection only (triggers) |
 | `restaurant_admin_membership` | Ordered real admins per restaurant, with history (`removed_at`) | `admin_membership_*`, `sysadmin_restaurant_save`, INSERT |
 | `restaurant_admin.name` | Operator-typed name, used in "accepted by X" labels | `admin_set_name`, `sysadmin_restaurant_save` |
-| `restaurant_admin.is_tester` | Global tester flag | `admin_set_tester` |
+| `restaurant_tester_membership` | Per-restaurant testers with added/removed history | `admin_tester_add`, `admin_tester_remove` |
 | `restaurant_settings_audit.target`, `mode` | Which value an edit changed (`regular` or `current`) and the mode at the time | `restaurant_setting_change` |
 | `ordelo_env_switch_log` | One row per change attempted by `ordelo_env` | `ordelo_env apply` |
 
-Memberships hold real admins only. Testers are a flag on the person, not rows per restaurant. A person row is shared by
-every restaurant, so a mode switch never touches Telegram links or channels.
+Regular memberships hold real admins. Tester memberships are independent and scoped to a restaurant; both retain history. The seed tester for restaurant-admin tests is `447448440754` (ending **754**): the pending seed adds it to every restaurant present at seed time, and onboarding adds it to each new restaurant. A person row is shared by every restaurant, so a mode switch never touches Telegram links or channels. `admin_memberships()` and `admin_roster_status()` retain their `is_tester` output key, now computed for the requested restaurant.
 
 ## 4. How a setting is applied
 
@@ -80,10 +76,12 @@ sys-admin save replaces the weekly schedule and keeps the stored dates.
 | Remove an admin | `admin_membership_remove(rest_ref, phone, by)` | soft remove (history kept); `last_member` in live and closed; `not_member`, `not_found` |
 | Reorder | `admin_membership_reorder(rest_ref, phones[], by)` | must list exactly the active members; `mismatch`, `not_found` |
 | Name a person | `admin_set_name(phone, name, by)` | the label prefers this name over the Telegram first name; `not_found` when the person has no row |
-| Make someone a tester | `admin_set_tester(phone, true/false, by)` | changes the roster of every test restaurant at once; `not_found` when the person has no row |
+| List testers | `admin_testers(rest_ref)` | active testers and history; `not_found` for an unknown restaurant |
+| Add a tester | `admin_tester_add(rest_ref, phone, name, by)` | `ok`, `bad_phone`, `not_found`, `already_tester`; creates the person if needed |
+| Remove a tester | `admin_tester_remove(rest_ref, phone, by)` | `ok`, `not_found`, `not_tester`, `last_tester`; last tester is protected only in test |
 
 Python wrappers: `ordelo/admin_roster.py` (`membership_add`, `membership_remove`, `membership_reorder`, `set_name`,
-`set_tester`, `memberships`). An admin links Telegram by sharing their phone with the restaurant-admin bot
+`tester_add`, `tester_remove`, `testers`, `memberships`). An admin links Telegram by sharing their phone with the restaurant-admin bot
 (`/start admin`); see the [operator SOP](telegram-layer.md#onboarding-a-restaurant-admin-operator-sop).
 For operator changes from Claude Code use the [ordelo-restaurant-update skill](../.claude/skills/ordelo-restaurant-update/SKILL.md),
 which calls these functions (and the settings writers in §4.1) one restaurant at a time and builds the link-up message.
@@ -127,9 +125,7 @@ Other columns of `restaurant_master` (name, address, `auto_accept`, ...) can sti
 An INSERT still works (the onboarding skill uses one). The trigger copies the inserted `service_hours_json` and `city`
 into `regular_hours_json` and `regular_city`, creates one membership per inserted admin in order (and the person rows),
 and projects the inserted mode. The column default is `live`, so always set `mode` in the INSERT. A new restaurant
-is inserted with `mode = 'closed'` and its real admins, hours and city: it takes no orders on any channel. Once its
-`<rest_ref>_menu` table exists, `python -m ordelo_env apply --to test <REF>` (add it to `config/environments.yaml`
-first) or `restaurant_set_mode('<REF>', 'test', ...)` switches it to test. That switch adds `TEST3100` and moves the
+is inserted with `mode = 'closed'` and its real admins, hours and city: it takes no orders on any channel. Add a tester with the restaurant-update skill, create the `<rest_ref>_menu` table and add the target to `config/environments.yaml`. Then use `python -m ordelo_env apply --to test <REF>` or `restaurant_set_mode('<REF>', 'test', ...)`. That switch upserts `TEST3100` and moves the
 test riders. Inserting with `mode = 'test'` is not enough: the later `restaurant_set_mode(..., 'test')` returns
 `same_mode` before it adds `TEST3100`. An `ON CONFLICT DO UPDATE` that sets `admins`, hours or city is refused for an existing row; use
 4.1 and 4.2 for re-runs.
@@ -139,31 +135,22 @@ test riders. Inserting with `mode = 'test'` is not enough: the later `restaurant
 ### 5.1 `restaurant_set_mode`
 
 ```
-restaurant_set_mode(p_rest_ref, p_mode, p_riders jsonb DEFAULT '[]', p_by DEFAULT NULL) -> {result}
+restaurant_set_mode(p_rest_ref, p_mode, p_by DEFAULT NULL) -> {result}
 ```
 
 One transaction, service role only. Checks, in this order:
 
 1. `bad_mode`: the mode is not live, test or closed.
 2. `not_found`: no such restaurant.
-3. `bad_riders`: `p_riders` is not a list of `{rider_id, vehicle_type?}` with unique digit ids.
-4. `same_mode`: already in that mode (nothing changes).
-5. `no_members`: going `live` with no active membership.
-6. `no_regular_city`: leaving test with riders while `regular_city` is null or `dummy`.
-7. `bad_riders`: a listed rider does not exist (checked by locking the riders).
-8. `ok`: the mode is set and the values in force are recalculated.
+3. `same_mode`: already in that mode (nothing changes).
+4. `no_members`: going `live` with no active regular membership.
+5. `no_testers`: going `test` with no active tester for this restaurant.
+6. If entering or leaving test, `bad_riders` for a missing, malformed, empty or invalid shared pool; `no_regular_city` when leaving test without a real regular city; `bad_riders` if a pool rider cannot be locked.
+7. `ok`: the mode is set and the values in force are recalculated atomically.
 
-Entering test adds a `TEST3100` item (price 10.00, in stock) to `<rest_ref>_menu` if the exact title is absent.
-The storefront hides it in live mode and retains the row for the next test.
+Every entry into test upserts the exact-title `TEST3100`: sku `test_3100`, description `Test item`, in stock, £50, GBP, category `Test`, no discount/subcategory/image, addons `{}`. Live storefronts hide it; the row remains. **The intake guard does not enforce that live hide:** a crafted live basket containing TEST3100 is accepted with test payment (owner decision Q6).
 
-When `ordelo_config.test_riders` is set, all restaurants share that JSON list of
-`{rider_id, town, vehicle_type?}` profiles. The first restaurant entering test moves the shared riders to
-`dummy`, sets their vehicle to `car`, and puts them in shift. The last restaurant leaving test returns each rider
-to their configured town and vehicle (default `bicycle`), preserving the current shift setting.
-Deployments without the shared setting still use the per-call list and the restaurant's regular city for the return.
-The [shared rider setup](../scripts/restaurant_mode/shared_test_riders.sql) records riders ending **210**, **754**
-and **965**, each with Orpington and bicycle as their return profile. It moves them to `dummy` at rollout if a
-restaurant is already in test mode. Before that rollout, only STRK has a nonempty YAML rider list.
+The shared pool exists only in `ordelo_config.test_riders`, a nonempty JSON array of `{rider_id, vehicle_type?}` (no `town`). Every entry into test moves all pool riders to `dummy`, sets `car` and in-shift. Every exit to live or closed moves them to **that restaurant's** `regular_city`, with the configured vehicle or `bicycle` and shift unchanged, even if another restaurant remains in test. This can put in-shift riders in a real town for live offers. The [setup script](../scripts/restaurant_mode/shared_test_riders.sql) records riders ending **210**, **754**, **965** without moving anyone; movement occurs on a later switch. Missing/empty/invalid pools refuse without writes. ELAB and WREN have no menu table, so entry to test raises `Missing menu table`.
 
 ### 5.2 `python -m ordelo_env`
 
@@ -173,12 +160,12 @@ hours or city) and handles two kinds of target:
 - **services** (`test` | `prod`): `ordelo_config` URL rows (`ordelo_api`, `restaurant_frontend`, `ordelo_wa_api`,
   `elas_agent`, `sfcs_agent`, `wren_agent`), the WhatsApp Business webhook (`waba`) and the two Telegram bot webhooks
   (`telegram_rider`, `telegram_rest_admin`; alias `telegram`);
-- **restaurants** (`live` | `test` | `closed`): STRK, CRDO, INDI.
+- **restaurants** (`live` | `test` | `closed`): configured targets STRK, CRDO and CHAI.
 
 ```bash
 python -m ordelo_env status                    # every service and restaurant: actual, expected, since, host, health, drift
 python -m ordelo_env plan --to test STRK       # shows the change list, writes nothing
-python -m ordelo_env apply --to test STRK      # calls restaurant_set_mode with STRK's riders, then resets caches
+python -m ordelo_env apply --to test STRK      # calls restaurant_set_mode using the shared DB pool, then resets caches
 python -m ordelo_env apply --to test ordelo_api restaurant_frontend --yes
 python -m ordelo_env status --json
 ```
@@ -193,11 +180,11 @@ Rules:
 - Repeating an apply is a no-op (`unchanged`, no audit row).
 - Each change is applied and reported on its own; the exit code is non-zero if any failed.
 - Every attempted change writes one row to `ordelo_env_switch_log`.
-- For a restaurant, `same_mode` is reported as `unchanged`; `no_members`, `no_regular_city` and `bad_riders` as failed
+- For a restaurant, `same_mode` is reported as `unchanged`; `no_members`, `no_testers`, `no_regular_city` and `bad_riders` as failed
   with the reason. After `ok` the tool resets three caches (section 6). A failed reset is reported as `reset_failed`;
   run the same apply again to retry the resets.
 
-The database's shared rider list takes precedence over per-restaurant rider entries in YAML.
+The shared rider list lives only in `ordelo_config.test_riders`; stale YAML rider lists are rejected.
 WREN has no production URL in the file, so applying `all` to prod refuses `wren_agent`.
 
 Service routing and restaurant mode are separate. Switching a service to test does not change any restaurant, and a
@@ -248,8 +235,9 @@ transaction rolls back).
 | Object | Defined in | Python / frontend caller | Tests |
 |---|---|---|---|
 | `restaurant_master` mode and regular columns | `ordelo_datamodels/core/restaurant_master.sql` | every reader of `admins`, hours, city | `tests/sql/test_restaurant_mode_sql.py` |
-| `restaurant_admin.name`, `is_tester` | `restaurant_admin/admin_roster.sql` | `ordelo/admin_roster.py` | `tests/sql/test_admin_roster_sql.py` |
-| `restaurant_admin_membership`, `admin_membership_*`, `admin_set_name`, `admin_set_tester`, `admin_memberships` | `restaurant_admin/admin_membership.sql` | `ordelo/admin_roster.py`; sys-admin GET | `tests/sql/test_admin_membership_sql.py` |
+| `restaurant_admin.name`, `admin_roster_status` | `restaurant_admin/admin_roster.sql` | `ordelo/admin_roster.py` | `tests/sql/test_admin_roster_sql.py` |
+| `restaurant_admin_membership`, `admin_membership_*`, `admin_set_name`, `admin_memberships` | `restaurant_admin/admin_membership.sql` | `ordelo/admin_roster.py`; sys-admin GET | `tests/sql/test_admin_membership_sql.py` |
+| `restaurant_tester_membership`, `admin_tester_add/remove`, `admin_testers` | `restaurant_admin/tester_membership.sql` | `ordelo/admin_roster.py`, `rest_update.py` | `tests/sql/test_tester_membership_sql.py`, `tests/ordelo/test_admin_roster.py` |
 | projection, 5 triggers, `restaurant_set_mode`, `restaurant_mode_intake` | `restaurant_admin/restaurant_mode.sql` | `ordelo/restaurant_mode.py` `set_mode`; `ordelo_env/adapters/restaurant.py` | `tests/sql/test_restaurant_mode_sql.py`, `tests/ordelo/test_restaurant_mode.py` |
 | `restaurant_settings_audit.target/mode`, `restaurant_setting_change/revert`, `sysadmin_restaurant_save` | `restaurant_admin/restaurant_settings.sql` | sys-admin PATCH and revert routes | `tests/sql/test_restaurant_settings_sql.py` |
 | `rest_admin_hours_*` | `restaurant_admin/restaurant_service_hours.sql` | restaurant dashboard hours page | `tests/sql/test_restaurant_service_hours_sql.py` |
@@ -284,7 +272,7 @@ table shows. The total still reports differences: those are that noise plus olde
 3. Apply every `.sql` file under `ordelo_datamodels/` except `migrations/`, `_archive/` and the `test_support/`
    fixtures. File order does not have to be exact: apply statement by statement and re-run the failed statements until
    none fail (dependencies resolve on a later pass). For this module the relative order is: `core/` files
-   (`restaurant_master`, `ordelo_config`, `menus`, `rider_master`) → `admin_roster` → `admin_membership` →
+   (`restaurant_master`, `ordelo_config`, `menus`, `rider_master`) → `admin_roster` → `tester_membership` → `admin_membership` →
    `auth_sessions`, `restaurant_settings`, `restaurant_service_hours` → `menu_item_visibility`, `order_intake_guard`,
    `create_food_order_with_items` → `restaurant_mode` → `platform/ordelo_env_switch_log`.
 4. Cron schedules that the files keep only as commented operator SQL are not created by step 3; see to-do.md.
@@ -292,12 +280,12 @@ table shows. The total still reports differences: those are that noise plus olde
 `tests/sql/conftest.py` `MIGRATION_FILES` is a different list: it applies a subset on top of the test stand-ins in
 `tests/sql/minimal_schema.sql`, so it is not a rebuild order.
 
-On a database that already has restaurants without a mode, run `migrations/restaurant_mode_p1.sql` once, through
-`scripts/restaurant_mode/live_apply.sql` (it locks the tables, checks every live restaurant against a baseline and
-refuses to commit on any difference). `scripts/restaurant_mode/rehearse.sh` runs the same apply against a local copy.
+The first-fill migration and `scripts/restaurant_mode/live_apply.sql` are historical; the latter is superseded and must not be re-run after the old `is_tester` column is dropped. Follow the approved ADR 0024 plan and its ordered scripts for the pending rollout.
 
 
-## 11. Live state after the rollout (12 Dec 2026)
+## 11. Historical live state after the rollout (12 Dec 2026)
+
+This snapshot predates the 16 December changes; INDI was subsequently removed. Do not use it as current state.
 
 - Live restaurants (BNAT, CHKS, CRMS, ELAB, ELAS, SFCS, WREN): mode `live`, admins, hours and city unchanged.
 - STRK, CRDO, INDI: mode `test`. STRK's and CRDO's regular hours and city came from their old switch files' production
@@ -315,7 +303,7 @@ refuses to commit on any difference). `scripts/restaurant_mode/rehearse.sh` runs
    [verify-test-order-local-setup skill](../.claude/skills/verify-test-order-local-setup/SKILL.md). Its
    `chrome_order.py` works with Telegram Web's split view (two accounts side by side): panes are matched to Telegram
    tabs by position, and `CO_TG_ACCOUNT=1|2` picks the account when both panes show the same bot.
-3. Cards go to the testers (the roster in force), not to the real admins.
+3. Cards go to that restaurant's testers (the roster in force), including any regular admin who is also a tester.
 4. Put the restaurant back to the mode you found it in (`status` shows it), and services back to prod (runbook
    section 7).
 
@@ -325,7 +313,10 @@ refuses to commit on any difference). `scripts/restaurant_mode/rehearse.sh` runs
 |---|---|---|
 | `... is derived; use ...` error | A direct UPDATE of a derived column | Use the function the error names (4.4) |
 | `no_members` | Going live with no active membership | Add an admin (4.2) first |
-| `no_regular_city` | Leaving test with riders while `regular_city` is `dummy` (INDI) | Set the regular city in closed mode, or switch without riders |
+| `no_regular_city` | Leaving test while `regular_city` is null or `dummy` | Correct the regular city through the approved operator procedure before switching |
+| `no_testers` | Entering test without a tester for this restaurant | Add one with `admin-tester --rest-ref REF --phone PHONE --set on --by operator:NAME` |
+| `last_tester` | Removing the last tester while in test | Add a replacement first |
+| `bad_riders` | Shared pool missing, empty, invalid or contains unknown riders | Correct `ordelo_config.test_riders` through an approved change |
 | `last_member` | Removing the last admin of a live or closed restaurant | Add the replacement in the same save |
 | Undo returns `mode_changed` | The change was made in another mode | Make the edit again in the current mode |
 | Real admin gets no cards | The restaurant is in test | Expected; switch it to live or closed |

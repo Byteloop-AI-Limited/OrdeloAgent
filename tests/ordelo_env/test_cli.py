@@ -92,8 +92,8 @@ class FakeMode:
         self.reads.append(ref)
         return self.values[ref], "db-mode-time"
 
-    async def set_mode(self, ref, mode, riders, actor):
-        self.calls.append((ref, mode, riders, actor))
+    async def set_mode(self, ref, mode, actor):
+        self.calls.append((ref, mode, actor))
         if self.response == "ok":
             self.values[ref] = mode
         return Result(self.response)
@@ -162,6 +162,13 @@ def s():
     return Scenario()
 
 
+async def test_stale_yaml_riders_are_rejected(tmp_path):
+    path = tmp_path / 'environments.yaml'
+    path.write_text('services: {}\nrestaurants:\n  STRK:\n    kind: restaurant\n    rest_ref: STRK\n    riders: []\n')
+    with pytest.raises(ValueError, match='riders belong in ordelo_config.test_riders'):
+        load_environments(path)
+
+
 async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     await s.audit.append({"target_kind": "service", "name": "telegram_rider", "to_value": "prod", "result": "ok"})
     s.hooks["telegram_rider"].url = s.env.services["telegram_rider"].values["test"]
@@ -170,7 +177,7 @@ async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     code, output, _ = await s.cli("status")
     rows = {row["name"]: row for row in output}
     assert code == 0
-    assert set(rows) == set(s.env.services) | {"STRK", "CRDO", "CHAI", "INDI"}
+    assert set(rows) == set(s.env.services) | {"STRK", "CRDO", "CHAI"}
     assert rows["telegram_rider"] == {
         "name": "telegram_rider", "kind": "service", "actual": "test", "expected": "prod",
         "since": "audit-time-1", "host": "rider-agent-test.ordelo.app", "health": "down",
@@ -294,19 +301,17 @@ async def test_validation_rejects_wrong_kind_or_multiple_restaurants(s, argv):
     s.assert_no_writes()
 
 
-async def test_restaurant_leaving_and_entering_test_passes_riders_and_reports_resets(s):
+async def test_restaurant_leaving_and_entering_test_reports_resets(s):
     # A ref-specific agent is reset only when its URL row exists.
     s.config.values["STRK_APP_URL"] = "https://crdo-agent.example/"
     code, plan, _ = await s.cli("plan --to closed STRK")
     assert code == 0 and plan[0]["changes"] == ["set_mode_and_reset_caches"]
     assert not s.audit.rows
     s.assert_no_writes()
-    riders = list(s.env.restaurants["STRK"].riders)
-    assert riders and all("vehicle_type" not in rider for rider in riders)
     for target in ("closed", "test"):
         code, out, _ = await s.cli(f"apply --to {target} STRK")
         assert code == 0 and out["changes"][0]["result"] == "ok"
-        assert s.mode.calls[-1] == ("STRK", target, riders, "test-operator")
+        assert s.mode.calls[-1] == ("STRK", target, "test-operator")
         assert s.audit.rows[-1]["target_kind"] == "restaurant"
         resets = out["changes"][0]["detail"]["resets"]
         assert [reset["http_status"] for reset in resets] == [200, 200, 200]

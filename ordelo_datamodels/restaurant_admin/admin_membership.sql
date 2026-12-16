@@ -13,20 +13,18 @@
 --                   Set the order of exactly the active members.
 --               fn     admin_set_name(p_phone text, p_name text, p_by text) -> jsonb
 --                   Set or clear the operator name for an existing admin record.
---               fn     admin_set_tester(p_phone text, p_is_tester boolean, p_by text) -> jsonb
---                   Change an existing admin record's global tester flag.
 --               fn     admin_memberships(p_rest_ref text) -> jsonb
 --                   List active regular members in order plus removed membership rows.
--- REQUIRES      core/restaurant_master.sql, restaurant_admin/admin_roster.sql
+-- REQUIRES      core/restaurant_master.sql, restaurant_admin/admin_roster.sql, restaurant_admin/tester_membership.sql
 -- HOW TO RUN    Apply after the REQUIRES files. Re-runnable. Existing restaurants were filled once by
 --               migrations/restaurant_mode_p1.sql (history); new restaurants are seeded by the INSERT trigger.
 -- SIDE EFFECTS  Writes ordered membership rows and operator-owned fields; each write re-projects
 --               restaurant_master.admins through restaurant_mode.sql triggers.
 -- HOW IT FITS   ADR 0023: memberships are the authority for the regular admin roster; restaurant_master.admins becomes
---               a derived projection (restaurant_mode.sql). The global tester pool is tracked separately on restaurant_admin.
+--               a derived projection (restaurant_mode.sql). Testers are per restaurant in tester_membership.sql.
 -- LIFECYCLE     Add appends or inserts; remove retains the old row; re-add creates a new row and keeps the person record.
 -- CALLED BY     python    ordelo/admin_roster.py: membership_add, membership_remove, membership_reorder, set_name,
---                         set_tester, memberships (one wrapper per RPC)
+--                         memberships (one wrapper per RPC)
 --               sql       restaurant_settings.sql sysadmin_restaurant_save() (add/remove/reorder/names in one save)
 --               frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts GET (admin_memberships)
 --               test      test_support/test_admin_onboarding.sql, test_support/test_rider_pauses_and_locations.sql
@@ -187,21 +185,8 @@ REVOKE ALL ON FUNCTION public.admin_set_name (text, text, text) FROM PUBLIC, ano
 GRANT EXECUTE ON FUNCTION public.admin_set_name (text, text, text) TO service_role;
 COMMENT ON FUNCTION public.admin_set_name (text, text, text) IS 'Set or clear the operator name for an existing admin record.';
 
--- Set the global tester flag on the normalized phone's person record. p_by is reserved for future audit.
--- Returns {result: ok | not_found}; does not create a record or edit any Telegram fields.
-CREATE OR REPLACE FUNCTION public.admin_set_tester (p_phone text, p_is_tester boolean, p_by text)
-    RETURNS jsonb
-    LANGUAGE plpgsql
-    SET search_path = public
-    AS $$
-BEGIN
-    UPDATE restaurant_admin SET is_tester = p_is_tester, updated_at = now() WHERE phone = admin_phone_digits (p_phone);
-    RETURN jsonb_build_object('result', CASE WHEN FOUND THEN 'ok' ELSE 'not_found' END);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.admin_set_tester (text, boolean, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_set_tester (text, boolean, text) TO service_role;
-COMMENT ON FUNCTION public.admin_set_tester (text, boolean, text) IS 'Change the global tester flag for an existing admin record.';
+-- Retire the old global setter on re-apply; memberships now own tester status.
+DROP FUNCTION IF EXISTS public.admin_set_tester (text, boolean, text);
 
 -- Read a restaurant's active regular memberships in ord order, with current person fields, and raw removed rows
 -- newest first. Returns {result: ok, members: [...], history: [...]} (empty arrays when no rows match), or
@@ -220,7 +205,9 @@ BEGIN
         SELECT jsonb_build_object(
             'result', 'ok',
             'members', coalesce(jsonb_agg(jsonb_build_object(
-                'phone', m.phone, 'ord', m.ord, 'name', ra.name, 'is_tester', ra.is_tester,
+                'phone', m.phone, 'ord', m.ord, 'name', ra.name, 'is_tester', EXISTS (
+                    SELECT 1 FROM restaurant_tester_membership t WHERE t.rest_ref = m.rest_ref
+                    AND t.phone = m.phone AND t.removed_at IS NULL),
                 'linked', ra.tuid IS NOT NULL, 'channels', ra.channels, 'added_at', m.added_at, 'added_by', m.added_by
             ) ORDER BY m.ord) FILTER (WHERE m.removed_at IS NULL), '[]'::jsonb),
             'history', coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.removed_at DESC, m.id DESC)

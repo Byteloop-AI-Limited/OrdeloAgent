@@ -1,6 +1,6 @@
 # Local setup and testing runbook
 
-> New orders use Stripe test only with an exact `TEST3100` item. Production test offers require eligible Overwatch riders while the dummy-town dispatch rule awaits rollout. See [test-orders.md](test-orders.md) for payment routing and rollout status.
+> New orders use Stripe test only with an exact `TEST3100` item. The normalised item is £50; after the pending rollout test offers require otherwise eligible riders in `dummy`, not Overwatch. Until then, production still uses its prior selector. See [test-orders.md](test-orders.md) for payment routing and rollout status.
 
 Run OrdeloAgent and restaurant-frontend locally, expose them through the existing Cloudflare Tunnel, and route shared services to these local instances during a maintenance window.
 
@@ -226,7 +226,7 @@ python -m ordelo_env plan --to test STRK
 python -m ordelo_env apply --to test STRK
 ```
 
-Live and closed use the regular admin memberships. Test uses the global tester roster and accepts only baskets containing exact `TEST3100`; closed refuses all new orders. A mode change does not reroute a service or switch Stripe. The tool calls `restaurant_set_mode` and uses the configured rider list. Direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since` are refused. Full guide: [restaurant-mode.md](restaurant-mode.md).
+Live and closed use regular admin memberships. After the pending rollout test uses the restaurant's tester memberships and accepts only baskets containing exact `TEST3100`; closed refuses all new orders. A mode change does not reroute a service or switch Stripe. The tool calls `restaurant_set_mode`; the pool lives in `ordelo_config.test_riders`, not YAML. Every test entry moves it to dummy/car/in-shift; every exit moves it to that restaurant's regular city on the configured vehicle or bicycle, preserving shift even if another restaurant is in test. Direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since` are refused. Full guide: [restaurant-mode.md](restaurant-mode.md).
 
 **Fallback only if the tool is unavailable:** record and verify one `ordelo_config` row per key below. Update only those URL rows, never `restaurant_master`. For example, set the backend test URL and check the returned row; repeat for the frontend key if needed:
 

@@ -76,7 +76,7 @@ def test_the_record_governs_once_it_exists_and_the_old_invite_stops_mattering(db
 def test_link_channel_changes_unlink_and_relink_preserve_operator_fields(db):
     fetch_one(db, "SELECT public.admin_membership_add('ELAS', %s, NULL, 'operator')", (ADA,))
     assert fetch_one(db, "SELECT public.admin_set_name(%s, 'Operator Ada', 'operator')", (ADA,))["result"] == "ok"
-    assert fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'operator')", (ADA,))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.admin_tester_add('ELAS', %s, NULL, 'operator')", (ADA,))["result"] == "ok"
 
     for sql, result in (
         ("SELECT public.t_admin_link(333, 333, %s, 'ada', 'Telegram Ada')", "linked"),

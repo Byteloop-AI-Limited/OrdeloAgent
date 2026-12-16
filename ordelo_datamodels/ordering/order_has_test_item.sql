@@ -11,8 +11,8 @@
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  none
 -- HOW IT FITS   TEST3100 is the marker product for end-to-end tests. get_available_riders() only offers a TEST3100 order to
---                 riders in town dummy, and utils_common/order_management/test_order_dispatch.py uses it to keep
---                 test orders away from real riders. create_food_order_with_items() uses the same marker for payment_mode.
+--                 otherwise eligible riders in town dummy; utils_common/order_management/test_order_dispatch.py rechecks town.
+--                 This does not restrict the offer to a fixed named pool. create_food_order_with_items() uses the same marker for payment_mode.
 -- LIFECYCLE     none
 -- CALLED BY     order_has_test_item:
 --                 sql       get_available_riders() (dispatch/job_create_dispatch.sql)

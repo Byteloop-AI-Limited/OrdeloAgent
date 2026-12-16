@@ -101,7 +101,7 @@ def test_reorder_only_changes_active_members(conn):
 def test_successful_add_with_name_updates_the_existing_person_across_restaurants(conn):
     conn.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name) VALUES ('WPAY', 'Other Restaurant')")
     add(conn, ADA, name="Old name")
-    fetch_one(conn, "SELECT public.admin_set_tester(%s, true, 'operator')", (ADA,))
+    fetch_one(conn, "SELECT public.admin_tester_add(%s, %s, NULL, 'operator')", (REST, ADA))
     assert add(conn, ADA, name="New name", rest="WPAY") == {"result": "ok", "position": 1}
     entry, = memberships(conn)["members"]
     assert (entry["name"], entry["is_tester"], entry["channels"]) == ("New name", True, ["whatsapp"])
@@ -130,15 +130,14 @@ def test_setters_can_change_and_clear_person_details(conn):
     def set_name(name):
         return fetch_one(conn, "SELECT public.admin_set_name('+44 7700 900981', %s, 'operator')", (name,))
 
-    def set_tester(is_tester):
-        return fetch_one(conn, "SELECT public.admin_set_tester(%s, %s, 'operator')", (ADA, is_tester))
-
-    assert set_name("Ada") == set_tester(True) == {"result": "not_found"}
+    assert set_name("Ada") == {"result": "not_found"}
     add(conn, ADA, name="Earlier")
-    assert set_name("Ada") == set_tester(True) == {"result": "ok"}
+    assert set_name("Ada") == {"result": "ok"}
+    assert fetch_one(conn, "SELECT public.admin_tester_add(%s, %s, NULL, 'operator')", (REST, ADA)) == {"result": "ok"}
     entry, = memberships(conn)["members"]
     assert entry["name"] == "Ada" and entry["is_tester"] is True
-    assert set_name(None) == set_tester(False) == {"result": "ok"}
+    assert set_name(None) == {"result": "ok"}
+    assert fetch_one(conn, "SELECT public.admin_tester_remove(%s, %s, 'operator')", (REST, ADA)) == {"result": "ok"}
     entry, = memberships(conn)["members"]
     assert entry["name"] is None and entry["is_tester"] is False
 
@@ -146,6 +145,8 @@ def test_setters_can_change_and_clear_person_details(conn):
 @pytest.mark.parametrize("mode, result", [("live", "last_member"), ("closed", "last_member"), ("test", "ok")])
 def test_removing_last_member_depends_on_mode(conn, mode, result):
     add(conn, ADA)
+    if mode == 'test':
+        assert fetch_one(conn, "SELECT public.admin_tester_add(%s, %s, NULL, 'test')", (REST, ADA))['result'] == 'ok'
     assert fetch_one(conn, "SELECT public.restaurant_set_mode(%s, %s)", (REST, mode))["result"] == (
         "same_mode" if mode == "live" else "ok"
     )
@@ -184,7 +185,6 @@ def test_public_roles_cannot_read_memberships_or_execute_rpcs(db, role):
         "SELECT public.admin_membership_remove('WPAX', NULL, NULL)",
         "SELECT public.admin_membership_reorder('WPAX', ARRAY[]::text[], NULL)",
         "SELECT public.admin_set_name(NULL, NULL, NULL)",
-        "SELECT public.admin_set_tester(NULL, true, NULL)",
         "SELECT public.admin_memberships('WPAX')",
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -201,7 +201,7 @@ def test_service_role_can_add_and_list_and_rls_has_no_policies(conn):
 
 def test_owner_files_can_be_reapplied_without_resetting_membership(conn):
     add(conn, ADA, name="Ada")
-    for name in ("restaurant_master.sql", "admin_roster.sql", "admin_membership.sql", "restaurant_order_decision.sql"):
+    for name in ("restaurant_master.sql", "admin_roster.sql", "tester_membership.sql", "admin_membership.sql", "restaurant_order_decision.sql"):
         conn.execute(migration_sql(name))
     assert active(conn) == [(ADA, 1)]
     assert memberships(conn)["members"][0]["name"] == "Ada"

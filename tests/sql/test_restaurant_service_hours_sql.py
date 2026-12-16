@@ -195,7 +195,7 @@ def test_dashboard_writers_and_get_use_the_editable_target(db, mode):
     if mode == "test":
         db.execute("CREATE TABLE IF NOT EXISTS public.hrs1_menu "
                    "(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, availability text, price numeric)")
-        assert fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'test')", (ADA,))["result"] == "ok"
+        assert fetch_one(db, "SELECT public.admin_tester_add('HRS1', %s, NULL, 'test')", (ADA,))["result"] == "ok"
     if mode != "live":
         assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', %s)", (mode,))["result"] == "ok"
     sid = session(db)

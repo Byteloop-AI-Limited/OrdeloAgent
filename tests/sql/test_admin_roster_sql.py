@@ -219,7 +219,7 @@ def test_status_lists_seeded_valid_entries_in_order(db):
 
 def test_status_includes_operator_name_and_tester_flag(db):
     fetch_one(db, "SELECT public.admin_set_name(%s, 'Operator Ada', 'test')", (ADA,))
-    fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'test')", (ADA,))
+    fetch_one(db, "SELECT public.admin_tester_add('ELAS', %s, NULL, 'test')", (ADA,))
     rows = fetch_one(db, "SELECT public.admin_roster_status('ELAS')")
     assert [(r["name"], r["is_tester"]) for r in rows] == [("Operator Ada", True), (None, False)]
 

@@ -10,7 +10,7 @@ Implemented in source on 9 October 2026. The owner has run the routing migration
 
 New web and WhatsApp orders use Stripe test only when an accepted item has the exact `product_name` `TEST3100`. Every other new basket uses live payment, including an overwatch customer's basket. There are no restaurant, customer, URL or browser test selectors.
 
-`TEST3100` is a normal priced item. Keep its quantity, price and modifications in normal totals, payment items, restaurant messages and paper receipts. Restaurant staff must not prepare its food. A delivery order containing it is offered only to normally eligible riders in town `dummy`; collection creates no rider dispatch.
+`TEST3100` is a normal priced item. The pending normalisation sets £50, GBP, category Test, in stock and sku `test_3100` on test entry; keep quantity, price and modifications in totals, payment items, restaurant messages and receipts. Staff must not prepare it. After the pending rollout, a delivery containing it is offered only to normally eligible riders in town `dummy`; collection creates no rider dispatch. Live storefronts hide the item, but live intake still accepts a crafted TEST3100 basket with test payment (owner decision Q6).
 
 ## Retained payment and Wren services
 
@@ -64,7 +64,7 @@ Source: [FoodOrder routing](../utils_common/order_management/food_order_pymodel.
 
 **Rollout status as of 16 December 2026.** The dummy-town rule below is the tested implementation awaiting rollout.
 Production still requires normally eligible riders to be in Overwatch for test offers until both the backend and
-the database selector are updated. See the [shared rider setup](../scripts/restaurant_mode/shared_test_riders.sql).
+the database selector are updated. The [shared rider setup](../scripts/restaurant_mode/shared_test_riders.sql) only writes the pool. Every test entry moves riders to dummy/car/in-shift; every exit moves them to that restaurant's regular city with configured vehicle or bicycle, shift unchanged, even while another restaurant is in test. This can leave riders eligible for live-town offers.
 
 The atomic `create_food_order_with_items` RPC derives and stores `food_order.payment_mode` from its accepted item array, ignoring any supplied mode. The order and items commit or roll back together. `FoodOrder.payment_uri` uses that stored mode throughout checkout, capture, cancellation and print-only handling.
 

@@ -150,16 +150,15 @@ async def test_config_replacement_compares_old_value_and_restaurant_uses_wrapper
     ]
     calls = []
 
-    async def set_mode(ref, mode, riders, *, by):
-        calls.append((ref, mode, riders, by))
+    async def set_mode(ref, mode, *, by):
+        calls.append((ref, mode, by))
         return SimpleNamespace(result="ok", details={})
 
     fake_module = ModuleType("ordelo.restaurant_mode")
     fake_module.set_mode = set_mode
     monkeypatch.setitem(sys.modules, fake_module.__name__, fake_module)
-    riders = [{"rider_id": "123", "vehicle_type": "car"}]
-    assert (await RestaurantClient(lambda: db).set_mode("STRK", "test", riders, "operator")).result == "ok"
-    assert calls == [("STRK", "test", riders, "operator")]
+    assert (await RestaurantClient(lambda: db).set_mode("STRK", "test", "operator")).result == "ok"
+    assert calls == [("STRK", "test", "operator")]
 
 
 @pytest.mark.parametrize("argv", [["--help"], ["plan", "--help"]])

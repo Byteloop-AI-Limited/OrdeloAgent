@@ -13,6 +13,7 @@ Key Functions:
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 
 import pytest
 
@@ -30,9 +31,11 @@ class FakeAdminDb:
         self.restaurants = {"ELAS": ("Ela's Kitchen", []), "WREN": ("Wren <Cafe>", [])}  # rest_ref -> (name, admins[])
         self.records: dict[str, dict] = {}  # phone -> record
         self.member_rows: list[dict] = []
+        self.tester_rows: list[dict] = []
         self.modes = dict.fromkeys(self.restaurants, "live")
         self.regular_cities = dict.fromkeys(self.restaurants, "Salisbury")
         self.riders: set[str] = set()
+        self.test_riders: list[dict] | None = None
         self.rpc_names: list[str] = []
         self.rpc_args: list[tuple[str, dict]] = []
         self.fail = False
@@ -50,7 +53,7 @@ class FakeAdminDb:
 
     def record(self, phone, **kw):
         base = dict(phone=phone, channels=["whatsapp"], tuid=None, tcid=None, t_username=None, t_first_name=None)
-        self.records[phone] = {**base, "name": None, "is_tester": False, **kw}
+        self.records[phone] = {**base, "name": None, **kw}
         return self.records[phone]
 
     def _rests(self, phone):
@@ -187,6 +190,7 @@ class FakeAdminDb:
             "added_by": a["p_by"], "added_at": datetime.now(timezone.utc).isoformat(),
             "removed_by": None, "removed_at": None,
         })
+        self._project_members(ref)
         return {"result": "ok", "position": pos}
 
     def _membership_remove(self, a):
@@ -202,6 +206,7 @@ class FakeAdminDb:
         target.update(removed_by=a["p_by"], removed_at=datetime.now(timezone.utc).isoformat())
         for pos, row in enumerate(self._active_members(ref), start=1):
             row["ord"] = pos
+        self._project_members(ref)
         return {"result": "ok"}
 
     def _membership_reorder(self, a):
@@ -213,6 +218,7 @@ class FakeAdminDb:
             return {"result": "mismatch"}
         for pos, phone in enumerate(phones, start=1):
             members[phone]["ord"] = pos
+        self._project_members(ref)
         return {"result": "ok"}
 
     def _set_person_field(self, a, field):
@@ -231,7 +237,8 @@ class FakeAdminDb:
             person = self.records[row["phone"]]
             members.append({
                 **{key: row[key] for key in ("phone", "ord", "added_at", "added_by")},
-                "name": person["name"], "is_tester": person["is_tester"],
+                "name": person["name"], "is_tester": any(t['rest_ref'] == ref and t['phone'] == row['phone']
+                                                       and t['removed_at'] is None for t in self.tester_rows),
                 "linked": person["tuid"] is not None, "channels": list(person["channels"]),
             })
         history = sorted(
@@ -240,8 +247,76 @@ class FakeAdminDb:
         )
         return {"result": "ok", "members": members, "history": history}
 
+    def _project_members(self, ref):
+        if self.modes[ref] != 'test':
+            self.restaurants[ref][1][:] = [m['phone'] for m in self._active_members(ref)]
+
+    def _project_testers(self, ref):
+        if self.modes[ref] == 'test':
+            self.restaurants[ref][1][:] = [t['phone'] for t in self.tester_rows
+                                            if t['rest_ref'] == ref and t['removed_at'] is None]
+
+    def _roster_status(self, a):
+        ref = a['p_rest_ref']
+        rows = []
+        for raw in self.restaurants.get(ref, ('', []))[1]:
+            phone = self._digits(raw)
+            person = self.records.get(phone) or {}
+            rows.append({'raw': raw, 'phone': phone, 'valid': phone is not None, 'name': person.get('name'),
+                         'is_tester': any(t['rest_ref'] == ref and t['phone'] == phone and t['removed_at'] is None
+                                          for t in self.tester_rows),
+                         'linked': person.get('tuid') is not None, 't_username': person.get('t_username'),
+                         't_first_name': person.get('t_first_name'), 't_linked_at': person.get('t_linked_at'),
+                         'channels': list(person.get('channels') or ['whatsapp']), 'paused': False, 'legacy_invite': False})
+        return rows
+
+    def _tester_add(self, a):
+        phone, ref = self._digits(a['p_phone']), a['p_rest_ref']
+        if phone is None:
+            return {'result': 'bad_phone'}
+        if ref not in self.restaurants:
+            return {'result': 'not_found'}
+        if any(t['rest_ref'] == ref and t['phone'] == phone and t['removed_at'] is None for t in self.tester_rows):
+            return {'result': 'already_tester'}
+        person = self.records.get(phone) or self.record(phone)
+        if a['p_name'] is not None:
+            person['name'] = a['p_name']
+        self.tester_rows.append({'id': len(self.tester_rows) + 1, 'rest_ref': ref, 'phone': phone,
+                                 'added_by': a['p_by'], 'added_at': datetime.now(timezone.utc).isoformat(),
+                                 'removed_at': None, 'removed_by': None})
+        self._project_testers(ref)
+        return {'result': 'ok'}
+
+    def _tester_remove(self, a):
+        ref, phone = a['p_rest_ref'], self._digits(a['p_phone'])
+        if ref not in self.restaurants:
+            return {'result': 'not_found'}
+        active = [t for t in self.tester_rows if t['rest_ref'] == ref and t['removed_at'] is None]
+        row = next((t for t in active if t['phone'] == phone), None)
+        if row is None:
+            return {'result': 'not_tester'}
+        if len(active) == 1 and self.modes[ref] == 'test':
+            return {'result': 'last_tester'}
+        row.update(removed_at=datetime.now(timezone.utc).isoformat(), removed_by=a['p_by'])
+        self._project_testers(ref)
+        return {'result': 'ok'}
+
+    def _testers(self, a):
+        ref = a['p_rest_ref']
+        if ref not in self.restaurants:
+            return {'result': 'not_found', 'testers': [], 'history': []}
+        rows = [t for t in self.tester_rows if t['rest_ref'] == ref]
+        active = []
+        for t in rows:
+            if t['removed_at'] is None:
+                person = self.records[t['phone']]
+                active.append({**{k: t[k] for k in ('phone', 'added_at', 'added_by')},
+                               'name': person['name'], 'linked': person['tuid'] is not None,
+                               'channels': list(person['channels'])})
+        return {'result': 'ok', 'testers': active, 'history': [t.copy() for t in reversed(rows) if t['removed_at']]}
+
     def _set_mode(self, a):
-        ref, mode, riders = a["p_rest_ref"], a["p_mode"], a.get("p_riders", [])
+        ref, mode, riders = a["p_rest_ref"], a["p_mode"], self.test_riders
         if mode not in ("live", "test", "closed"):
             return {"result": "bad_mode"}
         if ref not in self.restaurants:
@@ -251,13 +326,32 @@ class FakeAdminDb:
             return {"result": "same_mode"}
         if mode == "live" and not self._active_members(ref):
             return {"result": "no_members"}
-        if not isinstance(riders, list) or any(
-            not isinstance(rider, dict) or rider.get("rider_id") not in self.riders for rider in riders
-        ):
-            return {"result": "bad_riders"}
-        if old == "test" and riders and self.regular_cities[ref] in (None, "dummy"):
-            return {"result": "no_regular_city"}
+        if mode == 'test' and not any(t['rest_ref'] == ref and t['removed_at'] is None for t in self.tester_rows):
+            return {'result': 'no_testers'}
+        if mode == "test" or old == "test":
+            if not isinstance(riders, list) or not riders:
+                return {"result": "bad_riders"}
+            ids = []
+            for rider in riders:
+                if not isinstance(rider, dict) or "town" in rider:
+                    return {"result": "bad_riders"}
+                rid, vehicle = rider.get("rider_id"), rider.get("vehicle_type")
+                if not isinstance(rid, str) or not re.fullmatch(r"[0-9]{1,12}", rid):
+                    return {"result": "bad_riders"}
+                if vehicle is not None and (not isinstance(vehicle, str) or not vehicle.strip() or len(vehicle) > 15):
+                    return {"result": "bad_riders"}
+                ids.append(rid)
+            if len(ids) != len(set(ids)):
+                return {"result": "bad_riders"}
+            if old == "test" and self.regular_cities[ref] in (None, "dummy"):
+                return {"result": "no_regular_city"}
+            if any(rid not in self.riders for rid in ids):
+                return {"result": "bad_riders"}
         self.modes[ref] = mode
+        if mode == 'test':
+            self._project_testers(ref)
+        elif old == 'test':
+            self.restaurants[ref][1][:] = [m['phone'] for m in self._active_members(ref)]
         return {"result": "ok", "mode": mode}
 
     def rpc(self, name, args=None):
@@ -267,11 +361,13 @@ class FakeAdminDb:
         self.rpc_args.append((name, dict(args or {})))
         fn = {"t_admin_link": self._link, "t_admin_profile": self._profile, "admin_set_channels": self._set_channels,
               "admin_unlink_telegram": self._unlink, "admin_recipients": self._recipients,
+              "admin_roster_status": self._roster_status,
               "portal_access": self._portal_access, "rest_admin_dashboard_mint": self._rest_mint,
               "sys_admin_dashboard_mint": self._sys_mint, "admin_membership_add": self._membership_add,
               "admin_membership_remove": self._membership_remove, "admin_membership_reorder": self._membership_reorder,
               "admin_set_name": lambda a: self._set_person_field(a, "name"),
-              "admin_set_tester": lambda a: self._set_person_field(a, "is_tester"),
+              "admin_tester_add": self._tester_add, "admin_tester_remove": self._tester_remove,
+              "admin_testers": self._testers,
               "admin_memberships": self._memberships, "restaurant_set_mode": self._set_mode}[name]
         data = fn(args or {})
         return type("Q", (), {"execute": lambda self_: _Resp(data)})()

@@ -45,7 +45,7 @@ Record agreed values and unresolved decisions in the new plan:
 - Per-day service intervals, delivery/takeaway cutoffs (web enforces at least 15
   minutes), collection commission, manual versus automatic acceptance, admin
   WhatsApp numbers in international format without `+`, pickup defaults,
-  dispatch/confirmation timeouts and stale-thread timeout. Test mode uses the global tester roster.
+  dispatch/confirmation timeouts and stale-thread timeout. Test mode uses this restaurant's tester roster.
 - Branding, supplied logo/hero URLs, offers and corresponding maximum discount.
 - Menu source, item identifiers/SKUs, prices/currency, categories, descriptions,
   images, availability, dietary fields and the actual addon structure expected
@@ -53,7 +53,7 @@ Record agreed values and unresolved decisions in the new plan:
 - Payment account/payout destination, deployed test/live support, menu-service
   support, and delivery pricing/rider coverage where delivery is requested.
 
-Do not borrow another restaurant's admins, Stripe destination or menu defaults. Insert the real admins, never the tester pool; test mode projects global testers. Unconfirmed values stay open decisions.
+Do not borrow another restaurant's admins, Stripe destination or menu defaults. Insert the real admins; after insertion add the approved tester to this restaurant's tester membership. Test mode projects only that membership. Unconfirmed values stay open decisions.
 
 ## Generate the SQL bundle
 
@@ -68,7 +68,7 @@ forming a SQL table name. Do not blindly replace strings in historical SQL.
 | `02_restaurant_master.sql` | Insert once with `mode = 'closed'`, real admins, hours and city. Use an `ARRAY['<REAL_ADMIN_PHONE>']::text[]` placeholder, refuse invalid phones with `admin_phone_digits(...) IS NULL`, and guard against an existing ref. Never put real admin numbers in files. |
 | `core/menus.sql` | Create `public.{slug}_menu` from the current shared schema, adapting restaurant-specific defaults; add menu verification queries. |
 | `menu_seed.sql` (when data is supplied) | Populate/import confirmed menu items using actual identifiers and consumer-compatible JSON. Establish the repeat-run strategy from real constraints; the reference schema has no primary/unique key. |
-| `03_test_mode.sql` | After the menu exists, switch closed to test with `python -m ordelo_env plan` then `apply --to test <REF>` (or `restaurant_set_mode('<REF>','test','[]'::jsonb,'<ref>-onboarding')`). This adds TEST3100, projects testers, 24-hour hours and city dummy, and moves shared test riders. As raw SQL, select it `FROM restaurant_master WHERE rest_ref = '<REF>' AND mode = 'closed'` so a re-run never switches a live restaurant. |
+| `03_test_mode.sql` | After the row exists, add a tester: `python .claude/skills/ordelo-restaurant-update/scripts/rest_update.py admin-tester --rest-ref <REF> --phone 447448440754 --set on --by operator:NAME`. After the menu exists, switch closed to test with `python -m ordelo_env plan` then `apply --to test <REF>` (or `restaurant_set_mode('<REF>','test','<ref>-onboarding')`). This upserts the £50 TEST3100, projects this restaurant's testers and 24-hour/dummy place, and moves the shared pool. As raw SQL, select it `FROM restaurant_master WHERE rest_ref = '<REF>' AND mode = 'closed'` so a re-run never switches a live restaurant. |
 | `04_go_live.sql` | Verify prerequisites, then use `ordelo_env plan` and `apply --to live <REF>`; check mode. Live refuses `no_members` without real admins. |
 | `99_rollback.sql` | Primary action: `ordelo_env plan` and `apply --to closed <REF>`; check mode. Destructive removal needs explicit approval and dependency checks. |
 
@@ -177,8 +177,8 @@ not establish that the menu service supports the new restaurant.
    separately from rendering. An unsupported restaurant response is a service gate.
 2. Inspect deployed payment mapping and return URLs: live `payment` may fall back to ELAS for unknown refs, whereas test `wrenPayment` uses its test destination. Do not infer deployed support from a DB row. See `docs/test-orders.md`.
 3. Verify requested delivery pricing from the confirmed restaurant coordinates,
-   usable quotes and rider coverage, including eligible overwatch riders for test
-   deliveries. Unsupported requested modes block launch; agree a narrower launch
+   usable quotes and rider coverage, including normally eligible riders in town `dummy` for test
+   deliveries after rollout. Unsupported requested modes block launch; agree a narrower launch
    scope rather than using the retired delivery-only pause.
 4. Confirm mode is closed before registration. Keep `towns` empty until the TEST3100 rehearsal or launch. Deploy only when authorised; smoke-test the storefront, menu and redirects.
 5. Run relevant existing backend web-ordering tests and frontend lint/build for
@@ -187,7 +187,7 @@ not establish that the menu service supports the new restaurant.
 6. Use the local automatic-orders skill for authorized collection/delivery test
    orders containing exact `TEST3100`. Verify saved `payment_mode='test'`, Stripe
    checkout/capture/webhook alignment, admin acceptance/decline/timeout, order-page
-   progress and hours/cutoff. Test deliveries must reach eligible overwatch riders. Test mode refuses ordinary baskets; switch to closed after the window if needed.
+   progress and hours/cutoff. After rollout test deliveries must reach normally eligible dummy-town riders. Test mode refuses ordinary baskets; switch to closed after the window if needed.
 7. Before authorized go-live, confirm real admins can receive actionable messages,
    operational timeout, menu/discount audit and service evidence. Reset restaurant
    cache using the current `/internal/cache/reset` authentication/parameters after

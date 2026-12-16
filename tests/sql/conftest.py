@@ -91,6 +91,7 @@ MIGRATION_FILES = [
     # Admin roster (plans/restaurant-admin-roster-onboarding-plan.md): before every t_* function that reads it.
     "restaurant_master.sql",  # apply ADR 0023 mode columns to the stand-in table
     "admin_roster.sql",
+    "tester_membership.sql",
     "admin_membership.sql",
     "restaurant_order_decision.sql",
     # Confirmation timeout policy (plans/restaurant-confirmation-timeout-action-plan.md): the policy function before the job that calls it.
@@ -291,6 +292,7 @@ def sql_env():
             conn.execute(migration_sql(name))
         conn.execute(dispatch_channel_trigger_sql())
         conn.execute("GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role")
+        conn.execute("REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.restaurant_tester_membership FROM service_role")
         conn.execute("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role")
     return URI
 
@@ -299,6 +301,14 @@ def sql_env():
 def db(sql_env):
     """A fresh autocommit connection."""
     conn = _connect()
+    # Other SQL tests may truncate rider_master; restore the inactive pool rider
+    # for tests that exercise mode switching without testing pool configuration.
+    conn.execute("INSERT INTO public.rider_master (rider_id, rider_name, town, status, is_in_shift) "
+                 "VALUES ('447700999999', 'Mode test pool', 'ModeTest', 'inactive', false) "
+                 "ON CONFLICT (rider_id) DO NOTHING")
+    conn.execute("INSERT INTO public.ordelo_config (config_key, config_value) "
+                 "VALUES ('test_riders', '[{\"rider_id\":\"447700999999\"}]') "
+                 "ON CONFLICT (config_key) DO NOTHING")
     try:
         yield conn
     finally:

@@ -1,5 +1,8 @@
 """ADR 0023 projections, protected writes and atomic restaurant mode switching."""
 
+import json
+from pathlib import Path
+
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
@@ -19,6 +22,8 @@ REGULAR = {'mon': [['12:00', '22:00']], 'dates': {'2026-12-25': []}}
 def conn(db):
     with db.transaction(force_rollback=True):
         seed(db)
+        riders(db)
+        configure_pool(db, [{'rider_id': RIDER}, {'rider_id': OTHER}])
         yield db
 
 
@@ -27,8 +32,18 @@ def seed(db, ref=REF, admins=(BOB, ADA), city='Salisbury'):
                ' VALUES (%s, %s, %s, %s, %s)', (ref, ref, list(admins), city, Jsonb(REGULAR)))
 
 
-def switch(db, mode, riders=(), ref=REF):
-    return fetch_one(db, 'SELECT public.restaurant_set_mode(%s, %s, %s)', (ref, mode, Jsonb(list(riders))))['result']
+def switch(db, mode, supplied=None, ref=REF):
+    if supplied is not None:
+        configure_pool(db, supplied)
+    if mode == 'test' and fetch_one(db, 'SELECT EXISTS (SELECT 1 FROM public.restaurant_master WHERE rest_ref = %s)', (ref,)):
+        if not fetch_one(db, 'SELECT EXISTS (SELECT 1 FROM public.restaurant_tester_membership WHERE rest_ref = %s AND removed_at IS NULL)', (ref,)):
+            set_tester(db, ADA, ref=ref)
+    return fetch_one(db, 'SELECT public.restaurant_set_mode(%s, %s, %s)', (ref, mode, 'test'))['result']
+
+
+def configure_pool(db, pool):
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('test_riders', %s) "
+               "ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value", (json.dumps(pool),))
 
 
 def place(db, ref=REF):
@@ -36,13 +51,14 @@ def place(db, ref=REF):
                       (ref,)).fetchone()
 
 
-def set_tester(db, phone, value=True):
-    assert fetch_one(db, "SELECT public.admin_set_tester(%s, %s, 'test')", (phone, value))['result'] == 'ok'
+def set_tester(db, phone, ref=REF):
+    assert fetch_one(db, "SELECT public.admin_tester_add(%s, %s, NULL, 'test')", (ref, phone))['result'] == 'ok'
 
 
 def test_projection_in_all_three_modes_and_scope(conn):
     seed(conn, 'CHKS', [ADA])
     set_tester(conn, BOB)
+    set_tester(conn, BOB, ref='CHKS')
     assert place(conn) == ('live', [BOB, ADA], REGULAR, 'Salisbury')
     assert switch(conn, 'test') == switch(conn, 'test', ref='CHKS') == 'ok'
     assert place(conn) == ('test', [BOB], OPEN, 'dummy')
@@ -53,10 +69,10 @@ def test_projection_in_all_three_modes_and_scope(conn):
         conn.execute("SELECT set_config('ordelo.restaurant_mode_projection', '', true)")
     set_admins(conn, REF, [ADA, BOB])
     set_tester(conn, ADA)
-    assert place(conn) == ('test', [ADA, BOB], {}, 'temporary')
-    assert place(conn, 'CHKS') == ('test', [ADA, BOB], OPEN, 'dummy')
+    assert place(conn) == ('test', [BOB, ADA], {}, 'temporary')
+    assert place(conn, 'CHKS') == ('test', [BOB], OPEN, 'dummy')
     set_place(conn, REF, city='Orpington')
-    assert place(conn) == ('test', [ADA, BOB], {}, 'temporary')
+    assert place(conn) == ('test', [BOB, ADA], {}, 'temporary')
     assert switch(conn, 'closed') == 'ok'
     assert place(conn) == ('closed', [ADA, BOB], CLOSED, 'Orpington')
     set_place(conn, REF, hours={'sun': []}, city='Bath')
@@ -140,9 +156,62 @@ def test_menu_shapes_and_idempotent_exact_title_matching(conn, ref, has_sku, man
                     (56 if manual_id else rows[0][0] + 1, 'TEST3100', 'in stock')]
 
 
+@pytest.mark.parametrize('ref,identity', [('TSI1', True), ('TSM1', False)])
+def test_normalised_test_item_insert_and_update_for_full_menu_shapes(conn, ref, identity):
+    table = f'public.{ref.lower()}_menu'
+    id_spec = 'bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY' if identity else 'bigint PRIMARY KEY'
+    conn.execute(f'CREATE TABLE {table} (id {id_spec}, title text, sku text, description text, availability text, '
+                 'price numeric, discounted_price text, currency text, category text, sub_category text, '
+                 'image_link text, addons jsonb, branch_name text)')
+    seed(conn, ref)
+    if identity:
+        conn.execute(f"INSERT INTO {table} (title) VALUES ('TEST3101')")
+    else:
+        conn.execute(f"INSERT INTO {table} (id, title) VALUES (55, 'TEST3101')")
+    assert switch(conn, 'test', ref=ref) == 'ok'
+    row = conn.execute(f"SELECT id, title, sku, description, availability, price, discounted_price, currency, "
+                       f"category, sub_category, image_link, addons FROM {table} WHERE title = 'TEST3100'").fetchone()
+    assert row[1:] == ('TEST3100', 'test_3100', 'Test item', 'in stock', 50, None, 'GBP', 'Test', None, None, {})
+    assert row[0] == (2 if identity else 56)
+    assert switch(conn, 'live', ref=ref) == 'ok'
+    assert 'test3100' in fetch_one(conn, 'SELECT public.menu_hidden_keys(%s)', (ref,))
+    conn.execute(f"UPDATE {table} SET sku = 'old', description = 'old', availability = 'out of stock', price = 10, "
+                 "discounted_price = '5', currency = 'EUR', category = 'Other', sub_category = 'x', "
+                 "image_link = 'old', addons = '[1]'::jsonb, branch_name = 'kept' WHERE title = 'TEST3100'")
+    assert switch(conn, 'test', ref=ref) == 'ok'
+    assert conn.execute(f"SELECT id, title, sku, description, availability, price, discounted_price, currency, "
+                        f"category, sub_category, image_link, addons FROM {table} WHERE title = 'TEST3100'").fetchone() == row
+    assert fetch_one(conn, f"SELECT branch_name FROM {table} WHERE title = 'TEST3100'") == 'kept'
+
+
+def test_one_off_normalise_script_updates_and_inserts_all_five_menus(conn):
+    names = ('bnat', 'chai', 'crdo', 'crms', 'strk')
+    for name in names:
+        table = f'public.{name}_menu'
+        if fetch_one(conn, 'SELECT to_regclass(%s)', (table,)) is not None:
+            conn.execute(f'ALTER TABLE {table} RENAME TO {name}_menu_before_normalise_test')
+        id_spec = 'bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY' if name == 'bnat' else 'bigint PRIMARY KEY'
+        conn.execute(f'CREATE TABLE {table} (id {id_spec}, title text, sku text, description text, availability text, '
+                     'price numeric, discounted_price text, currency text, category text, sub_category text, '
+                     'image_link text, addons jsonb)')
+    conn.execute("INSERT INTO public.bnat_menu (title) VALUES ('Other')")
+    for name in ('chai', 'crms'):
+        conn.execute(f"INSERT INTO public.{name}_menu (id, title) VALUES (55, 'Other')")
+    conn.execute("INSERT INTO public.crdo_menu (id, title, sku, price, category) VALUES (147, 'TEST3100', 'test_3100', 40, 'Any Timers')")
+    conn.execute("INSERT INTO public.strk_menu (id, title, sku, price, category) VALUES (67, 'TEST3100', 'test_3101', 10, 'Star Burgers')")
+    script = (Path(__file__).resolve().parents[2] / 'scripts/restaurant_mode/2026-12-16_test3100_normalise.sql').read_text()
+    script = script.replace('BEGIN;', '', 1).replace('COMMIT;', '', 1)
+    for _ in range(2):
+        conn.execute(script)
+        for name, expected_id in zip(names, (2, 56, 147, 56, 67), strict=True):
+            rows = conn.execute(f"SELECT id, title, sku, description, availability, price, discounted_price, currency, "
+                                f"category, sub_category, image_link, addons FROM public.{name}_menu WHERE title = 'TEST3100'").fetchall()
+            assert rows == [(expected_id, 'TEST3100', 'test_3100', 'Test item', 'in stock', 50, None, 'GBP', 'Test', None, None, {})]
+
+
 def riders(db):
     db.execute('INSERT INTO public.rider_master (rider_id, rider_name, town, vehicle_type, is_in_shift)'
-               " VALUES (%s, 'Same Name', 'Bath', 'scooter', false), (%s, 'Same Name', 'Bath', 'scooter', false)",
+               " VALUES (%s, 'Same Name', 'Bath', 'scooter', false), (%s, 'Same Name', 'Bath', 'scooter', false) ON CONFLICT (rider_id) DO NOTHING",
                (RIDER, OTHER))
     return [{'rider_id': RIDER}, {'rider_id': OTHER, 'vehicle_type': 'scooter'}]
 
@@ -150,6 +219,22 @@ def riders(db):
 def rider_state(db):
     return db.execute('SELECT town, vehicle_type, is_in_shift FROM public.rider_master WHERE rider_id IN (%s, %s) ORDER BY rider_id',
                       (RIDER, OTHER)).fetchall()
+
+
+def test_shared_pool_setup_configures_without_moving_riders(conn):
+    ids = ['447446933210', '447448440754', '447929843965']
+    for rid in ids:
+        conn.execute("INSERT INTO public.rider_master (rider_id, rider_name, town, vehicle_type, is_in_shift) "
+                     "VALUES (%s, 'Setup test', 'Bath', 'scooter', false)", (rid,))
+    assert switch(conn, 'test') == 'ok'  # activation must not move riders even if a restaurant is in test
+    script = (Path(__file__).resolve().parents[2] / 'scripts/restaurant_mode/shared_test_riders.sql').read_text()
+    # Exercise the statements inside this test's rolled-back transaction.
+    conn.execute(script.replace('BEGIN;', '', 1).replace('COMMIT;', '', 1))
+    assert fetch_one(conn, "SELECT config_value::jsonb FROM public.ordelo_config WHERE config_key = 'test_riders'") == [
+        {'rider_id': rid} for rid in ids
+    ]
+    assert conn.execute("SELECT town, vehicle_type, is_in_shift FROM public.rider_master WHERE rider_id = ANY(%s) "
+                        "ORDER BY rider_id", (ids,)).fetchall() == [('Bath', 'scooter', False)] * 3
 
 
 def test_riders_enter_and_leave_without_overwriting_shift_on_exit(conn):
@@ -161,20 +246,18 @@ def test_riders_enter_and_leave_without_overwriting_shift_on_exit(conn):
     assert rider_state(conn) == [('Salisbury', 'bicycle', True), ('Salisbury', 'scooter', False)]
 
 
-def test_shared_riders_return_only_after_the_last_restaurant_exits_test(conn):
-    riders(conn)
-    seed(conn, 'CHKS')
-    profiles = [{'rider_id': RIDER, 'town': 'Bath', 'vehicle_type': 'scooter'},
-                {'rider_id': OTHER, 'town': 'Bristol', 'vehicle_type': 'scooter'}]
-    conn.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('test_riders', %s::jsonb::text)",
-                 (Jsonb(profiles),))
+def test_shared_riders_move_on_every_transition_even_when_another_restaurant_is_in_test(conn):
+    seed(conn, 'CHKS', city='Bath')
+    assert switch(conn, 'test') == 'ok'
+    assert switch(conn, 'test', ref='CHKS') == 'ok'
+    assert rider_state(conn) == [('dummy', 'car', True)] * 2
+    assert switch(conn, 'live') == 'ok'
+    assert rider_state(conn) == [('Salisbury', 'bicycle', True)] * 2
+    assert place(conn, 'CHKS')[0] == 'test'
+    assert switch(conn, 'live', ref='CHKS') == 'ok'
+    assert rider_state(conn) == [('Bath', 'bicycle', True)] * 2
     assert switch(conn, 'test') == 'ok'
     assert rider_state(conn) == [('dummy', 'car', True)] * 2
-    assert switch(conn, 'test', ref='CHKS') == 'ok'
-    assert switch(conn, 'live') == 'ok'
-    assert rider_state(conn) == [('dummy', 'car', True)] * 2
-    assert switch(conn, 'live', ref='CHKS') == 'ok'
-    assert rider_state(conn) == [('Bath', 'scooter', True), ('Bristol', 'scooter', True)]
 
 
 @pytest.mark.parametrize('bad_city', [None, 'dummy'])
@@ -182,17 +265,43 @@ def test_riders_cannot_leave_test_without_a_real_saved_city(conn, bad_city):
     supplied = riders(conn)
     assert switch(conn, 'test', supplied) == 'ok'
     conn.execute('UPDATE public.restaurant_master SET regular_city = %s WHERE rest_ref = %s', (bad_city, REF))
-    assert switch(conn, 'live', supplied) == 'no_regular_city'
-    assert place(conn)[0] == 'test' and rider_state(conn) == [('dummy', 'car', True)] * 2
-
-
-@pytest.mark.parametrize('payload', [None, {}, [None], [{}], [{'rider_id': 447700900975}], [{'rider_id': 'missing'}],
-                                     [{'rider_id': RIDER}, {'rider_id': RIDER}], [{'rider_id': RIDER, 'vehicle_type': []}],
-                                     [{'rider_id': RIDER, 'vehicle_type': ''}], [{'rider_id': OTHER}]])
-def test_bad_rider_payload_is_a_refusal_without_writes(conn, payload):
     before = place(conn)
-    assert fetch_one(conn, "SELECT public.restaurant_set_mode(%s, 'test', %s)", (REF, Jsonb(payload))) == {'result': 'bad_riders'}
-    assert place(conn) == before
+    items = fetch_one(conn, 'SELECT count(*) FROM public.wpax_menu')
+    assert switch(conn, 'live', supplied) == 'no_regular_city'
+    assert place(conn) == before and rider_state(conn) == [('dummy', 'car', True)] * 2
+    assert fetch_one(conn, 'SELECT count(*) FROM public.wpax_menu') == items
+
+
+@pytest.mark.parametrize('payload', [None, {}, [], [None], [{}], [{'rider_id': 447700900975}], [{'rider_id': 'missing'}],
+                                     [{'rider_id': RIDER}, {'rider_id': RIDER}], [{'rider_id': RIDER, 'vehicle_type': []}],
+                                     [{'rider_id': RIDER, 'vehicle_type': ''}], [{'rider_id': RIDER, 'vehicle_type': 'x' * 16}],
+                                     [{'rider_id': RIDER, 'town': 'Bath'}], [{'rider_id': '447700900999'}]])
+def test_bad_rider_payload_is_a_refusal_without_writes(conn, payload):
+    set_tester(conn, ADA)
+    configure_pool(conn, payload)
+    before, before_riders = place(conn), rider_state(conn)
+    assert switch(conn, 'test') == 'bad_riders'
+    assert place(conn) == before and rider_state(conn) == before_riders
+    assert fetch_one(conn, 'SELECT count(*) FROM public.wpax_menu') == 0
+
+
+def test_missing_and_invalid_json_pool_refuse_without_writes(conn):
+    set_tester(conn, ADA)
+    before, before_riders = place(conn), rider_state(conn)
+    for value in (None, 'not json'):
+        if value is None:
+            conn.execute("DELETE FROM public.ordelo_config WHERE config_key = 'test_riders'")
+        else:
+            conn.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('test_riders', %s)", (value,))
+        assert switch(conn, 'test') == 'bad_riders'
+        assert place(conn) == before and rider_state(conn) == before_riders
+        assert fetch_one(conn, 'SELECT count(*) FROM public.wpax_menu') == 0
+
+
+def test_no_testers_refusal_has_no_writes(conn):
+    before, before_riders = place(conn), rider_state(conn)
+    assert fetch_one(conn, "SELECT public.restaurant_set_mode(%s, 'test')", (REF,)) == {'result': 'no_testers'}
+    assert place(conn) == before and rider_state(conn) == before_riders
     assert fetch_one(conn, 'SELECT count(*) FROM public.wpax_menu') == 0
 
 
@@ -267,7 +376,8 @@ def test_membership_delete_reprojects_the_roster(conn):
 def test_reapply_and_service_role(conn):
     conn.execute(migration_sql('restaurant_mode.sql'))
     for role in ('anon', 'authenticated'):
-        assert not fetch_one(conn, "SELECT has_function_privilege(%s, 'public.restaurant_set_mode(text,text,jsonb,text)', 'EXECUTE')", (role,))
+        assert not fetch_one(conn, "SELECT has_function_privilege(%s, 'public.restaurant_set_mode(text,text,text)', 'EXECUTE')", (role,))
+    assert fetch_one(conn, "SELECT to_regprocedure('public.restaurant_set_mode(text,text,jsonb,text)')") is None
     conn.execute('SET LOCAL ROLE service_role')
     assert switch(conn, 'closed') == 'ok'
 

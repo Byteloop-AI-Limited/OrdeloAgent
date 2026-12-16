@@ -18,6 +18,9 @@
 --                 A per-restaurant key '<REST_REF>_<KEY>' wins over the global '<KEY>' wherever the code checks both.
 --                 Python reads it through config/params.py and config/feature_flags.py: _read_str(); restaurant-frontend's lib/config.ts reads it
 --                 with a 60-second cache; restaurant-agents reads it through its operational lookup cache.
+--                 test_riders is the shared JSON array of {rider_id, vehicle_type?}, without town; the approved
+--                 writer is scripts/restaurant_mode/shared_test_riders.sql, and restaurant_set_mode reads it on
+--                 every test entry or exit. Pool activation writes config only, not rider rows (rollout pending).
 --                 parse_alert_offsets() turns a comma-separated interval value into an int[] for the alert jobs.
 -- LIFECYCLE     Rows are added by feature SQL (idempotent INSERT ... ON CONFLICT DO NOTHING seeds) and edited by operators.
 -- CALLED BY     ordelo_config:
@@ -29,7 +32,7 @@
 --                           job_restaurant_confirmation_timeout(), job_rider_pickup_alerts(), job_t_order_alerts()
 --                           job_t_receipt_refresh(), job_terminate_stale_active_threads()
 --                           job_terminate_stale_active_threads_new(), notify_missed_dispatches(), ordelo_post()
---                           parse_alert_offsets(), process_delivery(), process_restaurant_confirmation()
+--                           parse_alert_offsets(), process_delivery(), process_restaurant_confirmation(), restaurant_set_mode()
 --                           resolve_initial_restaurant_acceptance(), restaurant_confirmation_whook()
 --                           restaurant_updates_whook(), rider_location_event_update(), t_housekeeping()
 --                           t_invites_shareable, takeaway_pickup_time_whook(), takeaway_restaurant_updates_whook()

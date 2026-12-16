@@ -13,7 +13,7 @@ Run the real journey in the dedicated Agent Chrome, then prove each step three w
 - **The owner switches routing, never the agent.** `ordelo_config.ORDELO_APP_URL` = `https://rider-agent-test.ordelo.app` (localhost:3100) and `RESTAURANT_MENU_APP_URL` = `https://restaurant-test.ordelo.app` (localhost:3000). Switch and restore SQL: [runbook](../../../docs/local-testing-runbook.md) sections 5 and 7.
 - **The two URLs do not move the bot webhooks.** Check `getWebhookInfo`. The table says which code your evidence covers.
 - **The owner runs both servers** (uvicorn and `next dev`). Never stop or restart them. They reload on save and serve live traffic, so keep every save importable and apply SQL before code that calls it.
-- **Only STRK, only `TEST3100`.** That exact item selects test payment and limits rider offers to overwatch riders. STRK's city is `dummy`, so only the owner's riders match. Two items (£19.00) clear the minimum.
+- **Only exact `TEST3100` for the test basket.** Any configured restaurant can be tested with owner approval; the browser steps below use STRK. After the pending rider rollout, test offers go only to normally eligible riders in town `dummy`, not specifically overwatch. The normalised item is £50; two items total £100 before fees. Before rollout, verify the deployed rule and actual menu price.
 - **Open the configured storefront:** `https://restaurant-test.ordelo.app/town/orpington/strk`.
 
 | Step | Runs on the local code when |

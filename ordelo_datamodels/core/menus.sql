@@ -51,10 +51,10 @@
 --                 nothing found (no code, trigger, cron job or other SQL refers to it)
 --               crdo_menu:
 --                 sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CRDO'):
---                           adds the TEST3100 item when CRDO enters test
+--                           upserts the normalised TEST3100 (£50, category Test) when CRDO enters test
 --               chai_menu:
 --                 sql       restaurant_set_mode() (restaurant_admin/restaurant_mode.sql) via restaurant_menu_table('CHAI'):
---                           adds the TEST3100 item when CHAI enters test
+--                           upserts the normalised TEST3100 (£50, category Test) when CHAI enters test
 -- PYTHON MODEL  none
 -- SECURITY      crms_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
 --               elas_menu: RLS OFF; Supabase default grants (anon and authenticated can read and write)
@@ -259,7 +259,7 @@ COMMENT ON TABLE public.vavi_menu IS 'This is a  menu of vasanth villas';
 -- ---------------------------------------------------------------------------------------------
 -- table crdo_menu
 --   Crispy Dosa (CRDO, Orpington) menu. Copied from the live catalogue on 2026-12-12; like strk_menu, id has no
---   default, so restaurant_set_mode inserts TEST3100 with max(id) + 1.
+--   default, so restaurant_set_mode upserts the normalised TEST3100 (£50, category Test), using max(id) + 1 for inserts.
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.crdo_menu (
     id bigint NOT NULL,
@@ -284,7 +284,7 @@ CREATE TABLE IF NOT EXISTS public.crdo_menu (
 -- ---------------------------------------------------------------------------------------------
 -- table chai_menu
 --   The Chai Place (CHAI, Orpington) menu. Like crdo_menu, id has no default;
---   restaurant_set_mode inserts TEST3100 with max(id) + 1.
+--   restaurant_set_mode upserts the normalised TEST3100 (£50, category Test), using max(id) + 1 for inserts.
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.chai_menu (
     id bigint NOT NULL,
