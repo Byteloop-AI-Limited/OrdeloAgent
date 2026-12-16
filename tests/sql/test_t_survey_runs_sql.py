@@ -560,6 +560,25 @@ def test_identity_bots_are_kept_apart_and_unknown_bots_get_nothing(db, admins):
     assert identity(db, "rider", None) == [] and identity(db, "rest_admin", None) == []
 
 
+def test_identity_rest_admin_of_a_restaurant_in_test_may_practise(db, admins):
+    # Owner decision 2026-12-16: a regular admin of a restaurant in test (not on the roster in force) can run /demo.
+    with db.transaction(force_rollback=True):  # leaves no DEMT restaurant or test roster behind
+        assert identity(db, "rest_admin", TA3) == []
+        a3 = db.execute("SELECT phone FROM public.restaurant_admin WHERE tuid = %s", (TA3,)).fetchone()[0]
+        db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name, admins) VALUES ('DEMT', 'Demo Test', '{}')")
+        db.execute("CREATE TABLE IF NOT EXISTS public.demt_menu "
+                   "(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, availability text, price numeric)")
+        db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('test_riders', %s) "
+                   "ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value", (f'[{{"rider_id": "{R1}"}}]',))
+        assert rpc(db, "SELECT public.admin_tester_add('DEMT', %s, NULL, 'test')", (A1,))["result"] == "ok"
+        assert rpc(db, "SELECT public.restaurant_set_mode('DEMT', 'test')")["result"] == "ok"
+        assert rpc(db, "SELECT public.admin_membership_add('DEMT', %s, NULL, 'test')", (a3,))["result"] == "ok"
+        assert not db.execute("SELECT 1 FROM public.admin_roster WHERE phone = %s", (a3,)).fetchall()
+        assert [row[0] for row in identity(db, "rest_admin", TA3)] == [a3]
+        assert rpc(db, "SELECT public.admin_membership_remove('DEMT', %s, 'test')", (a3,))["result"] == "ok"
+        assert identity(db, "rest_admin", TA3) == []
+
+
 def test_identity_admin_name_may_be_null(db, admins):
     db.execute("UPDATE public.restaurant_admin SET t_first_name = NULL WHERE phone = %s", (A1,))
     assert identity(db, "rest_admin", TA1) == [(A1, None, TA1 + 1)]

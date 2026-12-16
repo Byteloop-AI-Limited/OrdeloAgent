@@ -40,16 +40,26 @@ OPS_ONLY_COMMANDS: list[BotCommand] = [
 
 
 # ---- pending memberships (t_admin_link / t_admin_profile 'pending') --------------------------------------------------
-# A member of a restaurant whose mode puts the other list in force (usually: the restaurant is in test mode) links
-# anyway; the restaurant becomes active for them when it goes live. Shared by router.py, manage.py and channels.py.
+# A member of a restaurant whose mode puts the other list in force links anyway. A regular admin of a restaurant in
+# test (role admin) can open its dashboard now and gets order alerts when it goes live. A tester of a live restaurant
+# (role tester) gets test orders only while it is in test; that is routine, so it is shown only when there is nothing
+# else to say. Shared by router.py, manage.py and channels.py.
+def _names(restaurants) -> str:
+    return "\n".join(f"• {escape(r.rest_name)} ({escape(r.rest_ref)})" for r in restaurants)
+
+
 def pending_text(pending) -> str:
-    """Lines naming restaurants not active for this admin yet, or "" when there are none."""
-    if not pending:
+    """Lines naming restaurants this admin manages that are in test mode, or "" when there are none."""
+    admin = [r for r in pending if getattr(r, "role", "admin") != "tester"]
+    if not admin:
         return ""
-    names = "\n".join(f"• {escape(r.rest_name)} ({escape(r.rest_ref)})" for r in pending)
-    return f"Not active yet:\n{names}\nOrder alerts and /manage for it start when the restaurant goes live."
+    return (f"In test mode for now:\n{_names(admin)}\n"
+            "Order alerts start when the restaurant goes live. Send /manage to open its dashboard now.")
 
 
 def pending_linked_text(pending, again: bool) -> str:
     head = "✅ You're already linked." if again else "✅ You're linked."
-    return f"{head}\n{pending_text(pending)}"
+    text = pending_text(pending)
+    if not text and pending:
+        text = f"Tester for:\n{_names(pending)}\nTest order alerts come here while a restaurant is in test mode."
+    return f"{head}\n{text}" if text else head

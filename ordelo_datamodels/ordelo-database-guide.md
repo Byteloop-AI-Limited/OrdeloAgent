@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**179 SQL files · 446 objects** 330 functions · 87 tables · 20 triggers · 9 views · 28 cron jobs
+**179 SQL files · 449 objects** 333 functions · 87 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -18,7 +18,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 16 | 96 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 16 | 99 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
@@ -398,7 +398,7 @@ Admin dashboard reads and platform helpers.
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_roster` | view | One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_recipients` | function | Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_for_tuid` | function | The admin phone of this Telegram user for this restaurant, else NULL. |
-| [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_pending_restaurants` | function | Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}]. |
+| [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_pending_restaurants` | function | Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name, role}], role admin \| tester. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `t_admin_link` | function | Link a Telegram account to an admin phone (the phone was shared by the sender, never typed). |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `t_admin_profile` | function | Who this Telegram account is as an admin (phone, channels, restaurants); read-only. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_set_channels` | function | Change where an admin's messages go. |
@@ -458,7 +458,9 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `restaurant_closed_by_override` | function | true only when a date override closes a time the weekly hours would have open (the order guard). |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `service_hours_valid_day` | function | An interval list is well formed: [["HH:MM","HH:MM"], ...], start < 24:00, start < end <= 48:00, no overlap. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `hours_edits_enabled` | function | The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS). |
-| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_get` | function | Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_edits_regular` | function | The dashboard actor is an active regular admin of the restaurant: their hours edits change the regular hours. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_change` | function | restaurant_setting_change() for a dashboard hours write, on the regular copy for a regular admin. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_get` | function | Editable weekly hours, upcoming date overrides, current mode, edit target and gate for the session's restaurant. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_write_actor` | function | Lock the restaurant and recheck the session before a dashboard hours write. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_check` | function | Shared gate and date-window check for date writes; NULL when allowed, else disabled \| bad_date. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_close_date` | function | Close all day (p_from NULL) or from a local time on one date. |
@@ -466,6 +468,7 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_clear_date` | function | Remove a date override: the weekly hours apply again. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_set_weekly` | function | Change one weekday's editable hours. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_settings_audit` | table | One row per changed setting: actor, channel, mode, target, old -> new, and its undo. |
+| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_target` | function | Which copy an hours/city edit changes: 'current' (in-force, test mode) or 'regular'. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_value` | function | The editable value of one audited setting (NULL = not set / inherited). |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_write` | function | Store one audited setting value (internal; only restaurant_setting_change calls it). |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_change` | function | Write one setting and its audit row in the caller's transaction; false when nothing changed. |
@@ -623,7 +626,7 @@ Admin dashboard reads and platform helpers.
 | [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `rider_dashboard_touch` | function | Validate and execute the idle heartbeat without extending the absolute expiry. |
 | [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `auth_sessions_revoke_phone` | function | Revoke every rest_admin / sys_admin session and unused link of a phone (relink / unlink). |
 | [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `admin_actor_phone` | function | The verified phone of a Telegram or WhatsApp actor; locks its admin record. |
-| [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `admin_session_authorised` | function | The one authority test: roster membership (rest_admin) or overwatch (sys_admin). |
+| [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `admin_session_authorised` | function | The one authority test: on the roster in force or an active regular admin (rest_admin), or overwatch (sys_admin). |
 | [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `portal_access` | function | What a verified actor may open: its restaurants and whether it is sys-admin. |
 | [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `rest_admin_dashboard_mint` | function | Mint a 30-minute restaurant-dashboard link after re-checking membership. |
 | [`auth_sessions.sql`](admin_dashboard/auth_sessions.sql) | `sys_admin_dashboard_mint` | function | Mint a 30-minute sys-admin link after re-checking overwatch. |

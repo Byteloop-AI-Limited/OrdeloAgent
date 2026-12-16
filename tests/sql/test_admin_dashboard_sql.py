@@ -235,21 +235,30 @@ def test_removed_admin_cannot_activate_or_keep_a_session(db):
     assert touch(db, "rest_admin", H["c"])["reason"] == "revoked"  # the failed touch revoked it
 
 
-def test_dashboard_sessions_follow_the_roster_in_force(db):
+def test_dashboard_access_is_the_roster_in_force_or_a_regular_admin_in_any_mode(db):
+    # Owner decision 2026-12-16: a regular admin keeps the dashboard while the restaurant is in test (order cards do not).
     link(db, T_ADA, ADA)
     assert mint_rest(db) == {'result': 'ok'}
     assert mint_rest(db, token=H['b']) == {'result': 'ok'}
     assert activate(db, 'rest_admin', H['a'], H['c'])['result'] == 'ok'
     fetch_one(db, "SELECT public.admin_membership_add('ADA2', %s, NULL, 'test')", (EVE,))
     assert q(db, "SELECT public.admin_tester_add('ADA1', %s, NULL, 'test')", EVE) == {'result': 'ok'}
+    # A tester who is not a regular admin gets no dashboard of a live restaurant.
     assert mint_rest(db, tuid=None, phone=EVE, token=H['e']) == {'result': 'not_allowed'}
     assert mint_rest(db, ref='ADA2', tuid=None, phone=EVE, token=H['e']) == {'result': 'ok'}
 
     assert q(db, "SELECT public.restaurant_set_mode('ADA1', 'test')") == {'result': 'ok'}
-    assert mint_rest(db, token=H['f']) == {'result': 'not_allowed'}
-    assert activate(db, 'rest_admin', H['b'], H['d'])['reason'] == 'not_authorised'
+    assert ADA not in q(db, "SELECT admins FROM public.restaurant_master WHERE rest_ref = 'ADA1'")
+    assert mint_rest(db, token=H['f']) == {'result': 'ok'}
+    assert activate(db, 'rest_admin', H['b'], H['d'])['result'] == 'ok'
+    assert touch(db, 'rest_admin', H['c'])['result'] == 'ok'
+    assert [r['rest_ref'] for r in q(db, 'SELECT public.portal_access(%s, NULL)', T_ADA)['restaurants']] == ['ADA1', 'ADA2']
+    assert mint_rest(db, tuid=None, phone=EVE, token='e' * 63 + 'f') == {'result': 'ok'}
+    # Removing the regular membership ends it in test too.
+    assert q(db, "SELECT public.admin_membership_remove('ADA1', %s, 'test')", ADA)['result'] == 'ok'
     assert touch(db, 'rest_admin', H['c'])['reason'] == 'not_authorised'
-    assert mint_rest(db, tuid=None, phone=EVE, token=H['f']) == {'result': 'ok'}
+    assert mint_rest(db, token='0' * 64) == {'result': 'not_allowed'}
+    assert [r['rest_ref'] for r in q(db, 'SELECT public.portal_access(%s, NULL)', T_ADA)['restaurants']] == ['ADA2']
 
 
 def test_removed_from_overwatch_loses_the_sys_admin_session(db):

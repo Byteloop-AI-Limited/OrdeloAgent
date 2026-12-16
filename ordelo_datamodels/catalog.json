@@ -1419,8 +1419,8 @@
    },
    "cron": [],
    "folder": "admin_dashboard",
-   "header_lines": 68,
-   "lines": 583,
+   "header_lines": 73,
+   "lines": 592,
    "objects": [
     {
      "description": "One login session: role, principal and scope, phone, token/cookie hashes, expiries, binding and revocation.",
@@ -1465,7 +1465,7 @@
      "signature": "admin_actor_phone(p_tuid bigint, p_phone text) -> text"
     },
     {
-     "description": "The one authority test: roster membership (rest_admin) or overwatch (sys_admin).",
+     "description": "The one authority test: on the roster in force or an active regular admin (rest_admin), or overwatch (sys_admin).",
      "kind": "function",
      "name": "admin_session_authorised",
      "signature": "admin_session_authorised(p_role text, p_principal text, p_scope text) -> boolean"
@@ -1511,7 +1511,8 @@
    "path_line": "ordelo_datamodels/admin_dashboard/auth_sessions.sql",
    "requires": [
     "core/rider_master.sql",
-    "restaurant_admin/admin_roster.sql (admin_roster, restaurant_admin, admin_phone_digits, is_overwatch)"
+    "restaurant_admin/admin_roster.sql (admin_roster, restaurant_admin, admin_phone_digits, is_overwatch)",
+    "(runtime only: restaurant_admin/admin_membership.sql for restaurant_admin_membership, read by plpgsql)"
    ],
    "role": "definition",
    "section_order": [
@@ -1532,13 +1533,13 @@
    "sections": {
     "CALLED BY": "auth_sessions:\n  sql       every mint / activate / touch RPC below (no Python code inserts rows directly)\n  python    watomation/routers/sys_admin_auth_session.py: require_sys_admin() (reads the payout proxy credential)\n  frontend  restaurant-frontend lib/rest-admin-session.ts, lib/sys-admin-session.ts, lib/rider-session.ts (logout)\nRider RPCs: ordelo/dashboard_links.py issue(\"rider\"); restaurant-frontend/lib/rider-session.ts.\nportal_access, rest_admin_dashboard_mint, sys_admin_dashboard_mint:\n  python    ordelo/dashboard_links.py: access(), issue()\nadmin_dashboard_activate, admin_dashboard_touch:\n  frontend  restaurant-frontend/lib/rest-admin-session.ts, lib/sys-admin-session.ts (activateToken,\n            validateCookieAndTouch)\nauth_sessions_revoke_phone:\n  sql       t_admin_link() (relinked), admin_unlink_telegram() (restaurant_admin/admin_roster.sql)\nrest_admin_session_actor:\n  sql       every rest_admin_* settings RPC (restaurant_admin/restaurant_settings.sql and siblings)",
     "GOTCHAS": "Only hashes are stored (sha256), never raw tokens.\nLive grants were open on 2026-10-26; do not deploy without the reviewed access cutover.",
-    "HOW IT FITS": "OrdeloAgent issues portal links (ordelo/dashboard_links.py, for Telegram /manage, /sysadmin, /portal, /my_jobs and\n  WhatsApp /login, /sysadmin) through the mint RPCs below: a row with token_hash and a 30-minute expires_at. Opening\n  the link shows a page that POSTs to activate it (restaurant-frontend lib/dashboard-activation.ts): token_hash\n  is cleared, cookie_hash set, hard_expires_at = activated_at + 4 h. restaurant-frontend's dashboards send the cookie on\n  every request; last_seen_at is updated. Revoking a person's sessions = revoked_at on their rows.",
+    "HOW IT FITS": "OrdeloAgent issues portal links (ordelo/dashboard_links.py, for Telegram /manage, /sysadmin, /portal, /my_jobs and\n  WhatsApp /login, /sysadmin) through the mint RPCs below: a row with token_hash and a 30-minute expires_at. Opening\n  the link shows a page that POSTs to activate it (restaurant-frontend lib/dashboard-activation.ts): token_hash\n  is cleared, cookie_hash set, hard_expires_at = activated_at + 4 h. restaurant-frontend's dashboards send the cookie on\n  every request; last_seen_at is updated. Revoking a person's sessions = revoked_at on their rows.\nRestaurant dashboard access does not depend on the restaurant's mode (owner decision 2026-12-16): an active\n  regular admin (restaurant_admin_membership) may open it in test too, and so may whoever is on the roster in\n  force (the testers in test). A tester who is not a regular admin cannot open a live restaurant's dashboard.\n  Order cards and alerts still follow the roster in force only (admin_roster), never this rule.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "created (link sent) -> activated (cookie issued) -> expired (expires_at / hard_expires_at) or revoked.",
     "LIVE CHECK": "Table columns verified read-only 2026-10-26. Rider RPCs and restricted grants below are proposed, not applied.",
-    "OBJECTS": "table  auth_sessions\n    One login session: role, principal and scope, phone, token/cookie hashes, expiries, binding and revocation.\nfn     rider_dashboard_mint(p_tuid bigint, p_token_hash text) -> jsonb\n    Atomically authorize the linked Telegram rider and mint a 30-minute credential.\nfn     rider_dashboard_activate(p_token_hash text, p_cookie_hash text, p_ua_hash text) -> jsonb\n    Consume one rider token after explicit browser POST.\nfn     rider_dashboard_session(p_cookie_hash text, p_ua_hash text) -> jsonb\n    Read a complete valid rider session and its verified current linkage.\nfn     rider_dashboard_touch(p_cookie_hash text, p_ua_hash text) -> jsonb\n    Validate and execute the idle heartbeat without extending the absolute expiry.\nfn     auth_sessions_revoke_phone(p_phone text, p_reason text) -> integer\n    Revoke every rest_admin / sys_admin session and unused link of a phone (relink / unlink).\nfn     admin_actor_phone(p_tuid bigint, p_phone text) -> text\n    The verified phone of a Telegram or WhatsApp actor; locks its admin record.\nfn     admin_session_authorised(p_role text, p_principal text, p_scope text) -> boolean\n    The one authority test: roster membership (rest_admin) or overwatch (sys_admin).\nfn     portal_access(p_tuid bigint, p_phone text) -> jsonb\n    What a verified actor may open: its restaurants and whether it is sys-admin.\nfn     rest_admin_dashboard_mint(p_tuid bigint, p_phone text, p_rest_ref text, p_token_hash text) -> jsonb\n    Mint a 30-minute restaurant-dashboard link after re-checking membership.\nfn     sys_admin_dashboard_mint(p_tuid bigint, p_phone text, p_token_hash text) -> jsonb\n    Mint a 30-minute sys-admin link after re-checking overwatch.\nfn     admin_dashboard_activate(p_role text, p_token_hash text, p_cookie_hash text, p_ua_hash text, p_ip text) -> jsonb\n    Consume one rest_admin / sys_admin link after explicit browser POST.\nfn     admin_dashboard_touch(p_role text, p_cookie_hash text, p_ua_hash text) -> jsonb\n    Validate a rest_admin / sys_admin cookie, re-check authority, execute the heartbeat.\nfn     rest_admin_session_actor(p_session_id uuid, OUT phone text, OUT rest_ref text) -> record\n    Phone and restaurant of a live, authorised rest_admin session, else RAISE not_authorised.",
+    "OBJECTS": "table  auth_sessions\n    One login session: role, principal and scope, phone, token/cookie hashes, expiries, binding and revocation.\nfn     rider_dashboard_mint(p_tuid bigint, p_token_hash text) -> jsonb\n    Atomically authorize the linked Telegram rider and mint a 30-minute credential.\nfn     rider_dashboard_activate(p_token_hash text, p_cookie_hash text, p_ua_hash text) -> jsonb\n    Consume one rider token after explicit browser POST.\nfn     rider_dashboard_session(p_cookie_hash text, p_ua_hash text) -> jsonb\n    Read a complete valid rider session and its verified current linkage.\nfn     rider_dashboard_touch(p_cookie_hash text, p_ua_hash text) -> jsonb\n    Validate and execute the idle heartbeat without extending the absolute expiry.\nfn     auth_sessions_revoke_phone(p_phone text, p_reason text) -> integer\n    Revoke every rest_admin / sys_admin session and unused link of a phone (relink / unlink).\nfn     admin_actor_phone(p_tuid bigint, p_phone text) -> text\n    The verified phone of a Telegram or WhatsApp actor; locks its admin record.\nfn     admin_session_authorised(p_role text, p_principal text, p_scope text) -> boolean\n    The one authority test: on the roster in force or an active regular admin (rest_admin), or overwatch (sys_admin).\nfn     portal_access(p_tuid bigint, p_phone text) -> jsonb\n    What a verified actor may open: its restaurants and whether it is sys-admin.\nfn     rest_admin_dashboard_mint(p_tuid bigint, p_phone text, p_rest_ref text, p_token_hash text) -> jsonb\n    Mint a 30-minute restaurant-dashboard link after re-checking membership.\nfn     sys_admin_dashboard_mint(p_tuid bigint, p_phone text, p_token_hash text) -> jsonb\n    Mint a 30-minute sys-admin link after re-checking overwatch.\nfn     admin_dashboard_activate(p_role text, p_token_hash text, p_cookie_hash text, p_ua_hash text, p_ip text) -> jsonb\n    Consume one rest_admin / sys_admin link after explicit browser POST.\nfn     admin_dashboard_touch(p_role text, p_cookie_hash text, p_ua_hash text) -> jsonb\n    Validate a rest_admin / sys_admin cookie, re-check authority, execute the heartbeat.\nfn     rest_admin_session_actor(p_session_id uuid, OUT phone text, OUT rest_ref text) -> record\n    Phone and restaurant of a live, authorised rest_admin session, else RAISE not_authorised.",
     "PYTHON MODEL": "ordelo/dashboard_links.py (Actor, PortalAccess, PortalLink, Issued)",
-    "REQUIRES": "core/rider_master.sql\nrestaurant_admin/admin_roster.sql (admin_roster, restaurant_admin, admin_phone_digits, is_overwatch)",
+    "REQUIRES": "core/rider_master.sql\nrestaurant_admin/admin_roster.sql (admin_roster, restaurant_admin, admin_phone_digits, is_overwatch)\n(runtime only: restaurant_admin/admin_membership.sql for restaurant_admin_membership, read by plpgsql)",
     "SECURITY": "Table and every RPC are service-role only; RLS enabled. Helpers are granted to service_role because\nnested SECURITY INVOKER calls run as the caller.",
     "SEE ALSO": "test_support/test_magic_link.sql\n_archive/dashboard_sessions.sql (the table this replaced; not live)",
     "SIDE EFFECTS": "none",
@@ -9835,8 +9836,8 @@
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 114,
-   "lines": 544,
+   "header_lines": 118,
+   "lines": 552,
    "objects": [
     {
      "description": "Digits only; NULL unless 8-15 digits. The one phone rule of the roster.",
@@ -9875,7 +9876,7 @@
      "signature": "admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text"
     },
     {
-     "description": "Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].",
+     "description": "Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name, role}], role admin | tester.",
      "kind": "function",
      "name": "admin_pending_restaurants",
      "signature": "admin_pending_restaurants(p_phone text) -> jsonb"
@@ -9939,11 +9940,11 @@
    "sections": {
     "CALLED BY": "is_overwatch:\n  sql       t_admin_link(), t_admin_profile(), portal_access(), sys_admin_dashboard_mint(),\n            admin_session_authorised() (admin_dashboard/auth_sessions.sql)\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin()\nadmin_phone_digits:\n  sql       admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(),\n            t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(),\n            membership and person RPCs (restaurant_admin/admin_membership.sql)\nadmin_roster:\n  sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),\n            t_admin_restaurants(), admin_pending_restaurants()\nadmin_pending_restaurants:\n  sql       t_admin_link(), t_admin_profile()\nadmin_recipients:\n  python    ordelo/admin_roster.py: whatsapp_phones() (P2)\nadmin_for_tuid:\n  sql       t_order_admin_phone() (restaurant_admin/restaurant_order_decision.sql)\nt_admin_link:\n  python    channels/telegram/admin_links.py: link()\nt_admin_profile:\n  python    channels/telegram/admin_links.py: profile()\nadmin_set_channels:\n  python    channels/telegram/admin_links.py: set_channels(); restaurant-frontend sys-admin admins route\nadmin_unlink_telegram:\n  python    channels/telegram/admin_links.py: unlink()\nadmin_roster_status:\n  python    ordelo/admin_roster.py: status()",
     "GOTCHAS": "An admins[] entry that admin_phone_digits() rejects is NOT on the roster (and so gets no Telegram); the\n  migration's PRE-CHECK 1 lists them. WhatsApp keeps reading the raw list until P2.\nA phone shared on two restaurants has ONE record (D3): linking it links every restaurant it is on.\nUnlinking or removing a phone from every list is the off switch; there is no \"delete the record\" function.",
-    "HOW IT FITS": "restaurant_master.admins is the derived roster (see ADR 0023). restaurant_admin holds what is true of the\n  PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels\n  they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;\n  the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is\n  on no restaurant's list, holds no active membership and is not overwatch is refused (not_on_roster), so a\n  stranger who shares a number gets nothing. Linking does not depend on the restaurant's mode: a regular\n  member of a restaurant in test (or a tester of a live one) links and gets that restaurant in `pending`;\n  alerts, order cards and dashboards still follow the roster in force (2026-12-16 owner decision).\n  Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.\n  The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,\n  telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed\n  invites (TRANSITION branches, removed in P3).",
+    "HOW IT FITS": "restaurant_master.admins is the derived roster (see ADR 0023). restaurant_admin holds what is true of the\n  PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels\n  they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;\n  the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is\n  on no restaurant's list, holds no active membership and is not overwatch is refused (not_on_roster), so a\n  stranger who shares a number gets nothing. Linking does not depend on the restaurant's mode: a regular\n  member of a restaurant in test (or a tester of a live one) links and gets that restaurant in `pending`;\n  alerts and order cards still follow the roster in force (2026-12-16 owner decision); the restaurant\n  dashboard also admits an active regular admin in any mode (admin_session_authorised, auth_sessions.sql).\n  Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.\n  The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,\n  telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed\n  invites (TRANSITION branches, removed in P3).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  t_admin_link:          linked          first link for this phone; channels := {telegram}\n                         relinked        another Telegram account proved this phone; link moved (previous_tuid /\n                                         previous_username returned for the ops alert)\n                         already_linked  same phone, same account; chat / username / first name refreshed\n                         not_on_roster   the phone is on no restaurant's admin list, has no active membership\n                                         and is not overwatch; nothing written (an overwatch-only or\n                                         membership-only phone links with restaurants = [])\n                         tuid_taken      this Telegram account is linked to a DIFFERENT phone; refused\n                         bad_phone       not 8-15 digits, or ids missing\n                         (every success also returns sys_admin and pending; relinked revokes the phone's\n                         dashboard sessions and unused links)\n  t_admin_profile:       ok | ops_only | pending | not_linked | not_on_roster   (+ sys_admin, pending)\n                         pending: linked, on no roster in force and not overwatch, but an active member of\n                         the restaurants listed in pending (they take effect when the mode changes)\n  admin_set_channels:    ok | not_found | bad_channels | not_linked\n  admin_unlink_telegram: ok | not_found | not_linked",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  t_admin_link:          linked          first link for this phone; channels := {telegram}\n                         relinked        another Telegram account proved this phone; link moved (previous_tuid /\n                                         previous_username returned for the ops alert)\n                         already_linked  same phone, same account; chat / username / first name refreshed\n                         not_on_roster   the phone is on no restaurant's admin list, has no active membership\n                                         and is not overwatch; nothing written (an overwatch-only or\n                                         membership-only phone links with restaurants = [])\n                         tuid_taken      this Telegram account is linked to a DIFFERENT phone; refused\n                         bad_phone       not 8-15 digits, or ids missing\n                         (every success also returns sys_admin and pending; relinked revokes the phone's\n                         dashboard sessions and unused links)\n  t_admin_profile:       ok | ops_only | pending | not_linked | not_on_roster   (+ sys_admin, pending)\n                         pending: linked, on no roster in force and not overwatch, but an active member of\n                         the restaurants listed in pending (order cards start when the mode changes).\n                         Each entry has role: admin (a regular admin of a restaurant in test: may open its\n                         dashboard now, auth_sessions.sql) or tester (a tester of a live or closed\n                         restaurant: nothing until it is in test)\n  admin_set_channels:    ok | not_found | bad_channels | not_linked\n  admin_unlink_telegram: ok | not_found | not_linked",
     "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nis_overwatch and the overwatch / revocation changes (docs/adr/0017-portal-access-is-decided-per-request-in-sql.md)\nare live since 19 Nov 2026 (migrations/telegram_portals_p1.sql).\nadmin_roster_status: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
-    "OBJECTS": "fn     admin_phone_digits(p_phone text) -> text\n    Digits only; NULL unless 8-15 digits. The one phone rule of the roster.\nfn     is_overwatch(p_phone text) -> boolean\n    The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.\ntable  restaurant_admin\n    The admin record: one row per phone (operator name, tester flag, channels and Telegram link).\nview   admin_roster\n    One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.\nfn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)\n    Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.\nfn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text\n    The admin phone of this Telegram user for this restaurant, else NULL.\nfn     admin_pending_restaurants(p_phone text) -> jsonb\n    Restaurants where the phone is an active regular or tester member but not on the roster in force\n    (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].\nfn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb\n    Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).\nfn     t_admin_profile(p_tuid bigint) -> jsonb\n    Who this Telegram account is as an admin (phone, channels, restaurants); read-only.\nfn     admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb\n    Change where an admin's messages go.\nfn     admin_unlink_telegram(p_phone text, p_by text) -> jsonb\n    Clear the Telegram link; the admin goes back to WhatsApp only.\nfn     admin_roster_status(p_rest_ref text) -> jsonb\n    One restaurant's admin list with link and channel state, for the sys-admin page.",
+    "OBJECTS": "fn     admin_phone_digits(p_phone text) -> text\n    Digits only; NULL unless 8-15 digits. The one phone rule of the roster.\nfn     is_overwatch(p_phone text) -> boolean\n    The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.\ntable  restaurant_admin\n    The admin record: one row per phone (operator name, tester flag, channels and Telegram link).\nview   admin_roster\n    One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.\nfn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)\n    Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.\nfn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text\n    The admin phone of this Telegram user for this restaurant, else NULL.\nfn     admin_pending_restaurants(p_phone text) -> jsonb\n    Restaurants where the phone is an active regular or tester member but not on the roster in force\n    (the restaurant's mode puts the other list in force): [{rest_ref, rest_name, role}], role admin | tester.\nfn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb\n    Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).\nfn     t_admin_profile(p_tuid bigint) -> jsonb\n    Who this Telegram account is as an admin (phone, channels, restaurants); read-only.\nfn     admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb\n    Change where an admin's messages go.\nfn     admin_unlink_telegram(p_phone text, p_by text) -> jsonb\n    Clear the Telegram link; the admin goes back to WhatsApp only.\nfn     admin_roster_status(p_rest_ref text) -> jsonb\n    One restaurant's admin list with link and channel state, for the sys-admin page.",
     "PYTHON MODEL": "channels/telegram/admin_links.py (AdminLink, AdminProfile outcome dataclasses)",
     "REQUIRES": "core/restaurant_master.sql\navailability/pauses.sql\ntelegram/t_invites.sql\n(runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql;\n restaurant_admin/admin_membership.sql and tester_membership.sql for admin_pending_restaurants())",
     "SECURITY": "Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; called with client_ordelo_service only.\nrestaurant_admin has RLS on and no policies; admin_roster is security_invoker.",
@@ -11116,7 +11117,7 @@
    "called_by": {
     "restaurant_closed_by_override": [
      {
-      "text": "order_intake_block() (ordering/order_intake_guard.sql) service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled:",
+      "text": "order_intake_block() (ordering/order_intake_guard.sql) service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled, rest_admin_edits_regular, rest_admin_hours_change:",
       "via": "sql"
      },
      {
@@ -11127,8 +11128,8 @@
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 76,
-   "lines": 403,
+   "header_lines": 85,
+   "lines": 453,
    "objects": [
     {
      "description": "The interval list that applies on one London date: its override (marker = []) or the weekday's.",
@@ -11161,7 +11162,19 @@
      "signature": "hours_edits_enabled(p_rest_ref text) -> boolean"
     },
     {
-     "description": "Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.",
+     "description": "The dashboard actor is an active regular admin of the restaurant: their hours edits change the regular hours.",
+     "kind": "function",
+     "name": "rest_admin_edits_regular",
+     "signature": "rest_admin_edits_regular(p_phone text, p_rest_ref text) -> boolean"
+    },
+    {
+     "description": "restaurant_setting_change() for a dashboard hours write, on the regular copy for a regular admin.",
+     "kind": "function",
+     "name": "rest_admin_hours_change",
+     "signature": "rest_admin_hours_change(p_rest_ref text, p_phone text, p_setting text, p_key text, p_value jsonb, p_session uuid) -> boolean"
+    },
+    {
+     "description": "Editable weekly hours, upcoming date overrides, current mode, edit target and gate for the session's restaurant.",
      "kind": "function",
      "name": "rest_admin_hours_get",
      "signature": "rest_admin_hours_get(p_session_id uuid) -> jsonb"
@@ -11208,6 +11221,7 @@
    "requires": [
     "core/restaurant_master.sql, core/ordelo_config.sql",
     "admin_dashboard/auth_sessions.sql (rest_admin_session_actor)",
+    "restaurant_admin/admin_membership.sql (restaurant_admin_membership, for rest_admin_edits_regular)",
     "restaurant_admin/restaurant_settings.sql (restaurant_setting_change: settings hours_date / hours_weekly)"
    ],
    "role": "definition",
@@ -11227,15 +11241,15 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "rest_admin_hours_*:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/hours/route.ts)\nrestaurant_closed_by_override:\n  sql       order_intake_block() (ordering/order_intake_guard.sql)\nservice_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled:\n  sql       the functions above",
+    "CALLED BY": "rest_admin_hours_*:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/hours/route.ts)\nrestaurant_closed_by_override:\n  sql       order_intake_block() (ordering/order_intake_guard.sql)\nservice_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled,\nrest_admin_edits_regular, rest_admin_hours_change:\n  sql       the functions above",
     "GOTCHAS": "Deployed readers that predate \"dates\": restaurant-agents parse_week() RAISES on any non-weekday key, so a\n  date override on ELAS/CHKS, BNAT or SFCS breaks WhatsApp ordering until restaurant-agents with the new\n  schedule.py is deployed. The gate REST_DASHBOARD_HOURS_EDITS ('all' or a comma list of rest_refs; absent =\n  off) must list only restaurants whose every reader is upgraded. The old frontend ignores \"dates\" (no crash,\n  but shows weekly hours), so deploy the frontend too before enabling.\nsysadmin_restaurant_save keeps the editable target's stored \"dates\" when it replaces weekly hours.\nThe restaurant lock keeps an early-close calculation on the same mode and schedule as its write.",
-    "HOW IT FITS": "Storage (restaurant_master.service_hours_json), owner-confirmed shape:\n  {\"mon\": [[\"12:00\",\"22:00\"]], ..., \"sun\": [...], \"dates\": {\"2026-12-25\": [[\"00:00\",\"00:01\"]],\n                                                          \"2026-12-24\": [[\"12:00\",\"18:00\"]]}}\nA date in \"dates\" is a London calendar date. Its list REPLACES that weekday's hours for that date only.\n[[\"00:00\",\"00:01\"]] (the owner's all-day marker) and [] both mean closed all day. Spill-over rule shared by\nevery reader: a date with an override is described ONLY by its own list (yesterday's past-midnight hours do not\nspill into it); an override's own interval may run past 24:00 into the next day unless that day has an\noverride too. Readers: restaurant-frontend utils/openingHours.ts (resolveServiceHoursForWeek),\nOrdeloAgent utils_common/web_ordering/availability.py (opening), restaurant-agents\nservices/service_hours/schedule.py (WeeklySchedule.from_dict), and restaurant_closed_by_override() here,\nwhich create_food_order_with_items() calls through order_intake_block() (ordering/order_intake_guard.sql)\nso a closed date also refuses an order from a stale screen. The guard only refuses what an override closed:\nit never adds the weekly-hours check the database has never made.\nEarly close: keep the earlier intervals of that date, cut the one containing the time, drop later ones.\nThe editor uses regular hours in live/closed, and the in-force hours in test. The order guard still\nreads only the in-force hours. Every write goes through restaurant_setting_change() (audited undo).",
+    "HOW IT FITS": "Storage (restaurant_master.service_hours_json), owner-confirmed shape:\n  {\"mon\": [[\"12:00\",\"22:00\"]], ..., \"sun\": [...], \"dates\": {\"2026-12-25\": [[\"00:00\",\"00:01\"]],\n                                                          \"2026-12-24\": [[\"12:00\",\"18:00\"]]}}\nA date in \"dates\" is a London calendar date. Its list REPLACES that weekday's hours for that date only.\n[[\"00:00\",\"00:01\"]] (the owner's all-day marker) and [] both mean closed all day. Spill-over rule shared by\nevery reader: a date with an override is described ONLY by its own list (yesterday's past-midnight hours do not\nspill into it); an override's own interval may run past 24:00 into the next day unless that day has an\noverride too. Readers: restaurant-frontend utils/openingHours.ts (resolveServiceHoursForWeek),\nOrdeloAgent utils_common/web_ordering/availability.py (opening), restaurant-agents\nservices/service_hours/schedule.py (WeeklySchedule.from_dict), and restaurant_closed_by_override() here,\nwhich create_food_order_with_items() calls through order_intake_block() (ordering/order_intake_guard.sql)\nso a closed date also refuses an order from a stale screen. The guard only refuses what an override closed:\nit never adds the weekly-hours check the database has never made.\nEarly close: keep the earlier intervals of that date, cut the one containing the time, drop later ones.\nThe editor uses regular hours in live/closed. In test it uses the regular hours for an active regular admin\n(who can open the dashboard in test, auth_sessions.sql; owner decision 2026-12-16: their edits are kept for\ngo-live while the 24-hour test hours stay in force) and the in-force hours for a tester who is not a regular\nadmin. rest_admin_hours_get returns that choice as `target` (regular | current). The order guard still reads\nonly the in-force hours. Every write goes through restaurant_setting_change() (audited undo, with the target).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_hours_get:          ok | not_authorised\n  rest_admin_hours_close_date / _set_date / _clear_date / _set_weekly:\n      ok | disabled (gate off) | bad_date (past or > 90 days) | bad_time | bad_intervals | bad_day |\n      unchanged | not_authorised",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_hours_get:          ok (+ mode, target regular | current) | not_authorised\n  rest_admin_hours_close_date / _set_date / _clear_date / _set_weekly:\n      ok | disabled (gate off) | bad_date (past or > 90 days) | bad_time | bad_intervals | bad_day |\n      unchanged | not_authorised",
     "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nDashboard writes stay OFF until the readers are deployed: ordelo_config REST_DASHBOARD_HOURS_EDITS (see\nGOTCHAS). Owner decision (date overrides): docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
-    "OBJECTS": "fn     service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb\n    The interval list that applies on one London date: its override (marker = []) or the weekday's.\nfn     service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean\n    Open at that moment, with the date-override and overnight-spill rule shared by every reader.\nfn     restaurant_closed_by_override(p_rest_ref text, p_at timestamptz) -> boolean\n    true only when a date override closes a time the weekly hours would have open (the order guard).\nfn     service_hours_valid_day(p_intervals jsonb) -> boolean\n    An interval list is well formed: [[\"HH:MM\",\"HH:MM\"], ...], start < 24:00, start < end <= 48:00, no overlap.\nfn     hours_edits_enabled(p_rest_ref text) -> boolean\n    The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS).\nfn     rest_admin_hours_get(p_session_id uuid) -> jsonb\n    Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.\nfn     rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)\n    Lock the restaurant and recheck the session before a dashboard hours write.\nfn     rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb\n    Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.\nfn     rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb\n    Close all day (p_from NULL) or from a local time on one date.\nfn     rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb\n    Special hours for one date ([] = closed all day).\nfn     rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb\n    Remove a date override: the weekly hours apply again.\nfn     rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb\n    Change one weekday's editable hours.",
+    "OBJECTS": "fn     service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb\n    The interval list that applies on one London date: its override (marker = []) or the weekday's.\nfn     service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean\n    Open at that moment, with the date-override and overnight-spill rule shared by every reader.\nfn     restaurant_closed_by_override(p_rest_ref text, p_at timestamptz) -> boolean\n    true only when a date override closes a time the weekly hours would have open (the order guard).\nfn     service_hours_valid_day(p_intervals jsonb) -> boolean\n    An interval list is well formed: [[\"HH:MM\",\"HH:MM\"], ...], start < 24:00, start < end <= 48:00, no overlap.\nfn     hours_edits_enabled(p_rest_ref text) -> boolean\n    The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS).\nfn     rest_admin_edits_regular(p_phone text, p_rest_ref text) -> boolean\n    The dashboard actor is an active regular admin of the restaurant: their hours edits change the regular hours.\nfn     rest_admin_hours_change(p_rest_ref text, p_phone text, p_setting text, p_key text, p_value jsonb, p_session uuid) -> boolean\n    restaurant_setting_change() for a dashboard hours write, on the regular copy for a regular admin.\nfn     rest_admin_hours_get(p_session_id uuid) -> jsonb\n    Editable weekly hours, upcoming date overrides, current mode, edit target and gate for the session's restaurant.\nfn     rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)\n    Lock the restaurant and recheck the session before a dashboard hours write.\nfn     rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb\n    Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.\nfn     rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb\n    Close all day (p_from NULL) or from a local time on one date.\nfn     rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb\n    Special hours for one date ([] = closed all day).\nfn     rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb\n    Remove a date override: the weekly hours apply again.\nfn     rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb\n    Change one weekday's editable hours.",
     "PYTHON MODEL": "none",
-    "REQUIRES": "core/restaurant_master.sql, core/ordelo_config.sql\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)\nrestaurant_admin/restaurant_settings.sql (restaurant_setting_change: settings hours_date / hours_weekly)",
+    "REQUIRES": "core/restaurant_master.sql, core/ordelo_config.sql\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)\nrestaurant_admin/admin_membership.sql (restaurant_admin_membership, for rest_admin_edits_regular)\nrestaurant_admin/restaurant_settings.sql (restaurant_setting_change: settings hours_date / hours_weekly)",
     "SECURITY": "Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; granted to service_role.",
     "SEE ALSO": "ordering/order_intake_guard.sql, restaurant_admin/restaurant_settings.sql",
     "SIDE EFFECTS": "none (the gate row is created by the operator when enabling)",
@@ -11277,6 +11291,12 @@
       "via": "sql"
      }
     ],
+    "restaurant_setting_target": [
+     {
+      "text": "restaurant_setting_value(), restaurant_setting_write(), restaurant_setting_change(); restaurant_setting_revert() and rest_admin_hours_change() (restaurant_service_hours.sql) set the 'ordelo.setting_target' flag it reads",
+      "via": "sql"
+     }
+    ],
     "sysadmin_restaurant_save": [
      {
       "text": "restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH",
@@ -11286,14 +11306,20 @@
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 88,
-   "lines": 691,
+   "header_lines": 99,
+   "lines": 723,
    "objects": [
     {
      "description": "One row per changed setting: actor, channel, mode, target, old -> new, and its undo.",
      "kind": "table",
      "name": "restaurant_settings_audit",
      "signature": "restaurant_settings_audit"
+    },
+    {
+     "description": "Which copy an hours/city edit changes: 'current' (in-force, test mode) or 'regular'.",
+     "kind": "function",
+     "name": "restaurant_setting_target",
+     "signature": "restaurant_setting_target(p_rest_ref text, p_setting text) -> text"
     },
     {
      "description": "The editable value of one audited setting (NULL = not set / inherited).",
@@ -11388,13 +11414,13 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "rest_admin_acceptance_get, rest_admin_acceptance_set:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)\nrestaurant_acceptance_apply:\n  sql       rest_admin_acceptance_set()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/acceptance/route.ts (via 'sys-admin')\nrestaurant_settings_changes, restaurant_setting_revert:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/changes/ (route.ts, [id]/revert)\nsysadmin_restaurant_save:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH\nrestaurant_setting_change:\n  sql       restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(),\n            rest_admin_hours_*(), rest_admin_menu_*()\nrestaurant_default_pickup_minutes:\n  python    utils_common/order_management/restaurant_decision.py: default_pickup_minutes()\n            calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
+    "CALLED BY": "rest_admin_acceptance_get, rest_admin_acceptance_set:\n  frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)\nrestaurant_acceptance_apply:\n  sql       rest_admin_acceptance_set()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/acceptance/route.ts (via 'sys-admin')\nrestaurant_settings_changes, restaurant_setting_revert:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/changes/ (route.ts, [id]/revert)\nsysadmin_restaurant_save:\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH\nrestaurant_setting_change:\n  sql       restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(),\n            rest_admin_hours_*(), rest_admin_menu_*()\nrestaurant_setting_target:\n  sql       restaurant_setting_value(), restaurant_setting_write(), restaurant_setting_change();\n            restaurant_setting_revert() and rest_admin_hours_change() (restaurant_service_hours.sql) set\n            the 'ordelo.setting_target' flag it reads\nrestaurant_default_pickup_minutes:\n  python    utils_common/order_management/restaurant_decision.py: default_pickup_minutes()\n            calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.",
     "GOTCHAS": "restaurant_default_pickup_minutes() repeats the lookup inside resolve_initial_restaurant_acceptance() instead of\n  that live order-creation function being changed; tests/sql/test_restaurant_settings_sql.py asserts they\n  agree for every case. Change both together.\nA setting row change locks restaurant_master FOR UPDATE: changes to one restaurant are serialised.",
-    "HOW IT FITS": "Any admin on a restaurant's admins[] list may change that restaurant's operating settings from the\n  restaurant dashboard (owner decision O6). The browser never sends a rest_ref or phone: the frontend passes the\n  session id its middleware stamped, rest_admin_session_actor() re-derives (phone, rest_ref) and re-checks\n  membership. Audited settings go through restaurant_setting_change(), which writes the value and its audit\n  row together. Sys-admin lists changes and can undo an unchanged value in the same mode.\nHours and city edit regular_* in live/closed, or the in-force columns in test. Weekly sys-admin saves\nreplace the editable weekly schedule and keep its stored date overrides.\nSettings (setting / key):\n  auto_accept / -                 restaurant_master.auto_accept\n  delivery_pickup_minutes / -     ordelo_config <REST>_DEFAULT_DELIVERY_PICKUP_TIME (NULL = inherit global)\n  collection_pickup_minutes / -   ordelo_config <REST>_DEFAULT_COLLECTION_PICKUP_TIME (NULL = inherit global)\n  hours_date / YYYY-MM-DD         editable hours -> 'dates' -> key (restaurant_service_hours.sql)\n  hours_weekly / mon..sun or -    editable hours -> key, or the whole weekly schedule (excluding dates)\n  city / -                        editable city\n  menu_hidden / item_key          menu_item_hidden row present                       (ordering/menu_item_visibility.sql)\nOrder creation reads the policy at creation time (ADR 0001), so a change affects new orders only.",
+    "HOW IT FITS": "Any admin on a restaurant's admins[] list may change that restaurant's operating settings from the\n  restaurant dashboard (owner decision O6). The browser never sends a rest_ref or phone: the frontend passes the\n  session id its middleware stamped, rest_admin_session_actor() re-derives (phone, rest_ref) and re-checks\n  membership. Audited settings go through restaurant_setting_change(), which writes the value and its audit\n  row together. Sys-admin lists changes and can undo an unchanged value in the same mode.\nHours and city edit regular_* in live/closed, or the in-force columns in test. Weekly sys-admin saves\nreplace the editable weekly schedule and keep its stored date overrides.\nrestaurant_setting_target() is the one rule. A caller may ask for the regular copy in test by setting the\ntransaction-local 'ordelo.setting_target' = 'regular' around restaurant_setting_change(): the restaurant\ndashboard does this for a regular admin (rest_admin_hours_change, restaurant_service_hours.sql; owner\ndecision 2026-12-16: a real admin's hours edit in test is kept for go-live), and restaurant_setting_revert()\ndoes it to undo a change on the target it was audited against.\nSettings (setting / key):\n  auto_accept / -                 restaurant_master.auto_accept\n  delivery_pickup_minutes / -     ordelo_config <REST>_DEFAULT_DELIVERY_PICKUP_TIME (NULL = inherit global)\n  collection_pickup_minutes / -   ordelo_config <REST>_DEFAULT_COLLECTION_PICKUP_TIME (NULL = inherit global)\n  hours_date / YYYY-MM-DD         editable hours -> 'dates' -> key (restaurant_service_hours.sql)\n  hours_weekly / mon..sun or -    editable hours -> key, or the whole weekly schedule (excluding dates)\n  city / -                        editable city\n  menu_hidden / item_key          menu_item_hidden row present                       (ordering/menu_item_visibility.sql)\nOrder creation reads the policy at creation time (ADR 0001), so a change affects new orders only.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_acceptance_get:  ok | not_authorised\n  rest_admin_acceptance_set / restaurant_acceptance_apply:\n                              ok | stale | bad_minutes | needs_defaults | not_found | not_authorised\n  restaurant_setting_revert:  ok | not_found | already_reverted | mode_changed | changed_since | not_revertible\n  sysadmin_restaurant_save:    ok | not_found | bad_payload | last_member | bad_phone",
     "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)",
-    "OBJECTS": "table  restaurant_settings_audit\n    One row per changed setting: actor, channel, mode, target, old -> new, and its undo.\nfn     restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb\n    The editable value of one audited setting (NULL = not set / inherited).\nfn     restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void\n    Store one audited setting value (internal; only restaurant_setting_change calls it).\nfn     restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean\n    Write one setting and its audit row in the caller's transaction; false when nothing changed.\nfn     restaurant_default_pickup_minutes(p_rest_ref text, p_kind text) -> TABLE(minutes integer, inherited boolean)\n    The effective default pickup minutes (restaurant key, else global), as order creation resolves them.\nfn     restaurant_acceptance_state(p_rest_ref text) -> jsonb\n    Auto-accept, both default pickup times (own or inherited) and a version for stale-edit checks.\nfn     restaurant_acceptance_apply(p_rest_ref text, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text, p_by text, p_via text, p_session uuid) -> jsonb\n    Validate and apply the acceptance policy atomically, audited.\nfn     rest_admin_acceptance_get(p_session_id uuid) -> jsonb\n    Restaurant dashboard read of the acceptance policy, bound to the signed-in session.\nfn     rest_admin_acceptance_set(p_session_id uuid, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text) -> jsonb\n    Restaurant dashboard write of the acceptance policy, bound to the signed-in session.\nfn     restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb\n    Sys-admin: recent audited changes of one restaurant, newest first.\nfn     restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb\n    Sys-admin undo of one change when its mode and target value still match.\nfn     sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb\n    Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.",
+    "OBJECTS": "table  restaurant_settings_audit\n    One row per changed setting: actor, channel, mode, target, old -> new, and its undo.\nfn     restaurant_setting_target(p_rest_ref text, p_setting text) -> text\n    Which copy an hours/city edit changes: 'current' (in-force, test mode) or 'regular'.\nfn     restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb\n    The editable value of one audited setting (NULL = not set / inherited).\nfn     restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void\n    Store one audited setting value (internal; only restaurant_setting_change calls it).\nfn     restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean\n    Write one setting and its audit row in the caller's transaction; false when nothing changed.\nfn     restaurant_default_pickup_minutes(p_rest_ref text, p_kind text) -> TABLE(minutes integer, inherited boolean)\n    The effective default pickup minutes (restaurant key, else global), as order creation resolves them.\nfn     restaurant_acceptance_state(p_rest_ref text) -> jsonb\n    Auto-accept, both default pickup times (own or inherited) and a version for stale-edit checks.\nfn     restaurant_acceptance_apply(p_rest_ref text, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text, p_by text, p_via text, p_session uuid) -> jsonb\n    Validate and apply the acceptance policy atomically, audited.\nfn     rest_admin_acceptance_get(p_session_id uuid) -> jsonb\n    Restaurant dashboard read of the acceptance policy, bound to the signed-in session.\nfn     rest_admin_acceptance_set(p_session_id uuid, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text) -> jsonb\n    Restaurant dashboard write of the acceptance policy, bound to the signed-in session.\nfn     restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb\n    Sys-admin: recent audited changes of one restaurant, newest first.\nfn     restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb\n    Sys-admin undo of one change when its mode and target value still match.\nfn     sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb\n    Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.",
     "PYTHON MODEL": "none (the restaurant-frontend server also calls these RPCs with the service-role key)",
     "REQUIRES": "core/restaurant_master.sql\ncore/ordelo_config.sql\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)\nrestaurant_admin/admin_membership.sql (membership writers)\nrestaurant_admin/restaurant_mode.sql (required at runtime for projection)",
     "SECURITY": "Table: RLS on, no policies, REVOKE ALL FROM anon, authenticated. Every function: REVOKE ALL FROM PUBLIC, anon,\nauthenticated; granted to service_role (helpers too: nested SECURITY INVOKER calls run as the caller).",
@@ -13544,8 +13570,8 @@
    },
    "cron": [],
    "folder": "telegram",
-   "header_lines": 137,
-   "lines": 1344,
+   "header_lines": 138,
+   "lines": 1351,
    "objects": [
     {
      "description": "One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.",
@@ -13684,7 +13710,8 @@
    "path_line": "ordelo_datamodels/telegram/t_surveys.sql",
    "requires": [
     "core/rider_master.sql (rider_id, rider_name, tuid, tcid)",
-    "restaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)"
+    "restaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)",
+    "restaurant_admin/admin_membership.sql (restaurant_admin_membership: read by t_demo_identity, checked at create time)"
    ],
    "role": "definition",
    "section_order": [
@@ -13707,11 +13734,11 @@
     "GOTCHAS": "t_survey_retry_failed puts failed rows back to pending and the next send resends ALL messages of the survey to those\nriders (message_ids of the partial send are merged, but nothing resumes). t_survey_add_recipients puts a ref whose\ntuid another recipient already holds in duplicate_tuid (not registered) instead of calling it existing.\nText, label and reminder_text need a non-whitespace char (~ '\\S'); ids and keys fullmatch ^[a-z0-9]{1,8}$;\nreminder_text may be absent or JSON null. ordelo_surveys/definition.py applies the same rules.\nt_survey_run: a run is lazily expired (an RPC that finds state 'active' and expires_at <= now() abandons it with reason\n'expired'); every successful start / advance sets expires_at = now() + definition.run_ttl_minutes (default 30). Demo codes\nlive in the JSON, never here. One active run per (survey_id, tuid) (partial unique index). A person who is both a rider\nand a restaurant admin has two independent runs: the rider and restaurant demos are different surveys.\nRuns now serve rider AND rest_admin; surveys proper stay rider-only. t_survey_run_advance accepts any step matching\n^[a-z0-9_]{1,12}$ except 'done' (only t_survey_run_answer completes a run); the adapters own their step vocabulary\n(rider: intro offer card pickup dropoff question; restaurant: intro order pickup finding receipt pickedup question).\nA restaurant admin's name is restaurant_admin.t_first_name and may be NULL. The run report's invite branch is rider-only\n(t_survey_recipient registers riders only). The report's name comes from t_demo_identity, so a person whose link was\nremoved since the run has a NULL name there.\nNo purge: rows are the audit trail. A survey is closed when closed_at IS NOT NULL or closes_at <= now(); a tap on a\nclosed survey records nothing, but an already-answered tap still reports the stored answer. Only the sender\n(a send_state of pending) may change a definition: once anything was sent the definition is locked.",
     "HOW IT FITS": "python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot\n  sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.\nRider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).\n--remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.\nGuided demo (kind 'guided_demo', plans/telegram-rider-demo-plan.md): /demo -> t_survey_run_start (upserts the survey,\n  abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer\n  (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are\n  never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug\n  (wrong_kind) and a run RPC refuses a survey slug.\nSurveys use bot 'rider' or 'rest_admin' with audience 'rider'. The bot is fixed for each slug.\nGuided demos serve two bots: the run functions read definition.bot_key ('rider' when absent; 'rest_admin' for the\n  restaurant demo) and resolve the person through t_demo_identity. Audience follows the bot (rider -> rider,\n  rest_admin -> restaurant_admin) and t_survey_run.recipient_ref is the rider id or the admin phone digits.\ndefinition = {\"messages\": [{\"id\", \"text\", \"options\"?: [{\"key\", \"label\"}]}], \"reminder_text\"}; a message with\n  options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.\n  A message may include demo_button {label, target: \"rider_demo\"} to open the rider walkthrough.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.",
-    "LIFECYCLE": "survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by\n  t_survey_retry_failed). A question: unanswered -> answered (final).\nRESULT VOCABULARY (jsonb {result, ...})\n  upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience | wrong_kind\n  add_recipients: ok | unknown_survey | closed | wrong_kind (+ added, existing, not_linked, unknown, duplicate_tuid)\n  pending: ok | unknown_survey | closed | wrong_kind      remind_targets: ok | unknown_survey | closed\n  mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient\n  retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey\n  respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option\n  run_start: started | not_linked | invalid_definition (+ error; also an unknown or changed bot_key) | wrong_kind\n  run_active: active | none | expired\n  run_advance: ok | bad_step | unknown_run | not_owner | not_active | expired | stale\n  run_answer: recorded | already_answered | unknown_run | not_owner | not_active | expired | stale | unknown_question | unknown_option\n  run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind\n  RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | live_order | unlinked | caller reason)\n  t_demo_identity returns no row (never an error) for an unknown bot, an unlinked person or, for 'rest_admin', a phone\n  that is on no restaurant's admin list; run_start turns that into not_linked.",
+    "LIFECYCLE": "survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by\n  t_survey_retry_failed). A question: unanswered -> answered (final).\nRESULT VOCABULARY (jsonb {result, ...})\n  upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience | wrong_kind\n  add_recipients: ok | unknown_survey | closed | wrong_kind (+ added, existing, not_linked, unknown, duplicate_tuid)\n  pending: ok | unknown_survey | closed | wrong_kind      remind_targets: ok | unknown_survey | closed\n  mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient\n  retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey\n  respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option\n  run_start: started | not_linked | invalid_definition (+ error; also an unknown or changed bot_key) | wrong_kind\n  run_active: active | none | expired\n  run_advance: ok | bad_step | unknown_run | not_owner | not_active | expired | stale\n  run_answer: recorded | already_answered | unknown_run | not_owner | not_active | expired | stale | unknown_question | unknown_option\n  run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind\n  RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | live_order | unlinked | caller reason)\n  t_demo_identity returns no row (never an error) for an unknown bot, an unlinked person or, for 'rest_admin', a phone\n  that is on no roster in force and holds no active regular membership; run_start turns that into not_linked.",
     "LIVE CHECK": "applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);\nrestaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).\nRestaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.\nPENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the\nchanged bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file\n(and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.",
     "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\ntable  t_survey_run\n    One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb\n    Record a button tap on the campaign's bot; the first tap per question is final.\n    The four-argument overload keeps deployed rider-bot callers working.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator (and the survey kind).\nalter  t_survey ADD COLUMN IF NOT EXISTS kind\n    Applies the new column to the live table.\nfn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)\n    Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list.\nfn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb\n    Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key).\nfn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb\n    The person's active run (lazy expiry).\nfn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb\n    Compare-and-set step change; merges message ids and extends the expiry.\nfn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record the recap answer and complete the run.\nfn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb\n    Abandon an active run (for example a live job started).\nfn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb\n    Counts and one row per person for the operator, joined to the invite survey (rider demo only).",
     "PYTHON MODEL": "ordelo_surveys/storage.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)\nordelo_surveys/demo/runs.py (run outcome dataclasses; generic ref / name for both bots)",
-    "REQUIRES": "core/rider_master.sql (rider_id, rider_name, tuid, tcid)\nrestaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)",
+    "REQUIRES": "core/rider_master.sql (rider_id, rider_name, tuid, tcid)\nrestaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)\nrestaurant_admin/admin_membership.sql (restaurant_admin_membership: read by t_demo_identity, checked at create time)",
     "SECURITY": "RLS on all three tables; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
     "SEE ALSO": "core/rider_master.sql\nrestaurant_admin/admin_roster.sql\nrestaurant_admin/t_admin_awaiting_order.sql\ntelegram/t_rider_invites.sql",
     "SIDE EFFECTS": "creates three empty tables and eighteen functions; adds t_survey.kind (existing rows become 'survey'); nothing is sent.",
@@ -14071,7 +14098,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 326,
+   "line": 332,
    "role": "definition",
    "signature": "admin_actor_phone(p_tuid bigint, p_phone text) -> text"
   },
@@ -14081,7 +14108,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 458,
+   "line": 467,
    "role": "definition",
    "signature": "admin_dashboard_activate(p_role text, p_token_hash text, p_cookie_hash text, p_ua_hash text, p_ip text) -> jsonb"
   },
@@ -14091,7 +14118,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 498,
+   "line": 507,
    "role": "definition",
    "signature": "admin_dashboard_touch(p_role text, p_cookie_hash text, p_ua_hash text) -> jsonb"
   },
@@ -14106,7 +14133,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 255,
+   "line": 259,
    "role": "definition",
    "signature": "admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text"
   },
@@ -14157,11 +14184,11 @@
      "via": "sql"
     }
    ],
-   "description": "Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].",
+   "description": "Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name, role}], role admin | tester.",
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 291,
+   "line": 296,
    "role": "definition",
    "signature": "admin_pending_restaurants(p_phone text) -> jsonb"
   },
@@ -14176,7 +14203,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 121,
+   "line": 125,
    "role": "definition",
    "signature": "admin_phone_digits(p_phone text) -> text"
   },
@@ -14191,7 +14218,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 223,
+   "line": 227,
    "role": "definition",
    "signature": "admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)"
   },
@@ -14206,7 +14233,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "view",
-   "line": 192,
+   "line": 196,
    "role": "definition",
    "signature": "admin_roster"
   },
@@ -14221,17 +14248,17 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 486,
+   "line": 494,
    "role": "definition",
    "signature": "admin_roster_status(p_rest_ref text) -> jsonb"
   },
   "admin_session_authorised": {
    "called_by": [],
-   "description": "The one authority test: roster membership (rest_admin) or overwatch (sys_admin).",
+   "description": "The one authority test: on the roster in force or an active regular admin (rest_admin), or overwatch (sys_admin).",
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 351,
+   "line": 357,
    "role": "definition",
    "signature": "admin_session_authorised(p_role text, p_principal text, p_scope text) -> boolean"
   },
@@ -14246,7 +14273,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 423,
+   "line": 431,
    "role": "definition",
    "signature": "admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb"
   },
@@ -14301,7 +14328,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 456,
+   "line": 464,
    "role": "definition",
    "signature": "admin_unlink_telegram(p_phone text, p_by text) -> jsonb"
   },
@@ -14397,7 +14424,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "table",
-   "line": 74,
+   "line": 79,
    "role": "definition",
    "signature": "auth_sessions"
   },
@@ -14412,7 +14439,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 306,
+   "line": 312,
    "role": "definition",
    "signature": "auth_sessions_revoke_phone(p_phone text, p_reason text) -> integer"
   },
@@ -15443,7 +15470,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 187,
+   "line": 196,
    "role": "definition",
    "signature": "hours_edits_enabled(p_rest_ref text) -> boolean"
   },
@@ -15530,7 +15557,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 139,
+   "line": 143,
    "role": "definition",
    "signature": "is_overwatch(p_phone text) -> boolean"
   },
@@ -17331,7 +17358,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 368,
+   "line": 376,
    "role": "definition",
    "signature": "portal_access(p_tuid bigint, p_phone text) -> jsonb"
   },
@@ -17424,7 +17451,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 393,
+   "line": 422,
    "role": "definition",
    "signature": "rest_admin_acceptance_get(p_session_id uuid) -> jsonb"
   },
@@ -17434,7 +17461,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 410,
+   "line": 439,
    "role": "definition",
    "signature": "rest_admin_acceptance_set(p_session_id uuid, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text) -> jsonb"
   },
@@ -17484,9 +17511,29 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 399,
+   "line": 408,
    "role": "definition",
    "signature": "rest_admin_dashboard_mint(p_tuid bigint, p_phone text, p_rest_ref text, p_token_hash text) -> jsonb"
+  },
+  "rest_admin_edits_regular": {
+   "called_by": [],
+   "description": "The dashboard actor is an active regular admin of the restaurant: their hours edits change the regular hours.",
+   "file": "restaurant_admin/restaurant_service_hours.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 212,
+   "role": "definition",
+   "signature": "rest_admin_edits_regular(p_phone text, p_rest_ref text) -> boolean"
+  },
+  "rest_admin_hours_change": {
+   "called_by": [],
+   "description": "restaurant_setting_change() for a dashboard hours write, on the regular copy for a regular admin.",
+   "file": "restaurant_admin/restaurant_service_hours.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 224,
+   "role": "definition",
+   "signature": "rest_admin_hours_change(p_rest_ref text, p_phone text, p_setting text, p_key text, p_value jsonb, p_session uuid) -> boolean"
   },
   "rest_admin_hours_check": {
    "called_by": [],
@@ -17494,7 +17541,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 252,
+   "line": 297,
    "role": "definition",
    "signature": "rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb"
   },
@@ -17504,7 +17551,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 341,
+   "line": 387,
    "role": "definition",
    "signature": "rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb"
   },
@@ -17514,17 +17561,17 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 298,
+   "line": 343,
    "role": "definition",
    "signature": "rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb"
   },
   "rest_admin_hours_get": {
    "called_by": [],
-   "description": "Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.",
+   "description": "Editable weekly hours, upcoming date overrides, current mode, edit target and gate for the session's restaurant.",
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 202,
+   "line": 243,
    "role": "definition",
    "signature": "rest_admin_hours_get(p_session_id uuid) -> jsonb"
   },
@@ -17534,7 +17581,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 270,
+   "line": 315,
    "role": "definition",
    "signature": "rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb"
   },
@@ -17544,7 +17591,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 365,
+   "line": 411,
    "role": "definition",
    "signature": "rest_admin_hours_set_weekly(p_session_id uuid, p_day text, p_intervals jsonb) -> jsonb"
   },
@@ -17554,7 +17601,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 234,
+   "line": 279,
    "role": "definition",
    "signature": "rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)"
   },
@@ -17604,7 +17651,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 534,
+   "line": 543,
    "role": "definition",
    "signature": "rest_admin_session_actor(p_session_id uuid, OUT phone text, OUT rest_ref text) -> record"
   },
@@ -17627,7 +17674,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 349,
+   "line": 378,
    "role": "definition",
    "signature": "restaurant_acceptance_apply(p_rest_ref text, p_auto_accept boolean, p_delivery_minutes integer, p_collection_minutes integer, p_version text, p_by text, p_via text, p_session uuid) -> jsonb"
   },
@@ -17637,7 +17684,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 317,
+   "line": 346,
    "role": "definition",
    "signature": "restaurant_acceptance_state(p_rest_ref text) -> jsonb"
   },
@@ -17647,7 +17694,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "table",
-   "line": 161,
+   "line": 165,
    "role": "definition",
    "signature": "restaurant_admin"
   },
@@ -17699,7 +17746,7 @@
   "restaurant_closed_by_override": {
    "called_by": [
     {
-     "text": "order_intake_block() (ordering/order_intake_guard.sql) service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled:",
+     "text": "order_intake_block() (ordering/order_intake_guard.sql) service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled, rest_admin_edits_regular, rest_admin_hours_change:",
      "via": "sql"
     },
     {
@@ -17711,7 +17758,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 133,
+   "line": 142,
    "role": "definition",
    "signature": "restaurant_closed_by_override(p_rest_ref text, p_at timestamptz) -> boolean"
   },
@@ -17770,7 +17817,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 285,
+   "line": 314,
    "role": "definition",
    "signature": "restaurant_default_pickup_minutes(p_rest_ref text, p_kind text) -> TABLE(minutes integer, inherited boolean)"
   },
@@ -18181,7 +18228,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 250,
+   "line": 281,
    "role": "definition",
    "signature": "restaurant_setting_change(p_rest_ref text, p_setting text, p_key text, p_new jsonb, p_by text, p_via text, p_session uuid) -> boolean"
   },
@@ -18191,9 +18238,24 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 453,
+   "line": 482,
    "role": "definition",
    "signature": "restaurant_setting_revert(p_audit_id bigint, p_by text) -> jsonb"
+  },
+  "restaurant_setting_target": {
+   "called_by": [
+    {
+     "text": "restaurant_setting_value(), restaurant_setting_write(), restaurant_setting_change(); restaurant_setting_revert() and rest_admin_hours_change() (restaurant_service_hours.sql) set the 'ordelo.setting_target' flag it reads",
+     "via": "sql"
+    }
+   ],
+   "description": "Which copy an hours/city edit changes: 'current' (in-force, test mode) or 'regular'.",
+   "file": "restaurant_admin/restaurant_settings.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 134,
+   "role": "definition",
+   "signature": "restaurant_setting_target(p_rest_ref text, p_setting text) -> text"
   },
   "restaurant_setting_value": {
    "called_by": [],
@@ -18201,7 +18263,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 122,
+   "line": 150,
    "role": "definition",
    "signature": "restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb"
   },
@@ -18211,7 +18273,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 162,
+   "line": 191,
    "role": "definition",
    "signature": "restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void"
   },
@@ -18221,7 +18283,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "table",
-   "line": 93,
+   "line": 104,
    "role": "definition",
    "signature": "restaurant_settings_audit"
   },
@@ -18231,7 +18293,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 431,
+   "line": 460,
    "role": "definition",
    "signature": "restaurant_settings_changes(p_rest_ref text, p_limit integer) -> jsonb"
   },
@@ -18296,7 +18358,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 164,
+   "line": 169,
    "role": "definition",
    "signature": "rider_dashboard_activate(p_token_hash text, p_cookie_hash text, p_ua_hash text) -> jsonb"
   },
@@ -18306,7 +18368,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 131,
+   "line": 136,
    "role": "definition",
    "signature": "rider_dashboard_mint(p_tuid bigint, p_token_hash text) -> jsonb"
   },
@@ -18326,7 +18388,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 227,
+   "line": 232,
    "role": "definition",
    "signature": "rider_dashboard_session(p_cookie_hash text, p_ua_hash text) -> jsonb"
   },
@@ -18336,7 +18398,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 256,
+   "line": 261,
    "role": "definition",
    "signature": "rider_dashboard_touch(p_cookie_hash text, p_ua_hash text) -> jsonb"
   },
@@ -18772,7 +18834,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 81,
+   "line": 90,
    "role": "definition",
    "signature": "service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb"
   },
@@ -18782,7 +18844,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 95,
+   "line": 104,
    "role": "definition",
    "signature": "service_hours_open(p_hours jsonb, p_at timestamptz, p_use_dates boolean) -> boolean"
   },
@@ -18792,7 +18854,7 @@
    "file": "restaurant_admin/restaurant_service_hours.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 156,
+   "line": 165,
    "role": "definition",
    "signature": "service_hours_valid_day(p_intervals jsonb) -> boolean"
   },
@@ -18847,7 +18909,7 @@
    "file": "admin_dashboard/auth_sessions.sql",
    "folder": "admin_dashboard",
    "kind": "function",
-   "line": 428,
+   "line": 437,
    "role": "definition",
    "signature": "sys_admin_dashboard_mint(p_tuid bigint, p_phone text, p_token_hash text) -> jsonb"
   },
@@ -18862,7 +18924,7 @@
    "file": "restaurant_admin/restaurant_settings.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 509,
+   "line": 541,
    "role": "definition",
    "signature": "sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb"
   },
@@ -18892,7 +18954,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 312,
+   "line": 320,
    "role": "definition",
    "signature": "t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb"
   },
@@ -18952,7 +19014,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 389,
+   "line": 397,
    "role": "definition",
    "signature": "t_admin_profile(p_tuid bigint) -> jsonb"
   },
@@ -19034,7 +19096,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 823,
+   "line": 825,
    "role": "definition",
    "signature": "t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)"
   },
@@ -19831,7 +19893,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 144,
+   "line": 145,
    "role": "definition",
    "signature": "t_survey"
   },
@@ -19841,7 +19903,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 375,
+   "line": 376,
    "role": "definition",
    "signature": "t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb"
   },
@@ -19851,7 +19913,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 744,
+   "line": 745,
    "role": "definition",
    "signature": "t_survey_close(p_survey_id integer) -> jsonb"
   },
@@ -19861,7 +19923,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 522,
+   "line": 523,
    "role": "definition",
    "signature": "t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb"
   },
@@ -19871,7 +19933,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 716,
+   "line": 717,
    "role": "definition",
    "signature": "t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -19881,7 +19943,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 486,
+   "line": 487,
    "role": "definition",
    "signature": "t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -19891,7 +19953,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 448,
+   "line": 449,
    "role": "definition",
    "signature": "t_survey_pending(p_survey_id integer) -> jsonb"
   },
@@ -19901,7 +19963,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 162,
+   "line": 163,
    "role": "definition",
    "signature": "t_survey_recipient"
   },
@@ -19911,7 +19973,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 674,
+   "line": 675,
    "role": "definition",
    "signature": "t_survey_remind_targets(p_survey_id integer) -> jsonb"
   },
@@ -19921,7 +19983,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 779,
+   "line": 780,
    "role": "definition",
    "signature": "t_survey_report(p_slug text) -> jsonb"
   },
@@ -19931,7 +19993,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 593,
+   "line": 594,
    "role": "definition",
    "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb"
   },
@@ -19941,7 +20003,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 557,
+   "line": 558,
    "role": "definition",
    "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
   },
@@ -19951,7 +20013,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 190,
+   "line": 191,
    "role": "definition",
    "signature": "t_survey_run"
   },
@@ -19961,7 +20023,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1179,
+   "line": 1186,
    "role": "definition",
    "signature": "t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb"
   },
@@ -19971,7 +20033,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 986,
+   "line": 993,
    "role": "definition",
    "signature": "t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb"
   },
@@ -19981,7 +20043,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1040,
+   "line": 1047,
    "role": "definition",
    "signature": "t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb"
   },
@@ -19991,7 +20053,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1099,
+   "line": 1106,
    "role": "definition",
    "signature": "t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
   },
@@ -20001,7 +20063,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1226,
+   "line": 1233,
    "role": "definition",
    "signature": "t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb"
   },
@@ -20011,7 +20073,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 872,
+   "line": 879,
    "role": "definition",
    "signature": "t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb"
   },
@@ -20021,7 +20083,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 239,
+   "line": 240,
    "role": "definition",
    "signature": "t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb"
   },

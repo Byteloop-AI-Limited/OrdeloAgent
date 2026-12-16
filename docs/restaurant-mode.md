@@ -22,7 +22,7 @@ through `python -m ordelo_env`.
 
 ## 2. What each mode does
 
-| mode | `admins` (who gets order cards, who can sign in) | `service_hours_json` | `city` | new orders |
+| mode | `admins` (who gets order cards) | `service_hours_json` | `city` | new orders |
 |---|---|---|---|---|
 | `live` | active memberships, in order | `regular_hours_json` | `regular_city` | everyone |
 | `test` | this restaurant's active testers, in added order | open 24 hours, every day | `dummy` | only baskets that contain an item titled exactly `TEST3100` |
@@ -33,7 +33,8 @@ through `python -m ordelo_env`.
 - `closed` is the per-restaurant stop across every channel. A closed date is separate, and `WEB_HOLD` is a town-level stop.
   Web checkout and the restaurant WhatsApp agents both create orders through
   `create_food_order_with_items`, which runs the mode check.
-- While a restaurant is in test, a regular admin is on its roster only if also an active tester for that restaurant. Other regular admins get no cards for it and cannot sign in through it.
+- While a restaurant is in test, a regular admin is on its roster only if also an active tester for that restaurant. Other regular admins get no order cards for it, but they can link Telegram, open its dashboard with `/manage` and run the `/demo` practice order. WhatsApp `/login` uses the same database rule, but it has not been tested live yet (`docs/to-do.md`).
+- **Who can open the restaurant dashboard** (owner decision 2026-12-16): whoever is on the roster in force, or any active regular admin whatever the mode (`admin_session_authorised` in `admin_dashboard/auth_sessions.sql`). A tester who is not a regular admin cannot open a live restaurant's dashboard.
 
 ## 3. Where the data lives
 
@@ -60,9 +61,13 @@ Regular memberships hold real admins. Tester memberships are independent and sco
 | `closed` | the regular value; the value in force stays closed | used when the restaurant reopens |
 | `test` | only the value in force | discarded when the restaurant leaves test |
 
-This applies to every writer: the sys-admin save, the restaurant dashboard hours page (`rest_admin_hours_*`) and the
-audited writer `restaurant_setting_change`. The dashboard's `rest_admin_hours_get` returns the mode and shows the value
-the next edit will change (the value in force in test, the regular value otherwise).
+This applies to the sys-admin save, the audited writer `restaurant_setting_change` and the operator tool. One exception,
+on the restaurant dashboard hours page (`rest_admin_hours_*`): in test, an active **regular admin** edits the regular
+hours, kept for go-live, while the 24-hour test hours stay in force (owner decision 2026-12-16). A tester who is not a
+regular admin edits the value in force. `rest_admin_hours_get` returns the mode and `target` (`regular` or `current`)
+and shows the value the next edit will change. The rule is `restaurant_setting_target` (`restaurant_settings.sql`); the
+dashboard asks for the regular copy through the transaction-local `ordelo.setting_target`, and the audit row records
+the target, so sys-admin undo works on the copy that was changed.
 
 Date overrides (a closed date, special hours on one day) are stored inside the hours JSON under `dates`. A weekly
 sys-admin save replaces the weekly schedule and keeps the stored dates.

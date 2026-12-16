@@ -181,6 +181,10 @@ def test_special_hours_and_weekly_edit_and_undo(db):
     assert stored(db)["mon"] == [["12:00", "22:00"]]
 
 
+def restaurant_mode_test_hours():
+    return {day: [["00:00", "24:00"]] for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
+
+
 def test_removed_admin_cannot_edit(db):
     db.execute("INSERT INTO public.ordelo_config VALUES ('REST_DASHBOARD_HOURS_EDITS', 'all')")
     sid = session(db)
@@ -189,8 +193,10 @@ def test_removed_admin_cannot_edit(db):
     assert fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, NULL)",
                      (sid, date.today() + timedelta(days=2))) == {"result": "not_authorised"}
 
-@pytest.mark.parametrize("mode", ["live", "closed", "test"])
-def test_dashboard_writers_and_get_use_the_editable_target(db, mode):
+@pytest.mark.parametrize("mode,actor", [("live", "admin"), ("closed", "admin"), ("test", "tester"), ("test", "admin")])
+def test_dashboard_writers_and_get_use_the_editable_target(db, mode, actor):
+    # In test a tester who is not a regular admin edits the temporary in-force hours; a regular admin edits the regular
+    # hours, kept for go-live while the 24-hour test hours stay in force (owner decision 2026-12-16).
     db.execute("INSERT INTO public.ordelo_config VALUES ('REST_DASHBOARD_HOURS_EDITS', 'all')")
     if mode == "test":
         db.execute("CREATE TABLE IF NOT EXISTS public.hrs1_menu "
@@ -198,6 +204,9 @@ def test_dashboard_writers_and_get_use_the_editable_target(db, mode):
         assert fetch_one(db, "SELECT public.admin_tester_add('HRS1', %s, NULL, 'test')", (ADA,))["result"] == "ok"
     if mode != "live":
         assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', %s)", (mode,))["result"] == "ok"
+    if actor == "tester":
+        assert fetch_one(db, "SELECT public.admin_membership_remove('HRS1', %s, 'test')", (ADA,))["result"] == "ok"
+    current = mode == "test" and actor == "tester"
     sid = session(db)
     today = london_today(db)
     mon = today + timedelta(days=(0 - today.weekday()) % 7 + 7)
@@ -207,12 +216,12 @@ def test_dashboard_writers_and_get_use_the_editable_target(db, mode):
         return fetch_one(db, "SELECT public.rest_admin_hours_get(%s)", (sid,))
 
     before = read()
-    assert before["mode"] == mode
-    assert before["weekly"]["mon"] == ([["00:00", "24:00"]] if mode == "test" else WEEK["mon"])
+    assert before["mode"] == mode and before["target"] == ("current" if current else "regular")
+    assert before["weekly"]["mon"] == ([["00:00", "24:00"]] if current else WEEK["mon"])
     assert fetch_one(db, "SELECT public.rest_admin_hours_set_weekly(%s, 'mon', %s)",
                      (sid, Jsonb([["11:00", "21:00"]])))["result"] == "ok"
     assert fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, '18:00')", (sid, tue))["intervals"] == [
-        ["00:00" if mode == "test" else "12:00", "18:00"]
+        ["00:00" if current else "12:00", "18:00"]
     ]
     assert fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, NULL)", (sid, wed))["result"] == "ok"
     assert fetch_one(db, "SELECT public.rest_admin_hours_set_date(%s, %s, %s)",
@@ -224,10 +233,18 @@ def test_dashboard_writers_and_get_use_the_editable_target(db, mode):
     if mode == "closed":
         assert stored(db) == dict.fromkeys(WEEK, [])
         assert regular["dates"] == read()["dates"]
-    elif mode == "test":
+    elif current:
         assert regular == WEEK
         assert stored(db)["dates"] == read()["dates"]
+    elif mode == "test":
+        assert stored(db) == restaurant_mode_test_hours()
+        assert regular["mon"] == [["11:00", "21:00"]] and regular["dates"] == read()["dates"]
     else:
         assert stored(db) == regular
-    audit = db.execute("SELECT target, mode FROM public.restaurant_settings_audit WHERE rest_ref = 'HRS1'").fetchall()
-    assert audit == [("current" if mode == "test" else "regular", mode)] * 5
+    audit = db.execute("SELECT id, target, mode FROM public.restaurant_settings_audit WHERE rest_ref = 'HRS1' ORDER BY id").fetchall()
+    assert [row[1:] for row in audit] == [("current" if current else "regular", mode)] * 5
+    if mode == "test":
+        # Undo works on the audited target; a sys-admin weekly save in test still edits the in-force hours.
+        assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, 'sys-admin:x')", (audit[0][0],))["result"] == "ok"
+        assert read()["weekly"]["mon"] == ([["00:00", "24:00"]] if current else WEEK["mon"])
+        assert fetch_one(db, "SELECT current_setting('ordelo.setting_target', true)") in (None, "")

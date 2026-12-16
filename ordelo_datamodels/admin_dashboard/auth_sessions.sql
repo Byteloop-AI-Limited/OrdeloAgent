@@ -18,7 +18,7 @@
 --               fn     admin_actor_phone(p_tuid bigint, p_phone text) -> text
 --                   The verified phone of a Telegram or WhatsApp actor; locks its admin record.
 --               fn     admin_session_authorised(p_role text, p_principal text, p_scope text) -> boolean
---                   The one authority test: roster membership (rest_admin) or overwatch (sys_admin).
+--                   The one authority test: on the roster in force or an active regular admin (rest_admin), or overwatch (sys_admin).
 --               fn     portal_access(p_tuid bigint, p_phone text) -> jsonb
 --                   What a verified actor may open: its restaurants and whether it is sys-admin.
 --               fn     rest_admin_dashboard_mint(p_tuid bigint, p_phone text, p_rest_ref text, p_token_hash text) -> jsonb
@@ -33,6 +33,7 @@
 --                   Phone and restaurant of a live, authorised rest_admin session, else RAISE not_authorised.
 -- REQUIRES      core/rider_master.sql
 --               restaurant_admin/admin_roster.sql (admin_roster, restaurant_admin, admin_phone_digits, is_overwatch)
+--               (runtime only: restaurant_admin/admin_membership.sql for restaurant_admin_membership, read by plpgsql)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  none
@@ -41,6 +42,10 @@
 --                 the link shows a page that POSTs to activate it (restaurant-frontend lib/dashboard-activation.ts): token_hash
 --                 is cleared, cookie_hash set, hard_expires_at = activated_at + 4 h. restaurant-frontend's dashboards send the cookie on
 --                 every request; last_seen_at is updated. Revoking a person's sessions = revoked_at on their rows.
+--               Restaurant dashboard access does not depend on the restaurant's mode (owner decision 2026-12-16): an active
+--                 regular admin (restaurant_admin_membership) may open it in test too, and so may whoever is on the roster in
+--                 force (the testers in test). A tester who is not a regular admin cannot open a live restaurant's dashboard.
+--                 Order cards and alerts still follow the roster in force only (admin_roster), never this rule.
 -- LIFECYCLE     created (link sent) -> activated (cookie issued) -> expired (expires_at / hard_expires_at) or revoked.
 -- CALLED BY     auth_sessions:
 --                 sql       every mint / activate / touch RPC below (no Python code inserts rows directly)
@@ -298,7 +303,8 @@ COMMENT ON FUNCTION public.rider_dashboard_touch (text, text) IS 'Authorize and 
 -- docs/adr/0017-portal-access-is-decided-per-request-in-sql.md. Every function: service-role only.
 -- Actor = exactly one of p_tuid (Telegram from_user.id, linked by a verified contact share: restaurant_admin.tuid) or
 -- p_phone (WhatsApp wa_id, verified by Meta). Authority is re-derived on every call: restaurant rights from admin_roster
--- (restaurant_master.admins), system rights from is_overwatch(). Nothing here trusts a caller-asserted rest_ref alone.
+-- (restaurant_master.admins, the roster in force) or an active regular membership whatever the mode, system rights from
+-- is_overwatch(). Nothing here trusts a caller-asserted rest_ref alone.
 -- =============================================================================================
 
 -- auth_sessions_revoke_phone: revoke every unrevoked rest_admin / sys_admin session and unused link of one phone.
@@ -357,6 +363,8 @@ CREATE OR REPLACE FUNCTION public.admin_session_authorised (p_role text, p_princ
 BEGIN
     RETURN CASE p_role
         WHEN 'rest_admin' THEN EXISTS (SELECT 1 FROM admin_roster r WHERE r.phone = p_principal AND r.rest_ref = p_scope)
+                            OR EXISTS (SELECT 1 FROM restaurant_admin_membership m
+                                       WHERE m.phone = p_principal AND m.rest_ref = p_scope AND m.removed_at IS NULL)
         WHEN 'sys_admin' THEN coalesce(is_overwatch (p_principal), FALSE)
         ELSE FALSE
     END;
@@ -388,14 +396,15 @@ BEGIN
     END IF;
     RETURN jsonb_build_object(
         'result', 'ok', 'phone', v_phone, 'sys_admin', is_overwatch (v_phone),
-        'restaurants', (SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', r.rest_ref, 'rest_name', r.rest_name)
-                                                  ORDER BY r.rest_ref), '[]'::jsonb)
-                          FROM admin_roster r WHERE r.phone = v_phone));
+        'restaurants', (SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', rm.rest_ref, 'rest_name', rm.rest_name)
+                                                  ORDER BY rm.rest_ref), '[]'::jsonb)
+                          FROM restaurant_master rm
+                          WHERE admin_session_authorised ('rest_admin', v_phone, rm.rest_ref)));
 END;
 $$;
 
 -- rest_admin_dashboard_mint: one 30-minute single-use restaurant-dashboard link. {result: ok | not_linked | not_allowed}.
--- Membership of p_rest_ref is re-checked under the admin-record lock; the session stores the verified phone.
+-- Access to p_rest_ref (admin_session_authorised) is re-checked under the admin-record lock; the session stores the verified phone.
 CREATE OR REPLACE FUNCTION public.rest_admin_dashboard_mint (p_tuid bigint, p_phone text, p_rest_ref text, p_token_hash text)
     RETURNS jsonb
     LANGUAGE plpgsql

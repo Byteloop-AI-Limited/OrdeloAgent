@@ -62,10 +62,19 @@ class FakeAdminDb:
 
     def _pending(self, phone):
         """admin_pending_restaurants: active regular/tester member, not on the roster in force."""
-        refs = {row["rest_ref"] for row in [*self.member_rows, *self.tester_rows]
-                if row["phone"] == phone and row["removed_at"] is None}
+        admin = self._member_refs(phone)
+        refs = admin | {row["rest_ref"] for row in self.tester_rows if row["phone"] == phone and row["removed_at"] is None}
         on_roster = {r["rest_ref"] for r in self._rests(phone)}
-        return [{"rest_ref": k, "rest_name": self.restaurants[k][0]} for k in sorted(refs - on_roster)]
+        return [{"rest_ref": k, "rest_name": self.restaurants[k][0], "role": "admin" if k in admin else "tester"}
+                for k in sorted(refs - on_roster)]
+
+    def _member_refs(self, phone):
+        return {row["rest_ref"] for row in self.member_rows if row["phone"] == phone and row["removed_at"] is None}
+
+    def _dashboard_rests(self, phone):
+        """admin_session_authorised('rest_admin'): on the roster in force, or an active regular admin in any mode."""
+        refs = {r["rest_ref"] for r in self._rests(phone)} | self._member_refs(phone)
+        return [{"rest_ref": k, "rest_name": self.restaurants[k][0]} for k in sorted(refs)]
 
     def by_tuid(self, tuid):
         return next((r for r in self.records.values() if r["tuid"] == tuid), None)
@@ -117,14 +126,14 @@ class FakeAdminDb:
         phone = self._actor_phone(a)
         if phone is None:
             return {"result": "not_linked"}
-        return {"result": "ok", "phone": phone, "restaurants": self._rests(phone), "sys_admin": phone in self.overwatch}
+        return {"result": "ok", "phone": phone, "restaurants": self._dashboard_rests(phone), "sys_admin": phone in self.overwatch}
 
     def _rest_mint(self, a):
         phone = self._actor_phone(a)
         if phone is None:
             return {"result": "not_linked"}
         ref = (a["p_rest_ref"] or "").upper()
-        if not any(x["rest_ref"] == ref for x in self._rests(phone)):
+        if not any(x["rest_ref"] == ref for x in self._dashboard_rests(phone)):
             return {"result": "not_allowed"}
         self.minted.append(("rest_admin", phone, ref))
         return {"result": "ok"}

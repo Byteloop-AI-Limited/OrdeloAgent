@@ -79,8 +79,10 @@ python $RU admin-add --rest-ref CRDO --phone "07700 900123" --name "Asha" --by o
 2. **Preflight** reads the restaurant, its members, other restaurants this phone already admins, the person's name,
    tester restaurants, Telegram link and overwatch membership. Read the `notes`:
    - *test mode*: the membership is saved now; the roster in force is this restaurant's testers until it goes live.
-     The admin can still link to Telegram (the bot says the restaurant is not active yet); cards, alerts and `/manage`
-     start when it goes live (`python -m ordelo_env`). `link-status` then also lists `regular_members` with link state.
+     The admin can still link to Telegram and open the dashboard with `/manage` (the bot says the restaurant is in test
+     mode); order cards and alerts start when it goes live (`python -m ordelo_env`), unless they are also added as a
+     tester (`admin-tester`). Their dashboard hours edits change the real hours, kept for go-live. `link-status` then
+     also lists `regular_members` with link state.
    - *name changes from X to Y*: names are per person, so the new name shows for every restaurant they admin. The
      owner decided the new name wins.
    - *already an active admin*: nothing is written; go straight to the handoff.

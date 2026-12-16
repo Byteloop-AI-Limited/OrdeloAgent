@@ -55,6 +55,7 @@
 --                   Counts and one row per person for the operator, joined to the invite survey (rider demo only).
 -- REQUIRES      core/rider_master.sql (rider_id, rider_name, tuid, tcid)
 --               restaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)
+--               restaurant_admin/admin_membership.sql (restaurant_admin_membership: read by t_demo_identity, checked at create time)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.
 -- SIDE EFFECTS  creates three empty tables and eighteen functions; adds t_survey.kind (existing rows become 'survey'); nothing is sent.
 -- HOW IT FITS   python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot
@@ -89,7 +90,7 @@
 --                 run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind
 --                 RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | live_order | unlinked | caller reason)
 --                 t_demo_identity returns no row (never an error) for an unknown bot, an unlinked person or, for 'rest_admin', a phone
---                 that is on no restaurant's admin list; run_start turns that into not_linked.
+--                 that is on no roster in force and holds no active regular membership; run_start turns that into not_linked.
 -- CALLED BY     all functions:
 --                 python    ordelo_surveys/storage.py: upsert_survey(), add_recipients(), pending_recipients(), mark_sent(),
 --                           mark_failed(), retry_failed(), record_response(), remind_targets(), mark_reminded(), close_survey(),
@@ -813,11 +814,12 @@ COMMENT ON FUNCTION public.t_survey_report (text) IS 'Operator report for one su
 --   Who a Telegram user is for a guided-demo run. At most one row; no row means "not linked" (never an error).
 --     'rider'      rider_master where tuid = p_tuid and tcid IS NOT NULL: ref = rider_id, name = rider_name.
 --     'rest_admin' restaurant_admin where tuid = p_tuid and tcid IS NOT NULL AND the phone is on at least one restaurant's admin
---                  list (an admin_roster row): ref = phone digits, name = t_first_name (may be NULL), tcid = the private chat.
---                  The record alone confers no authority; the roster does (admin_roster.sql D3), so an ops-only phone (overwatch
---                  but on no restaurant's list) gets no row.
+--                  list (an admin_roster row) or holds an active regular membership (a real admin of a restaurant in test may
+--                  practise before go-live; owner decision 2026-12-16): ref = phone digits, name = t_first_name (may be NULL),
+--                  tcid = the private chat. The record alone confers no authority, so an ops-only phone (overwatch but on no
+--                  restaurant's list) gets no row. The demo is a practice order: it never touches a real one.
 --     any other p_bot_key (or NULL) returns no row.
---   Data: read-only (STABLE) on rider_master, restaurant_admin, admin_roster.
+--   Data: read-only (STABLE) on rider_master, restaurant_admin, admin_roster, restaurant_admin_membership.
 --   Why: the run functions need one place that decides who may run a demo, so the rider path and the restaurant path cannot drift.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.t_demo_identity (p_bot_key text, p_tuid bigint)
@@ -842,16 +844,21 @@ CREATE OR REPLACE FUNCTION public.t_demo_identity (p_bot_key text, p_tuid bigint
         WHERE p_bot_key = 'rest_admin'
             AND ra.tuid = p_tuid
             AND ra.tcid IS NOT NULL
-            AND EXISTS (
-                SELECT 1
-                FROM admin_roster ro
-                WHERE ro.phone = ra.phone)
+            AND (EXISTS (
+                    SELECT 1
+                    FROM admin_roster ro
+                    WHERE ro.phone = ra.phone)
+                OR EXISTS (
+                    SELECT 1
+                    FROM restaurant_admin_membership m
+                    WHERE m.phone = ra.phone
+                        AND m.removed_at IS NULL))
         LIMIT 1)
 $$;
 
 REVOKE ALL ON FUNCTION public.t_demo_identity (text, bigint) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.t_demo_identity (text, bigint) TO service_role;
-COMMENT ON FUNCTION public.t_demo_identity (text, bigint) IS 'Who a Telegram user is for a guided-demo run: a linked rider, or a linked admin on a restaurant admin list; no row when not linked.';
+COMMENT ON FUNCTION public.t_demo_identity (text, bigint) IS 'Who a Telegram user is for a guided-demo run: a linked rider, or a linked admin on a roster in force or with an active regular membership; no row when not linked.';
 
 -- ---------------------------------------------------------------------------------------------
 -- function t_survey_run_start(p_slug, p_definition, p_definition_sha, p_tuid, p_created_by) -> jsonb

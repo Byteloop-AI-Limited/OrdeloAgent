@@ -15,8 +15,12 @@
 --                   An interval list is well formed: [["HH:MM","HH:MM"], ...], start < 24:00, start < end <= 48:00, no overlap.
 --               fn     hours_edits_enabled(p_rest_ref text) -> boolean
 --                   The rollout gate for dashboard hours writes (ordelo_config REST_DASHBOARD_HOURS_EDITS).
+--               fn     rest_admin_edits_regular(p_phone text, p_rest_ref text) -> boolean
+--                   The dashboard actor is an active regular admin of the restaurant: their hours edits change the regular hours.
+--               fn     rest_admin_hours_change(p_rest_ref text, p_phone text, p_setting text, p_key text, p_value jsonb, p_session uuid) -> boolean
+--                   restaurant_setting_change() for a dashboard hours write, on the regular copy for a regular admin.
 --               fn     rest_admin_hours_get(p_session_id uuid) -> jsonb
---                   Editable weekly hours, upcoming date overrides, current mode and edit gate for the session's restaurant.
+--                   Editable weekly hours, upcoming date overrides, current mode, edit target and gate for the session's restaurant.
 --               fn     rest_admin_hours_write_actor(p_session_id uuid) -> TABLE(phone text, rest_ref text)
 --                   Lock the restaurant and recheck the session before a dashboard hours write.
 --               fn     rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb
@@ -31,6 +35,7 @@
 --                   Change one weekday's editable hours.
 -- REQUIRES      core/restaurant_master.sql, core/ordelo_config.sql
 --               admin_dashboard/auth_sessions.sql (rest_admin_session_actor)
+--               restaurant_admin/admin_membership.sql (restaurant_admin_membership, for rest_admin_edits_regular)
 --               restaurant_admin/restaurant_settings.sql (restaurant_setting_change: settings hours_date / hours_weekly)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
@@ -49,10 +54,13 @@
 --               so a closed date also refuses an order from a stale screen. The guard only refuses what an override closed:
 --               it never adds the weekly-hours check the database has never made.
 --               Early close: keep the earlier intervals of that date, cut the one containing the time, drop later ones.
---               The editor uses regular hours in live/closed, and the in-force hours in test. The order guard still
---               reads only the in-force hours. Every write goes through restaurant_setting_change() (audited undo).
+--               The editor uses regular hours in live/closed. In test it uses the regular hours for an active regular admin
+--               (who can open the dashboard in test, auth_sessions.sql; owner decision 2026-12-16: their edits are kept for
+--               go-live while the 24-hour test hours stay in force) and the in-force hours for a tester who is not a regular
+--               admin. rest_admin_hours_get returns that choice as `target` (regular | current). The order guard still reads
+--               only the in-force hours. Every write goes through restaurant_setting_change() (audited undo, with the target).
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
---                 rest_admin_hours_get:          ok | not_authorised
+--                 rest_admin_hours_get:          ok (+ mode, target regular | current) | not_authorised
 --                 rest_admin_hours_close_date / _set_date / _clear_date / _set_weekly:
 --                     ok | disabled (gate off) | bad_date (past or > 90 days) | bad_time | bad_intervals | bad_day |
 --                     unchanged | not_authorised
@@ -60,7 +68,8 @@
 --                 frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/hours/route.ts)
 --               restaurant_closed_by_override:
 --                 sql       order_intake_block() (ordering/order_intake_guard.sql)
---               service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled:
+--               service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled,
+--               rest_admin_edits_regular, rest_admin_hours_change:
 --                 sql       the functions above
 -- PYTHON MODEL  none
 -- SECURITY      Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; granted to service_role.
@@ -199,6 +208,38 @@ $$;
 -- ---------------------------------------------------------------------------------------------
 -- Dashboard RPCs (session-bound; writes audited through restaurant_setting_change).
 -- ---------------------------------------------------------------------------------------------
+-- rest_admin_edits_regular: an active regular admin edits the regular hours, even while the restaurant is in test.
+CREATE OR REPLACE FUNCTION public.rest_admin_edits_regular (p_phone text, p_rest_ref text)
+    RETURNS boolean
+    LANGUAGE sql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+    SELECT EXISTS (SELECT 1 FROM restaurant_admin_membership m
+                   WHERE m.phone = p_phone AND m.rest_ref = upper(p_rest_ref) AND m.removed_at IS NULL)
+$$;
+
+-- rest_admin_hours_change: the audited write for the dashboard, asking restaurant_setting_target() for the regular
+-- copy when the actor is a regular admin (only matters in test). The transaction-local flag is restored afterwards.
+CREATE OR REPLACE FUNCTION public.rest_admin_hours_change (p_rest_ref text, p_phone text, p_setting text, p_key text,
+    p_value jsonb, p_session uuid)
+    RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_prev text := current_setting('ordelo.setting_target', true);
+    v_changed boolean;
+BEGIN
+    IF rest_admin_edits_regular (p_phone, p_rest_ref) THEN
+        PERFORM set_config('ordelo.setting_target', 'regular', true);
+    END IF;
+    v_changed := restaurant_setting_change (p_rest_ref, p_setting, p_key, p_value, p_phone, 'dashboard', p_session);
+    PERFORM set_config('ordelo.setting_target', coalesce(v_prev, ''), true);
+    RETURN v_changed;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.rest_admin_hours_get (p_session_id uuid)
     RETURNS jsonb
     LANGUAGE plpgsql
@@ -209,13 +250,17 @@ DECLARE
     a record;
     v_hours jsonb;
     v_mode text;
+    v_target text;
     v_today date := (now() AT TIME ZONE 'Europe/London')::date;
 BEGIN
     SELECT * INTO a FROM rest_admin_session_actor (p_session_id);
-    SELECT CASE WHEN mode = 'test' THEN service_hours_json ELSE regular_hours_json END, mode
-        INTO v_hours, v_mode FROM restaurant_master WHERE rest_ref = a.rest_ref;
+    SELECT mode INTO v_mode FROM restaurant_master WHERE rest_ref = a.rest_ref;
+    v_target := CASE WHEN v_mode = 'test' AND NOT rest_admin_edits_regular (a.phone, a.rest_ref) THEN 'current' ELSE 'regular' END;
+    SELECT CASE WHEN v_target = 'current' THEN service_hours_json ELSE regular_hours_json END
+        INTO v_hours FROM restaurant_master WHERE rest_ref = a.rest_ref;
     RETURN jsonb_build_object(
-        'result', 'ok', 'rest_ref', a.rest_ref, 'mode', v_mode, 'today', v_today, 'editable', hours_edits_enabled (a.rest_ref),
+        'result', 'ok', 'rest_ref', a.rest_ref, 'mode', v_mode, 'target', v_target, 'today', v_today,
+        'editable', hours_edits_enabled (a.rest_ref),
         'weekly', (SELECT coalesce(jsonb_object_agg(d, coalesce(v_hours -> d, '[]'::jsonb)), '{}'::jsonb)
                    FROM unnest(ARRAY['mon','tue','wed','thu','fri','sat','sun']) d),
         'dates', (SELECT coalesce(jsonb_object_agg(k, v ORDER BY k), '{}'::jsonb)
@@ -227,7 +272,7 @@ EXCEPTION
 END;
 $$;
 
-COMMENT ON FUNCTION public.rest_admin_hours_get (uuid) IS 'Read the session restaurant mode, editable hours, and edit gate.';
+COMMENT ON FUNCTION public.rest_admin_hours_get (uuid) IS 'Read the session restaurant mode, editable hours, edit target and edit gate.';
 
 -- Resolve a dashboard writer and serialize with mode, roster and hours edits before rechecking access.
 -- Returns the authorised actor or raises 28000, which the dashboard RPCs map to not_authorised.
@@ -285,7 +330,7 @@ BEGIN
     IF NOT service_hours_valid_day (v_value) THEN
         RETURN jsonb_build_object('result', 'bad_intervals');
     END IF;
-    IF NOT restaurant_setting_change (a.rest_ref, 'hours_date', to_char(p_date, 'YYYY-MM-DD'), v_value, a.phone, 'dashboard', p_session_id) THEN
+    IF NOT rest_admin_hours_change (a.rest_ref, a.phone, 'hours_date', to_char(p_date, 'YYYY-MM-DD'), v_value, p_session_id) THEN
         RETURN jsonb_build_object('result', 'unchanged');
     END IF;
     RETURN jsonb_build_object('result', 'ok', 'date', p_date, 'intervals', v_value);
@@ -320,7 +365,8 @@ BEGIN
             RETURN jsonb_build_object('result', 'bad_time');
         END IF;
         v_cut := split_part(p_from, ':', 1)::int * 60 + split_part(p_from, ':', 2)::int;
-        SELECT CASE WHEN mode = 'test' THEN service_hours_json ELSE regular_hours_json END
+        SELECT CASE WHEN mode = 'test' AND NOT rest_admin_edits_regular (a.phone, a.rest_ref) THEN service_hours_json
+                    ELSE regular_hours_json END
             INTO v_hours FROM restaurant_master WHERE rest_ref = a.rest_ref;
         FOR iv IN SELECT jsonb_array_elements(service_hours_day (v_hours, p_date, TRUE)) LOOP
             s := split_part(iv ->> 0, ':', 1)::int * 60 + split_part(iv ->> 0, ':', 2)::int;
@@ -352,7 +398,7 @@ BEGIN
     IF v_refusal IS NOT NULL THEN
         RETURN v_refusal;
     END IF;
-    IF NOT restaurant_setting_change (a.rest_ref, 'hours_date', to_char(p_date, 'YYYY-MM-DD'), NULL, a.phone, 'dashboard', p_session_id) THEN
+    IF NOT rest_admin_hours_change (a.rest_ref, a.phone, 'hours_date', to_char(p_date, 'YYYY-MM-DD'), NULL, p_session_id) THEN
         RETURN jsonb_build_object('result', 'unchanged');
     END IF;
     RETURN jsonb_build_object('result', 'ok', 'date', p_date);
@@ -378,7 +424,7 @@ BEGIN
     ELSIF NOT service_hours_valid_day (p_intervals) THEN
         RETURN jsonb_build_object('result', 'bad_intervals');
     END IF;
-    IF NOT restaurant_setting_change (a.rest_ref, 'hours_weekly', p_day, p_intervals, a.phone, 'dashboard', p_session_id) THEN
+    IF NOT rest_admin_hours_change (a.rest_ref, a.phone, 'hours_weekly', p_day, p_intervals, p_session_id) THEN
         RETURN jsonb_build_object('result', 'unchanged');
     END IF;
     RETURN jsonb_build_object('result', 'ok', 'day', p_day, 'intervals', p_intervals);
@@ -390,13 +436,17 @@ $$;
 
 REVOKE ALL ON FUNCTION public.service_hours_day (jsonb, date, boolean), public.service_hours_open (jsonb, timestamptz, boolean),
     public.restaurant_closed_by_override (text, timestamptz), public.service_hours_valid_day (jsonb),
-    public.hours_edits_enabled (text), public.rest_admin_hours_get (uuid), public.rest_admin_hours_check (text, date),
+    public.hours_edits_enabled (text), public.rest_admin_edits_regular (text, text),
+    public.rest_admin_hours_change (text, text, text, text, jsonb, uuid),
+    public.rest_admin_hours_get (uuid), public.rest_admin_hours_check (text, date),
     public.rest_admin_hours_set_date (uuid, date, jsonb), public.rest_admin_hours_close_date (uuid, date, text),
     public.rest_admin_hours_clear_date (uuid, date), public.rest_admin_hours_set_weekly (uuid, text, jsonb)
     FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.service_hours_day (jsonb, date, boolean), public.service_hours_open (jsonb, timestamptz, boolean),
     public.restaurant_closed_by_override (text, timestamptz), public.service_hours_valid_day (jsonb),
-    public.hours_edits_enabled (text), public.rest_admin_hours_get (uuid), public.rest_admin_hours_check (text, date),
+    public.hours_edits_enabled (text), public.rest_admin_edits_regular (text, text),
+    public.rest_admin_hours_change (text, text, text, text, jsonb, uuid),
+    public.rest_admin_hours_get (uuid), public.rest_admin_hours_check (text, date),
     public.rest_admin_hours_set_date (uuid, date, jsonb), public.rest_admin_hours_close_date (uuid, date, text),
     public.rest_admin_hours_clear_date (uuid, date), public.rest_admin_hours_set_weekly (uuid, text, jsonb)
     TO service_role;

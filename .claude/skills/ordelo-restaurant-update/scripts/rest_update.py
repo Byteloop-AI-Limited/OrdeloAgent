@@ -176,8 +176,8 @@ def handoff_message(name: str, rest_name: str, bot_username: str | None, phone: 
     ]
     out = {"link": link, "message": "\n".join(lines)}
     if mode == "test":
-        out["note"] = ("The restaurant is in test mode: they can link now (the bot says it is not active yet); "
-                       "order alerts and /manage start when it goes live.")
+        out["note"] = ("The restaurant is in test mode: they can link and use /manage now (the bot says it is in test "
+                       "mode); order alerts start when it goes live. Add them as a tester to get test order cards.")
     return out
 
 
@@ -263,9 +263,9 @@ class Run:
             raise InputError(f"rest_ref {ref} matches {len(rows)} restaurants; it must match exactly one")
         row = rows[0]
         if row.get("mode") == "test":
-            self.note(f"{ref} is in test mode: regular admin changes are saved now and take effect when it goes live or "
-                      "closed (admins can link to Telegram meanwhile); hours and city edits change only the temporary "
-                      "test values.")
+            self.note(f"{ref} is in test mode: regular admins can link to Telegram and open the dashboard (/manage) "
+                      "now; order cards go to its testers until it goes live. Hours and city edits from this tool change "
+                      "only the temporary test values (a regular admin's dashboard hours edit changes the real hours).")
         return row
 
     def members(self, ref: str) -> dict:

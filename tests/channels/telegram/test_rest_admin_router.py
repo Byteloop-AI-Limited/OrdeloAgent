@@ -288,14 +288,14 @@ def member_of_test_restaurant(admin_db, phone=ADA, ref="ELAS"):
     assert admin_db._membership_add({"p_rest_ref": ref, "p_phone": phone, "p_name": "Ada", "p_by": "test"})["result"] == "ok"
 
 
-async def test_a_regular_admin_of_a_restaurant_in_test_links_and_is_told_it_is_not_active_yet(
+async def test_a_regular_admin_of_a_restaurant_in_test_links_and_is_told_it_is_in_test_mode(
         recording_bot, invite_db, admin_db, ops_alerts):
     member_of_test_restaurant(admin_db)
     bot, session = recording_bot
     await feed(bot, contact_update(ADA))
     text = session.sent_texts[0]
-    assert "You're linked" in text and "Not active yet" in text and "Ela&#x27;s Kitchen (ELAS)" in text
-    assert "goes live" in text and "/demo" in text and "operations" not in text
+    assert "You're linked" in text and "In test mode" in text and "Ela&#x27;s Kitchen (ELAS)" in text
+    assert "goes live" in text and "/manage" in text and "/demo" in text and "operations" not in text
     assert admin_db.records[ADA]["channels"] == ["telegram"] and ops_alerts == []
 
 
@@ -304,7 +304,19 @@ async def test_start_and_whoami_for_a_pending_admin(recording_bot, invite_db, ad
     bot, session = recording_bot
     await feed(bot, contact_update(ADA))
     await feed(bot, message_update("/start", update_id=5))
-    assert "already linked" in session.sent_texts[-1] and "Not active yet" in session.sent_texts[-1]
+    assert "already linked" in session.sent_texts[-1] and "In test mode" in session.sent_texts[-1]
     assert "any more" not in session.sent_texts[-1]
     await feed(bot, message_update("/whoami", update_id=6))
-    assert "(ELAS) (not live yet)" in session.sent_texts[-1]
+    assert "(ELAS) (in test mode)" in session.sent_texts[-1]
+
+
+async def test_a_tester_of_a_live_restaurant_is_told_only_when_there_is_nothing_else(
+        recording_bot, invite_db, admin_db, ops_alerts):
+    assert admin_db._tester_add({"p_rest_ref": "ELAS", "p_phone": ADA, "p_name": "Ada", "p_by": "test"})["result"] == "ok"
+    bot, session = recording_bot
+    await feed(bot, contact_update(ADA))
+    text = session.sent_texts[0]
+    assert "You're linked" in text and "Tester for" in text and "Ela&#x27;s Kitchen (ELAS)" in text
+    assert "In test mode" not in text and "/manage" not in text and ops_alerts == []
+    await feed(bot, message_update("/whoami", update_id=6))
+    assert "(ELAS) (tester, not in test now)" in session.sent_texts[-1]

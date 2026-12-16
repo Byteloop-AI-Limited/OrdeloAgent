@@ -20,7 +20,7 @@
 --                   The admin phone of this Telegram user for this restaurant, else NULL.
 --               fn     admin_pending_restaurants(p_phone text) -> jsonb
 --                   Restaurants where the phone is an active regular or tester member but not on the roster in force
---                   (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].
+--                   (the restaurant's mode puts the other list in force): [{rest_ref, rest_name, role}], role admin | tester.
 --               fn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb
 --                   Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).
 --               fn     t_admin_profile(p_tuid bigint) -> jsonb
@@ -46,7 +46,8 @@
 --                 on no restaurant's list, holds no active membership and is not overwatch is refused (not_on_roster), so a
 --                 stranger who shares a number gets nothing. Linking does not depend on the restaurant's mode: a regular
 --                 member of a restaurant in test (or a tester of a live one) links and gets that restaurant in `pending`;
---                 alerts, order cards and dashboards still follow the roster in force (2026-12-16 owner decision).
+--                 alerts and order cards still follow the roster in force (2026-12-16 owner decision); the restaurant
+--                 dashboard also admits an active regular admin in any mode (admin_session_authorised, auth_sessions.sql).
 --                 Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.
 --                 The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,
 --                 telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed
@@ -65,7 +66,10 @@
 --                                        dashboard sessions and unused links)
 --                 t_admin_profile:       ok | ops_only | pending | not_linked | not_on_roster   (+ sys_admin, pending)
 --                                        pending: linked, on no roster in force and not overwatch, but an active member of
---                                        the restaurants listed in pending (they take effect when the mode changes)
+--                                        the restaurants listed in pending (order cards start when the mode changes).
+--                                        Each entry has role: admin (a regular admin of a restaurant in test: may open its
+--                                        dashboard now, auth_sessions.sql) or tester (a tester of a live or closed
+--                                        restaurant: nothing until it is in test)
 --                 admin_set_channels:    ok | not_found | bad_channels | not_linked
 --                 admin_unlink_telegram: ok | not_found | not_linked
 -- CALLED BY     is_overwatch:
@@ -282,10 +286,11 @@ REVOKE ALL ON FUNCTION public.admin_for_tuid (bigint, text) FROM PUBLIC, anon, a
 --   (auth_sessions_revoke_phone, admin_dashboard/auth_sessions.sql), in this transaction.
 -- ---------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------
--- function admin_pending_restaurants(p_phone text) -> jsonb  [{rest_ref, rest_name}] ordered by rest_ref
+-- function admin_pending_restaurants(p_phone text) -> jsonb  [{rest_ref, rest_name, role}] ordered by rest_ref
 --   Restaurants where the phone holds an active regular membership (restaurant_admin_membership) or tester membership
 --   (restaurant_tester_membership) but is not on admin_roster, i.e. the restaurant's mode puts the other list in force
---   (a regular admin of a test restaurant, or a tester of a live/closed one). Grants nothing by itself.
+--   (role admin: a regular admin of a test restaurant; role tester: a tester of a live/closed one). Grants nothing by
+--   itself (the dashboard rule for regular admins lives in admin_session_authorised, auth_sessions.sql).
 --   plpgsql so this file can be applied before the membership files (bodies resolve at call time).
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_pending_restaurants (p_phone text)
@@ -296,11 +301,14 @@ CREATE OR REPLACE FUNCTION public.admin_pending_restaurants (p_phone text)
     AS $$
 BEGIN
     RETURN (
-        SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', rm.rest_ref, 'rest_name', rm.rest_name)
+        SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', rm.rest_ref, 'rest_name', rm.rest_name,
+                                                     'role', CASE WHEN x.is_admin THEN 'admin' ELSE 'tester' END)
                                   ORDER BY rm.rest_ref), '[]'::jsonb)
         FROM restaurant_master rm
-        WHERE (EXISTS (SELECT 1 FROM restaurant_admin_membership m
-                       WHERE m.rest_ref = rm.rest_ref AND m.phone = p_phone AND m.removed_at IS NULL)
+        CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM restaurant_admin_membership m
+                                           WHERE m.rest_ref = rm.rest_ref AND m.phone = p_phone AND m.removed_at IS NULL)
+                            AS is_admin) x
+        WHERE (x.is_admin
                OR EXISTS (SELECT 1 FROM restaurant_tester_membership t
                           WHERE t.rest_ref = rm.rest_ref AND t.phone = p_phone AND t.removed_at IS NULL))
           AND NOT EXISTS (SELECT 1 FROM admin_roster r WHERE r.rest_ref = rm.rest_ref AND r.phone = p_phone));

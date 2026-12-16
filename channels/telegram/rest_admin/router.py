@@ -9,8 +9,9 @@ button gets a "not used any more" answer and an old claimed invite is told to sh
 Dashboard link (/manage): manage.py. Sys-admin link (/sysadmin + the System dashboard button, overwatch only): sysadmin.py;
 the per-chat command menu that advertises it: menu.py. An overwatch phone on no restaurant list links too (t_admin_link) and
 then has only the sys-admin option. Linking never depends on the restaurant's mode: a member of a restaurant whose mode
-puts the other list in force (a regular admin while it is in test) links and is told the restaurant is "not active yet"
-(t_admin_link / t_admin_profile 'pending'; texts in commands.py); authority follows the roster in force. Order buttons: orders.py. Alert pauses (/off, /on, ADR 0013): pauses.py.
+puts the other list in force (a regular admin while it is in test) links and is told the restaurant is in test mode
+(t_admin_link / t_admin_profile 'pending', role admin | tester; texts in commands.py). Order cards follow the roster in
+force; a regular admin can open the dashboard (/manage) in any mode (admin_session_authorised, auth_sessions.sql). Order buttons: orders.py. Alert pauses (/off, /on, ADR 0013): pauses.py.
 The text fallback is a sub-router included LAST, because aiogram tries a
 router's own handlers before its included routers (a fallback registered here would swallow /off and /on).
 """
@@ -88,7 +89,8 @@ def linked_text(out, again: bool) -> str:
     text = f"{head}\n{restaurants_text(out.restaurants)}\nOrder alerts: <b>{escape(where)}</b>."
     if ADMIN_CHANNELS_ENABLED:
         text += " Change with /channels."
-    text += ("\n" + pending_text(out.pending)) if getattr(out, "pending", ()) else ""
+    extra = pending_text(getattr(out, "pending", ()))
+    text += ("\n" + extra) if extra else ""
     return text + ("\nSystem dashboard: /sysadmin" if getattr(out, "sys_admin", False) else "")
 
 
@@ -112,7 +114,8 @@ async def cmd_start(message: Message, command: CommandObject, tgram_settings: Tg
     if prof.is_admin:
         await message.answer(linked_text(prof, again=True))
     elif prof.is_ops_only:
-        await message.answer(OPS_ONLY_START + (("\n" + pending_text(prof.pending)) if prof.pending else ""))
+        extra = pending_text(prof.pending)
+        await message.answer(OPS_ONLY_START + (("\n" + extra) if extra else ""))
     elif prof.is_pending:
         await message.answer(pending_linked_text(prof.pending, again=True))
     elif prof.result == "not_on_roster":
@@ -168,7 +171,8 @@ async def _link_contact(message: Message, tgram_settings: TgramBotSettings):
             text += "\n" + DEMO_HINT
         await message.answer(text, reply_markup=ReplyKeyboardRemove())
     elif out.sys_admin:  # an overwatch phone on no restaurant list (t_admin_link admits it): sys-admin dashboard only
-        text = OPS_LINKED + (("\n" + pending_text(out.pending)) if out.pending else "")
+        extra = pending_text(out.pending)
+        text = OPS_LINKED + (("\n" + extra) if extra else "")
         await message.answer(text, reply_markup=ReplyKeyboardRemove())
     else:  # a member of restaurants not live yet (e.g. in test mode): linked now, active when the restaurant goes live
         text = pending_linked_text(out.pending, again=out.result == "already_linked")
@@ -240,7 +244,8 @@ async def cmd_whoami(message: Message, tgram_settings: TgramBotSettings):
     elif prof.is_ops_only:
         link_line = "linked as Ordelo operations (no restaurant)"
     elif prof.is_pending:
-        link_line = ", ".join(f"{r.rest_name} ({r.rest_ref})" for r in prof.pending) + " (not live yet)"
+        link_line = ", ".join(f"{r.rest_name} ({r.rest_ref})" + (" (tester, not in test now)" if r.role == "tester"
+                                                                 else " (in test mode)") for r in prof.pending)
         channels_line = CHANNEL_LABELS.get(tuple(sorted(prof.channels)), ", ".join(prof.channels))
     elif prof.result == "not_on_roster":
         link_line = "linked, but this number is on no admin list"

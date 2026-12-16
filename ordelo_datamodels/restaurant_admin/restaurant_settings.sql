@@ -6,6 +6,8 @@
 -- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
 -- OBJECTS       table  restaurant_settings_audit
 --                   One row per changed setting: actor, channel, mode, target, old -> new, and its undo.
+--               fn     restaurant_setting_target(p_rest_ref text, p_setting text) -> text
+--                   Which copy an hours/city edit changes: 'current' (in-force, test mode) or 'regular'.
 --               fn     restaurant_setting_value(p_rest_ref text, p_setting text, p_key text) -> jsonb
 --                   The editable value of one audited setting (NULL = not set / inherited).
 --               fn     restaurant_setting_write(p_rest_ref text, p_setting text, p_key text, p_value jsonb) -> void
@@ -43,6 +45,11 @@
 --                 row together. Sys-admin lists changes and can undo an unchanged value in the same mode.
 --               Hours and city edit regular_* in live/closed, or the in-force columns in test. Weekly sys-admin saves
 --               replace the editable weekly schedule and keep its stored date overrides.
+--               restaurant_setting_target() is the one rule. A caller may ask for the regular copy in test by setting the
+--               transaction-local 'ordelo.setting_target' = 'regular' around restaurant_setting_change(): the restaurant
+--               dashboard does this for a regular admin (rest_admin_hours_change, restaurant_service_hours.sql; owner
+--               decision 2026-12-16: a real admin's hours edit in test is kept for go-live), and restaurant_setting_revert()
+--               does it to undo a change on the target it was audited against.
 --               Settings (setting / key):
 --                 auto_accept / -                 restaurant_master.auto_accept
 --                 delivery_pickup_minutes / -     ordelo_config <REST>_DEFAULT_DELIVERY_PICKUP_TIME (NULL = inherit global)
@@ -70,6 +77,10 @@
 --               restaurant_setting_change:
 --                 sql       restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(),
 --                           rest_admin_hours_*(), rest_admin_menu_*()
+--               restaurant_setting_target:
+--                 sql       restaurant_setting_value(), restaurant_setting_write(), restaurant_setting_change();
+--                           restaurant_setting_revert() and rest_admin_hours_change() (restaurant_service_hours.sql) set
+--                           the 'ordelo.setting_target' flag it reads
 --               restaurant_default_pickup_minutes:
 --                 python    utils_common/order_management/restaurant_decision.py: default_pickup_minutes()
 --                           calls restaurant_default_pickup_minutes() for delivery and takeaway timeout hooks.
@@ -116,6 +127,23 @@ GRANT ALL ON TABLE public.restaurant_settings_audit TO service_role;
 GRANT USAGE ON SEQUENCE public.restaurant_settings_audit_id_seq TO service_role;
 
 -- ---------------------------------------------------------------------------------------------
+-- function restaurant_setting_target(p_rest_ref, p_setting) -> text
+--   'current' only for hours/city of a restaurant in test, unless the caller set ordelo.setting_target = 'regular'
+--   for this transaction; else 'regular'. The one rule for value, write, audit and undo.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.restaurant_setting_target (p_rest_ref text, p_setting text)
+    RETURNS text
+    LANGUAGE sql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+    SELECT CASE WHEN p_setting IN ('hours_date', 'hours_weekly', 'city')
+                     AND coalesce(current_setting('ordelo.setting_target', true), '') <> 'regular'
+                     AND EXISTS (SELECT 1 FROM restaurant_master WHERE rest_ref = p_rest_ref AND mode = 'test')
+                THEN 'current' ELSE 'regular' END
+$$;
+
+-- ---------------------------------------------------------------------------------------------
 -- function restaurant_setting_value(p_rest_ref, p_setting, p_key) -> jsonb
 --   The editable value of one audited setting; NULL when unset (inherited, no override, not hidden).
 -- ---------------------------------------------------------------------------------------------
@@ -138,13 +166,14 @@ BEGIN
                                                                 ELSE '_DEFAULT_COLLECTION_PICKUP_TIME' END;
         v := CASE WHEN btrim(coalesce(raw, '')) ~ '^[1-9][0-9]{0,3}$' THEN to_jsonb(btrim(raw)::integer) END;
     WHEN 'hours_date', 'hours_weekly' THEN
-        SELECT CASE WHEN mode = 'test' THEN service_hours_json ELSE coalesce(regular_hours_json, '{}'::jsonb) END
+        SELECT CASE WHEN restaurant_setting_target (p_rest_ref, p_setting) = 'current' THEN service_hours_json
+                    ELSE coalesce(regular_hours_json, '{}'::jsonb) END
             INTO v FROM restaurant_master WHERE rest_ref = p_rest_ref;
         v := CASE WHEN p_setting = 'hours_date' THEN v -> 'dates' -> p_key
                   WHEN p_key IS NULL THEN v - 'dates'
                   ELSE v -> p_key END;
     WHEN 'city' THEN
-        SELECT to_jsonb(CASE WHEN mode = 'test' THEN city ELSE regular_city END)
+        SELECT to_jsonb(CASE WHEN restaurant_setting_target (p_rest_ref, p_setting) = 'current' THEN city ELSE regular_city END)
             INTO v FROM restaurant_master WHERE rest_ref = p_rest_ref;
     WHEN 'menu_hidden' THEN
         EXECUTE 'SELECT CASE WHEN EXISTS (SELECT 1 FROM menu_item_hidden WHERE rest_ref = $1 AND item_key = $2)
@@ -166,7 +195,7 @@ CREATE OR REPLACE FUNCTION public.restaurant_setting_write (p_rest_ref text, p_s
     AS $$
 DECLARE
     v_key text;
-    v_mode text;
+    v_target text;
     v_hours jsonb;
     v_city text;
     v_guard text;
@@ -186,11 +215,13 @@ BEGIN
             ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = now();
         END IF;
     WHEN 'hours_date', 'hours_weekly', 'city' THEN
-        SELECT mode, CASE WHEN mode = 'test' THEN service_hours_json ELSE regular_hours_json END
-            INTO v_mode, v_hours FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
+        PERFORM 1 FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
         IF NOT FOUND THEN
             RETURN;
         END IF;
+        v_target := restaurant_setting_target (p_rest_ref, p_setting);
+        SELECT CASE WHEN v_target = 'current' THEN service_hours_json ELSE regular_hours_json END
+            INTO v_hours FROM restaurant_master WHERE rest_ref = p_rest_ref;
         IF p_setting = 'city' THEN
             v_city := p_value #>> '{}';
         ELSIF p_setting = 'hours_date' THEN
@@ -215,7 +246,7 @@ BEGIN
         ELSE
             v_hours := jsonb_set(coalesce(v_hours, '{}'::jsonb), ARRAY[p_key], p_value);
         END IF;
-        IF v_mode = 'test' THEN
+        IF v_target = 'current' THEN
             -- Same scoped bypass as restaurant_mode_apply_projection; errors unwind the local setting.
             v_guard := current_setting('ordelo.restaurant_mode_projection', true);
             PERFORM set_config('ordelo.restaurant_mode_projection', 'on', true);
@@ -257,7 +288,7 @@ DECLARE
     v_old jsonb;
     v_new jsonb := CASE WHEN p_new = 'null'::jsonb THEN NULL ELSE p_new END;
     v_mode text;
-    v_target text := 'regular';
+    v_target text;
 BEGIN
     SELECT mode INTO v_mode FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
     IF NOT FOUND THEN
@@ -267,9 +298,7 @@ BEGIN
     IF v_old IS NOT DISTINCT FROM v_new THEN
         RETURN FALSE;
     END IF;
-    IF v_mode = 'test' AND p_setting IN ('hours_date', 'hours_weekly', 'city') THEN
-        v_target := 'current';
-    END IF;
+    v_target := restaurant_setting_target (p_rest_ref, p_setting);
     PERFORM restaurant_setting_write (p_rest_ref, p_setting, p_key, v_new);
     INSERT INTO restaurant_settings_audit (rest_ref, setting, setting_key, old_value, new_value, by_who, via, session_id, target, mode)
         VALUES (p_rest_ref, p_setting, p_key, v_old, v_new, p_by, p_via, p_session, v_target, v_mode);
@@ -448,7 +477,7 @@ $$;
 -- ---------------------------------------------------------------------------------------------
 -- function restaurant_setting_revert(p_audit_id, p_by) -> jsonb   (sys-admin)
 --   Re-apply the old value only in the same mode and while the audited target still contains the change's new
---   value. The undo is itself audited (via 'sys-admin'), and the reverted row records it in reverted_by.
+--   value. It reads and writes the audited target (a regular admin's test-mode hours edit is audited 'regular'). The undo is itself audited (via 'sys-admin'), and the reverted row records it in reverted_by.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.restaurant_setting_revert (p_audit_id bigint, p_by text)
     RETURNS jsonb
@@ -460,6 +489,7 @@ DECLARE
     v_cur jsonb;
     v_undo bigint;
     v_mode text;
+    v_prev text := current_setting('ordelo.setting_target', true);
 BEGIN
     SELECT * INTO a FROM restaurant_settings_audit WHERE id = p_audit_id FOR UPDATE;
     IF NOT FOUND THEN
@@ -476,21 +506,22 @@ BEGIN
                             'hours_weekly', 'city', 'menu_hidden') THEN
         RETURN jsonb_build_object('result', 'not_revertible');
     END IF;
-    -- The lock freezes the mode through both read and write, so they use the audited column.
-    IF coalesce(a.target, 'regular') <> (CASE WHEN v_mode = 'test' AND a.setting IN ('hours_date', 'hours_weekly', 'city')
-                                            THEN 'current' ELSE 'regular' END) THEN
+    -- The lock freezes the mode through both read and write, so they use the audited column. Outside test there is
+    -- only the regular copy, so a 'current' row there (never written) is not revertible.
+    IF coalesce(a.target, 'regular') = 'current' AND v_mode <> 'test' THEN
         RETURN jsonb_build_object('result', 'not_revertible');
     END IF;
+    PERFORM set_config('ordelo.setting_target', coalesce(a.target, 'regular'), true);
     v_cur := restaurant_setting_value (a.rest_ref, a.setting, a.setting_key);
-    IF v_cur IS DISTINCT FROM a.new_value THEN
-        RETURN jsonb_build_object('result', 'changed_since', 'current', v_cur);
-    END IF;
-    IF a.setting = 'auto_accept' AND (a.old_value)::boolean
-        AND EXISTS (SELECT 1 FROM restaurant_default_pickup_minutes (a.rest_ref, 'delivery') WHERE minutes IS NULL
-                    UNION ALL SELECT 1 FROM restaurant_default_pickup_minutes (a.rest_ref, 'takeaway') WHERE minutes IS NULL) THEN
+    IF v_cur IS DISTINCT FROM a.new_value
+        OR (a.setting = 'auto_accept' AND (a.old_value)::boolean
+            AND EXISTS (SELECT 1 FROM restaurant_default_pickup_minutes (a.rest_ref, 'delivery') WHERE minutes IS NULL
+                        UNION ALL SELECT 1 FROM restaurant_default_pickup_minutes (a.rest_ref, 'takeaway') WHERE minutes IS NULL)) THEN
+        PERFORM set_config('ordelo.setting_target', coalesce(v_prev, ''), true);
         RETURN jsonb_build_object('result', 'changed_since', 'current', v_cur);
     END IF;
     PERFORM restaurant_setting_change (a.rest_ref, a.setting, a.setting_key, a.old_value, p_by, 'sys-admin', NULL);
+    PERFORM set_config('ordelo.setting_target', coalesce(v_prev, ''), true);
     SELECT max(id) INTO v_undo FROM restaurant_settings_audit WHERE rest_ref = a.rest_ref AND setting = a.setting
         AND setting_key IS NOT DISTINCT FROM a.setting_key;
     UPDATE restaurant_settings_audit SET reverted_by = v_undo WHERE id = a.id;
@@ -498,6 +529,7 @@ BEGIN
 END;
 $$;
 
+COMMENT ON FUNCTION public.restaurant_setting_target (text, text) IS 'Which copy an hours/city edit changes: current (test, unless the caller asked for regular) or regular.';
 COMMENT ON FUNCTION public.restaurant_setting_value (text, text, text) IS 'Read one setting from its editable target in the current mode.';
 COMMENT ON FUNCTION public.restaurant_setting_write (text, text, text, jsonb) IS 'Write a setting to its editable target; use restaurant_setting_change for the audit.';
 COMMENT ON FUNCTION public.restaurant_setting_change (text, text, text, jsonb, text, text, uuid) IS 'Lock the restaurant and audit an actual setting change in its mode and target.';
@@ -673,7 +705,7 @@ REVOKE ALL ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) FROM 
 GRANT EXECUTE ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) TO service_role;
 COMMENT ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) IS 'Save sys-admin restaurant edits atomically against the mode at lock acquisition.';
 
-REVOKE ALL ON FUNCTION public.restaurant_setting_value (text, text, text), public.restaurant_setting_write (text, text, text, jsonb),
+REVOKE ALL ON FUNCTION public.restaurant_setting_target (text, text), public.restaurant_setting_value (text, text, text), public.restaurant_setting_write (text, text, text, jsonb),
     public.restaurant_setting_change (text, text, text, jsonb, text, text, uuid),
     public.restaurant_default_pickup_minutes (text, text), public.restaurant_acceptance_state (text),
     public.restaurant_acceptance_apply (text, boolean, integer, integer, text, text, text, uuid),
@@ -681,7 +713,7 @@ REVOKE ALL ON FUNCTION public.restaurant_setting_value (text, text, text), publi
     public.restaurant_settings_changes (text, integer), public.restaurant_setting_revert (bigint, text)
     FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.restaurant_setting_value (text, text, text), public.restaurant_setting_write (text, text, text, jsonb),
+GRANT EXECUTE ON FUNCTION public.restaurant_setting_target (text, text), public.restaurant_setting_value (text, text, text), public.restaurant_setting_write (text, text, text, jsonb),
     public.restaurant_setting_change (text, text, text, jsonb, text, text, uuid),
     public.restaurant_default_pickup_minutes (text, text), public.restaurant_acceptance_state (text),
     public.restaurant_acceptance_apply (text, boolean, integer, integer, text, text, text, uuid),

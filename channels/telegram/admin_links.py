@@ -11,9 +11,10 @@ Restaurant-admin bot identity: link a Telegram account to an admin record by a v
     . sys_admin (both outcomes): the phone is in ordelo_config.overwatch_list (is_overwatch). An overwatch phone on no
       restaurant list links with restaurants=() and profiles as 'ops_only': it may open the sys-admin dashboard only.
     . pending (both outcomes): restaurants where the phone is an active regular or tester member but not on the roster in
-      force (e.g. a regular admin of a restaurant in test mode; admin_pending_restaurants). Linking never depends on the
-      restaurant's mode; such a phone links with restaurants=() and profiles as 'pending' (no authority until the mode
-      changes).
+      force (e.g. a regular admin of a restaurant in test mode; admin_pending_restaurants), each with role admin | tester.
+      Linking never depends on the restaurant's mode; such a phone links with restaurants=() and profiles as 'pending':
+      no order cards until the mode changes, but a role-admin entry's dashboard opens now (/manage; portal_access and
+      admin_session_authorised in ordelo_datamodels/admin_dashboard/auth_sessions.sql).
     . Table behind them: restaurant_admin (restaurant_admin/admin_roster.sql): tuid authorises, tcid addresses
     . Callers MUST have checked contact.user_id == from_user.id before link(); the phone is never taken from text
     . Called by: channels/telegram/rest_admin/router.py, channels/telegram/rest_admin/channels.py
@@ -46,6 +47,7 @@ LINKED_RESULTS = frozenset({"linked", "relinked", "already_linked"})
 class AdminRestaurant:
     rest_ref: str
     rest_name: str
+    role: str = "admin"  # pending entries only: admin (regular admin, restaurant in test) | tester (restaurant not in test)
 
 
 @dataclass(frozen=True)
@@ -101,7 +103,7 @@ def _checked(data: Any) -> dict:
 
 
 def _restaurants(data: dict, key: str = "restaurants") -> tuple[AdminRestaurant, ...]:
-    return tuple(AdminRestaurant(r["rest_ref"], r["rest_name"]) for r in data.get(key) or ())
+    return tuple(AdminRestaurant(r["rest_ref"], r["rest_name"], r.get("role") or "admin") for r in data.get(key) or ())
 
 
 async def _rpc(name: str, args: dict) -> Any:

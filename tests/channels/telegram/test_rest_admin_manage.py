@@ -252,11 +252,21 @@ async def test_menu_failure_never_fails_the_command(recording_bot, admin_db):
     assert buttons(sent(session)[-1])[0].text == "Manage Ela's Kitchen"
 
 
-async def test_a_linked_member_of_a_restaurant_in_test_is_told_it_is_not_live_yet(recording_bot, admin_db):
+async def test_a_regular_admin_of_a_restaurant_in_test_gets_the_dashboard(recording_bot, admin_db):
+    # Owner decision 2026-12-16: the dashboard does not wait for go-live; order cards still do.
     admin_db.modes["ELAS"] = "test"
     admin_db._membership_add({"p_rest_ref": "ELAS", "p_phone": ADA, "p_name": "Ada", "p_by": "test"})
     link_admin(admin_db)
     bot, session = recording_bot
     await feed(bot, message_update("/manage"))
-    assert "Not active yet" in session.sent_texts[-1] and "any more" not in session.sent_texts[-1]
+    assert buttons(sent(session)[-1])[0].text == "Manage Ela's Kitchen"
+    assert admin_db.minted == [("rest_admin", ADA, "ELAS")]
+
+
+async def test_a_tester_of_a_live_restaurant_gets_no_dashboard(recording_bot, admin_db):
+    admin_db._tester_add({"p_rest_ref": "ELAS", "p_phone": ADA, "p_name": "Ada", "p_by": "test"})
+    link_admin(admin_db)
+    bot, session = recording_bot
+    await feed(bot, message_update("/manage"))
+    assert "Tester for" in session.sent_texts[-1] and "any more" not in session.sent_texts[-1]
     assert admin_db.minted == []
