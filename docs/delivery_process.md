@@ -331,7 +331,7 @@ FOR EACH STATEMENT
 
 When a rider is assigned, the kitchen receipt is the start signal on both channels: “🍳 Please start preparing now / Rider found · ready for pickup at …”. The terminal order card stays unchanged (ADR 0015).
 
-Telegram rider offers repeat at the seconds in `RIDER_OFFER_ALERT_OFFSETS_SECS` (blank disables reminders). Any acceptance stops reminders for the order; rider availability stops that rider's reminders. A decline restarts nothing; cancellation before pickup re-offers the order and starts a complete new cycle. The last offset triggers one overwatch escalation per dispatch round. See [the plan](../plans/rider-dispatch-alerts-plan.md).
+Telegram rider offers repeat at the seconds in `RIDER_OFFER_ALERT_OFFSETS_SECS` (blank disables reminders). Any acceptance stops reminders for the order; rider availability stops that rider's reminders. A decline restarts nothing; cancellation before pickup re-offers the order and starts a complete new cycle. One overwatch escalation per dispatch round fires `RIDER_OFFER_ESCALATION_SECS` seconds after the round's first Telegram offer (live: 120), or at the last offset when that key is missing, blank or not a positive whole number. See [the plan](../plans/rider-dispatch-alerts-plan.md).
 
 #### 4a. Rider Acceptance
 
