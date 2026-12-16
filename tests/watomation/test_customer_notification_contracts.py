@@ -60,7 +60,6 @@ async def test_legacy_notification_contract(
     monkeypatch,
     patch_supabase_client,
     delivery_summary,
-    feature_flags,
     actions_db,
 ):
     PHONE = "W7K2M9QX4TPA" if origin == "web" else "447400000000"

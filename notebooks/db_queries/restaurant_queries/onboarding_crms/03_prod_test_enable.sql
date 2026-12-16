@@ -1,17 +1,15 @@
--- CRMS web test window: deploy both repos first, then unpause.
--- Every test basket must contain the exact normal priced TEST3100 item.
--- An ordinary basket uses live payment even during this window.
-DELETE FROM public.ordelo_config WHERE config_key='CRMS_WEB_ORDERING_PAUSED'
-RETURNING config_key;
-
+-- Worked example: CRMS is already live. A new restaurant starts closed; after crms_menu exists,
+-- switch closed to test. This adds TEST3100, projects testers, 24-hour hours and city dummy,
+-- and moves the shared test riders. Obtain approval before changing an existing restaurant.
+-- Preferred: python -m ordelo_env plan --to test CRMS
+--            python -m ordelo_env apply --to test CRMS
+-- Guard: switches only a restaurant that is still closed (onboarding); a live restaurant is left alone.
+SELECT public.restaurant_set_mode(rest_ref,'test','[]'::jsonb,'crms-onboarding') AS result
+FROM public.restaurant_master WHERE rest_ref='CRMS' AND mode='closed';
+SELECT rest_ref,mode,city,cardinality(admins) AS admin_count FROM public.restaurant_master WHERE rest_ref='CRMS';
+SELECT count(*) AS test_items FROM public.crms_menu WHERE title='TEST3100';
+-- Every test basket needs the exact TEST3100 item; ordinary accepted baskets use live payment.
 SELECT fo.order_number, fo.origin_channel, fo.payment_mode, fo.order_dtts,
-       EXISTS (SELECT 1 FROM public.order_item oi
-               WHERE oi.order_id=fo.order_id AND oi.product_name='TEST3100') AS has_test_item
+       EXISTS (SELECT 1 FROM public.order_item oi WHERE oi.order_id=fo.order_id AND oi.product_name='TEST3100') AS has_test_item
 FROM public.food_order fo WHERE fo.order_number LIKE 'CRMS-%'
 ORDER BY fo.order_dtts DESC LIMIT 20;
-
--- Optional re-pause after the test window:
--- INSERT INTO public.ordelo_config (config_key,config_value,description)
--- VALUES ('CRMS_WEB_ORDERING_PAUSED','true','Emergency stop for new CRMS web orders')
--- ON CONFLICT (config_key) DO UPDATE SET config_value='true',updated_at=CURRENT_TIMESTAMP
--- RETURNING config_key,config_value;

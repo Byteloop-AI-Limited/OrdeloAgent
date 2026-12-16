@@ -57,8 +57,8 @@ class FakeDb:
                      "regular_hours_json": {"mon": [["12:00", "22:00"]]}, "service_hours_json": {}}]
         if table == "admin_roster":
             return [{"rest_ref": r} for r in self.others] + ([{"rest_ref": "CRDO"}] if eq["phone"] in self.members else [])
-        if table == "restaurant_admin" and "is_tester" in eq:
-            return [{"phone": p} for p in self.testers]
+        if table == "restaurant_tester_membership":
+            return [{"rest_ref": "CRDO"}] if eq.get('phone') in self.testers else []
         if table == "restaurant_admin":
             return [self.person_row] if self.person_row else []
         if table == "rider_master":
@@ -90,6 +90,9 @@ class FakeDb:
         if name == "admin_roster_status":
             self.calls.append(("call", name, args))
             return [{"phone": p, "linked": False} for p in self.members]
+        if name == 'admin_testers':
+            self.calls.append(('call', name, args))
+            return {'result': 'ok', 'testers': [{'phone': p} for p in self.testers], 'history': []}
         self.calls.append(("write", name, args))
         self.paths.append({"rpc": name, "path": "admin_roster"})
         result = self.results.get(name, {"result": "ok"})
@@ -254,31 +257,31 @@ def test_person_commands_need_membership_of_the_rest_ref():
     assert code == 2 and db.writes() == []
 
 
-def test_admin_tester_on_names_every_test_restaurant():
-    db = FakeDb(person={"phone": PHONE, "name": "Asha", "is_tester": False, "tuid": None}, test_refs=("CRDO", "STRK"))
-    code, lines, _ = run(["admin-tester", "--phone", "07700 900123", "--set", "on", *BY], db)
+def test_admin_tester_add_is_scoped_to_restaurant():
+    db = FakeDb()
+    code, _, _ = run(['admin-tester', '--rest-ref', 'CRDO', '--phone', PHONE, '--name', 'Asha', '--set', 'on', *BY], db)
     assert code == 0
-    assert [c[2] for c in db.writes()] == [{"p_phone": PHONE, "p_is_tester": True, "p_by": "operator:lohith"}]
-    assert any("CRDO, STRK" in n for n in lines[-1]["notes"])
+    assert db.writes() == [('write', 'admin_tester_add', {'p_rest_ref': 'CRDO', 'p_phone': PHONE,
+                                                           'p_name': 'Asha', 'p_by': 'operator:lohith'})]
 
 
-def test_admin_tester_off_last_tester_is_a_note_not_a_stop():
-    db = FakeDb(person={"phone": PHONE, "is_tester": True}, testers=(PHONE,))
-    code, lines, _ = run(["admin-tester", "--phone", PHONE, "--set", "off", *BY], db)
-    assert code == 0 and db.writes()[0][2]["p_is_tester"] is False
-    assert any("last tester" in n for n in lines[-1]["notes"])
+def test_admin_tester_off_last_in_test_is_reported():
+    db = FakeDb(mode='test', testers=(PHONE,), results={'admin_tester_remove': {'result': 'last_tester'}})
+    code, lines, _ = run(['admin-tester', '--rest-ref', 'CRDO', '--phone', PHONE, '--set', 'off', *BY], db)
+    assert code == 3 and db.writes()[0][1] == 'admin_tester_remove'
+    assert any('last tester' in note for note in lines[-1]['notes'])
 
 
 def test_admin_tester_unchanged_skips_write():
-    db = FakeDb(person={"phone": PHONE, "is_tester": True})
-    code, _, _ = run(["admin-tester", "--phone", PHONE, "--set", "on", *BY], db)
+    db = FakeDb(testers=(PHONE,))
+    code, _, _ = run(['admin-tester', '--rest-ref', 'CRDO', '--phone', PHONE, '--set', 'on', *BY], db)
     assert code == 0 and db.writes() == []
 
 
-def test_admin_tester_without_a_record_reports_not_found():
-    db = FakeDb(results={"admin_set_tester": {"result": "not_found"}})
-    code, lines, _ = run(["admin-tester", "--phone", PHONE, "--set", "on", *BY], db)
-    assert code == 3 and any("No admin record" in n for n in lines[-1]["notes"])
+def test_admin_tester_unknown_restaurant_writes_nothing():
+    db = FakeDb()
+    code, _, _ = run(['admin-tester', '--rest-ref', 'NONE', '--phone', PHONE, '--set', 'on', *BY], db)
+    assert code == 2 and db.writes() == []
 
 
 # ---------------------------------------------------------------- city and hours

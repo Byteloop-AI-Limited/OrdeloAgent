@@ -44,10 +44,6 @@
 --         'https://crispydosa.com/', 'Orpington', 'Any Timers', '{}'::jsonb
 --     WHERE NOT EXISTS (SELECT 1 FROM crdo_menu WHERE sku = 'test_3100');
 
---     UPDATE ordelo_config
---     SET config_value = 'false'
---     WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED';
-
 --     update rider_master
 --     set is_in_shift = true,
 --         town = 'dummy',
@@ -71,10 +67,9 @@
 -- -- '447345197443' - hyder
 -- -- '447570811910' - Shilpe
 -- -- Restores the live Orpington configuration and removes the test item.
--- -- To abort a test window instead, also re-pause:
--- --   UPDATE ordelo_config SET config_value = 'true'
--- --   WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED';
--- SELECT * FROM ordelo_config WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED';
+-- -- To stop new orders instead, subject to approval:
+-- -- python -m ordelo_env plan --to closed CRDO
+-- -- python -m ordelo_env apply --to closed CRDO
 
 -- DO $$
 -- BEGIN

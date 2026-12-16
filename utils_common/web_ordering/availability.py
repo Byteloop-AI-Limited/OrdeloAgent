@@ -1,7 +1,7 @@
 """Fail-closed web availability, London hours/overnight cutoff (with one-date overrides) and typed pricing.
 
 Existing WhatsApp minimum-spend and opening-hour paths are unchanged. Web uses
-fresh restaurant/config reads so a pause takes effect without a deployment.
+fresh restaurant data.
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . restaurant_master (table, ordelo_datamodels/core/restaurant_master.sql): reads (SQL)
@@ -14,7 +14,6 @@ from datetime import date, datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 import requests
 from loguru import logger
-from config.feature_flags import flag_enabled
 from utils_common.order_management.order_service import _call_pricing_service
 from .common import RESTAURANTS, WebError, one, postcode_sector, utcnow
 
@@ -195,8 +194,6 @@ async def dated_hours(rest_ref, day: date, *, local_time: time | None = None,
 
     if mode is None or venue_state == "unknown":
         return result
-    if live and await flag_enabled(f"{rest_ref}_WEB_ORDERING_PAUSED"):
-        return {**result, "online_order_state": "paused"}
     try:
         cutoff = _order_cutoff(row, mode)
         accepting, next_open = opening(schedule, at, cutoff)
@@ -248,15 +245,12 @@ async def restaurant(rest_ref):
 async def available(rest_ref, mode, *, new_order=True):
     """Return fresh restaurant data when its web service window is open.
 
-    For new orders, enforce the emergency pause and a minimum 15-minute cutoff
-    for the selected mode. Existing-payment checks skip the pause and cutoff.
-    Raise WebError for pause, closure or malformed availability configuration.
+    For new orders, enforce a minimum 15-minute cutoff for the selected mode.
+    Existing-payment checks skip the cutoff. Raise WebError for closure or
+    malformed availability configuration.
     """
     row = await restaurant(rest_ref)
-    # R3.1 (D35): every registry restaurant takes web orders. The only switch is
-    # the emergency pause, absent by default; it never blocks tracking.
-    if new_order and await flag_enabled(f"{rest_ref}_WEB_ORDERING_PAUSED"):
-        raise WebError("ordering_paused", 503)
+    # R3.1 (D35): every registry restaurant can take web orders.
     try:
         cutoff = _order_cutoff(row, mode) if new_order else 0
         accepting, next_open = opening(row.get("service_hours_json"), cutoff=cutoff)

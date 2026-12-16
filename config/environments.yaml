@@ -62,26 +62,13 @@ aliases:
   telegram: [telegram_rider, telegram_rest_admin]
 
 restaurants:
-  # The STRK and CRDO switches name lohith, lohithNwg and Rahul.
+  # The shared rider pool lives in ordelo_config.test_riders.
   STRK:
     kind: restaurant
     rest_ref: STRK
-    riders:
-      - rider_id: '447448440754'
-      - rider_id: '447929843965'
-      - rider_id: '447446933210'
   CRDO:
     kind: restaurant
     rest_ref: CRDO
-    # Riders are shared with STRK: moving them when CRDO leaves test would take them out of town 'dummy'
-    # while STRK is still in test (plan P21). Only STRK moves the test riders.
-    riders: []
   CHAI:
     kind: restaurant
     rest_ref: CHAI
-    # Shared test riders are moved only by STRK, as for CRDO.
-    riders: []
-  INDI:
-    kind: restaurant
-    rest_ref: INDI
-    riders: []  # TODO(owner): supply any INDI test riders; none are documented.

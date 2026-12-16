@@ -1,6 +1,6 @@
 ---
 name: ordelo-restaurant-update
-description: Change an existing Ordelo restaurant's settings safely - add or remove a restaurant admin (phone + name) for a rest_ref and hand back the Telegram link-up message, rename an admin, change their alert channels, unlink their Telegram, reorder admins, add or remove someone from the tester pool, change the city, regular weekly hours, closed dates or special hours, and auto-accept or default pickup minutes. Use it whenever the owner says things like "add 07... as admin for CRDO", "make Priya an admin at Strikers", "remove this number from STRK", "we're closed on the 25th", "close early on Christmas Eve", "open 12-10 on Tuesdays" or "set pickup to 25 minutes", even without saying database or restaurant_master. Writes go only through the audited database functions the portals use, one exact rest_ref at a time, never a raw UPDATE or DELETE on restaurant_master or ordelo_config. New restaurants go to ordelo-restaurant-onboarding and live/test/closed switches to python -m ordelo_env.
+description: Change an existing Ordelo restaurant's settings safely - add or remove a restaurant admin (phone + name) for a rest_ref and hand back the Telegram link-up message, rename an admin, change their alert channels, unlink their Telegram, reorder admins, add or remove a restaurant's test admins (testers, seed 754), change the city, regular weekly hours, closed dates or special hours, and auto-accept or default pickup minutes. Use it whenever the owner says things like "add 07... as admin for CRDO", "make Priya an admin at Strikers", "remove this number from STRK", "we're closed on the 25th", "close early on Christmas Eve", "open 12-10 on Tuesdays" or "set pickup to 25 minutes", even without saying database or restaurant_master. Writes go only through the audited database functions the portals use, one exact rest_ref at a time, never a raw UPDATE or DELETE on restaurant_master or ordelo_config. New restaurants go to ordelo-restaurant-onboarding and live/test/closed switches to python -m ordelo_env.
 ---
 
 # Ordelo restaurant update
@@ -65,7 +65,8 @@ database-operations "anon first" rule does not apply, so mention the service rol
 
 ## Add an admin (the main job)
 
-The owner gives a phone number, a name and a restaurant.
+The owner gives a phone number, a name and a restaurant. Resolve known names using the shared
+[rider and restaurant-admin phone mapping](../database-operations/SKILL.md#known-rider-and-restaurant-admin-names).
 
 ```bash
 python $RU admin-add --rest-ref CRDO --phone "07700 900123" --name "Asha" --by operator:lohith
@@ -76,8 +77,8 @@ python $RU admin-add --rest-ref CRDO --phone "07700 900123" --name "Asha" --by o
    only strips non-digits (`admin_phone_digits`): `07…` would be stored as is and would never match the `44…` number
    Telegram shares, so the admin could never link.
 2. **Preflight** reads the restaurant, its members, other restaurants this phone already admins, the person's name,
-   tester flag, Telegram link and overwatch membership. Read the `notes`:
-   - *test mode*: the membership is saved but the roster in force is the tester pool until the restaurant goes live,
+   tester restaurants, Telegram link and overwatch membership. Read the `notes`:
+   - *test mode*: the membership is saved but the roster in force is this restaurant's testers until it goes live,
      so linking answers `not_on_roster`. Tell the owner and point to `python -m ordelo_env`.
    - *name changes from X to Y*: names are per person, so the new name shows for every restaurant they admin. The
      owner decided the new name wins.
@@ -128,17 +129,13 @@ python $RU admin-reorder  --rest-ref CRDO --phones 447700900123,447700900456 --b
 ## Tester pool
 
 ```bash
-python $RU admin-tester --phone 447700900123 --set on  --by operator:lohith   # add to the tester pool
-python $RU admin-tester --phone 447700900123 --set off --by operator:lohith   # remove from it
+python $RU admin-tester --rest-ref CRDO --phone 447700900123 --name "Asha" --set on --by operator:lohith
+python $RU admin-tester --rest-ref CRDO --phone 447700900123 --set off --by operator:lohith
 ```
 
-`restaurant_admin.is_tester` is one **global** flag, not a per-restaurant setting (ADR 0023: testers are always the same
-developers). While a restaurant is in `test` its roster in force is every tester, so this command takes no
-`--rest-ref`: the database function `admin_set_tester` changes the person's flag and its trigger re-derives the admin
-list of every test-mode restaurant. The report names those restaurants, says when you are removing the last tester
-(test restaurants would then have no admins), and skips the write if the flag is already set. It needs an existing admin
-record: a number that was never added anywhere answers `not_found`, so `admin-add` it to a restaurant first. Regular
-memberships are untouched, and the flag has no effect on `live` or `closed` restaurants.
+`restaurant_tester_membership` is per restaurant (ADR 0024, pending rollout). While that restaurant is in `test`, its active testers are its roster. The command requires `--rest-ref`, lists the current testers and mode, and skips an already-satisfied change. `admin_tester_add` creates a WhatsApp-only person if needed; `admin_tester_remove` returns `last_tester` when removal would empty a test roster. Regular memberships are untouched. Entering test with no tester returns `no_testers`.
+
+**Seed tester:** `447448440754` (ending 754) is the standard test admin for every `rest_ref`. Every restaurant, including a newly onboarded one, gets it as a tester; add other testers only when the owner names them, and do not remove 754 unless the owner asks.
 
 ## City
 

@@ -244,7 +244,7 @@ runs a LangGraph agent. It is not a customer channel.
 
 Who a restaurant reaches and who may act for it right now: one entry per person per restaurant, keyed by the person's
 phone number (`restaurant_master.admins`, read through the `admin_roster` view). It is derived, never edited directly
-(ADR 0023): in live and closed mode it is the restaurant's admin memberships in order; in test mode it is every tester.
+(ADRs 0023 and 0024): in live and closed mode it is the restaurant's admin memberships in order; in test mode it is that restaurant's testers in added order.
 A person may be on several restaurants' rosters and is an admin only while on at least one. Every channel's reach and
 every admin action is checked against the roster.
 
@@ -258,15 +258,11 @@ given memberships for testing.
 ### Admin record
 
 One restaurant admin as a person, keyed by phone and shared by every restaurant they are on: a name typed by an operator
-(separate from the Telegram first name), their Telegram link, how they want to be reached and whether they are a tester.
-An operator creates it when adding a first membership (WhatsApp only until they link); linking creates it if missing. It
-confers no authority by itself; a record on no restaurant's roster receives nothing. Operators write the name and the
-tester mark; only linking writes the Telegram fields.
+(separate from the Telegram first name), their Telegram link and how they want to be reached. An operator creates it when adding a first regular or tester membership (WhatsApp only until they link); linking creates it if missing. It confers no authority by itself; a record on no restaurant's roster receives nothing. Only linking writes the Telegram fields.
 
 ### Tester
 
-A developer whose admin record is marked `is_tester`. Testers are the roster of every restaurant in test mode. The
-mark gives no rights at a live or closed restaurant, and it is not overwatch.
+A person on a particular restaurant's tester list. That list is the restaurant's roster while it is in test; tester membership alone gives no rights there in live or closed mode and is not overwatch.
 
 ### Admin link
 
@@ -391,13 +387,11 @@ INSERT of a new restaurant seeds the regular values and memberships from what it
 | Mode | Admin roster | Hours in force | City | New orders |
 |---|---|---|---|---|
 | `live` | memberships, in order | regular hours | regular city | everyone |
-| `test` | every tester | open 24 hours, every day | `dummy` | test orders only (basket has the test item) |
+| `test` | that restaurant's testers | open 24 hours, every day | `dummy` | test orders only (basket has the test item) |
 | `closed` | memberships, in order | closed every day | regular city | nobody, overwatch included |
 
 Edits to hours or city change the regular value while live or closed, and only the value in force while in test (that
-change is discarded on leaving test). `restaurant_set_mode(rest_ref, mode, riders)` is the only switch: it adds the test
-item to the restaurant's menu on entering test, moves the given test riders to the dummy town and back to the regular
-city, and refuses `live` when the restaurant has no memberships. Caches are reset by its caller after commit. `closed`
-is not a closed date, not the storefront hold (`WEB_HOLD`) and not `{REF}_WEB_ORDERING_PAUSED`; it is the only closure
+change is discarded on leaving test). `restaurant_set_mode(rest_ref, mode, by)` is the only switch: on each test entry it upserts the £50 test item and moves the shared riders to dummy; on each exit it moves them to that restaurant's regular city, even if another restaurant stays in test. It refuses `live` without regular members and `test` without testers. Caches are reset by its caller after commit. `closed`
+is not a closed date or the town-level storefront hold (`WEB_HOLD`); it is the per-restaurant closure
 checked for every channel, in `order_intake_block()`. See the [glossary](GLOSSARY.md) and
 [ADR 0023](docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md).

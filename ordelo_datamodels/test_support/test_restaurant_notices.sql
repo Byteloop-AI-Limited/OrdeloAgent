@@ -46,7 +46,8 @@
 --   * A CLAIMED t_invites row for rest_ref 'STRK' whose phone is 447448440754 (STAGE 0 copies yours if missing).
 --   * At least one rider_master row with town = 'dummy', status = 'active' (the dispatch gate since 2026-10-22),
 --     is_in_shift = true and a vehicle_type your dispatch offers, whose
---     rider_id is ALSO listed in ordelo_config 'overwatch_list' (TEST3100 orders go to overwatch riders only).
+--     rider_id is ALSO listed in ordelo_config 'overwatch_list' until the ADR 0024 rider rollout is deployed
+--     (after it, TEST3100 offers go to any eligible town 'dummy' rider; the test_riders pool is moved there).
 --     For the race test add a second such rider.
 --   * ORDELO_APP_URL in ordelo_config pointing at the instance under test (tunnel for local runs, docs/local-testing-runbook.md).
 --

@@ -28,6 +28,7 @@ import asyncio
 import json
 import re
 import sys
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -49,12 +50,13 @@ def _surveys():
     return surveys
 
 
-def _bot():
-    from config.tgram_setting import rider_bot
+def _bot(bot_key: str = "rider"):
+    from config.tgram_setting import rest_admin_bot, rider_bot
 
-    if rider_bot is None:
-        raise RuntimeError("rider bot is not configured")
-    return rider_bot
+    bot = {"rider": rider_bot, "rest_admin": rest_admin_bot}[bot_key]
+    if bot is None:
+        raise RuntimeError(f"{bot_key} bot is not configured")
+    return bot
 
 
 def load_file(path: str) -> dict:
@@ -77,6 +79,8 @@ def is_demo(data: dict) -> bool:
 
 def check_file(data: dict) -> list[str]:
     errors = validate_definition(definition_of(data))
+    if data.get("bot_key", "rider") not in ("rider", "rest_admin") or data.get("audience", "rider") != "rider":
+        errors.append("survey audience must be rider and bot_key must be rider or rest_admin")
     closes = data.get("closes_at")
     if closes is not None:
         try:
@@ -98,6 +102,7 @@ def unfilled_placeholders(data: dict) -> list[str]:
     """Template markers such as <DATE> (or &lt;DATE&gt;) still present in any text a rider would see."""
     texts = [m.get("text") or "" for m in data.get("messages") or []]
     texts += [o.get("label") or "" for m in data.get("messages") or [] for o in m.get("options") or []]
+    texts += [m["demo_button"]["label"] for m in data.get("messages") or [] if "demo_button" in m]
     texts.append(data.get("reminder_text") or "")
     return sorted({f"<{name}>" for t in texts for name in _PLACEHOLDER_RE.findall(t)})
 
@@ -117,7 +122,9 @@ def _plan(data: dict, refs: list[str]) -> None:
     print(f"Each recipient gets {len(data['messages'])} messages in this order:")
     for m in data["messages"]:
         kind = "question " + " | ".join(f"{o['key']}={o['label']}" for o in m["options"]) if m.get("options") else "text"
-        print(f"  [{m['id']}] {kind}: {m['text'][:70]!r}")
+        print(f"  [{m['id']}] {kind}\n{m['text']}")
+        if button := m.get("demo_button"):
+            print(f"  Demo button: {button['label']} → {button['target']}")
     print(f"Recipients ({len(refs)}): {', '.join(refs) or 'none'}")
 
 
@@ -177,7 +184,7 @@ async def _send(data: dict, refs: list[str]) -> int:
             print(WRONG_KIND_HELP, file=sys.stderr)
         return 1
     todo = [r for r in batch.recipients if not refs or r.recipient_ref in refs]
-    bot = _bot()
+    bot = _bot(data.get("bot_key", "rider"))
     try:
         summary = await send_survey(bot, up.survey_id, batch.definition, todo)
     finally:
@@ -220,7 +227,7 @@ async def _remind(data: dict, refs: list[str] | None) -> int:
     todo = [r for r in batch.recipients if not refs or r.recipient_ref in refs]
     counts = {r["recipient_ref"]: int(r.get("reminder_count") or 0) for r in rep.recipients}
     print(f"Reminding {len(todo)} recipients with unanswered questions")
-    bot = _bot()
+    bot = _bot(rep.survey["bot_key"])
     try:
         summary = await send_reminders(bot, sid, batch.definition, todo, counts=counts)
     finally:
@@ -236,7 +243,12 @@ async def _report(data: dict) -> int:
     s = rep.survey
     print(f"Survey {s['slug']} (id {s['survey_id']}) {'OPEN' if s.get('is_open') else 'CLOSED'}")
     print("Counts: " + ", ".join(f"{k}={v}" for k, v in rep.counts.items()))
-    qids = [m["id"] for m in s.get("definition", {}).get("messages", []) if m.get("options")]
+    questions = [m for m in s.get("definition", {}).get("messages", []) if m.get("options")]
+    qids = [m["id"] for m in questions]
+    for question in questions:
+        qid = question["id"]
+        counts = Counter(((r.get("answers") or {}).get(qid) or {}).get("opt") for r in rep.recipients)
+        print(f"  {qid}: " + ", ".join(f"{o['label']}={counts[o['key']]}" for o in question["options"]))
     print("rider | name | state | " + " | ".join(qids))
     for r in rep.recipients:
         answers = r.get("answers") or {}
@@ -345,7 +357,7 @@ async def _retry(data: dict) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, rider_ids: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("file", help="survey definition JSON")
     mode = parser.add_mutually_exclusive_group()
@@ -359,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
         data = load_file(args.file)
         if is_demo(data):
             return _main_demo(args, data, mode_name)
+        if rider_ids is not None:
+            data["recipients"] = rider_ids
         errors = check_file(data)
         if errors:
             print("Invalid survey file:", file=sys.stderr)

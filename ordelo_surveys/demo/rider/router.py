@@ -40,6 +40,7 @@ from .. import engine, runs
 from ..common import SURVEYS_DIR, Bubble
 from . import render
 from .definition import validate_demo
+from ...definition import RIDER_DEMO_START
 
 DEMO_FILE = SURVEYS_DIR / "rider-demo-v1.json"
 CREATED_BY = "ordelo_surveys/demo/rider/router.py"
@@ -232,4 +233,4 @@ async def _handle_code(message: Message, run: runs.ActiveRun):
 
 def build_demo_router() -> Router:
     """A NEW Router each call. Mounted by channels/telegram/rider/router.py BEFORE the jobs router, so typed codes are seen first."""
-    return engine.build_router(RiderAdapter())
+    return engine.build_router(RiderAdapter(), start_payload=RIDER_DEMO_START)

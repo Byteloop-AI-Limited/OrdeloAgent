@@ -12,8 +12,11 @@ Admin roster: who a restaurant's admins are and where each one hears from Ordelo
         membership_remove  -> admin_membership_remove(p_rest_ref, p_phone, p_by)
         membership_reorder -> admin_membership_reorder(p_rest_ref, p_phones, p_by)
         set_name           -> admin_set_name(p_phone, p_name, p_by)
-        set_tester         -> admin_set_tester(p_phone, p_is_tester, p_by)
         memberships        -> admin_memberships(p_rest_ref)
+    . RPCs in ordelo_datamodels/restaurant_admin/tester_membership.sql:
+        tester_add         -> admin_tester_add(p_rest_ref, p_phone, p_name, p_by)
+        tester_remove      -> admin_tester_remove(p_rest_ref, p_phone, p_by)
+        testers            -> admin_testers(p_rest_ref)
     . Called by: channels/telegram/rest_admin/channels.py (/channels), channels/telegram/admin_links.py users; from phase P2
       utils_common/notify/restaurant_notifier.py (the WhatsApp adapter) and watomation/routers/delivery_hooks.py
     . Uses client_ordelo_service: the RPCs are service-role only (anon is denied)
@@ -28,7 +31,9 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
   . admin_membership_remove (function, ordelo_datamodels/restaurant_admin/admin_membership.sql): calls (name passed to a helper)
   . admin_membership_reorder (function, ordelo_datamodels/restaurant_admin/admin_membership.sql): calls (name passed to a helper)
   . admin_set_name (function, ordelo_datamodels/restaurant_admin/admin_membership.sql): calls (name passed to a helper)
-  . admin_set_tester (function, ordelo_datamodels/restaurant_admin/admin_membership.sql): calls (name passed to a helper)
+  . admin_tester_add (function, ordelo_datamodels/restaurant_admin/tester_membership.sql): tester_add
+  . admin_tester_remove (function, ordelo_datamodels/restaurant_admin/tester_membership.sql): tester_remove
+  . admin_testers (function, ordelo_datamodels/restaurant_admin/tester_membership.sql): testers
   . admin_memberships (function, ordelo_datamodels/restaurant_admin/admin_membership.sql): calls (name passed to a helper)
 (end of database objects)
 """
@@ -189,8 +194,30 @@ async def set_name(phone: str, name: str | None, by: str | None) -> MembershipOu
     return await _membership_change("admin_set_name", {"p_phone": phone, "p_name": name, "p_by": by})
 
 
-async def set_tester(phone: str, is_tester: bool, by: str | None) -> MembershipOutcome:
-    return await _membership_change("admin_set_tester", {"p_phone": phone, "p_is_tester": is_tester, "p_by": by})
+async def tester_add(rest_ref: str, phone: str, name: str | None, by: str | None) -> MembershipOutcome:
+    return await _membership_change("admin_tester_add", {
+        "p_rest_ref": rest_ref, "p_phone": phone, "p_name": name, "p_by": by,
+    })
+
+
+async def tester_remove(rest_ref: str, phone: str, by: str | None) -> MembershipOutcome:
+    return await _membership_change("admin_tester_remove", {"p_rest_ref": rest_ref, "p_phone": phone, "p_by": by})
+
+
+@dataclass(frozen=True)
+class TestersOutcome:
+    result: str
+    testers: tuple[dict[str, Any], ...] = ()
+    history: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return self.result == "ok"
+
+
+async def testers(rest_ref: str) -> TestersOutcome:
+    data = await _membership_rpc("admin_testers", {"p_rest_ref": rest_ref})
+    return TestersOutcome(data["result"], tuple(data.get("testers") or ()), tuple(data.get("history") or ()))
 
 
 async def memberships(rest_ref: str) -> MembershipsOutcome:

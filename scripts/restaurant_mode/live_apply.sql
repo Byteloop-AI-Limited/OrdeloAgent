@@ -1,3 +1,4 @@
+-- Superseded 2026-12-16; do not re-run after is_tester is dropped.
 -- G4, conductor only: psql "$DB_URI" -v ON_ERROR_STOP=1 -X -f scripts/restaurant_mode/live_apply.sql
 -- Take a fresh read-only snapshot and coordinate the settings maintenance window first. Output is private.
 \set ON_ERROR_STOP on

@@ -117,17 +117,34 @@ async def test_membership_reorder_requires_the_exact_active_phones(admin_db):
 
 async def test_name_and_tester_change_person_fields_not_links(admin_db):
     assert (await admin_roster.set_name(ADA, "Ada", "operator")).result == "not_found"
-    assert (await admin_roster.set_tester(ADA, True, "operator")).result == "not_found"
+    assert (await admin_roster.tester_add('NONE', ADA, None, 'operator')).result == 'not_found'
     admin_db.record(ADA, tuid=1, tcid=2, channels=["telegram"], t_first_name="Telegram Ada")
     await admin_roster.membership_add("ELAS", ADA, by="operator")
     assert (await admin_roster.set_name(ADA, "Ada", "operator")).ok
     assert admin_db.rpc_args[-1] == ("admin_set_name", {"p_phone": ADA, "p_name": "Ada", "p_by": "operator"})
-    assert (await admin_roster.set_tester(ADA, True, "operator")).ok
-    assert admin_db.rpc_args[-1] == ("admin_set_tester", {"p_phone": ADA, "p_is_tester": True, "p_by": "operator"})
+    assert (await admin_roster.tester_add('ELAS', ADA, None, 'operator')).ok
+    assert admin_db.rpc_args[-1] == ('admin_tester_add', {'p_rest_ref': 'ELAS', 'p_phone': ADA, 'p_name': None, 'p_by': 'operator'})
+    assert (await admin_roster.testers('ELAS')).testers[0]['phone'] == ADA
+    assert (await admin_roster.testers('WREN')).testers == ()
+    assert (await admin_roster.roster_status('ELAS'))[0]['is_tester'] is True
     member, = (await admin_roster.memberships("ELAS")).members
     assert member == admin_roster.Member(ADA, 1, "Ada", True, True, ("telegram",), member.added_at, "operator")
     assert member.added_at and admin_db.records[ADA]["t_first_name"] == "Telegram Ada"
     assert (await admin_roster.set_name(ADA, None, "operator")).ok
-    assert (await admin_roster.set_tester(ADA, False, "operator")).ok
+    assert (await admin_roster.tester_remove('ELAS', ADA, 'operator')).ok
     member, = (await admin_roster.memberships("ELAS")).members
     assert member.name is None and not member.is_tester
+
+
+async def test_tester_rpc_refusals_and_history(admin_db):
+    assert (await admin_roster.tester_add('ELAS', 'bad', None, 'x')).result == 'bad_phone'
+    assert (await admin_roster.tester_remove('NONE', ADA, 'x')).result == 'not_found'
+    assert (await admin_roster.tester_remove('ELAS', ADA, 'x')).result == 'not_tester'
+    assert (await admin_roster.tester_add('ELAS', ADA, 'Ada', 'x')).ok
+    assert (await admin_roster.tester_add('ELAS', ADA, None, 'x')).result == 'already_tester'
+    admin_db.modes['ELAS'] = 'test'
+    assert (await admin_roster.tester_remove('ELAS', ADA, 'x')).result == 'last_tester'
+    admin_db.modes['ELAS'] = 'closed'
+    assert (await admin_roster.tester_remove('ELAS', ADA, 'x')).ok
+    assert len((await admin_roster.testers('ELAS')).history) == 1
+    assert (await admin_roster.testers('NONE')).result == 'not_found'

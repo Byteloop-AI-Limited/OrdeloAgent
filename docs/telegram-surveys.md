@@ -1,10 +1,14 @@
 # Telegram surveys
 
-Reference for sending a **survey** to riders on the rider bot and reading the answers. The agent runbook is the [rider-survey skill](../.claude/skills/rider-survey/SKILL.md). Terms are in the [glossary](../GLOSSARY.md): Survey, Readiness check, Survey recipient, Survey response. The wider Telegram layer is in [telegram-layer.md](telegram-layer.md).
+Reference for sending a **survey** to riders through either Telegram bot and reading the answers. The agent runbook is the [rider-survey skill](../.claude/skills/rider-survey/SKILL.md). Terms are in the [glossary](../GLOSSARY.md): Survey, Readiness check, Survey recipient, Survey response. The wider Telegram layer is in [telegram-layer.md](telegram-layer.md).
+
+The one-time 6 pm readiness survey uses `ByteloopRidersBot` for the message, the readiness replies and the demo. Edit `RIDER_IDS` in [send_golive_readiness.py](../scripts/send_golive_readiness.py) and check the wording in [golive-6pm-readiness.json](../ordelo_surveys/surveys/golive-6pm-readiness.json). Run `python scripts/send_golive_readiness.py` for the dry run. Use `--send` for the actual send and `--report` for readiness outcomes. The sender records Telegram send failures per rider.
+
+The optional `demo_button` object has a `label` and the target `rider_demo`. It opens the rider bot's walkthrough and remains available after a readiness reply. Use the rider demo report with `--invite-slug golive-6pm-readiness` for starts and completions among invited riders.
 
 ## 1. What it is
 
-A **survey** is a list of messages that operations sends once, all at the same time, to a chosen list of riders on the rider bot (`ByteloopRidersBot`). A message with `options` is a **question**. The rider answers by tapping one of its buttons. A **survey recipient** is one rider the survey was addressed to. A **survey response** is the rider's first tap on a question. It is final.
+A **survey** is a list of messages that operations sends once to a chosen list of riders. The campaign chooses the rider bot (`ByteloopRidersBot`) or the restaurant bot (`OrdeloRestaurantBot`). A message with `options` is a **question**. The rider answers by tapping one of its buttons. A **survey recipient** is one rider the survey was addressed to. A **survey response** is the rider's first tap on a question. It is final.
 
 Main use: a **readiness check** before go-live. It finds out which riders receive bot messages and react to them. Whether a rider taps matters more than which button. The shipped example is [`ordelo_surveys/surveys/golive-readiness.json`](../ordelo_surveys/surveys/golive-readiness.json): an announcement plus "Did this message make a clear notification sound?".
 
@@ -12,7 +16,7 @@ What it is not:
 
 - No branching. Questions are independent. Every message is sent at once.
 - No WhatsApp. Telegram only.
-- No restaurant admins yet. The columns (`bot_key`, `audience`) allow `rest_admin` / `restaurant_admin` later, but only `rider` / `rider` works. The SQL returns `unsupported_audience` for anything else, and `--send` stops before sending.
+- Survey recipients are riders. The database accepts `audience: rider` with either `bot_key: rider` or `bot_key: rest_admin`.
 - Not a guided practice. The `/demo` practice delivery is a separate feature: see [section 10](#10-guided-demo-demo).
 - Not a Telegram poll. Buttons are inline keyboard buttons.
 - No free-text answers. A typed message is not a response.
@@ -28,25 +32,25 @@ python -m ordelo_surveys FILE --send
   -> t_survey_mark_sent | t_survey_mark_failed
 
 rider taps a button
-  -> Telegram webhook of the rider bot (callback_query)
+  -> Telegram webhook of the campaign's bot (callback_query)
   -> ordelo_surveys.router.on_survey_tap          filter: SurveyTap, prefix sv1
   -> inbox.process_once                   at most once per update (t_inbox)
-  -> t_survey_respond(survey, tuid, qid, opt)
+  -> t_survey_respond(survey, tuid, qid, opt, bot_key)
   -> answer the callback (toast), then edit the tapped message
 ```
 
 Details:
 
 - **Callback data** is `sv1:<survey_id>:<qid>:<opt>`, for example `sv1:1:q1:y`. Ids and option keys are at most 8 characters, so the data stays small.
-- **The tapper is the Telegram user id** (`query.from_user.id`), never the button. The button carries no authority. `t_survey_respond` checks that the user is a recipient of that survey. A forwarded button from another person records nothing.
+- **The tapper is the Telegram user id** (`query.from_user.id`). `t_survey_respond` checks the receiving bot and that the user is a recipient of the survey. A forwarded button from another person records nothing.
 - **First tap is final.** The tap row is locked (`FOR UPDATE`), so two taps cannot both record. Later taps return `already_answered` with the stored answer.
 - **Outcomes the rider sees:**
 
 | `t_survey_respond` result | Toast | Message edit |
 | --- | --- | --- |
-| `recorded` | `Thanks!` | Original text plus `✅ You chose: <label>`, buttons removed |
-| `already_answered` | `Already recorded: <stored label>` | Buttons removed |
-| `closed` | `This survey has closed` | Buttons removed |
+| `recorded` | `Thanks!` | Original text plus `✅ You chose: <label>`. Removes answer buttons and keeps the demo link. |
+| `already_answered` | `Already recorded: <stored label>` | Removes answer buttons and keeps the demo link. |
+| `closed` | `This survey has closed` | Removes answer buttons and keeps the demo link. |
 | `not_recipient` | `This isn't for you` | None |
 | `unknown_survey`, `unknown_question`, `unknown_option` | `This button is no longer valid` | None |
 | database or code error | `Sorry, something went wrong. Please try again in a minute.` (alert) | None |
@@ -54,7 +58,7 @@ Details:
 - **Stale copy.** A reminder sends a fresh copy of each unanswered question. The older copy keeps its buttons. A tap on either copy records the answer; a later tap on the other copy shows `Already recorded: <label>` and removes its buttons.
 - **Closed.** A survey is closed when `closed_at` is set or `closes_at` has passed. A tap on a closed survey records nothing. A question that was already answered still reports the stored answer.
 - **Edit failures** (message too old, deleted, not modified) are logged and never break the handler. The answer is already recorded.
-- The rider router mounts the survey router before the text fallback: [`channels/telegram/rider/router.py`](../channels/telegram/rider/router.py).
+- Both bot routers mount the survey router before the fallback. See [rider router](../channels/telegram/rider/router.py) and [restaurant router](../channels/telegram/rest_admin/router.py).
 
 Code (package [`ordelo_surveys/`](../ordelo_surveys/)): [`storage.py`](../ordelo_surveys/storage.py) (RPC wrapper), [`definition.py`](../ordelo_surveys/definition.py) (rules, no config), [`send.py`](../ordelo_surveys/send.py) (sending), [`router.py`](../ordelo_surveys/router.py) (taps), [`ui.py`](../ordelo_surveys/ui.py) (`survey_kb`), [`cli.py`](../ordelo_surveys/cli.py) (operator CLI, `python -m ordelo_surveys`; `scripts/send_survey.py` is a shim). `SurveyTap` stays in [`callbacks.py`](../channels/telegram/callbacks.py): the inbox policy test discovers callback families there.
 
@@ -70,7 +74,7 @@ SQL: [`ordelo_datamodels/telegram/t_surveys.sql`](../ordelo_datamodels/telegram/
 | --- | --- |
 | `survey_id` | Integer identity, primary key. Appears in callback data. |
 | `slug` | Unique name, `^[a-z0-9][a-z0-9-]{2,63}$`. The file's `slug`. |
-| `bot_key` | `rider` or `rest_admin`. Only `rider` works. |
+| `bot_key` | `rider` or `rest_admin`. Fixed once the slug is registered. |
 | `audience` | `rider` or `restaurant_admin`. Only `rider` works. |
 | `definition` | jsonb `{"messages": [...], "reminder_text": "..."}`. No slug, no recipients. |
 | `closes_at` | Optional deadline (timestamptz). NULL = none. |
@@ -129,7 +133,7 @@ All return jsonb with a `result` string. All are service-role only. Python names
 | `t_survey_mark_sent` | `p_survey_id, p_recipient_ref, p_message_ids` | `ok`, `unknown_recipient`, `not_pending` | sender |
 | `t_survey_mark_failed` | `p_survey_id, p_recipient_ref, p_error, p_message_ids` | `ok`, `unknown_recipient`, `not_pending` | sender |
 | `t_survey_retry_failed` | `p_survey_id` | `ok`, `unknown_survey`; `reset` (count) | `--retry-failed` |
-| `t_survey_respond` | `p_survey_id, p_tuid, p_qid, p_opt` | `recorded`, `already_answered`, `closed`, `not_recipient`, `unknown_survey`, `unknown_question`, `unknown_option`; `qid, opt, label` | rider bot tap |
+| `t_survey_respond` | `p_survey_id, p_tuid, p_qid, p_opt, p_bot_key`. The rider overload supplies `rider`. | `recorded`, `already_answered`, `closed`, `not_recipient`, `unknown_survey`, `unknown_question`, `unknown_option`; `qid, opt, label` | Survey tap on either bot |
 | `t_survey_remind_targets` | `p_survey_id` | `ok`, `unknown_survey`, `closed`; `definition`, `recipients[{..., unanswered[]}]` | `--remind` |
 | `t_survey_mark_reminded` | `p_survey_id, p_recipient_ref, p_message_ids` | `ok`, `unknown_recipient` | sender |
 | `t_survey_close` | `p_survey_id` | `closed`, `already_closed`, `unknown_survey` | `--close` |
@@ -148,13 +152,14 @@ JSON file, normally in `ordelo_surveys/surveys/`. Copy [`golive-readiness.json`]
 | Field | Required | Rule |
 | --- | --- | --- |
 | `slug` | yes | Non-empty string. The database also requires `^[a-z0-9][a-z0-9-]{2,63}$`; `--dry-run` does not check it; a bad slug fails at `--send` with `Survey not saved (invalid_definition): slug must match ...` (exit 1). Use a new slug for every survey. |
-| `bot_key` | no | Default `rider`. Only `rider` works. |
-| `audience` | no | Default `rider`. Only `rider` works. Any other value passes `--dry-run`, but `--send` stops with `Survey not saved (unsupported_audience)` (exit 1) before anything is sent. |
+| `bot_key` | no | Default `rider`. Set `rest_admin` for the restaurant bot. |
+| `audience` | no | Default `rider`. Plain surveys require this value. |
 | `closes_at` | no | `null`, or ISO-8601 **with a timezone offset**, for example `2026-12-31T23:59:00+00:00`. No offset is exit 2. |
 | `messages` | yes | Non-empty list, sent in order. |
 | `messages[].id` | yes | `^[a-z0-9]{1,8}$`, unique in the survey. |
 | `messages[].text` | yes | Contains a non-whitespace character. Telegram HTML. |
 | `messages[].options` | no | If present, the message is a question: 1 to 6 options, one button each. |
+| `messages[].demo_button` | no | `{"label": "Try the demo now", "target": "rider_demo"}`. Adds a link to the rider practice delivery. |
 | `options[].key` | yes | `^[a-z0-9]{1,8}$`, unique within the question. Stored in answers. |
 | `options[].label` | yes | Button text; contains a non-whitespace character. |
 | `reminder_text` | no | Absent or `null` = the default "Quick reminder: please tap one of the buttons." Otherwise text with a non-whitespace character. |
@@ -549,7 +554,7 @@ The engine rules apply to both demos. The typed-code and live-job points are the
 > **Status of the restaurant-demo SQL: applied to live on 10 Dec 2026** (`t_demo_identity`, the changed bodies of the run functions and `t_admin_awaiting_order`; service role only). The rider demo's tables and functions were applied on 9 Dec 2026.
 
 - **`t_survey.kind`**: `survey` (default) or `guided_demo`. The survey RPCs (`upsert`, `add_recipients`, `pending`, `remind_targets`) return `wrong_kind` for a demo slug. The run RPCs return `wrong_kind` for a survey slug. `t_survey_report` includes `kind`.
-- **Which bot a demo serves.** `t_survey_run_start` reads `bot_key` from the demo JSON (`rider` when the key is absent, otherwise `rider` or `rest_admin`; anything else is `invalid_definition`). The audience follows the bot (`rider` or `restaurant_admin`). A saved demo cannot change its `bot_key` (`invalid_definition`, "bot_key cannot change"). Surveys proper stay rider-only.
+- **Which bot a demo serves.** `t_survey_run_start` reads `bot_key` from the demo JSON (`rider` when the key is absent, otherwise `rider` or `rest_admin`; anything else is `invalid_definition`). The audience follows the bot (`rider` or `restaurant_admin`). A saved demo cannot change its `bot_key` (`invalid_definition`, "bot_key cannot change"). Plain surveys keep `audience: rider` on both bots.
 - **`t_demo_identity(p_bot_key, p_tuid)`** returns `(ref, name, tcid)`, or no row. It is the one place that decides who a Telegram user is for a demo. `rider`: a `rider_master` row with that `tuid` and a `tcid` (ref is the rider id, name the rider name). `rest_admin`: a `restaurant_admin` row with that `tuid` and a `tcid`, whose phone is on an `admin_roster` row (ref is the phone digits, name is `t_first_name` and may be NULL). An unknown bot, an unlinked person or an overwatch-only account gets no row, and `t_survey_run_start` turns that into `not_linked`. `service_role` only.
 - **`t_survey_run`**: one row per run. `run_id`, `survey_id`, `recipient_ref` (rider id, or the admin's phone digits), `tuid`, `tcid`, `run_no` (1, 2, 3… per person), `definition_sha`, `step`, `state` (`active`, `completed`, `abandoned`), `abandon_reason` (`restarted`, `expired`, `live_job`, `live_order`, `send_failed`, and the free-text reasons an adapter passes, for example `unlinked`), `message_ids` (jsonb; also holds the epoch-second values `pickup_ts` for the rider demo, and `ordered_ts` and `pickup_ts` for the restaurant demo, which are not message ids), `answers` (jsonb, `{"q1": {"opt": "y", "at": ...}}`), `started_at`, `updated_at`, `expires_at`, `completed_at`. One active run per person and demo (partial unique index). RLS on, service role only. Rows are never purged.
 - **Steps.** Rider: `intro`, `offer`, `card`, `pickup`, `dropoff`, `question`, `done`. Restaurant: `intro`, `order`, `pickup`, `finding`, `receipt`, `pickedup`, `question`, `done`. `t_survey_run_advance` no longer keeps a closed list: it accepts any step matching `^[a-z0-9_]{1,12}$` except `done`, and each adapter owns its step names. `done` is still `bad_step`, because only `t_survey_run_answer` completes a run.

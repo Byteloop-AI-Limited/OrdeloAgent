@@ -44,7 +44,7 @@
 -- SECURITY      job_create_dispatch(): executable by PUBLIC (default)
 --               get_available_riders(): executable by PUBLIC (default)
 -- TESTS         tests/sql/test_rider_onboarding_sql.py (get_available_riders: status gate and pauses)
--- GOTCHAS       TEST3100 orders (order_has_test_item) are offered only to riders listed in ordelo_config overwatch_list.
+-- GOTCHAS       TEST3100 orders (order_has_test_item) are offered only to eligible riders in town dummy.
 --               Only rider_master.status = 'active' (exact, case-sensitive) is dispatchable (D41): Telegram sign-ups start
 --                 'inactive'. A rider with an open pause (availability/pauses.sql) is skipped until its end time (D51).
 --               A rider is never offered the same order twice, and riders on another job (delivery_inflight) are skipped.
@@ -174,8 +174,8 @@ LANGUAGE plpgsql;
 -- function get_available_riders(p_order_number text, p_town text, p_vehicle_type text) -> TABLE(rider_id character varying, priority integer)
 --   Return the riders (rider_id, priority) who may be offered this order for this town and vehicle type.
 --   status = 'active', same town (case-insensitive) and vehicle, is_in_shift, not paused, not offered this order before,
---   not on another job; TEST3100 orders only to overwatch_list riders.
---   Data: reads delivery_dispatch, delivery_inflight, ordelo_config, rider_master; calls order_has_test_item(), is_paused().
+--   not on another job; TEST3100 orders only to riders in town dummy.
+--   Data: reads delivery_dispatch, delivery_inflight, rider_master; calls order_has_test_item(), is_paused().
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION get_available_riders (p_order_number text, p_town text, p_vehicle_type text)
     RETURNS TABLE (
@@ -215,15 +215,7 @@ BEGIN
         WHEN FALSE THEN
             TRUE
         WHEN TRUE THEN
-            EXISTS (
-                SELECT
-                    1
-                FROM
-                    ordelo_config oc,
-                    LATERAL regexp_split_to_table(COALESCE(oc.config_value, ''), ',') AS member (number)
-                WHERE
-                    oc.config_key = 'overwatch_list'
-                    AND btrim(member.number) = allRiders.rider_id)
+            lower(allRiders.town) = 'dummy'
         ELSE
             FALSE
     END

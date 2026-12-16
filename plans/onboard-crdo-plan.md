@@ -1,5 +1,7 @@
 # Crispy Dosa Orpington (CRDO) onboarding: web only
 
+> 16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop and new restaurants are inserted closed, then switched to test (plans/remove-web-ordering-gates.md).
+
 Prepared 2026-11-12. **Prepared, not executed:** no SQL has been run, nothing deployed, checkout stays
 paused, nothing committed. Bundle: `notebooks/db_queries/restaurant_queries/onboarding_crdo/`.
 

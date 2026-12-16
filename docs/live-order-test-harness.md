@@ -34,7 +34,7 @@ script's STAGE 0-2b, then its STAGE 1-8d: offer, Accept, job card, agent chat, c
 | Migrations applied, cron jobs `job_t_order_alerts`, `job_t_receipt_refresh`, `job_rider_pickup_alerts` + the dispatch jobs scheduled | operator steps in each migration's footer |
 | `restaurant_master` row for `STRK` with **your phone in `admins`** and a **non-empty `rest_id`** | order webhooks look the restaurant up by `rest_id`. Once: `UPDATE public.restaurant_master SET rest_id = 'STRK01' WHERE rest_ref = 'STRK' AND rest_id IS NULL;` |
 | A claimed `t_invites` row for `STRK` (Telegram) | STAGE 0 copies your existing linked chat if none exists |
-| A rider in town `dummy`, `status = 'active'` (the dispatch gate since 22 Oct 2026), in shift, **also in `overwatch_list`** (a second one for race tests) | owner-managed rows |
+| A rider in town `dummy`, `status = 'active'` (the dispatch gate since 22 Oct 2026), in shift (a second one for race tests). Until the ADR 0024 rider rollout is deployed it must **also be in `overwatch_list`**; afterwards any eligible `dummy` rider gets TEST3100 offers | owner-managed rows |
 | `ORDELO_APP_URL` pointing at the instance under test | tunnel for local runs: [local-testing-runbook.md](local-testing-runbook.md) |
 
 ## Stages

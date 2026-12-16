@@ -21,12 +21,12 @@ See [docs/local-testing-runbook.md](../../../docs/local-testing-runbook.md). Rep
 
 ## 1. Preflight (read-only)
 
-**(a) The survey tables and functions exist on the target database.** Use the [database-operations skill](../database-operations/SKILL.md) (read-only). Expect 2 tables and 11 functions:
+**(a) The survey tables and functions exist on the target database.** Use the [database-operations skill](../database-operations/SKILL.md) (read-only). Count function names because the response RPC has a rider compatibility overload:
 
 ```sql
 SELECT (SELECT count(*) FROM information_schema.tables
         WHERE table_schema = 'public' AND table_name IN ('t_survey', 't_survey_recipient')) AS tables,
-       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       (SELECT count(DISTINCT p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND p.proname LIKE 't\_survey\_%') AS functions;
 ```
 
@@ -65,6 +65,8 @@ ORDER BY rider_id;
 To list every linked rider instead: `... WHERE tuid IS NOT NULL`. A rider with no `tuid` or `tcid` gets nothing and the send exits 3. Tell the owner who is missing.
 
 ## 2. Write the survey file
+
+For the one-time 6 pm readiness campaign on the rider bot, see [the operator guide](../../../docs/telegram-surveys.md).
 
 Copy `ordelo_surveys/surveys/golive-readiness.json` to a new file in `ordelo_surveys/surveys/`. Use a **new slug for every survey** (`^[a-z0-9][a-z0-9-]{2,63}$`). Fill in the text, `recipients` (rider ids = phone numbers) and optional `closes_at` (ISO-8601 with offset, or `null`). Remove every placeholder such as `<DATE>` or `&lt;DATE&gt;`: `--send` and `--remind` refuse them (exit 2). Message text is Telegram HTML: write `&lt;`, `&gt;`, `&amp;` for literal `<`, `>`, `&`. Format rules: [file format](../../../docs/telegram-surveys.md#4-survey-file-format).
 

@@ -241,7 +241,7 @@ def test_dashboard_sessions_follow_the_roster_in_force(db):
     assert mint_rest(db, token=H['b']) == {'result': 'ok'}
     assert activate(db, 'rest_admin', H['a'], H['c'])['result'] == 'ok'
     fetch_one(db, "SELECT public.admin_membership_add('ADA2', %s, NULL, 'test')", (EVE,))
-    assert q(db, "SELECT public.admin_set_tester(%s, true, 'test')", EVE) == {'result': 'ok'}
+    assert q(db, "SELECT public.admin_tester_add('ADA1', %s, NULL, 'test')", EVE) == {'result': 'ok'}
     assert mint_rest(db, tuid=None, phone=EVE, token=H['e']) == {'result': 'not_allowed'}
     assert mint_rest(db, ref='ADA2', tuid=None, phone=EVE, token=H['e']) == {'result': 'ok'}
 

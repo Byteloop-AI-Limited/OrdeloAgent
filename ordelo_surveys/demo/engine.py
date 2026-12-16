@@ -40,9 +40,9 @@ from html import escape
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message, ReplyParameters, Update
 from loguru import logger
 
@@ -457,11 +457,13 @@ class DemoEngine:
         await process_once(tgram_settings.bot_key, event_update, message.from_user.id, lambda: handle(message, demo_run))
 
 
-def build_router(adapter: Adapter) -> Router:
+def build_router(adapter: Adapter, *, start_payload: str | None = None) -> Router:
     """A NEW Router each call. The caller mounts it BEFORE the bot's catch-all text router (see the bot's router.py)."""
     engine = DemoEngine(adapter)
     router = Router(name=adapter.router_name)
     router.message.register(engine.cmd_demo, Command("demo"))
+    if start_payload is not None:
+        router.message.register(engine.cmd_demo, CommandStart(deep_link=True, magic=F.args == start_payload))
     router.callback_query.register(engine.on_demo_tap, DemoTap.filter())
     if adapter.typed is not None:
         router.message.register(engine.on_typed, *adapter.typed.filters)

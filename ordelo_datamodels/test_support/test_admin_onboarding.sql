@@ -21,7 +21,7 @@
 -- PYTHON MODEL  none
 -- SECURITY      Owner-managed STRK only; fake phones in the Ofcom drama range and fake Telegram IDs.
 -- TESTS         tests/sql/test_admin_onboarding_script_sql.py
--- GOTCHAS       Test mode projects global testers, not regular members. Leaving test discards temporary test hours;
+-- GOTCHAS       Test mode projects the restaurant's testers (ADR 0024), not regular members. Leaving test discards temporary test hours;
 --               restore intentional test hours through the mode-aware settings writer after switching back.
 --               Leave a non-harness regular member in STRK; the remove RPC refuses to remove the last member.
 -- SEE ALSO      docs/live-order-test-harness.md, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md

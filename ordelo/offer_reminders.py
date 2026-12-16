@@ -109,7 +109,7 @@ async def remind(dispatch_id: int, n: int, of: int, *, store: OfferReminderStore
     snap = await store.snapshot(dispatch_id)                                      # check BEFORE sending
     if snap.state != "open" or snap.offer is None or snap.tcid is None:
         return f"skipped:{snap.reason or snap.state}"
-    if not await rider_dispatch_allowed(snap.order_number, snap.rider_id):         # TEST3100 -> overwatch riders only
+    if not await rider_dispatch_allowed(snap.order_number, snap.rider_id):
         return "skipped:not_allowed"
     messenger = messenger_for(snap.rider_id, "telegram", snap.tcid, tg_bot=bot)
     if messenger.channel != "telegram":                                           # factory fell back to WhatsApp

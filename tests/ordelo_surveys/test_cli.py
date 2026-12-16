@@ -26,7 +26,7 @@ def db(monkeypatch):
 @pytest.fixture
 def bot(monkeypatch, recording_bot):  # noqa: F811
     b, session = recording_bot
-    monkeypatch.setattr(send_survey, "_bot", lambda: b)
+    monkeypatch.setattr(send_survey, "_bot", lambda bot_key="rider": b)
     return session
 
 
@@ -58,6 +58,29 @@ def test_missing_file_exits_2(db, tmp_path, capsys):
 def test_the_shipped_golive_file_validates(db, capsys):
     assert send_survey.main(["ordelo_surveys/surveys/golive-readiness.json"]) == 0
     assert "WARNING: fill in <DATE>" in capsys.readouterr().out
+
+
+def test_golive_campaign_sends_one_ready_card_from_the_rider_bot(db, recording_bot, monkeypatch, capsys):
+    b, session = recording_bot
+    selected_bots = []
+
+    def select_bot(bot_key):
+        selected_bots.append(bot_key)
+        return b
+
+    monkeypatch.setattr(send_survey, "_bot", select_bot)
+    args = ["ordelo_surveys/surveys/golive-6pm-readiness.json", "--send"]
+    assert send_survey.main(args, rider_ids=["R1", "R1"]) == 0
+    assert send_survey.main(args, rider_ids=["R1"]) == 0
+    assert selected_bots == ["rider", "rider"]
+    msg, = session.sends
+    assert msg.chat_id == 11
+    buttons = [button for row in msg.reply_markup.inline_keyboard for button in row]
+    assert [b.callback_data for b in buttons[:2]] == ["sv1:1:ready6pm:ready", "sv1:1:ready6pm:unavail"]
+    assert buttons[2].url == "https://t.me/ByteloopRidersBot?start=rider_demo"
+    asyncio_run(surveys.record_response(1, 11, "ready6pm", "ready", bot_key="rider"))
+    assert send_survey.main([args[0], "--report"]) == 0
+    assert "Yes, I’ll be ready=1, I’m unavailable=0" in capsys.readouterr().out
 
 
 def test_unfilled_placeholders_find_raw_and_escaped_markers_but_not_html_tags():

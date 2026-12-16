@@ -331,14 +331,15 @@ async def fallback(message: Message):
 def build_router() -> Router:
     """A NEW Router each call: aiogram routers can join only one parent Dispatcher."""
     router = Router(name="rider")
-    router.message.register(cmd_start, CommandStart())
     router.message.register(cmd_help, Command("help"))
     router.message.register(cmd_whoami, Command("whoami"))
     router.message.register(on_contact, F.contact)
     router.callback_query.register(on_signup_choice, RiderSignup.filter())
     router.callback_query.register(on_signup_choice, RiderInviteSignup.filter())
     router.include_router(build_survey_router())  # survey answer taps (sv1)
-    router.include_router(build_demo_router())  # /demo practice delivery (dm1 taps, typed codes); BEFORE the jobs router
+    demo = build_demo_router()
+    demo.message.register(cmd_start, CommandStart())  # general onboarding follows the demo deep-link handler
+    router.include_router(demo)  # practice delivery and onboarding before the jobs router
     router.include_router(build_dashboard_router())  # /my_jobs: private dashboard access, available during a job
     router.include_router(build_jobs_router())  # R4: offers, job-card buttons, /job, plain text -> the rider agent
     router.include_router(build_availability_router())  # R5: /shift, /off (+ break-length taps), /on

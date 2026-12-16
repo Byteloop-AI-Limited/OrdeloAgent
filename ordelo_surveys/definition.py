@@ -15,6 +15,7 @@ from typing import Any
 _KEY_RE = re.compile(r"[a-z0-9]{1,8}")
 _NON_SPACE = re.compile(r"\S")
 MAX_OPTIONS = 6
+RIDER_DEMO_START = "rider_demo"
 
 
 def _has_text(v: Any) -> bool:
@@ -47,6 +48,13 @@ def validate_definition(d: Any) -> list[str]:
         text = m.get("text")
         if not _has_text(text):
             errors.append(f"message {mid or i}: text must be non-empty")
+        if "demo_button" in m:
+            button = m["demo_button"]
+            if not (
+                isinstance(button, dict) and button.get("target") == RIDER_DEMO_START
+                and _has_text(button.get("label"))
+            ):
+                errors.append(f"message {mid or i}: demo_button needs a label and target rider_demo")
         if "options" not in m:
             continue
         options = m["options"]

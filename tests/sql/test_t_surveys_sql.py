@@ -99,11 +99,29 @@ def test_upsert_unsupported_audience(db, bot, aud):
     assert upsert(db, bot=bot, aud=aud) == {"result": "unsupported_audience"}
 
 
+def test_restaurant_bot_survey_cannot_be_answered_on_rider_bot(db):
+    sid = survey(db, bot="rest_admin")
+    assert upsert(db, bot="rider")["result"] == "definition_locked"
+    add(db, sid, [R1])
+    assert respond(db, sid, T1, "q1", "y")["result"] == "unknown_survey"
+    assert recipient(db, sid, R1)[3] == {}
+    sql = "SELECT public.t_survey_respond(%s, %s, %s, %s, 'rest_admin')"
+    assert rpc(db, sql, (sid, T1, "q1", "n"))["result"] == "recorded"
+    assert rpc(db, sql, (sid, T1, "q1", "y"))["opt"] == "n"
+    assert recipient(db, sid, R1)[3]["q1"]["opt"] == "n"
+
+
 def _msgs(*msgs, **extra):
     return {"messages": list(msgs), **extra}
 
 
 Q = {"id": "q1", "text": "T", "options": [{"key": "y", "label": "Yes"}]}
+
+
+def test_demo_button_is_stored_with_the_question(db):
+    button = {"label": "Try the demo now", "target": "rider_demo"}
+    survey(db, _msgs({**Q, "demo_button": button}), bot="rest_admin")
+    assert rpc(db, "SELECT definition -> 'messages' -> 0 -> 'demo_button' FROM public.t_survey") == button
 
 
 @pytest.mark.parametrize("definition", [
@@ -123,6 +141,8 @@ Q = {"id": "q1", "text": "T", "options": [{"key": "y", "label": "Yes"}]}
     _msgs({"id": "q1", "text": "T", "options": [{"key": "y", "label": "A"}, {"key": "y", "label": "B"}]}),   # dup key
     _msgs({"id": "q1", "text": "T", "options": [{"key": "y", "label": ""}]}),                          # empty label
     _msgs(Q, reminder_text=5),
+    _msgs({**Q, "demo_button": {"label": "Try it", "target": "restaurant_demo"}}),
+    _msgs({**Q, "demo_button": {"label": " ", "target": "rider_demo"}}),
     _msgs(Q, reminder_text=""),                                          # empty reminder
     _msgs(Q, reminder_text="  \t\n"),                                   # whitespace-only reminder
     _msgs({"id": "q1\n", "text": "T"}),                                  # id with a trailing newline (fullmatch)

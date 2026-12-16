@@ -1,12 +1,12 @@
 # Local setup and testing runbook
 
-> Current test-order policy: new orders use Stripe test only with an exact `TEST3100` item. Test delivery offers go only to eligible overwatch riders. See [test-orders.md](test-orders.md) for the fixed payment environment and deployment cutover.
+> New orders use Stripe test only with an exact `TEST3100` item. The normalised item is £50; after the pending rollout test offers require otherwise eligible riders in `dummy`, not Overwatch. Until then, production still uses its prior selector. See [test-orders.md](test-orders.md) for payment routing and rollout status.
 
 Run OrdeloAgent and restaurant-frontend locally, expose them through the existing Cloudflare Tunnel, and route shared services to these local instances during a maintenance window.
 
 ## Payment endpoint selection
 
-Local versus deployed application routing is independent of Stripe mode. For every new web/WhatsApp order, only an exact `TEST3100` product name selects Wren: `ms_settings.stripe_url_test` → `wrenPayment`. Other new baskets use `ms_settings.stripe_url` → `payment`, including overwatch customers. Capture and cancellation reuse the stored mode. No browser toggle, restaurant list or test application hostname selects it. Keep the priced marker on the receipt; test delivery requires a normally eligible overwatch rider. See [the endpoint and lifecycle table](test-orders.md#retained-payment-and-wren-services).
+Local versus deployed application routing is independent of Stripe mode. For every new web/WhatsApp order, only an exact `TEST3100` product name selects Wren: `ms_settings.stripe_url_test` → `wrenPayment`. Other new baskets use `ms_settings.stripe_url` → `payment`, including overwatch customers. Capture and cancellation reuse the stored mode. No browser toggle, restaurant list or test application hostname selects it. Keep the priced marker on the receipt; test delivery requires a rider who satisfies the deployed dispatch rule. See [the endpoint and lifecycle table](test-orders.md#retained-payment-and-wren-services).
 
 ## Projects and ports
 
@@ -226,7 +226,7 @@ python -m ordelo_env plan --to test STRK
 python -m ordelo_env apply --to test STRK
 ```
 
-Live and closed use the regular admin memberships. Test uses the global tester roster and accepts only baskets containing exact `TEST3100`; closed refuses all new orders. A mode change does not reroute a service or switch Stripe. The tool calls `restaurant_set_mode` and uses the configured rider list. Direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since` are refused. Full guide: [restaurant-mode.md](restaurant-mode.md).
+Live and closed use regular admin memberships. After the pending rollout test uses the restaurant's tester memberships and accepts only baskets containing exact `TEST3100`; closed refuses all new orders. A mode change does not reroute a service or switch Stripe. The tool calls `restaurant_set_mode`; the pool lives in `ordelo_config.test_riders`, not YAML. Every test entry moves it to dummy/car/in-shift; every exit moves it to that restaurant's regular city on the configured vehicle or bicycle, preserving shift even if another restaurant is in test. Direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since` are refused. Full guide: [restaurant-mode.md](restaurant-mode.md).
 
 **Fallback only if the tool is unavailable:** record and verify one `ordelo_config` row per key below. Update only those URL rows, never `restaurant_master`. For example, set the backend test URL and check the returned row; repeat for the frontend key if needed:
 

@@ -86,7 +86,7 @@ def test_a_sole_admin_can_never_pause_and_strangers_are_refused(db):
 
 def test_last_admin_guard_uses_the_roster_in_force(db):
     set_admins(db, 'ELAS', [ADA, BOB])
-    fetch_one(db, "SELECT public.admin_set_tester(%s, true, 'test')", (BOB,))
+    fetch_one(db, "SELECT public.admin_tester_add('ELAS', %s, NULL, 'test')", (BOB,))
     assert fetch_one(db, "SELECT public.restaurant_set_mode('ELAS', 'test')") == {'result': 'ok'}
     assert start(db, ADA) == 'not_admin'
     assert start(db, BOB) == 'not_allowed'  # sole tester; regular admins cannot cover his pause

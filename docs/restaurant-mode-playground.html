@@ -16,7 +16,7 @@ td.k{font-weight:600;white-space:nowrap}.result{font:700 15px ui-monospace,SFMon
 .flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}.flow span{border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:12px;background:var(--panel)}.flow span.hit{border-color:var(--accent);background:var(--soft);color:var(--accent);font-weight:700}.flow span.stop{border-color:#d0574b;color:#b42318;font-weight:700}
 main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls select{width:100%}#people>div{flex-wrap:wrap}.sim{min-width:0}
 @media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr);padding:0 12px}.grid2,.grid3{grid-template-columns:1fr}.sim{padding:16px}}
-</style></head><body><header><div class="top"><div><span class="eyebrow">ORDELO / RESTAURANT MODE (ADR 0023)</span><h1>Live, test or closed: one switch, real values kept.</h1><p>Every restaurant has a mode. The real admins, hours and city are stored once; the columns every reader uses are recalculated from the mode. Try a switch, edit hours in each mode, build an <code>ordelo_env</code> command and see why an order is refused.</p></div><button id="theme" class="secondary" aria-pressed="false">Dark theme</button></div><span class="small">Applied to live 12 Dec 2026 · Logic mirrors <code>restaurant_admin/restaurant_mode.sql</code>, <code>restaurant_settings.sql</code> and <code>ordelo_env/</code> · Phone numbers here are placeholders</span></header>
+</style></head><body><header><div class="top"><div><span class="eyebrow">ORDELO / RESTAURANT MODE (ADR 0023)</span><h1>Live, test or closed: one switch, real values kept.</h1><p>Every restaurant has a mode. The real admins, hours and city are stored once; the columns every reader uses are recalculated from the mode. Try a switch, edit hours in each mode, build an <code>ordelo_env</code> command and see why an order is refused.</p></div><button id="theme" class="secondary" aria-pressed="false">Dark theme</button></div><span class="small">ADR 0024 changes implemented locally; production rollout pending · Logic mirrors <code>restaurant_admin/restaurant_mode.sql</code>, <code>restaurant_settings.sql</code> and <code>ordelo_env/</code> · Phone numbers here are placeholders</span></header>
 <div class="layout"><aside><nav role="tablist" aria-label="Guide chapters">
 <button role="tab" id="tab-0" aria-controls="chapter-0" aria-selected="true" tabindex="0">Start here</button>
 <button role="tab" id="tab-1" aria-controls="chapter-1" aria-selected="false" tabindex="-1">Mode simulator</button>
@@ -28,11 +28,11 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 
 <section class="panel" id="chapter-0" role="tabpanel" aria-labelledby="tab-0">
 <h2>Start here</h2>
-<div class="intro"><h1>Restaurant mode playground</h1><p>Companion to <a href="restaurant-mode.md">docs/restaurant-mode.md</a>. Built from the SQL applied to live on 12 December 2026. The simulator runs in your browser only; it never touches a database.</p></div>
+<div class="intro"><h1>Restaurant mode playground</h1><p>Companion to <a href="restaurant-mode.md">docs/restaurant-mode.md</a>. The production database has used per-restaurant testers and the shared rider pool since 16 December 2026. The simulator runs in your browser only; it never touches a database.</p></div>
 <p>Before this change, testing a restaurant meant running a hand-written switch file that <strong>overwrote</strong> its admins, hours and city. Going back re-ran a "prod" block with stale values. Now three columns are <strong>values in force</strong>, recalculated by the database:</p>
 <div class="table-wrap"><table><thead><tr><th>mode</th><th>admins (who gets cards)</th><th>service_hours_json</th><th>city</th><th>new orders</th></tr></thead><tbody>
 <tr><td><span class="pill mode-live">live</span></td><td>active memberships, in order</td><td>regular_hours_json</td><td>regular_city</td><td>everyone</td></tr>
-<tr><td><span class="pill mode-test">test</span></td><td>every tester (one global pool)</td><td>open 24 hours, every day</td><td><code>dummy</code></td><td>only baskets with an item titled exactly <code>TEST3100</code></td></tr>
+<tr><td><span class="pill mode-test">test</span></td><td>this restaurant's testers, in added order</td><td>open 24 hours, every day</td><td><code>dummy</code></td><td>only baskets with an item titled exactly <code>TEST3100</code></td></tr>
 <tr><td><span class="pill mode-closed">closed</span></td><td>active memberships (alerts for orders already placed)</td><td>closed every day</td><td>regular_city</td><td>nobody, overwatch included</td></tr>
 </tbody></table></div>
 <h3>Three rules to remember</h3>
@@ -40,9 +40,9 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 <li><strong>Edits follow the mode.</strong> In live and closed an hours or city edit changes the regular value. In test it changes only the value in force and is discarded when the restaurant leaves test.</li>
 <li><strong>Direct UPDATEs of the derived columns are refused.</strong> The error names the function to use.</li></ol>
 <div class="grid3">
-<div class="card"><h4>Admins</h4><p class="small">Membership table, ordered, with history. Testers are a flag on the person.</p></div>
+<div class="card"><h4>Admins</h4><p class="small">Regular and tester memberships are separate per-restaurant lists, both with history.</p></div>
 <div class="card"><h4>Hours and city</h4><p class="small">regular_* hold the real values; the audit records target (regular/current) and mode.</p></div>
-<div class="card"><h4>Switching</h4><p class="small">One transaction: mode, TEST3100 menu item, listed riders. Caches reset after commit.</p></div>
+<div class="card"><h4>Switching</h4><p class="small">One transaction: mode, £50 TEST3100 upsert and shared rider pool. Caches reset after commit.</p></div>
 </div>
 </section>
 
@@ -50,8 +50,8 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 <h2>Mode simulator</h2>
 <p class="small">A model of one restaurant. Buttons call simulated versions of the real RPCs and return the same <code>result</code> values in the same order of checks.</p>
 <div class="sim">
-<div class="controls"><label>Start from<select id="preset"><option value="strk">STRK-like: 1 member, regular city Orpington, in test</option><option value="live">A live restaurant: 2 members</option><option value="indi">INDI-like: no members, regular city dummy, in test</option></select></label>
-<label>Rider list passed to the switch<select id="riders"><option value="strk">STRK's 3 test riders</option><option value="none">none (as environments.yaml gives CRDO and INDI)</option></select></label>
+<div class="controls"><label>Start from<select id="preset"><option value="strk">STRK-like: 1 member, regular city Orpington, in test</option><option value="live">A live restaurant: 2 members</option><option value="invalid">Synthetic: no members, regular city dummy, in test</option></select></label>
+<label>Shared pool in ordelo_config.test_riders<select id="riders"><option value="valid">3 configured riders</option><option value="none">missing or empty pool</option></select></label>
 <button class="secondary" id="reset-sim">Reset</button></div>
 <div class="grid2">
 <div>
@@ -107,7 +107,7 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 <h4>What it would do</h4><div class="log" id="env-out"></div>
 </div></div></div>
 <h3>Rules the tool enforces</h3>
-<ul><li><code>status</code> and <code>plan</code> never write.</li><li><code>all</code> means every service, never a restaurant; name at most one restaurant per command.</li><li><code>apply</code> asks before changing more than one thing (<code>--yes</code> skips it).</li><li>An <code>unknown</code> actual value is never overwritten without <code>--force</code>.</li><li>A service goes to test only after the test host answers its health check.</li><li>A repeated apply is <code>unchanged</code>; each attempted change writes one <code>ordelo_env_switch_log</code> row.</li><li>For a restaurant: <code>same_mode</code> → unchanged; <code>no_members</code>, <code>no_regular_city</code>, <code>bad_riders</code> → failed; after <code>ok</code> three cache resets run, and a failed reset (<code>reset_failed</code>) is retried by running the same apply again.</li></ul>
+<ul><li><code>status</code> and <code>plan</code> never write.</li><li><code>all</code> means every service, never a restaurant; name at most one restaurant per command.</li><li><code>apply</code> asks before changing more than one thing (<code>--yes</code> skips it).</li><li>An <code>unknown</code> actual value is never overwritten without <code>--force</code>.</li><li>A service goes to test only after the test host answers its health check.</li><li>A repeated apply is <code>unchanged</code>; each attempted change writes one <code>ordelo_env_switch_log</code> row.</li><li>For a restaurant: <code>same_mode</code> → unchanged; <code>no_members</code>, <code>no_testers</code>, <code>no_regular_city</code>, <code>bad_riders</code> → failed; after <code>ok</code> three cache resets run, and a failed reset (<code>reset_failed</code>) is retried by running the same apply again.</li></ul>
 </section>
 
 <section class="panel" id="chapter-4" role="tabpanel" aria-labelledby="tab-4" hidden>
@@ -123,7 +123,7 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 <p>Every schema object of this module lives in an <code>ordelo_datamodels/</code> owner file. <code>migrations/restaurant_mode_p1.sql</code> is data only (the one-off first fill). A drift check on 12 Dec 2026 rebuilt a throwaway database from the files and matched live for every object below, triggers included (apart from the local PG17 <code>MAINTAIN</code> grant noise every table shows).</p><p class="small">Rebuild path: extensions and Supabase roles first (<code>pg_net</code>, <code>pg_cron</code>), then objects owned by other repos, then every file except <code>migrations/</code> and <code>_archive/</code>, re-running failed statements until none fail. The group number below is the relative order only.</p>
 <div class="search"><input id="obj-search" placeholder="Filter objects, files or callers" aria-label="Filter objects"><span class="small" id="obj-count"></span></div>
 <div class="table-wrap"><table><thead><tr><th>group</th><th>file</th><th>objects</th><th>caller</th></tr></thead><tbody id="obj-body"></tbody></table></div>
-<p class="small">On a database whose restaurants have no mode yet, run the first fill once through <code>scripts/restaurant_mode/live_apply.sql</code>: it locks the tables, checks every live restaurant against a baseline and refuses to commit on any difference.</p>
+<p class="small">The old first-fill script is superseded; do not re-run it after the global column is dropped. Follow the approved ADR 0024 plan and ordered rollout scripts.</p>
 </section>
 </main></div>
 <script>
@@ -143,11 +143,11 @@ let S;
 function preset(kind){
   const base={testers:['447700900001','447700900004','447700900005'],menuTest:false,audit:[],riderTown:'Orpington',nextAdd:'447700900006',current:{}};
   if(kind==='live')return Object.assign(base,{mode:'live',members:['447700900001','447700900002'],regular:{hours:'11:30–14:00, 16:00–23:00',city:'Orpington'},testers:['447700900003','447700900004','447700900005']});
-  if(kind==='indi')return Object.assign(base,{mode:'test',members:[],regular:{hours:'(none)',city:'dummy'},menuTest:true,riderTown:'dummy',current:{hours:H24,city:'dummy'}});
+  if(kind==='invalid')return Object.assign(base,{mode:'test',members:[],regular:{hours:'(none)',city:'dummy'},menuTest:true,riderTown:'dummy',current:{hours:H24,city:'dummy'}});
   return Object.assign(base,{mode:'test',members:['447700900001'],regular:{hours:'11:30–14:00, 16:00–23:00',city:'Orpington'},menuTest:true,riderTown:'dummy',current:{hours:H24,city:'dummy'}});
 }
 function project(){ // restaurant_mode_apply_projection: values in force
-  const admins=S.mode==='test'?[...S.testers].sort():[...S.members];
+  const admins=S.mode==='test'?[...S.testers]:[...S.members];
   let hours,city;
   if(S.mode==='test'){hours=S.current.hours;city=S.current.city}
   else if(S.mode==='closed'){hours=HCLOSED;city=S.regular.city}
@@ -168,21 +168,23 @@ function render(){
 }
 function log(cls,txt){const d=document.createElement('div');d.className=cls;d.textContent=txt;$('log').prepend(d)}
 function flow(steps,hitIndex,stop){$('setmode-flow').innerHTML=steps.map((s,i)=>`<span class="${i===hitIndex?(stop?'stop':'hit'):''}">${s}</span>`).join('→')}
-const SETMODE_STEPS=['bad_mode','not_found','bad_riders (shape)','same_mode','no_members','no_regular_city','bad_riders (lock)','ok'];
+const SETMODE_STEPS=['bad_mode','not_found','same_mode','no_members','no_testers','bad_riders','no_regular_city','bad_riders (lock)','ok'];
 function setMode(target){ // restaurant_set_mode, checks in SQL order
-  const riders=$('riders').value==='strk'?3:0;
+  const moving=target==='test'||S.mode==='test', valid=$('riders').value==='valid';
   let r;
   if(!['live','test','closed'].includes(target))r=0;
-  else if(target===S.mode)r=3;
-  else if(target==='live'&&S.members.length===0)r=4;
-  else if(S.mode==='test'&&riders>0&&(!S.regular.city||S.regular.city==='dummy'))r=5;
-  else r=7;
-  flow(SETMODE_STEPS,r,r!==7);
+  else if(target===S.mode)r=2;
+  else if(target==='live'&&S.members.length===0)r=3;
+  else if(target==='test'&&!S.testers.length)r=4;
+  else if(moving&&!valid)r=5;
+  else if(S.mode==='test'&&(!S.regular.city||S.regular.city==='dummy'))r=6;
+  else r=8;
+  flow(SETMODE_STEPS,r,r!==8);
   const res=SETMODE_STEPS[r].replace(/ \(.*\)/,'');
-  if(r!==7){log('bad',`restaurant_set_mode('${target}') -> {"result": "${res}"}`+(r===3?' (nothing changed)':''));return}
+  if(r!==8){log('bad',`restaurant_set_mode('${target}') -> {"result": "${res}"}`+(r===2?' (nothing changed)':''));return}
   const from=S.mode;S.mode=target;
-  if(target==='test'){S.current={hours:H24,city:'dummy'};let extra='';if(!S.menuTest){S.menuTest=true;extra=' · TEST3100 added to menu'}if(riders){S.riderTown='dummy';extra+=' · 3 riders -> town dummy, car, in shift'}log('ok',`restaurant_set_mode('test') -> ok · admins = testers, 24 h, city dummy${extra}`)}
-  else{let extra='';if(from==='test'){S.current={};if(riders){S.riderTown=S.regular.city;extra=` · 3 riders -> town ${S.regular.city}, bicycle (shift unchanged)`}extra+=' · test-mode edits discarded'}log('ok',`restaurant_set_mode('${target}') -> ok · values in force recalculated${extra}`)}
+  if(target==='test'){S.current={hours:H24,city:'dummy'};S.menuTest=true;S.riderTown='dummy';log('ok',`restaurant_set_mode('test') -> ok · this restaurant's testers, 24 h, dummy · TEST3100 upserted £50 · pool -> dummy/car/in-shift`)}
+  else{let extra='';if(from==='test'){S.current={};S.riderTown=S.regular.city;extra=` · pool -> ${S.regular.city}, configured vehicle or bicycle, shift unchanged · test edits discarded`}log('ok',`restaurant_set_mode('${target}') -> ok · values in force recalculated${extra}`)}
   log('info','   queued after commit: POST ORDELO_APP_URL/internal/cache/reset?rest_ref=… (+ <REF>_APP_URL reset if configured)');
   render();
 }
@@ -217,11 +219,13 @@ function addMember(){ // admin_membership_add
   if(!p){log('bad','admin_membership_add -> already_member (everyone is a member)');return}
   S.members.push(p);log('ok',`admin_membership_add(${p}, position ${S.members.length}) -> ok · person row created if missing (channels {whatsapp})`+(S.mode==='test'?' · admins in force unchanged until the restaurant leaves test':''));render();
 }
-function toggleTester(p){ // admin_set_tester
-  const on=!S.testers.includes(p);S.testers=on?[...S.testers,p]:S.testers.filter(x=>x!==p);
-  log('ok',`admin_set_tester(${p}, ${on}) -> ok`+(S.mode==='test'?' · admins of every test restaurant recalculated':' · no effect on this live/closed roster'));render();
+function toggleTester(p){ // admin_tester_add / admin_tester_remove
+  const on=!S.testers.includes(p);
+  if(!on&&S.mode==='test'&&S.testers.length===1){log('bad','admin_tester_remove -> last_tester');return}
+  S.testers=on?[...S.testers,p]:S.testers.filter(x=>x!==p);
+  log('ok',`${on?'admin_tester_add':'admin_tester_remove'}(${p}) -> ok`+(S.mode==='test'?" · this restaurant's roster recalculated":' · no effect on this live/closed roster'));render();
 }
-function resetSim(){S=preset($('preset').value);$('riders').value=$('preset').value==='strk'?'strk':'none';prevRows={};$('log').innerHTML='';flow(SETMODE_STEPS,-1);log('info',`Loaded preset: ${$('preset').selectedOptions[0].text}`);render()}
+function resetSim(){S=preset($('preset').value);$('riders').value='valid';prevRows={};$('log').innerHTML='';flow(SETMODE_STEPS,-1);log('info',`Loaded preset: ${$('preset').selectedOptions[0].text}`);render()}
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 $('save-hours').onclick=()=>editSetting('hours_weekly',$('hours-pick').value);$('save-city').onclick=()=>editSetting('city',$('city-pick').value);
 $('add-member').onclick=addMember;$('preset').onchange=resetSim;$('reset-sim').onclick=resetSim;
@@ -247,7 +251,7 @@ function intake(){
 
 // ---------- ordelo_env builder ----------
 const SERVICES={ordelo_api:'https://rider-agent-test.ordelo.app',restaurant_frontend:'https://restaurant-test.ordelo.app',ordelo_wa_api:'https://rest-agent-test.ordelo.app',elas_agent:'https://elas-agg-test.ordelo.app',sfcs_agent:'https://sfcs-agg-test.ordelo.app',wren_agent:'https://wren-agg-test.ordelo.app',waba:'https://rider-agent-test.ordelo.app/',telegram_rider:'…/telegram/rider/webhook',telegram_rest_admin:'…/telegram/rest-admin/webhook'};
-const PROD_MISSING=['wren_agent'];const RESTS={STRK:3,CRDO:0,INDI:0};const ALIASES={telegram:['telegram_rider','telegram_rest_admin']};
+const PROD_MISSING=['wren_agent'];const RESTS={STRK:1,CRDO:1,CHAI:1};const ALIASES={telegram:['telegram_rider','telegram_rest_admin']};
 $('env-targets').innerHTML='<div class="small">Targets</div>'+['all','telegram',...Object.keys(SERVICES),...Object.keys(RESTS)].map(n=>`<label><input type="checkbox" value="${n}"${n==='STRK'?' checked':''}> ${n}${n==='all'?' (every service)':n==='telegram'?' (alias: both bots)':RESTS[n]!==undefined?' (restaurant)':''}</label>`).join('');
 function envBuild(){
   const cmd=$('env-cmd').value,to=$('env-to').value;const names=[...document.querySelectorAll('#env-targets input:checked')].map(i=>i.value);
@@ -265,9 +269,7 @@ function envBuild(){
   let ready=0;
   for(const n of sel){
     if(RESTS[n]!==undefined){
-      const r=RESTS[n];let note=`set_mode_and_reset_caches -> restaurant_set_mode('${n}','${to}', ${r} riders when entering or leaving test)`;
-      if(n==='INDI'&&to==='live')note+=' · would fail: no_members (INDI has no memberships)';
-      if(n==='CRDO')note+=' · riders: [] (only STRK moves the shared test riders)';
+      let note=`set_mode_and_reset_caches -> restaurant_set_mode('${n}','${to}', actor); shared DB pool moves on every test entry/exit`;
       out.push(['ok',`${n.padEnd(20)} ready   ${note}`]);ready++;
     }else if(to==='prod'&&PROD_MISSING.includes(n)){out.push(['bad',`${n.padEnd(20)} target_unconfigured (no prod URL in environments.yaml)`])}
     else{out.push(['ok',`${n.padEnd(20)} ready   ${to==='test'?'health check of '+SERVICES[n]+' first; refused if not up':'point at the prod value'}`]);ready++}
@@ -297,7 +299,7 @@ function rw(){const [s,msg,use]=RW[$('rw-col').value];$('rw-result').textContent
 $('rw-col').onchange=rw;rw();
 
 // ---------- objects ----------
-const OBJ=[[1,'core/restaurant_master.sql','mode, mode_since, regular_hours_json, regular_city','every reader of admins, hours, city'],[1,'core/menus.sql','<ref>_menu tables (incl. crdo_menu)','restaurant_set_mode (TEST3100 item)'],[2,'restaurant_admin/admin_roster.sql','restaurant_admin.name, is_tester','ordelo/admin_roster.py'],[2,'restaurant_admin/admin_membership.sql','restaurant_admin_membership, admin_membership_add/remove/reorder, admin_set_name, admin_set_tester, admin_memberships','ordelo/admin_roster.py; sys-admin GET'],[2,'restaurant_admin/restaurant_order_decision.sql','restaurant_admin_label (prefers name)','order cards'],[3,'restaurant_admin/restaurant_settings.sql','restaurant_settings_audit.target/mode, restaurant_setting_change/revert, sysadmin_restaurant_save','sys-admin PATCH and revert routes'],[3,'restaurant_admin/restaurant_service_hours.sql','rest_admin_hours_get/set_date/close_date/clear_date/set_weekly, rest_admin_hours_check','restaurant dashboard hours page'],[4,'ordering/menu_item_visibility.sql','restaurant_menu_table','restaurant_set_mode'],[4,'ordering/order_intake_guard.sql','order_intake_block','create_food_order_with_items'],[4,'ordering/create_food_order_with_items.sql','create_food_order_with_items (P0C01 refusals)','order_service.py, web_checkout.py'],[5,'restaurant_admin/restaurant_mode.sql','projection, 5 triggers, restaurant_set_mode, restaurant_mode_intake (needs pg_net)','ordelo/restaurant_mode.py; ordelo_env'],[6,'platform/ordelo_env_switch_log.sql','ordelo_env_switch_log','ordelo_env/cli.py'],['once','migrations/restaurant_mode_p1.sql','data only: first fill of modes, regular values, memberships, testers, names','scripts/restaurant_mode/live_apply.sql']];
+const OBJ=[[1,'core/restaurant_master.sql','mode, mode_since, regular_hours_json, regular_city','every reader of admins, hours, city'],[1,'core/menus.sql','<ref>_menu tables (incl. crdo_menu)','restaurant_set_mode (TEST3100 item)'],[2,'restaurant_admin/admin_roster.sql','restaurant_admin.name, admin_roster_status','ordelo/admin_roster.py'],[2,'restaurant_admin/tester_membership.sql','restaurant_tester_membership, admin_tester_add/remove, admin_testers','ordelo/admin_roster.py; rest_update.py; tests/sql/test_tester_membership_sql.py'],[2,'restaurant_admin/admin_membership.sql','restaurant_admin_membership, admin_membership_add/remove/reorder, admin_set_name, admin_memberships','ordelo/admin_roster.py; sys-admin GET'],[2,'restaurant_admin/restaurant_order_decision.sql','restaurant_admin_label (prefers name)','order cards'],[3,'restaurant_admin/restaurant_settings.sql','restaurant_settings_audit.target/mode, restaurant_setting_change/revert, sysadmin_restaurant_save','sys-admin PATCH and revert routes'],[3,'restaurant_admin/restaurant_service_hours.sql','rest_admin_hours_get/set_date/close_date/clear_date/set_weekly, rest_admin_hours_check','restaurant dashboard hours page'],[4,'ordering/menu_item_visibility.sql','restaurant_menu_table','restaurant_set_mode'],[4,'ordering/order_intake_guard.sql','order_intake_block','create_food_order_with_items'],[4,'ordering/create_food_order_with_items.sql','create_food_order_with_items (P0C01 refusals)','order_service.py, web_checkout.py'],[5,'restaurant_admin/restaurant_mode.sql','projection, 5 triggers, restaurant_set_mode, restaurant_mode_intake (needs pg_net)','ordelo/restaurant_mode.py; ordelo_env'],[6,'platform/ordelo_env_switch_log.sql','ordelo_env_switch_log','ordelo_env/cli.py'],['once','migrations/restaurant_mode_p1.sql','data only: first fill of modes, regular values, memberships, testers, names','scripts/restaurant_mode/live_apply.sql']];
 function objs(){const q=$('obj-search').value.toLowerCase();const rows=OBJ.filter(r=>r.join(' ').toLowerCase().includes(q));$('obj-body').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td><code>${esc(r[1])}</code></td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');$('obj-count').textContent=`${rows.length} of ${OBJ.length}`}
 $('obj-search').oninput=objs;objs();
 </script></body></html>

@@ -7,7 +7,7 @@ restaurant confirmation routing.
 
 Key Functions:
   - test_wa_send_delivery_dispatch_request_to_rider_builds_accept_decline_buttons
-  - test_delivery_dispatch_hook_empty_and_overwatch_scheduling
+  - test_delivery_dispatch_hook_empty_and_dummy_town_scheduling
   - test_delivery_inflight_graph_init_hook_schedules_core_background_tasks
   - test_notify_missed_dispatches_hook_updates_dispatches_and_schedules_messages
   - test_notify_food_ready_for_pickup_schedules_rider_agent
@@ -224,7 +224,7 @@ async def test_dispatch_request_on_a_telegram_dispatch_goes_to_the_rider_bot(pat
     assert patch_supabase_client.calls[-1].payload == {"channel_msg_ref": "fake:1"}
 
 
-async def test_delivery_dispatch_hook_empty_and_overwatch_scheduling(monkeypatch) -> None:
+async def test_delivery_dispatch_hook_empty_and_dummy_town_scheduling(monkeypatch) -> None:
     bg = _FakeBackgroundTasks()
     assert await delivery_hooks.delivery_dispatch_hook(bg, payload={}) == {"status": "success"}
     classified = []
@@ -232,11 +232,11 @@ async def test_delivery_dispatch_hook_empty_and_overwatch_scheduling(monkeypatch
     async def marker(order_number):
         classified.append(order_number)
         return order_number == "ELAS-TEST-1"
-    async def overwatch():
+    async def dummy_riders():
         reads.append(True)
         return frozenset({"OPS-RIDER"})
     monkeypatch.setattr(delivery_hooks, "order_has_test_item", marker)
-    monkeypatch.setattr(delivery_hooks, "read_overwatch_riders", overwatch)
+    monkeypatch.setattr(delivery_hooks, "read_dummy_riders", dummy_riders)
     payload = {"bulk_dispatch": [
         {**_summary_row(order_number="ELAS-TEST-1", customer_id="W-ANON"), "rider_id": "OTHER", "dispatch_id": 1},
         {**_summary_row(order_number="ELAS-TEST-1", customer_id="W-ANON"), "rider_id": "OPS-RIDER", "dispatch_id": 2},

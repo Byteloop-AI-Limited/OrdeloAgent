@@ -1,11 +1,11 @@
 """
-Survey answer taps on the rider bot (SurveyTap, prefix sv1).
+Survey answer taps on the rider and restaurant bots (SurveyTap, prefix sv1).
     . The first tap per question is final; t_survey_respond (via surveys.record_response) decides, the handler only shows it
       (recorded / already_answered / closed / not_recipient / unknown_*).
     . Runs once per update through inbox.process_once (a Telegram redelivery cannot record or answer twice).
     . Editing the tapped message may fail (too old, deleted, not modified): that never breaks the handler.
     . Storage wrapper: ordelo_surveys/storage.py (ordelo_datamodels/telegram/t_surveys.sql)
-    . Mounted by: channels/telegram/rider/router.py (before the text fallback)
+    . Mounted by: channels/telegram/rider/router.py and channels/telegram/rest_admin/router.py
   Classes/Functions:
     . build_survey_router
 """
@@ -14,7 +14,7 @@ from html import escape
 
 from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import CallbackQuery, Message, Update
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
 from loguru import logger
 
 from config.tgram_setting import TgramBotSettings
@@ -32,38 +32,41 @@ INVALID = "This button is no longer valid"
 
 
 async def _edit(query: CallbackQuery, text: str | None) -> None:
-    """Replace the tapped message's text (when given) and drop its buttons; never raises."""
+    """Replace the text if supplied and remove answer buttons while keeping the demo link."""
     msg = query.message
     if not isinstance(msg, Message):
         return
+    links = []
+    if msg.reply_markup:
+        links = [[button] for row in msg.reply_markup.inline_keyboard for button in row if button.url]
+    markup = InlineKeyboardMarkup(inline_keyboard=links) if links else None
     try:
         if text is None:
-            await msg.edit_reply_markup(reply_markup=None)
+            await msg.edit_reply_markup(reply_markup=markup)
         else:
-            await msg.edit_text(text, parse_mode="HTML", reply_markup=None)
+            await msg.edit_text(text, parse_mode="HTML", reply_markup=markup)
     except TelegramAPIError as e:
         if not is_not_modified(e):
-            logger.warning(f"telegram[rider]: survey message edit failed ({type(e).__name__}): {e}")
+            logger.warning(f"Telegram survey message edit failed ({type(e).__name__}): {e}")
     except Exception:  # noqa: BLE001 - an edit is cosmetic; the tap is already answered and recorded
-        logger.exception("telegram[rider]: survey message edit failed")
+        logger.exception("Telegram survey message edit failed")
 
 
 async def on_survey_tap(
     query: CallbackQuery, callback_data: SurveyTap, tgram_settings: TgramBotSettings, event_update: Update
 ):
-    await process_once(
-        tgram_settings.bot_key, event_update, query.from_user.id, lambda: _handle_tap(query, callback_data)
-    )
+    bot_key = tgram_settings.bot_key
+    await process_once(bot_key, event_update, query.from_user.id, lambda: _handle_tap(query, callback_data, bot_key))
 
 
-async def _handle_tap(query: CallbackQuery, tap: SurveyTap):
+async def _handle_tap(query: CallbackQuery, tap: SurveyTap, bot_key: str):
     try:
-        out = await surveys.record_response(tap.survey_id, query.from_user.id, tap.qid, tap.opt)
+        out = await surveys.record_response(tap.survey_id, query.from_user.id, tap.qid, tap.opt, bot_key=bot_key)
     except Exception:
-        logger.exception(f"telegram[rider]: survey tap failed for survey {tap.survey_id}")
+        logger.exception(f"telegram[{bot_key}]: survey tap failed for survey {tap.survey_id}")
         await answer_quietly(query, TROUBLE, show_alert=True)
         return
-    logger.info(f"telegram[rider]: survey {tap.survey_id} {tap.qid} by {query.from_user.id}: {out.result}")
+    logger.info(f"telegram[{bot_key}]: survey {tap.survey_id} {tap.qid} by {query.from_user.id}: {out.result}")
     label = escape(out.label or "")
     # Answer FIRST (clears the spinner), then edit; _edit never raises.
     if out.result == "recorded":

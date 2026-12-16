@@ -226,7 +226,7 @@ Day-to-day SOP for onboarding restaurant admins onto the Telegram restaurant-adm
 "Admin roster"). The invites below are the legacy path — do not create new ones.
 
 1. Add the admin's phone in the sys-admin page or with `admin_membership_add`. Memberships
-   supply the roster in `live` and `closed`; in `test` the roster is the global tester pool.
+   supply the roster in `live` and `closed`; in `test` it is that restaurant's tester list.
    Telegram linking checks the roster in force (or overwatch), not membership alone.
 2. Send them the fixed bot link `t.me/<bot>?start=admin`, built from
    `ordelo_config.TGRAM_REST_ADMIN_BOT_USERNAME` (`OrdeloRestaurantBot` on live). Same link for
@@ -265,6 +265,18 @@ Rules for agents:
   to end regular access for a restaurant, and check tester or overwatch access separately.
 - Same phone + same Telegram account without an unlink returns `already_linked` (channels not
   reset) — unlink first to re-test the fresh-link path.
+
+## Known rider and restaurant-admin names
+
+Use these phone numbers when the operator refers to these people by name in either workflow. Use the international digits for database lookups and roster commands.
+
+| Name | Phone |
+| --- | --- |
+| Lohith | `447448440754` |
+| lohithnwg | `447929843965` |
+| Rahul | `447446933210` |
+
+Check rider registration, restaurant membership and Telegram linkage in the relevant records.
 
 ## Rider invites (create a link from a phone number)
 
@@ -334,6 +346,13 @@ python -m ordelo_env apply --to test ordelo_api restaurant_frontend
 ```
 
 Service routing uses `test` / `prod`; restaurant mode uses `live` / `test` / `closed`. Name one configured restaurant (for example `STRK`) per command to switch its mode; `all` means services only. The old switch files are retired. The database refuses direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since`. Use membership RPCs, settings writers and `restaurant_set_mode`, respectively. The first restaurant INSERT still seeds the regular values and memberships. Full guide: [docs/restaurant-mode.md](../../../docs/restaurant-mode.md).
+
+After applying a switch, run `python -m ordelo_env status <target> --json` and report the observed mode and any cache reset failures or skips.
+
+- **Restaurant test mode.** On every entry, the database upserts exact `TEST3100` at £50 in category `Test`, opens hours 24/7 and sets the city to `dummy`. The live storefront hides it, but live intake still accepts a crafted TEST3100 basket with test payment (owner Q6). Returning live restores regular admins, hours and city.
+- **Test admins.** `restaurant_tester_membership` holds the active testers per `rest_ref`, whose roster is in force in test. Entry refuses `no_testers`; removing the last while in test returns `last_tester`. Use the [restaurant update skill](../ordelo-restaurant-update/SKILL.md), e.g. `admin-tester --rest-ref CRDO --phone PHONE --set on --by operator:NAME`. The seed tester for every `rest_ref` is `447448440754` (ending 754); a new restaurant gets it at onboarding.
+- **Shared test riders.** The approved pool is numbers ending **210, 754 and 965**, in `ordelo_config.test_riders`. Every test entry moves them to `dummy` as cars in shift. Every exit sends them to that restaurant's regular city using configured vehicle or bicycle, preserving shift, even if another restaurant remains in test. In-shift riders can then receive live offers. Test offers require normal eligibility and town `dummy`, not Overwatch. Missing, empty, invalid or unknown pool riders refuse the switch (`bad_riders`).
+- **Rollout verification.** The per-restaurant testers, normalised item, rider pool and dummy-town SQL selector were applied to the production database on 16 December 2026. The live order verification and removal of the legacy tester column and retired trigger are pending.
 
 ## Reference Scripts
 

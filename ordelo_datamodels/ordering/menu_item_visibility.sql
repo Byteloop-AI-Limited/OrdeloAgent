@@ -8,7 +8,7 @@
 --               fn     menu_item_key(p_title text) -> text
 --                   The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed).
 --               fn     menu_hidden_keys(p_rest_ref text) -> text[]
---                   The hidden item keys of a restaurant (storefront and menu readers filter with it).
+--                   The hidden item keys of a restaurant, including the test marker in live mode.
 --               fn     restaurant_menu_table(p_rest_ref text) -> regclass
 --                   The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).
 --               fn     rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb
@@ -16,7 +16,7 @@
 --               fn     rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb
 --                   Hide or show items (audited, idempotent).
 -- REQUIRES      core/menus.sql (<rest_ref>_menu tables), restaurant_admin/restaurant_settings.sql (restaurant_setting_change),
---               admin_dashboard/auth_sessions.sql (rest_admin_session_actor)
+--               admin_dashboard/auth_sessions.sql (rest_admin_session_actor), core/restaurant_master.sql (mode)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  Creates the empty table menu_item_hidden.
@@ -74,7 +74,13 @@ CREATE OR REPLACE FUNCTION public.menu_hidden_keys (p_rest_ref text)
     STABLE
     SET search_path = public, pg_temp
     AS $$
-    SELECT coalesce(array_agg(item_key ORDER BY item_key), '{}'::text[]) FROM menu_item_hidden WHERE rest_ref = upper(p_rest_ref)
+    SELECT coalesce(array_agg(item_key ORDER BY item_key), '{}'::text[])
+    FROM (
+        SELECT item_key FROM menu_item_hidden WHERE rest_ref = upper(p_rest_ref)
+        UNION
+        SELECT menu_item_key('TEST3100') FROM restaurant_master
+        WHERE rest_ref = upper(p_rest_ref) AND mode = 'live'
+    ) AS hidden
 $$;
 
 -- the menu table of a restaurant, or NULL (no table). Built from a rest_ref the caller has authorised.

@@ -12,10 +12,10 @@ Read the relevant files before preparing a new restaurant:
 | --- | --- |
 | `plans/onboard-chai-plan.md` | CHAI decisions and status; distinguish restaurant-specific choices from reusable mechanisms. |
 | `docs/onboarding-web-only-restaurant.md` | Current reusable runbook and execution facts. |
-| `notebooks/db_queries/restaurant_queries/onboarding_chai/` | Worked bundle: 00 preflight, 01 paused config, 02 INSERT, menu capture/mirror/seed/verify, optional 03 test, 04 live, 99 rollback. CRDO is a historical secondary example. |
+| `notebooks/db_queries/restaurant_queries/onboarding_chai/` | Worked bundle: 00 preflight, 01 config, 02 closed INSERT, menu capture/mirror/seed/verify, 03 test, 04 live, 99 rollback. CRDO is a historical secondary example. |
 | `onboarding_crms/result_export.json` in that folder | Historical query output, not current database state or an instruction to restore those keys. |
 | `ordelo_datamodels/core/menus.sql` | Authoritative schemas; add the new table here as well as in the bundle. |
-| `utils_common/web_ordering/{common,availability,monitoring}.py`, `config/feature_flags.py` | Current registry, availability, pause and price-audit contracts. |
+| `utils_common/web_ordering/{common,availability,monitoring}.py`, `config/feature_flags.py` | Current registry, availability and price-audit contracts. |
 | `docs/test-orders.md` and `utils_common/order_management/test_order_dispatch.py` | Current per-order payment selection and test rider eligibility. |
 | `ordelo_datamodels/restaurant_master_pymodel.py`, `watomation/fapp_ordelo_agent.py` | Restaurant cache and `/internal/cache/reset` contract. |
 
@@ -25,9 +25,7 @@ and current test-orders guidance take precedence; recheck them when using this s
 
 - `WEB_ORDERING_ENABLED_REST_REFS`, the old rollout flags, restaurant-wide payment
   selectors, and `{REF}_WEB_DELIVERY_PAUSED` are retired. Do not generate them.
-- `{REF}_WEB_ORDERING_PAUSED=true` blocks new web orders; missing/false means open.
-  The flag reader also treats lookup failure as false, so verify the pause at the
-  deployed endpoint rather than assuming a written SQL file blocks checkout.
+- Mode `closed` stops new orders on every channel. Empty `towns` keeps a restaurant unlisted.
 - Only an accepted item named exactly `TEST3100` selects test payment for a new
   order. URL parameters, customer status and temporary restaurant windows do not.
   A normal basket uses live payment if accepted. Restaurant test mode refuses it.
@@ -47,7 +45,7 @@ Record agreed values and unresolved decisions in the new plan:
 - Per-day service intervals, delivery/takeaway cutoffs (web enforces at least 15
   minutes), collection commission, manual versus automatic acceptance, admin
   WhatsApp numbers in international format without `+`, pickup defaults,
-  dispatch/confirmation timeouts and stale-thread timeout. Test mode uses the global tester roster.
+  dispatch/confirmation timeouts and stale-thread timeout. Test mode uses this restaurant's tester roster.
 - Branding, supplied logo/hero URLs, offers and corresponding maximum discount.
 - Menu source, item identifiers/SKUs, prices/currency, categories, descriptions,
   images, availability, dietary fields and the actual addon structure expected
@@ -55,7 +53,7 @@ Record agreed values and unresolved decisions in the new plan:
 - Payment account/payout destination, deployed test/live support, menu-service
   support, and delivery pricing/rider coverage where delivery is requested.
 
-Do not silently borrow another restaurant's admins, Stripe destination or menu defaults. With owner authorization choose its regular memberships or its effective projection explicitly: test mode projects global testers. CHAI's owner chose STRK's then-effective three testers, to replace later. Unconfirmed values stay open decisions.
+Do not borrow another restaurant's admins, Stripe destination or menu defaults. Insert the real admins; after insertion add the approved tester to this restaurant's tester membership. Test mode projects only that membership. Unconfirmed values stay open decisions.
 
 ## Generate the SQL bundle
 
@@ -66,13 +64,13 @@ forming a SQL table name. Do not blindly replace strings in historical SQL.
 | File | Required work |
 | --- | --- |
 | `00_preflight_readonly.sql` | Check `rest_ref`/`rest_id` collisions, actual schema/constraints, existing restaurant keys, menu-table existence, and order/dependency history if resuming onboarding. Use `to_regclass`/catalog checks before issuing queries against a missing menu table. |
-| `01_ordelo_config_{slug}_keys.sql` | Insert supported keys first, initially paused, with verification. |
-| `02_restaurant_master.sql` | Insert the agreed row once with `RETURNING` and verification; never re-upsert. Use membership RPCs and settings writers for later changes. |
+| `01_ordelo_config_{slug}_keys.sql` | Insert supported keys with verification. |
+| `02_restaurant_master.sql` | Insert once with `mode = 'closed'`, real admins, hours and city. Use an `ARRAY['<REAL_ADMIN_PHONE>']::text[]` placeholder, refuse invalid phones with `admin_phone_digits(...) IS NULL`, and guard against an existing ref. Never put real admin numbers in files. |
 | `core/menus.sql` | Create `public.{slug}_menu` from the current shared schema, adapting restaurant-specific defaults; add menu verification queries. |
 | `menu_seed.sql` (when data is supplied) | Populate/import confirmed menu items using actual identifiers and consumer-compatible JSON. Establish the repeat-run strategy from real constraints; the reference schema has no primary/unique key. |
-| `03_test_mode.sql` | Once the menu exists use `restaurant_set_mode` for an authorized test window; `restaurant_menu_table` supports adding TEST3100. Verify the result and pause separately; unpause alone is not test mode. |
-| `04_go_live.sql` | Set confirmed regular admin memberships and timeout, verify prerequisites, then restore live mode and remove the storefront pause at the agreed launch step. Omit executable writes for any unresolved value. |
-| `99_rollback.sql` | Primary action: restore `{REF}_WEB_ORDERING_PAUSED=true` with verification. Put optional destructive removal in a separately labelled, non-executed section; inspect orders, references and sessions before deleting anything. |
+| `03_test_mode.sql` | After the row exists, add a tester: `python .claude/skills/ordelo-restaurant-update/scripts/rest_update.py admin-tester --rest-ref <REF> --phone 447448440754 --set on --by operator:NAME`. After the menu exists, switch closed to test with `python -m ordelo_env plan` then `apply --to test <REF>` (or `restaurant_set_mode('<REF>','test','<ref>-onboarding')`). This upserts the £50 TEST3100, projects this restaurant's testers and 24-hour/dummy place, and moves the shared pool. As raw SQL, select it `FROM restaurant_master WHERE rest_ref = '<REF>' AND mode = 'closed'` so a re-run never switches a live restaurant. |
+| `04_go_live.sql` | Verify prerequisites, then use `ordelo_env plan` and `apply --to live <REF>`; check mode. Live refuses `no_members` without real admins. |
+| `99_rollback.sql` | Primary action: `ordelo_env plan` and `apply --to closed <REF>`; check mode. Destructive removal needs explicit approval and dependency checks. |
 
 Never generate a `result_export.json` as though queries ran. Save actual verified
 output only after authorized execution, minimizing private information. Preserve
@@ -87,10 +85,10 @@ rest_ref, rest_id, rest_name, rest_email, public_phone, admins,
 house_number, building_name, street_name, city, postcode, lat, lon,
 rest_stale_active_threads_minutes, restaurant_start_time, restaurant_end_time,
 service_hours_json, delivery_order_cutoff_minutes, takeaway_order_cutoff_minutes,
-collection_commission, auto_accept
+collection_commission, auto_accept, mode
 ```
 
-The first INSERT defaults `mode` to live, sets `mode_since` and seeds `regular_hours_json`, `regular_city` and memberships. Effective `admins`, `service_hours_json` and `city` are projections; do not directly update or re-upsert them. `public_phone` (defined in `core/restaurant_master.sql`) is the public number shown to customers, never an admin number.
+Explicitly set `mode` to `closed` in the first INSERT (the default is live). Inserting directly in test then setting test again returns `same_mode` without adding TEST3100. It sets `mode_since` and seeds `regular_hours_json`, `regular_city` and memberships. Effective `admins`, `service_hours_json` and `city` are projections; do not directly update or re-upsert them. `public_phone` (defined in `core/restaurant_master.sql`) is the public number shown to customers, never an admin number.
 
 `service_hours_json` is the web contract, for example
 `{"mon": [["11:00", "24:00"]], ...}` with actual intervals for each day.
@@ -110,7 +108,6 @@ Adapt these supported CRMS keys after checking their current readers:
 {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION   (decline for web-only: silence declines the order; default accept)
 {REF}_TGRAM_ORDER_ALERT_OFFSETS_SECS   (keep the last offset below the timeout)
 {REF}_WEB_MAX_DISCOUNT_PERCENT
-{REF}_WEB_ORDERING_PAUSED = true
 ```
 
 Use `(config_key, config_value, description)` and update `updated_at` when changing existing keys. Match the ceiling to frontend `ordeloOffers`; audit floor is `discounted_price` if set, otherwise `price`. CHAI uses 5% and leaves `discounted_price` NULL pending owner pricing. STRK example: confirmation timeout 2 minutes, offsets `0,10,25,40,60,80,95,105,115`. Manual acceptance plus decline times out unanswered orders; auto-accept bypasses that policy. Omit `{REF}_APP_URL` for web-only: Python callers may raise while SQL callers skip missing URLs.
@@ -162,7 +159,7 @@ not establish that the menu service supports the new restaurant.
 - Add `{REF}: {"town": "{town}", "phone": "{public_phone}"}` to `utils_common/web_ordering/common.py::RESTAURANTS` and update `tests/utils_common/web_ordering/test_web_contract.py`. Restaurant-scoped availability rejects unregistered refs; not every `/web/*` route necessarily consults the registry. Register the mode CLI in `config/environments.yaml` and `tests/ordelo_env/test_cli.py`, and menu-manager `internal/storage/repository.go`.
 - In sibling `restaurant-frontend/config/restaurants.ts`, add the town if needed
   and restaurant entry with correct `apiName`, `orderApiName`, `towns`, branding,
-  `contactPhone`, `webOrderingEnabled` and `webOnly: true` for web-only scope.
+  `contactPhone` and `webOnly: true` for web-only scope. Keep `towns` empty until the TEST3100 storefront rehearsal or launch; a non-empty `towns` lists it.
   Keep it discoverable by checkout and payment return pages. Add `config/storefronts/<slug>.json`, register it in `index.ts`, update `e2e/visual.spec.ts` and run `npm run check:storefronts`.
 - Check the primary storefront and legacy `/restaurant/{slug}` redirect. Backend
   town must match the frontend primary town. Eligibility derives the town from eligible requested restaurant results: examine overlapping postcode coverage before
@@ -180,24 +177,21 @@ not establish that the menu service supports the new restaurant.
    separately from rendering. An unsupported restaurant response is a service gate.
 2. Inspect deployed payment mapping and return URLs: live `payment` may fall back to ELAS for unknown refs, whereas test `wrenPayment` uses its test destination. Do not infer deployed support from a DB row. See `docs/test-orders.md`.
 3. Verify requested delivery pricing from the confirmed restaurant coordinates,
-   usable quotes and rider coverage, including eligible overwatch riders for test
-   deliveries. Unsupported requested modes block launch; agree a narrower launch
+   usable quotes and rider coverage, including normally eligible riders in town `dummy` for test
+   deliveries after rollout. Unsupported requested modes block launch; agree a narrower launch
    scope rather than using the retired delivery-only pause.
-4. Confirm the written pause is effective before public registration/deployment
-   opens a route. Deploy only when authorized. Smoke-test the actual deployed
-   storefront, menu, checkout paused response and redirect behavior.
+4. Confirm mode is closed before registration. Keep `towns` empty until the TEST3100 rehearsal or launch. Deploy only when authorised; smoke-test the storefront, menu and redirects.
 5. Run relevant existing backend web-ordering tests and frontend lint/build for
    changed code, using the local runbook's environment setup. Distinguish baseline
    failures from regressions. These checks do not replace service verification.
 6. Use the local automatic-orders skill for authorized collection/delivery test
    orders containing exact `TEST3100`. Verify saved `payment_mode='test'`, Stripe
    checkout/capture/webhook alignment, admin acceptance/decline/timeout, order-page
-   progress, hours/cutoff and pause behavior. Test deliveries must reach eligible
-   overwatch riders. Test mode refuses ordinary baskets; re-pause after the window.
+   progress and hours/cutoff. After rollout test deliveries must reach normally eligible dummy-town riders. Test mode refuses ordinary baskets; switch to closed after the window if needed.
 7. Before authorized go-live, confirm real admins can receive actionable messages,
    operational timeout, menu/discount audit and service evidence. Reset restaurant
    cache using the current `/internal/cache/reset` authentication/parameters after
-   changing admins (RestaurantMaster normally caches an hour; flags cache 60 s). Mode projection queues backend and optional agent resets; also reset frontend cache and check process-local hosts. Confirm Telegram linking and actionable cards via `admin_roster`; transport success is not confirmed delivery.
-8. Explicitly restore live mode before removing the pause at the agreed launch step. Deployments are manual: backend image push to ECR then confirm App Runner rollout; frontend via Amplify; menu-manager `deploy.sh` packages a ZIP for Lambda console upload. Backend registry and menu manager must be deployed before the storefront shows the restaurant. An actual live payment/order,
+   changing admins (RestaurantMaster normally caches an hour). Mode projection queues backend and optional agent resets; also reset frontend cache and check process-local hosts. Confirm Telegram linking and actionable cards via `admin_roster`; transport success is not confirmed delivery.
+8. Explicitly switch to live mode at the agreed launch step. Deployments are manual: backend image push to ECR then confirm App Runner rollout; frontend via Amplify; menu-manager `deploy.sh` packages a ZIP for Lambda console upload. Backend registry and menu manager must be deployed before the storefront shows the restaurant. An actual live payment/order,
    refund, Meta change or deployment needs authorization for that action. Report
    exactly what was verified and any pending operational evidence.

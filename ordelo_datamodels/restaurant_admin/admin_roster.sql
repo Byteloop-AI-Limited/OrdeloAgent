@@ -165,8 +165,7 @@ CREATE TABLE IF NOT EXISTS public.restaurant_admin (
     CONSTRAINT restaurant_admin_telegram_needs_link CHECK (NOT ('telegram' = ANY (channels)) OR tuid IS NOT NULL)
 );
 ALTER TABLE public.restaurant_admin
-    ADD COLUMN IF NOT EXISTS name text, -- display name set by an operator, not by linking
-    ADD COLUMN IF NOT EXISTS is_tester boolean NOT NULL DEFAULT false; -- member of the global test pool
+    ADD COLUMN IF NOT EXISTS name text; -- display name set by an operator, not by linking
 
 CREATE UNIQUE INDEX IF NOT EXISTS restaurant_admin_tuid_uidx ON public.restaurant_admin (tuid) WHERE tuid IS NOT NULL;
 ALTER TABLE public.restaurant_admin ENABLE ROW LEVEL SECURITY;
@@ -434,14 +433,16 @@ REVOKE ALL ON FUNCTION public.admin_unlink_telegram (text, text) FROM PUBLIC, an
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_roster_status (p_rest_ref text)
     RETURNS jsonb
-    LANGUAGE sql
+    LANGUAGE plpgsql
     STABLE
     SET search_path = public
     AS $$
-    SELECT
+BEGIN
+    RETURN (SELECT
         coalesce(jsonb_agg(jsonb_build_object(
             'raw', a.raw, 'phone', p.phone, 'valid', p.phone IS NOT NULL,
-            'name', ra.name, 'is_tester', coalesce(ra.is_tester, false),
+            'name', ra.name, 'is_tester', p.phone IS NOT NULL AND EXISTS (SELECT 1 FROM public.restaurant_tester_membership t
+                WHERE t.rest_ref = rm.rest_ref AND t.phone = p.phone AND t.removed_at IS NULL),
             'linked', ra.tuid IS NOT NULL, 't_username', ra.t_username, 't_first_name', ra.t_first_name,
             't_linked_at', ra.t_linked_at,
             'channels', to_jsonb(coalesce(ra.channels, ARRAY['whatsapp']::text[])),
@@ -456,7 +457,8 @@ CREATE OR REPLACE FUNCTION public.admin_roster_status (p_rest_ref text)
         CROSS JOIN LATERAL (SELECT public.admin_phone_digits (a.raw) AS phone) p
         LEFT JOIN public.restaurant_admin ra ON ra.phone = p.phone
     WHERE
-        rm.rest_ref = p_rest_ref
+        rm.rest_ref = p_rest_ref);
+END;
 $$;
 REVOKE ALL ON FUNCTION public.admin_roster_status (text) FROM PUBLIC, anon, authenticated;
 
@@ -468,11 +470,9 @@ ON CONFLICT (config_key) DO NOTHING;
 -- and any SQL client show them.
 COMMENT ON FUNCTION public.admin_phone_digits (p_phone text) IS 'Digits only; NULL unless 8-15 digits. The one phone rule of the admin roster.';
 
-COMMENT ON TABLE public.restaurant_admin IS 'The admin record: one row per phone with operator name, tester flag, chosen channels and Telegram link. See ADR 0023 for roster derivation.';
+COMMENT ON TABLE public.restaurant_admin IS 'The admin record: one row per phone with operator name, chosen channels and Telegram link.';
 
 COMMENT ON COLUMN public.restaurant_admin.name IS 'Display name set by an operator, independent of the Telegram first name.';
-
-COMMENT ON COLUMN public.restaurant_admin.is_tester IS 'Whether this person is in the global test pool (ADR 0023).';
 
 COMMENT ON VIEW public.admin_roster IS 'One row per (restaurant, phone) on a restaurant admin list, with that phone''s admin record (channels default to whatsapp).';
 

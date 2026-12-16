@@ -10,7 +10,7 @@
 
 > **Restaurant mode (ADR 0023):** [operator guide](docs/restaurant-mode.md) and [interactive playground](docs/restaurant-mode-playground.html) cover live / test / closed, admin memberships and testers, how hours and city edits are applied in each mode, the refused direct writes, `python -m ordelo_env` and order intake.
 
-> **Payment services and testing:** [human guide](docs/test-orders.html) and [agent context](docs/test-orders.md) document the retained `payment` and `wrenPayment` endpoints. Only an exact `TEST3100` item selects test for a new order; test delivery offers go only to eligible overwatch riders. There is no retrospective order repair requirement.
+> **Payment services and testing:** [human guide](docs/test-orders.html) and [agent context](docs/test-orders.md) document the retained `payment` and `wrenPayment` endpoints. Only an exact `TEST3100` item selects test for a new order; test delivery offers go only to eligible riders in town `dummy`. There is no retrospective order repair requirement.
 
 This document maps the codebase structure and explains how agents, webhooks, messaging, and data layers work together. Use it as your starting point and as a quick index for searching code.
 

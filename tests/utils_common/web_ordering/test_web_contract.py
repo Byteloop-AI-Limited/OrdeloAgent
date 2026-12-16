@@ -125,8 +125,6 @@ async def test_dated_hours_distinguishes_override_closure_unknown_and_overnight(
     monkeypatch.setattr(availability, "utcnow", lambda: now)
     row = {"service_hours_json": {"fri": [["20:00", "26:00"]], "sat": [["12:00", "14:00"]]}}
     monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
-    paused = AsyncMock(return_value=False)
-    monkeypatch.setattr(availability, "flag_enabled", paused)
     saturday = (now + timedelta(days=1)).date()
 
     scheduled = await availability.dated_hours("STRK", saturday, mode="delivery")
@@ -137,7 +135,6 @@ async def test_dated_hours_distinguishes_override_closure_unknown_and_overnight(
     assert "online_order_state" not in scheduled
     assert scheduled["scheduled_order_state"] == "open"
     assert scheduled["next_open_at"] == "2026-10-03T00:00:00+01:00"
-    paused.assert_not_awaited()
     current = await availability.dated_hours("STRK", now.date(), mode="delivery")
     assert current["online_order_state"] == "accepting"
     assert current["cutoff_minutes"] == 15
@@ -159,7 +156,7 @@ async def test_dated_hours_distinguishes_override_closure_unknown_and_overnight(
     assert "next_open_at" not in unknown
 
 
-async def test_exact_hours_forecast_uses_mode_cutoff_independently_of_live_pause(monkeypatch):
+async def test_exact_hours_forecast_uses_mode_cutoff(monkeypatch):
     now = datetime(2026, 10, 2, 23, 40, tzinfo=availability.UK)
     monkeypatch.setattr(availability, "utcnow", lambda: now)
     row = {
@@ -168,8 +165,6 @@ async def test_exact_hours_forecast_uses_mode_cutoff_independently_of_live_pause
         "takeaway_order_cutoff_minutes": 10,
     }
     monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
-    paused = AsyncMock(return_value=True)
-    monkeypatch.setattr(availability, "flag_enabled", paused)
     tomorrow = now.date() + timedelta(days=1)
 
     for mode, state, cutoff in (("delivery", "closed", 45), ("collection", "open", 15)):
@@ -182,12 +177,11 @@ async def test_exact_hours_forecast_uses_mode_cutoff_independently_of_live_pause
 
     same_day = await availability.dated_hours("STRK", now.date(), local_time=time(23, 55), mode="delivery")
     assert same_day["scheduled_order_state"] == "open"
-    paused.assert_not_awaited()
 
     live = await availability.dated_hours("STRK", now.date(), mode="collection")
-    assert live["online_order_state"] == "paused"
-    assert not {"scheduled_order_state", "cutoff_minutes", "next_open_at"} & live.keys()
-    paused.assert_awaited_once_with("STRK_WEB_ORDERING_PAUSED")
+    assert live["online_order_state"] == "accepting"
+    assert live["cutoff_minutes"] == 15
+    assert "scheduled_order_state" not in live
 
 
 async def test_date_only_forecast_skips_service_windows_consumed_by_cutoff(monkeypatch):
@@ -373,25 +367,13 @@ async def test_unknown_restaurant_never_contacts_payments():
 ALWAYS_OPEN = {day: [["00:00", "48:00"]] for day in availability.DAYS}
 
 
-async def test_registry_restaurant_is_open_with_no_config_rows(monkeypatch, feature_flags):
+async def test_registry_restaurant_is_open_with_no_config_rows(monkeypatch):
     """R3.1 (D35): no allowlist or rollout rows; being in the registry is enough."""
     row = {"rest_ref": "ELAS", "service_hours_json": ALWAYS_OPEN}
     monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
 
     assert await availability.available("ELAS", "delivery") == row
     assert await availability.available("ELAS", "collection") == row
-
-
-async def test_emergency_pause_stops_new_web_orders(monkeypatch, feature_flags):
-    row = {"rest_ref": "ELAS", "service_hours_json": ALWAYS_OPEN}
-    monkeypatch.setattr(availability, "restaurant", AsyncMock(return_value=row))
-    feature_flags.add("ELAS_WEB_ORDERING_PAUSED")
-
-    with pytest.raises(WebError) as caught:
-        await availability.available("ELAS", "collection")
-    assert (caught.value.status, caught.value.body["error"]) == (503, "ordering_paused")
-    # Tracking an existing order is never paused.
-    assert await availability.available("ELAS", "collection", new_order=False) == row
 
 
 @pytest.mark.parametrize("sqlstate, detail, should_alert, alert_fails", [
@@ -581,7 +563,7 @@ async def test_release_recovery_does_not_repeat_confirmed_cancellation(monkeypat
     assert "completed_at=now()" in persist.await_args.args[0]
 
 
-async def test_failed_web_cancellation_queues_durable_recovery(monkeypatch, feature_flags):
+async def test_failed_web_cancellation_queues_durable_recovery(monkeypatch):
     """R3.1: no WEB_LATE_PAYMENT_GUARD_ENABLED row; recovery is always queued."""
     persist = AsyncMock()
     monkeypatch.setattr(lifecycle, "query", persist)
@@ -678,14 +660,14 @@ async def test_pricing_quotes_an_empty_basket_without_a_fee(monkeypatch):
     assert payloads[0]["total_food_value"] == 0.0
 
 
-async def test_late_guard_never_interferes_with_whatsapp(monkeypatch, feature_flags):
+async def test_late_guard_never_interferes_with_whatsapp(monkeypatch):
     monkeypatch.setattr(
         lifecycle, "one", AsyncMock(return_value=FOOD | {"origin_channel": "whatsapp"})
     )
     assert await lifecycle.reject_late(SimpleNamespace(order_id="1")) is None
 
 
-async def test_late_web_authorisation_is_durably_rejected(monkeypatch, patch_pg_pool, feature_flags):
+async def test_late_web_authorisation_is_durably_rejected(monkeypatch, patch_pg_pool):
     """R3.1: no WEB_LATE_PAYMENT_GUARD_ENABLED row needed."""
     monkeypatch.setattr(lifecycle, "utcnow", lambda: NOW + timedelta(minutes=36))
     monkeypatch.setattr(
@@ -738,7 +720,7 @@ def test_price_floor_allows_rounding_and_configured_discount(
     assert below_floor(price, menu, discount) is expected
 
 
-async def test_price_audit_runs_without_a_switch(monkeypatch, feature_flags):
+async def test_price_audit_runs_without_a_switch(monkeypatch):
     """R3.1: no WEB_PRICE_MONITOR_ENABLED row; the daily audit claims its run."""
     from utils_common.web_ordering import monitoring
 
