@@ -7,7 +7,7 @@ Delivery webhook handlers for Ordelo delivery system
     . Cancels payments for timed out deliveries via the payment microservice
     . Implements function chaining pattern for complex workflows
     . Handles missed dispatch notifications and rider communications
-    . Restricts TEST3100 dispatch and missed-notice audiences to current overwatch riders
+    . Restricts TEST3100 dispatch and missed-notice audiences to riders in dummy
     . Tells restaurant admins and overwatch when no rider is found, including configured auto-accept
     . Provides FastAPI endpoints for delivery operations
     . Uses PostgreSQL CTEs for conditional database operations
@@ -130,7 +130,7 @@ from ordelo.rider_messaging.factory import messenger_for_dispatch
 from ordelo_datamodels.delivery_pymodels import DeliverySummary
 from utils_common.order_management.food_order_pymodel import FoodOrder
 from utils_common.order_management.test_order_dispatch import (
-    order_has_test_item, read_overwatch_riders, rider_dispatch_allowed,
+    order_has_test_item, read_dummy_riders, rider_dispatch_allowed,
 )
 from utils_common.order_management.order_db_ops_new import OrderItem
 
@@ -455,7 +455,7 @@ async def delivery_dispatch_hook(
     Handles incoming delivery dispatch webhook payloads and schedules sending dispatch requests to riders as background tasks.
         . Accepts payload with bulk_dispatch list
         . Schedules wa_send_delivery_dispatch_request_to_rider for each dispatch using BackgroundTasks
-        . Restricts TEST3100 orders to overwatch riders, independent of customer identity
+        . Restricts TEST3100 orders to riders in dummy, independent of customer identity
         . Returns immediately with status success if no dispatches
     Functions/Classes
         . delivery_dispatch_hook
@@ -472,7 +472,7 @@ async def delivery_dispatch_hook(
         return {"status": "success"}
 
     classifications = {}
-    overwatch = None
+    dummy_riders = None
     for d in dispatches:
         order_number = d["order_number"]
         if order_number not in classifications:
@@ -485,14 +485,14 @@ async def delivery_dispatch_hook(
         if test_order is None:
             continue
         if test_order:
-            if overwatch is None:
+            if dummy_riders is None:
                 try:
-                    overwatch = await read_overwatch_riders()
+                    dummy_riders = await read_dummy_riders()
                 except Exception:
-                    overwatch = frozenset()
+                    dummy_riders = frozenset()
                     logger.error("test dispatch suppressed reason=membership_unavailable")
-            if d["rider_id"] not in overwatch:
-                logger.info("dispatch suppressed order={} reason=test_order_non_overwatch_rider", order_number)
+            if d["rider_id"] not in dummy_riders:
+                logger.info("dispatch suppressed order={} reason=test_order_rider_outside_dummy", order_number)
                 continue
         background_tasks.add_task(
             wa_send_delivery_dispatch_request_to_rider,

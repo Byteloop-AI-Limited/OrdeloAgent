@@ -335,6 +335,13 @@ python -m ordelo_env apply --to test ordelo_api restaurant_frontend
 
 Service routing uses `test` / `prod`; restaurant mode uses `live` / `test` / `closed`. Name one configured restaurant (for example `STRK`) per command to switch its mode; `all` means services only. The old switch files are retired. The database refuses direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since`. Use membership RPCs, settings writers and `restaurant_set_mode`, respectively. The first restaurant INSERT still seeds the regular values and memberships. Full guide: [docs/restaurant-mode.md](../../../docs/restaurant-mode.md).
 
+After applying a switch, run `python -m ordelo_env status <target> --json` and report the observed mode and any cache reset failures or skips.
+
+- **Restaurant test mode.** The database creates the exact `TEST3100` marker when needed, sets `service_hours_json` to 24/7, and sets the city to `dummy`. The storefront hides the marker in live mode. Returning to live restores regular admins, hours and city.
+- **Shared test admins.** Every `rest_ref` uses the same pool from `restaurant_admin.is_tester`. The agreed production pool contains only the number ending **754**. Use the [restaurant update skill](../ordelo-restaurant-update/SKILL.md) for membership changes.
+- **Shared test riders.** The approved pool is the numbers ending **210, 754 and 965**. After rollout, the first restaurant entering test moves them to `dummy` as cars in shift. The last restaurant leaving test returns them to Orpington on bicycles while preserving their current shift state. Test delivery offers require normal rider eligibility and town `dummy`. Overwatch membership is unnecessary under the new rule.
+- **Rollout verification.** As of 16 December 2026, the storefront rule and shared test admin pool were live. The rider changes passed local tests and awaited a coordinated backend and database rollout. Verify the deployed offer checks, SQL selector and `ordelo_config.test_riders` before treating the rider changes as active. During the pending rollout, STRK's YAML list controls rider moves, and production test offers still require Overwatch.
+
 ## Reference Scripts
 
 | Script | Usage |

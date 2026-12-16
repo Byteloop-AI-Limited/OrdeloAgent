@@ -218,6 +218,20 @@ def offered(db):
     return {r[0] for r in rows}
 
 
+def test_marker_order_offers_go_only_to_eligible_dummy_riders(db, dispatch_fns):
+    add_rider(db, P1, town="Dummy", in_shift=True)
+    add_rider(db, P2, town="GateTown", in_shift=True)
+    add_rider(db, P3, town="dummy", in_shift=False)
+    db.execute("INSERT INTO public.order_item (order_id, product_name) VALUES ('R1-GATE-O', 'TEST3100')")
+    try:
+        assert offered(db) == set()
+        assert db.execute(
+            "SELECT rider_id FROM public.get_available_riders('R1-GATE-1', 'dummy', 'bike')"
+        ).fetchall() == [(P1,)]
+    finally:
+        db.execute("DELETE FROM public.order_item WHERE order_id = 'R1-GATE-O'")
+
+
 def test_only_active_unpaused_riders_are_offered(db, dispatch_fns):
     add_rider(db, P1, status="active", town="GateTown", in_shift=True)
     add_rider(db, P2, status="inactive", town="GateTown", in_shift=True)

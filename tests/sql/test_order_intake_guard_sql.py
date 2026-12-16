@@ -70,7 +70,7 @@ def test_list_hide_show_and_audit(db):
     assert out["result"] == "ok" and [i["key"] for i in out["items"]] == ["lassi", "chicken biryani", "naan"]  # by category; duplicates merged
     assert fetch_one(db, "SELECT public.rest_admin_menu_set_hidden(%s, %s, true)", (sid, ["Naan", "Chicken Biryani"]))["changed"] == 2
     assert fetch_one(db, "SELECT public.rest_admin_menu_set_hidden(%s, %s, true)", (sid, ["naan"]))["changed"] == 0  # idempotent
-    assert fetch_one(db, "SELECT public.menu_hidden_keys('gard')") == ["chicken biryani", "naan"]
+    assert fetch_one(db, "SELECT public.menu_hidden_keys('gard')") == ["chicken biryani", "naan", "test3100"]
     listed = fetch_one(db, "SELECT public.rest_admin_menu_list(%s, 'naa')", (sid,))["items"]
     assert listed == [{"title": "Naan", "category": "Sides", "availability": "out_of_stock", "key": "naan", "hidden": True}]
     assert fetch_one(db, "SELECT public.rest_admin_menu_set_hidden(%s, %s, false)", (sid, ["naan"]))["changed"] == 1

@@ -11,7 +11,7 @@
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  none
 -- HOW IT FITS   TEST3100 is the marker product for end-to-end tests. get_available_riders() only offers a TEST3100 order to
---                 riders in ordelo_config overwatch_list, and utils_common/order_management/test_order_dispatch.py uses it to keep
+--                 riders in town dummy, and utils_common/order_management/test_order_dispatch.py uses it to keep
 --                 test orders away from real riders. create_food_order_with_items() uses the same marker for payment_mode.
 -- LIFECYCLE     none
 -- CALLED BY     order_has_test_item:

@@ -1,11 +1,10 @@
 """Resolve TEST3100 delivery audiences without changing payment snapshots.
 
-Order markers are looked up by order number. Overwatch is an operational rider
-audience, never a condition on the ordering customer. Reads fail closed and
-membership is refreshed for each send rather than using the alerts cache.
+Order markers are looked up by order number. Test offers can go to riders
+whose configured town is dummy. Reads fail closed and are refreshed at send time.
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
-  . ordelo_config (table, ordelo_datamodels/core/ordelo_config.sql): reads, named in code (passed to a query helper)
+  . rider_master (table, ordelo_datamodels/core/rider_master.sql): reads the configured rider town
   . order_has_test_item (function, ordelo_datamodels/ordering/order_has_test_item.sql): calls, calls (name passed to a helper)
 (end of database objects)
 """
@@ -27,25 +26,23 @@ async def order_has_test_item(order_number: str) -> bool:
     return response.data
 
 
-async def read_overwatch_riders() -> frozenset[str]:
-    """Read current trimmed membership. Missing/empty membership allows nobody."""
+async def read_dummy_riders() -> frozenset[str]:
+    """Read the current rider IDs for the dummy town."""
     response = await asyncio.to_thread(
-        lambda: client_ordelo.table("ordelo_config").select("config_value")
-        .eq("config_key", "overwatch_list").limit(1).execute()
+        lambda: client_ordelo.table("rider_master").select("rider_id")
+        .filter("town", "ilike", "dummy").execute()
     )
-    rows = response.data or []
-    raw = (rows[0].get("config_value") or "") if rows else ""
-    return frozenset(number.strip() for number in raw.split(",") if number.strip())
+    return frozenset(row["rider_id"] for row in response.data or [])
 
 
 async def rider_dispatch_allowed(order_number: str, rider_id: str) -> bool:
-    """Fresh send-time check; normal orders do not depend on overwatch reads."""
+    """Fresh send-time town check for test orders."""
     try:
         if not await order_has_test_item(order_number):
             return True
-        allowed = rider_id in await read_overwatch_riders()
+        allowed = rider_id in await read_dummy_riders()
         if not allowed:
-            logger.info("dispatch suppressed order={} reason=test_order_non_overwatch_rider", order_number)
+            logger.info("dispatch suppressed order={} reason=test_order_rider_outside_dummy", order_number)
         return allowed
     except Exception:
         # Do not log an upstream exception body: it can contain customer data.

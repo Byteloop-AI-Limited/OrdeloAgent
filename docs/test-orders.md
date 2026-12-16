@@ -10,7 +10,7 @@ Implemented in source on 9 October 2026. The owner has run the routing migration
 
 New web and WhatsApp orders use Stripe test only when an accepted item has the exact `product_name` `TEST3100`. Every other new basket uses live payment, including an overwatch customer's basket. There are no restaurant, customer, URL or browser test selectors.
 
-`TEST3100` is a normal priced item. Keep its quantity, price and modifications in normal totals, payment items, restaurant messages and paper receipts. Restaurant staff must not prepare its food. A delivery order containing it is offered only to normally eligible overwatch riders; collection creates no rider dispatch.
+`TEST3100` is a normal priced item. Keep its quantity, price and modifications in normal totals, payment items, restaurant messages and paper receipts. Restaurant staff must not prepare its food. A delivery order containing it is offered only to normally eligible riders in town `dummy`; collection creates no rider dispatch.
 
 ## Retained payment and Wren services
 
@@ -62,13 +62,17 @@ Source: [FoodOrder routing](../utils_common/order_management/food_order_pymodel.
 
 ## Payment lifetime and dispatch audience
 
+**Rollout status as of 16 December 2026.** The dummy-town rule below is the tested implementation awaiting rollout.
+Production still requires normally eligible riders to be in Overwatch for test offers until both the backend and
+the database selector are updated. See the [shared rider setup](../scripts/restaurant_mode/shared_test_riders.sql).
+
 The atomic `create_food_order_with_items` RPC derives and stores `food_order.payment_mode` from its accepted item array, ignoring any supplied mode. The order and items commit or roll back together. `FoodOrder.payment_uri` uses that stored mode throughout checkout, capture, cancellation and print-only handling.
 
 Existing food-order records are not scanned, backfilled or reclassified. Historical orders, including those with NULL payment modes, are not a prerequisite for installing the new-order rule. Newly created orders receive an explicit mode from the creation RPC; an invalid/missing mode on a payment operation remains an application data error, not a requirement to repair historical rows.
 
-Dispatch uses `order_has_test_item(order_number)` and the existing `overwatch_list`. It does not infer marker presence from payment mode, which can differ on legacy payments. SQL filters normally eligible riders before priority/batch ranking, preserving town, vehicle, shift, existing-offer and inflight exclusions. No eligible overwatch riders means the existing no-rider/timeout flow; it never widens to ordinary riders.
+Dispatch uses `order_has_test_item(order_number)` and requires the rider town to be `dummy` for test orders. It does not infer marker presence from payment mode, which can differ on legacy payments. SQL filters normally eligible riders before priority/batch ranking, preserving town, vehicle, shift, existing-offer and inflight exclusions. No eligible dummy-town riders means the existing no-rider/timeout flow; it never widens to ordinary riders.
 
-The dispatch webhook classifies each order once per batch. The sender and missed-notice helper recheck the actual order and current overwatch membership before sending, covering stale payloads and membership changes. Unknown orders or failed reads suppress sends and report an operational error. Confirmed normal orders require no overwatch read. Operational alerts and sys-admin access continue using overwatch for their existing purposes.
+The dispatch webhook classifies each order once per batch. The sender and missed-notice helper recheck the actual order and current rider town before sending, covering stale payloads and membership changes. Unknown orders or failed reads suppress sends and report an operational error. Confirmed normal orders require no rider-town read. Operational alerts and sys-admin access continue using overwatch for their existing purposes.
 
 The quoted `payment_mode='capture'` or `'cancel'` in a payment-service HTTP payload chooses an operation, not test versus live. Those existing operation values remain unchanged.
 
@@ -78,7 +82,10 @@ The frontend no longer reads its former URL/sessionStorage switch or forwards a 
 
 ## Install or clean up the migration
 
-The supported SQL file is [test3100_order_routing.sql](../ordelo_datamodels/migrations/test3100_order_routing.sql). It has no historical readiness assertion, order backfill, pending-offer cleanup, reconciliation report or global payment-mode protection trigger. It installs/replaces only the marker lookup, item-derived order creation and rider-selection functions, and removes the obsolete configuration setting.
+The original deployment used [test3100_order_routing.sql](../ordelo_datamodels/migrations/test3100_order_routing.sql).
+For the dummy-town rollout, use the current [rider selector](../ordelo_datamodels/dispatch/job_create_dispatch.sql)
+with the matching [backend offer checks](../utils_common/order_management/test_order_dispatch.py).
+The original migration contains the previous Overwatch selector.
 
 If you already ran the earlier file, run only its first three cleanup statements:
 

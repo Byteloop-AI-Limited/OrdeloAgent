@@ -69,7 +69,7 @@
    "file": "dispatch/job_create_dispatch.sql",
    "function": "job_create_dispatch",
    "job": "job_create_dispatch",
-   "line": 242,
+   "line": 234,
    "schedule": "5 seconds"
   },
   {
@@ -317,7 +317,7 @@
     "file_schedule": "5 seconds",
     "function": "job_create_dispatch",
     "job": "job_create_dispatch",
-    "line": 242,
+    "line": 234,
     "live_active": true,
     "live_schedule": "5 seconds",
     "purpose": "Create the next batch of offers for every open delivery option, or time the vehicle type out; returns what it did."
@@ -3370,7 +3370,7 @@
       "via": "sql"
      },
      {
-      "text": "config/feature_flags.py: _read_flag(), _read_str()",
+      "text": "config/feature_flags.py: _read_str()",
       "via": "python"
      },
      {
@@ -3479,9 +3479,9 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "ordelo_config:\n  sql       delivery_dispatch_whook_statement(), delivery_inflight_whook()\n            delivery_summary_timedout_whook(), enquire_admin_availability()\n            enquire_shift_availability(), fake_delivery_dispatch_whook(), get_available_riders()\n            init_delivery(), init_takeaway(), job_close_thread(), job_create_dispatch()\n            job_null_or_outdated_location(), job_payment_init_reconciler()\n            job_restaurant_confirmation_timeout(), job_rider_pickup_alerts(), job_t_order_alerts()\n            job_t_receipt_refresh(), job_terminate_stale_active_threads()\n            job_terminate_stale_active_threads_new(), notify_missed_dispatches(), ordelo_post()\n            parse_alert_offsets(), process_delivery(), process_restaurant_confirmation()\n            resolve_initial_restaurant_acceptance(), restaurant_confirmation_whook()\n            restaurant_updates_whook(), rider_location_event_update(), t_housekeeping()\n            t_invites_shareable, takeaway_pickup_time_whook(), takeaway_restaurant_updates_whook()\n  python    config/feature_flags.py: _read_flag(), _read_str()\n  python    config/params.py: get_dashboard_app_url_async(), get_overwatch_list(), get_restaurant_base_url_async()\n  python    utils_common/order_management/test_order_dispatch.py: read_overwatch_riders()\n  python    utils_common/web_ordering/monitoring.py: sweep()\n  python    watomation/routers/delivery_hooks.py: _get_delivery_pickup_default_minutes()\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin() (fresh authorization read)\n  python    watomation/routers/takeaway_hooks.py: _get_pickup_default_minutes()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/config/route.ts\n  frontend  restaurant-frontend/app/api/test-db-connection/route.ts\n  frontend  restaurant-frontend/app/test-config/page.tsx\n  frontend  restaurant-frontend/lib/config.ts\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/operational_diagnostics.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/operational_lookup_cache.py\n  r-agents  restaurant-agents/tests/services/test_operational_diagnostics.py\n  r-agents  restaurant-agents/tests/services/test_operational_lookup_cache.py\nparse_alert_offsets:\n  sql       job_rider_pickup_alerts() (dispatch/job_rider_pickup_alerts.sql)\n  sql       job_t_order_alerts() (telegram/t_order_alerts.sql)",
+    "CALLED BY": "ordelo_config:\n  sql       delivery_dispatch_whook_statement(), delivery_inflight_whook()\n            delivery_summary_timedout_whook(), enquire_admin_availability()\n            enquire_shift_availability(), fake_delivery_dispatch_whook(), get_available_riders()\n            init_delivery(), init_takeaway(), job_close_thread(), job_create_dispatch()\n            job_null_or_outdated_location(), job_payment_init_reconciler()\n            job_restaurant_confirmation_timeout(), job_rider_pickup_alerts(), job_t_order_alerts()\n            job_t_receipt_refresh(), job_terminate_stale_active_threads()\n            job_terminate_stale_active_threads_new(), notify_missed_dispatches(), ordelo_post()\n            parse_alert_offsets(), process_delivery(), process_restaurant_confirmation()\n            resolve_initial_restaurant_acceptance(), restaurant_confirmation_whook()\n            restaurant_updates_whook(), rider_location_event_update(), t_housekeeping()\n            t_invites_shareable, takeaway_pickup_time_whook(), takeaway_restaurant_updates_whook()\n  python    config/feature_flags.py: _read_str()\n  python    config/params.py: get_dashboard_app_url_async(), get_overwatch_list(), get_restaurant_base_url_async()\n  python    utils_common/order_management/test_order_dispatch.py: read_overwatch_riders()\n  python    utils_common/web_ordering/monitoring.py: sweep()\n  python    watomation/routers/delivery_hooks.py: _get_delivery_pickup_default_minutes()\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin() (fresh authorization read)\n  python    watomation/routers/takeaway_hooks.py: _get_pickup_default_minutes()\n  frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/config/route.ts\n  frontend  restaurant-frontend/app/api/test-db-connection/route.ts\n  frontend  restaurant-frontend/app/test-config/page.tsx\n  frontend  restaurant-frontend/lib/config.ts\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/operational_diagnostics.py\n  r-agents  restaurant-agents/packages/restaurant-agent-runtime/src/restaurant_agent_runtime/services/operational_lookup_cache.py\n  r-agents  restaurant-agents/tests/services/test_operational_diagnostics.py\n  r-agents  restaurant-agents/tests/services/test_operational_lookup_cache.py\nparse_alert_offsets:\n  sql       job_rider_pickup_alerts() (dispatch/job_rider_pickup_alerts.sql)\n  sql       job_t_order_alerts() (telegram/t_order_alerts.sql)",
     "GOTCHAS": "The policy lets anyone read every key (USING true, TO public). Do not store secrets here.\nSwitching test/prod URLs is done by editing rows here: see docs/local-testing-runbook.md.",
-    "HOW IT FITS": "Almost every function and job reads its settings here instead of hard-coding them:\n  ORDELO_APP_URL (base URL every trigger/job POSTs to), <REST>_APP_URL (restaurant-agents per restaurant),\n  <REST>_DELIVERY_TIMEOUT_TIME, <REST>_RESTAURANT_CONFIRMATION_TIMEOUT_TIME, DISPATCH_BATCH_SIZE_<VEHICLE>,\n  CONFIRMATION_CODE_SALT, overwatch_list, alert interval keys, TGRAM_* keys and many more.\n  A per-restaurant key '<REST_REF>_<KEY>' wins over the global '<KEY>' wherever the code checks both.\n  Python reads it through config/params.py and config/feature_flags.py; restaurant-frontend's lib/config.ts reads it\n  with a 60-second cache; restaurant-agents reads it through its operational lookup cache.\n  parse_alert_offsets() turns a comma-separated interval value into an int[] for the alert jobs.",
+    "HOW IT FITS": "Almost every function and job reads its settings here instead of hard-coding them:\n  ORDELO_APP_URL (base URL every trigger/job POSTs to), <REST>_APP_URL (restaurant-agents per restaurant),\n  <REST>_DELIVERY_TIMEOUT_TIME, <REST>_RESTAURANT_CONFIRMATION_TIMEOUT_TIME, DISPATCH_BATCH_SIZE_<VEHICLE>,\n  CONFIRMATION_CODE_SALT, overwatch_list, alert interval keys, TGRAM_* keys and many more.\n  A per-restaurant key '<REST_REF>_<KEY>' wins over the global '<KEY>' wherever the code checks both.\n  Python reads it through config/params.py and config/feature_flags.py: _read_str(); restaurant-frontend's lib/config.ts reads it\n  with a 60-second cache; restaurant-agents reads it through its operational lookup cache.\n  parse_alert_offsets() turns a comma-separated interval value into an int[] for the alert jobs.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "Rows are added by feature SQL (idempotent INSERT ... ON CONFLICT DO NOTHING seeds) and edited by operators.",
     "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
@@ -5223,13 +5223,13 @@
      "file": "dispatch/job_create_dispatch.sql",
      "function": "job_create_dispatch",
      "job": "job_create_dispatch",
-     "line": 242,
+     "line": 234,
      "schedule": "5 seconds"
     }
    ],
    "folder": "dispatch",
    "header_lines": 56,
-   "lines": 254,
+   "lines": 246,
    "objects": [
     {
      "description": "Create the next batch of offers for every open delivery option, or time the vehicle type out; returns what it did.",
@@ -5268,7 +5268,7 @@
    ],
    "sections": {
     "CALLED BY": "job_create_dispatch:\n  cron      'job_create_dispatch' 5 seconds\nget_available_riders:\n  sql       job_create_dispatch() (dispatch/job_create_dispatch.sql)",
-    "GOTCHAS": "TEST3100 orders (order_has_test_item) are offered only to riders listed in ordelo_config overwatch_list.\nOnly rider_master.status = 'active' (exact, case-sensitive) is dispatchable (D41): Telegram sign-ups start\n  'inactive'. A rider with an open pause (availability/pauses.sql) is skipped until its end time (D51).\nA rider is never offered the same order twice, and riders on another job (delivery_inflight) are skipped.",
+    "GOTCHAS": "TEST3100 orders (order_has_test_item) are offered only to eligible riders in town dummy.\nOnly rider_master.status = 'active' (exact, case-sensitive) is dispatchable (D41): Telegram sign-ups start\n  'inactive'. A rider with an open pause (availability/pauses.sql) is skipped until its end time (D51).\nA rider is never offered the same order twice, and riders on another job (delivery_inflight) are skipped.",
     "HOW IT FITS": "Delivery order journey (statuses in delivery_summary.status unless noted):\n  1 create   /payment-hooks/payment-complete -> init_delivery() inserts the summary:\n             'restaurant_unconfirmed', or 'unassigned' with a pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_restaurant_updates -> POST /delivery-hooks/restaurant-confirmation-request -> admins asked\n             (WhatsApp buttons; Telegram cards via job_t_order_alerts). restaurant_order_decide() records accept /\n             decline ('declined' is terminal); restaurant_order_set_pickup() sets pickup_time and 'unassigned'.\n             process_restaurant_confirmation() (cron 10 s) marks unanswered orders 'restaurant_timedout'; Python then\n             sets a default pickup time and 'unassigned'.\n  3 options  process_delivery() (cron 5 s) adds delivery_detail rows, one vehicle type at a time by delivery_option rank,\n             and marks the summary 'timedout' when every vehicle type timed out (trigger -> /delivery-hooks/delivery-timedout).\n  4 offers   job_create_dispatch() (cron 5 s) inserts delivery_dispatch offers for available riders\n             (trigger -> /delivery-hooks/delivery-dispatch -> WhatsApp offer to each rider).\n  5 assign   a rider taps Accept (dispatch 'accepted'); job_assign_dispatch() (cron 5 s) gives the order to the first\n             acceptance: dispatch/detail/summary 'assigned' + delivery_inflight row\n             (trigger -> /delivery-hooks/delivery-inflight-graph-init starts the rider agent; other riders told they missed it).\n  6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,\n             dispatch_complete_func() marks everything 'completed' and removes the inflight row.\n  Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "For each delivery_detail in 'unassigned' (only when no offer for that order/vehicle is still 'unassigned'):\n  get_available_riders() -> rank by rider_master.priority -> insert the next DISPATCH_BATCH_SIZE_<VEHICLE> offers.\n  When no rider is left for that vehicle type -> delivery_detail.status = 'vehicle_type_timedout'\n  (process_delivery() then opens the next vehicle type or times the order out).",
@@ -7632,7 +7632,7 @@
    "cron": [],
    "folder": "ordering",
    "header_lines": 50,
-   "lines": 173,
+   "lines": 179,
    "objects": [
     {
      "description": "One row per hidden item of a restaurant; no row = visible.",
@@ -7647,7 +7647,7 @@
      "signature": "menu_item_key(p_title text) -> text"
     },
     {
-     "description": "The hidden item keys of a restaurant (storefront and menu readers filter with it).",
+     "description": "The hidden item keys of a restaurant, including the test marker in live mode.",
      "kind": "function",
      "name": "menu_hidden_keys",
      "signature": "menu_hidden_keys(p_rest_ref text) -> text[]"
@@ -7675,7 +7675,7 @@
    "path_line": "ordelo_datamodels/ordering/menu_item_visibility.sql",
    "requires": [
     "core/menus.sql (<rest_ref>_menu tables), restaurant_admin/restaurant_settings.sql (restaurant_setting_change),",
-    "admin_dashboard/auth_sessions.sql (rest_admin_session_actor)"
+    "admin_dashboard/auth_sessions.sql (rest_admin_session_actor), core/restaurant_master.sql (mode)"
    ],
    "role": "definition",
    "section_order": [
@@ -7700,9 +7700,9 @@
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  rest_admin_menu_list:       ok | no_menu (no <rest_ref>_menu table) | not_authorised\n  rest_admin_menu_set_hidden: ok (changed: n) | bad_items (empty, > 50, or a title not on the menu) |\n                              no_menu | not_authorised",
     "LIVE CHECK": "Live since 19 Nov 2026 (applied with migrations/order_intake_guard_p1.sql; live body compared with this file). docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md",
-    "OBJECTS": "table  menu_item_hidden\n    One row per hidden item of a restaurant; no row = visible.\nfn     menu_item_key(p_title text) -> text\n    The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed).\nfn     menu_hidden_keys(p_rest_ref text) -> text[]\n    The hidden item keys of a restaurant (storefront and menu readers filter with it).\nfn     restaurant_menu_table(p_rest_ref text) -> regclass\n    The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).\nfn     rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb\n    The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item.\nfn     rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb\n    Hide or show items (audited, idempotent).",
+    "OBJECTS": "table  menu_item_hidden\n    One row per hidden item of a restaurant; no row = visible.\nfn     menu_item_key(p_title text) -> text\n    The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed).\nfn     menu_hidden_keys(p_rest_ref text) -> text[]\n    The hidden item keys of a restaurant, including the test marker in live mode.\nfn     restaurant_menu_table(p_rest_ref text) -> regclass\n    The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode).\nfn     rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb\n    The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item.\nfn     rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb\n    Hide or show items (audited, idempotent).",
     "PYTHON MODEL": "none",
-    "REQUIRES": "core/menus.sql (<rest_ref>_menu tables), restaurant_admin/restaurant_settings.sql (restaurant_setting_change),\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor)",
+    "REQUIRES": "core/menus.sql (<rest_ref>_menu tables), restaurant_admin/restaurant_settings.sql (restaurant_setting_change),\nadmin_dashboard/auth_sessions.sql (rest_admin_session_actor), core/restaurant_master.sql (mode)",
     "SECURITY": "Table: RLS on, no policies, REVOKE ALL FROM anon, authenticated. Functions: REVOKE ALL FROM PUBLIC, anon,\nauthenticated; granted to service_role.",
     "SEE ALSO": "ordering/order_intake_guard.sql, core/menus.sql",
     "SIDE EFFECTS": "Creates the empty table menu_item_hidden.",
@@ -8306,7 +8306,7 @@
    "sections": {
     "CALLED BY": "order_has_test_item:\n  sql       get_available_riders() (dispatch/job_create_dispatch.sql)\n  python    utils_common/order_management/test_order_dispatch.py: order_has_test_item()",
     "GOTCHAS": "Exact match on order_item.product_name = 'TEST3100'; a renamed product is no longer a test order.",
-    "HOW IT FITS": "TEST3100 is the marker product for end-to-end tests. get_available_riders() only offers a TEST3100 order to\n  riders in ordelo_config overwatch_list, and utils_common/order_management/test_order_dispatch.py uses it to keep\n  test orders away from real riders. create_food_order_with_items() uses the same marker for payment_mode.",
+    "HOW IT FITS": "TEST3100 is the marker product for end-to-end tests. get_available_riders() only offers a TEST3100 order to\n  riders in town dummy, and utils_common/order_management/test_order_dispatch.py uses it to keep\n  test orders away from real riders. create_food_order_with_items() uses the same marker for payment_mode.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
     "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
@@ -10470,8 +10470,8 @@
    "called_by": {},
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 57,
-   "lines": 459,
+   "header_lines": 58,
+   "lines": 480,
    "objects": [
     {
      "description": "Resolve the current hours for one mode.",
@@ -10604,7 +10604,7 @@
     "REQUIRES": "core/restaurant_master.sql, core/rider_master.sql, restaurant_admin/admin_membership.sql,\nordering/menu_item_visibility.sql (restaurant_menu_table), ordelo_config and pg_net.",
     "SECURITY": "No new public or authenticated RPCs; explicit service_role grants on callable entry points.",
     "SEE ALSO": "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,\nplans/restaurant-mode/PLAN.md",
-    "SIDE EFFECTS": "INSERT seeds regular memberships; mode switch may update menus and riders; projections may queue cache resets.",
+    "SIDE EFFECTS": "INSERT seeds regular memberships; mode switch may update menus and riders; projections may queue cache resets.\ntest_riders in ordelo_config stores the shared JSON list of rider IDs and return towns/vehicles.",
     "TESTS": "tests/sql/test_restaurant_mode_sql.py, tests/sql/test_order_intake_guard_sql.py,\ntests/sql/test_admin_dashboard_sql.py, tests/sql/test_admin_pauses_sql.py"
    },
    "see_also": [
@@ -15807,7 +15807,7 @@
      "via": "frontend"
     }
    ],
-   "description": "The hidden item keys of a restaurant (storefront and menu readers filter with it).",
+   "description": "The hidden item keys of a restaurant, including the test marker in live mode.",
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
@@ -15907,7 +15907,7 @@
      "via": "sql"
     },
     {
-     "text": "config/feature_flags.py: _read_flag(), _read_str()",
+     "text": "config/feature_flags.py: _read_str()",
      "via": "python"
     },
     {
@@ -17439,7 +17439,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 90,
+   "line": 96,
    "role": "definition",
    "signature": "rest_admin_menu_list(p_session_id uuid, p_search text) -> jsonb"
   },
@@ -17449,7 +17449,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 125,
+   "line": 131,
    "role": "definition",
    "signature": "rest_admin_menu_set_hidden(p_session_id uuid, p_titles text[], p_hidden boolean) -> jsonb"
   },
@@ -17758,7 +17758,7 @@
    "file": "ordering/menu_item_visibility.sql",
    "folder": "ordering",
    "kind": "function",
-   "line": 81,
+   "line": 87,
    "role": "definition",
    "signature": "restaurant_menu_table(p_rest_ref text) -> regclass"
   },
@@ -17768,7 +17768,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 75,
+   "line": 76,
    "role": "definition",
    "signature": "restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void"
   },
@@ -17778,7 +17778,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 403,
+   "line": 424,
    "role": "definition",
    "signature": "restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean"
   },
@@ -17788,7 +17788,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 60,
+   "line": 61,
    "role": "definition",
    "signature": "restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb"
   },
@@ -17798,7 +17798,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 413,
+   "line": 434,
    "role": "definition",
    "signature": "restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text"
   },
@@ -17808,7 +17808,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 276,
+   "line": 277,
    "role": "definition",
    "signature": "restaurant_mode_master_before on restaurant_master"
   },
@@ -17818,7 +17818,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 142,
+   "line": 143,
    "role": "definition",
    "signature": "restaurant_mode_master_before_fn() -> trigger"
   },
@@ -17828,7 +17828,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 281,
+   "line": 282,
    "role": "definition",
    "signature": "restaurant_mode_master_seed on restaurant_master"
   },
@@ -17838,7 +17838,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 183,
+   "line": 184,
    "role": "definition",
    "signature": "restaurant_mode_master_seed_fn() -> trigger"
   },
@@ -17848,7 +17848,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 286,
+   "line": 287,
    "role": "definition",
    "signature": "restaurant_mode_membership_changed on restaurant_admin_membership"
   },
@@ -17858,7 +17858,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 213,
+   "line": 214,
    "role": "definition",
    "signature": "restaurant_mode_membership_changed_fn() -> trigger"
   },
@@ -17868,7 +17868,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 131,
+   "line": 132,
    "role": "definition",
    "signature": "restaurant_mode_project(p_rest_ref text, p_what text) -> void"
   },
@@ -17878,7 +17878,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 297,
+   "line": 298,
    "role": "definition",
    "signature": "restaurant_mode_queue_reset on restaurant_master"
   },
@@ -17888,7 +17888,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 249,
+   "line": 250,
    "role": "definition",
    "signature": "restaurant_mode_queue_reset_fn() -> trigger"
   },
@@ -17898,7 +17898,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 291,
+   "line": 292,
    "role": "definition",
    "signature": "restaurant_mode_tester_changed on restaurant_admin"
   },
@@ -17908,7 +17908,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 232,
+   "line": 233,
    "role": "definition",
    "signature": "restaurant_mode_tester_changed_fn() -> trigger"
   },
@@ -18031,7 +18031,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 303,
+   "line": 304,
    "role": "definition",
    "signature": "restaurant_set_mode(p_rest_ref text, p_mode text, p_riders jsonb DEFAULT '[]', p_by text DEFAULT NULL) -> jsonb"
   },

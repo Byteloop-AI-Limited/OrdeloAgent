@@ -200,7 +200,7 @@ Admin dashboard reads and platform helpers.
 | [`job_web_price_audit.sql`](ordering/job_web_price_audit.sql) | `job_web_price_audit` | function | POST /web-hooks/price-audit unless today's London web_monitor_run row exists; true when skipped or 2xx. |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_item_hidden` | table | One row per hidden item of a restaurant; no row = visible. |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_item_key` | function | The item key shared by menus and orders: the normalised title (lower case, single spaces, trimmed). |
-| [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_hidden_keys` | function | The hidden item keys of a restaurant (storefront and menu readers filter with it). |
+| [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `menu_hidden_keys` | function | The hidden item keys of a restaurant, including the test marker in live mode. |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `restaurant_menu_table` | function | The restaurant's <rest_ref>_menu table, or NULL when it has none (also used by restaurant_set_mode). |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `rest_admin_menu_list` | function | The signed-in admin's menu (from <rest_ref>_menu) with a hidden flag per item. |
 | [`menu_item_visibility.sql`](ordering/menu_item_visibility.sql) | `rest_admin_menu_set_hidden` | function | Hide or show items (audited, idempotent). |

@@ -40,6 +40,7 @@
 -- HOW TO RUN    Apply after REQUIRES, before deploying callers. Safe to re-run. Existing rows were filled once by
 --               migrations/restaurant_mode_p1.sql (history); new restaurants are seeded by the INSERT triggers.
 -- SIDE EFFECTS  INSERT seeds regular memberships; mode switch may update menus and riders; projections may queue cache resets.
+--               test_riders in ordelo_config stores the shared JSON list of rider IDs and return towns/vehicles.
 -- HOW IT FITS   Existing readers still use admins, service_hours_json and city; membership and mode now determine their values.
 -- LIFECYCLE     Mode switch: ok | same_mode | no_members | not_found | bad_mode | no_regular_city | bad_riders.
 --               Intake: ok | mode_closed | test_only | mode_check_failed.
@@ -315,6 +316,8 @@ DECLARE
     v_columns text;
     v_values text;
     v_riders_locked int;
+    v_shared_riders jsonb;
+    v_move_riders boolean;
 BEGIN
     IF p_mode IS NULL OR p_mode NOT IN ('live', 'test', 'closed') THEN
         RETURN jsonb_build_object('result', 'bad_mode');
@@ -324,6 +327,13 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'not_found');
     END IF;
+    IF p_mode = 'test' OR v_rest.mode = 'test' THEN
+        SELECT config_value::jsonb INTO v_shared_riders
+        FROM ordelo_config WHERE config_key = 'test_riders';
+    END IF;
+    IF v_shared_riders IS NOT NULL THEN
+        p_riders := v_shared_riders;
+    END IF;
     IF jsonb_typeof(p_riders) IS DISTINCT FROM 'array' THEN
         RETURN jsonb_build_object('result', 'bad_riders');
     END IF;
@@ -332,6 +342,9 @@ BEGIN
         WHERE jsonb_typeof(r) <> 'object'
            OR jsonb_typeof(r -> 'rider_id') IS DISTINCT FROM 'string'
            OR (r ->> 'rider_id') !~ '^[0-9]{1,12}$'
+           OR (v_shared_riders IS NOT NULL AND
+               (jsonb_typeof(r -> 'town') IS DISTINCT FROM 'string'
+                OR lower(btrim(r ->> 'town')) IN ('', 'dummy')))
            OR (r ? 'vehicle_type' AND jsonb_typeof(r -> 'vehicle_type') NOT IN ('null', 'string'))
            OR (r ->> 'vehicle_type' IS NOT NULL AND (btrim(r ->> 'vehicle_type') = '' OR length(r ->> 'vehicle_type') > 15))
     ) OR jsonb_array_length(p_riders) <> (
@@ -347,11 +360,16 @@ BEGIN
     ) THEN
         RETURN jsonb_build_object('result', 'no_members');
     END IF;
-    IF v_rest.mode = 'test' AND jsonb_array_length(p_riders) > 0
+    IF v_shared_riders IS NULL AND v_rest.mode = 'test' AND jsonb_array_length(p_riders) > 0
         AND (v_rest.regular_city IS NULL OR v_rest.regular_city = 'dummy') THEN
         RETURN jsonb_build_object('result', 'no_regular_city');
     END IF;
-    IF p_mode = 'test' OR v_rest.mode = 'test' THEN
+    -- The shared pool stays in dummy until the last test restaurant leaves test mode.
+    v_move_riders := (p_mode = 'test' OR v_rest.mode = 'test')
+        AND (v_shared_riders IS NULL OR NOT EXISTS (
+            SELECT 1 FROM restaurant_master WHERE mode = 'test' AND rest_ref <> p_rest_ref
+        ));
+    IF v_move_riders THEN
         -- Lock the supplied riders before changing anything; a stale or mistyped ID is not a partial success.
         PERFORM rm.rider_id FROM rider_master rm JOIN jsonb_array_elements(p_riders) AS r
           ON rm.rider_id = r ->> 'rider_id' ORDER BY rm.rider_id FOR UPDATE OF rm;
@@ -389,10 +407,13 @@ BEGIN
                 USING 'TEST3100', 'in stock', 10.00, 'test_3100';
         END IF;
 
+    END IF;
+    IF v_move_riders AND p_mode = 'test' THEN
         UPDATE rider_master rm SET town = 'dummy', vehicle_type = 'car', is_in_shift = true
         FROM jsonb_array_elements(p_riders) AS r WHERE rm.rider_id = r ->> 'rider_id';
-    ELSIF v_rest.mode = 'test' THEN
-        UPDATE rider_master rm SET town = v_rest.regular_city, vehicle_type = coalesce(r ->> 'vehicle_type', 'bicycle')
+    ELSIF v_move_riders THEN
+        UPDATE rider_master rm SET town = CASE WHEN v_shared_riders IS NOT NULL THEN r ->> 'town' ELSE v_rest.regular_city END,
+            vehicle_type = coalesce(r ->> 'vehicle_type', 'bicycle')
         FROM jsonb_array_elements(p_riders) AS r WHERE rm.rider_id = r ->> 'rider_id';
     END IF;
     RETURN jsonb_build_object('result', 'ok');

@@ -201,6 +201,11 @@ Rollback, if needed after deploy:
 
 Active work is tracked in [Web storefront controls and audit alignment](../plans/web-storefront-controls-and-audit.md).
 
+- [ ] **Remove `webOrderingEnabled` and `{REST}_WEB_ORDERING_PAUSED` (code done locally 16 Dec 2026; not committed or
+  deployed).** Mode `closed` is the only per-restaurant stop. New restaurants are inserted `closed`, then switched to
+  `test` once the menu exists. Left: commit, deploy backend then frontend, then delete the 3 pause rows (approval needed).
+  Plan: [remove-web-ordering-gates](../plans/remove-web-ordering-gates.md).
+
 - [ ] **Prepare Strikers for real orders after the test period.** The owner is using STRK for testing.
   Keep its storefront, `dummy` rider town and `TEST3100` item available for that work. At commercial cutover,
   set `restaurant_master.city` to Orpington, agree trading hours and order cutoffs, take the test item off public sale,
@@ -214,8 +219,8 @@ Active work is tracked in [Web storefront controls and audit alignment](../plans
   payouts are verified with representative local and boundary quotes for each venue.
 - [ ] **Confirm staff and rider readiness.** Name the staff covering each venue and the rider cover for each
   launch window. Verify the restaurant's alert, acceptance, pickup-time selection, kitchen receipt and escalation
-  flows using the intended channels. Rehearse the per-restaurant web pause and confirm an order already in
-  progress remains trackable. Keep confirmation of message delivery separate from successful transport calls.
+  flows using the intended channels. Rehearse `python -m ordelo_env plan|apply --to closed <REF>` on one restaurant,
+  then `--to live`, and confirm an order already in progress remains trackable. Keep confirmation of message delivery separate from successful transport calls.
 - [ ] **Add a second order-alert admin at Strikers, and check Creams.** The owner knows Strikers has a single admin and
   expects that to change. On 25 Nov the live roster showed one Telegram recipient at STRK (plus one on WhatsApp) and one
   Telegram recipient at CRMS (none on WhatsApp). Under the two-minute auto-decline, an alert that person misses is a lost

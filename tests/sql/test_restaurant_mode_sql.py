@@ -128,10 +128,13 @@ def test_menu_shapes_and_idempotent_exact_title_matching(conn, ref, has_sku, man
     else:
         conn.execute(f"INSERT INTO {table} (title) VALUES ('TEST3101')")
     assert switch(conn, 'test', ref=ref) == 'ok'
+    assert 'test3100' not in fetch_one(conn, 'SELECT public.menu_hidden_keys(%s)', (ref,))
     assert switch(conn, 'live', ref=ref) == 'ok'
+    assert 'test3100' in fetch_one(conn, 'SELECT public.menu_hidden_keys(%s)', (ref,))
     if has_sku:
         conn.execute(f"UPDATE {table} SET sku = 'different' WHERE title = 'TEST3100'")
     assert switch(conn, 'test', ref=ref) == 'ok'
+    assert 'test3100' not in fetch_one(conn, 'SELECT public.menu_hidden_keys(%s)', (ref,))
     rows = conn.execute(f'SELECT id, title, availability FROM {table} ORDER BY id').fetchall()
     assert rows == [(55 if manual_id else rows[0][0], 'TEST3101', None),
                     (56 if manual_id else rows[0][0] + 1, 'TEST3100', 'in stock')]
@@ -156,6 +159,22 @@ def test_riders_enter_and_leave_without_overwriting_shift_on_exit(conn):
     conn.execute('UPDATE public.rider_master SET is_in_shift = false WHERE rider_id = %s', (OTHER,))
     assert switch(conn, 'closed', supplied) == 'ok'
     assert rider_state(conn) == [('Salisbury', 'bicycle', True), ('Salisbury', 'scooter', False)]
+
+
+def test_shared_riders_return_only_after_the_last_restaurant_exits_test(conn):
+    riders(conn)
+    seed(conn, 'CHKS')
+    profiles = [{'rider_id': RIDER, 'town': 'Bath', 'vehicle_type': 'scooter'},
+                {'rider_id': OTHER, 'town': 'Bristol', 'vehicle_type': 'scooter'}]
+    conn.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('test_riders', %s::jsonb::text)",
+                 (Jsonb(profiles),))
+    assert switch(conn, 'test') == 'ok'
+    assert rider_state(conn) == [('dummy', 'car', True)] * 2
+    assert switch(conn, 'test', ref='CHKS') == 'ok'
+    assert switch(conn, 'live') == 'ok'
+    assert rider_state(conn) == [('dummy', 'car', True)] * 2
+    assert switch(conn, 'live', ref='CHKS') == 'ok'
+    assert rider_state(conn) == [('Bath', 'scooter', True), ('Bristol', 'scooter', True)]
 
 
 @pytest.mark.parametrize('bad_city', [None, 'dummy'])
