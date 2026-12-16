@@ -23,7 +23,8 @@
 --   SEED     reminders: for every open Telegram offer (unassigned, < 15 min old, rider_offer_state() 'open') that has NO
 --            reminder row yet: cycle 0, due = offer time (dtts) + offset. Never re-seeded: a decline does not restart anything.
 --            escalation: one per order AND round. Round start = delivery_summary.redispatch_dtts (cancel before pickup) or
---            -infinity; due = the round's first Telegram offer + the LAST offset. Declines never move it.
+--            -infinity; due = the round's first Telegram offer + RIDER_OFFER_ESCALATION_SECS (a positive whole number of
+--            seconds), or the LAST offset when that key is missing, blank or not a positive number. Declines never move it.
 --   CANCEL   pending reminders whose offer is not 'open'; pending escalations whose order is no longer open.
 --   DUE      one reminder per offer (largest due offset); every due escalation with its round's offered / declined counts and
 --            redispatched = (round_at > -infinity).
@@ -38,6 +39,7 @@ CREATE OR REPLACE FUNCTION public.job_rider_offer_alerts ()
 DECLARE
     v_offsets int[];
     v_last int;
+    v_escalate int;
     v_reminders jsonb;
     v_escalations jsonb;
     v_payload jsonb;
@@ -63,6 +65,16 @@ BEGIN
         RETURN TRUE;
     END IF;
     v_last := v_offsets[cardinality(v_offsets)];
+    -- Escalation delay: its own key so the reminders can run longer than the overwatch wait; falls back to the last offset.
+    SELECT
+        CASE WHEN btrim(config_value) ~ '^[0-9]{1,6}$'
+            AND btrim(config_value)::int > 0 THEN btrim(config_value)::int
+        END INTO v_escalate
+    FROM
+        public.ordelo_config
+    WHERE
+        config_key = 'RIDER_OFFER_ESCALATION_SECS';
+    v_escalate := COALESCE(v_escalate, v_last);
     -- ---- SEED reminders: once per offer, when it first becomes open (r3: a decline never restarts) ---------
     WITH o AS (
         SELECT
@@ -119,10 +131,10 @@ WHERE (kind = 'reminder')
     SELECT
         'escalation',
         d.order_number::text,
-        v_last,
+        v_escalate,
         1,
         1,
-        min(d.dtts)::timestamptz + v_last * interval '1 second',
+        min(d.dtts)::timestamptz + v_escalate * interval '1 second',
         COALESCE(s.redispatch_dtts, '-infinity'::timestamptz)
     FROM
         public.delivery_dispatch d
@@ -257,7 +269,12 @@ COMMENT ON FUNCTION public.job_rider_offer_alerts () IS 'Every 5 seconds: seed (
 
 -- ===== STEP 3: CONFIG (operator-editable; blank = reminders off) =====
 INSERT INTO public.ordelo_config (config_key, config_value, description)
-    VALUES ('RIDER_OFFER_ALERT_OFFSETS_SECS', '10,20,30,45,60,90,120', 'Seconds after a Telegram job offer at which an unanswered offer is sent again (fresh copy, previous copy deleted). Reminders stop when any rider of the order accepts. Overwatch is told once per dispatch round at the last offset if nobody accepted. Blank = off. Changes apply to new offers.')
+    VALUES ('RIDER_OFFER_ALERT_OFFSETS_SECS', '10,20,30,45,60,90,120', 'Seconds after a Telegram job offer at which an unanswered offer is sent again (fresh copy, previous copy deleted). Reminders stop when any rider of the order accepts. Overwatch is told once per dispatch round at the last offset if nobody accepted (or at RIDER_OFFER_ESCALATION_SECS when set). Blank = off. Changes apply to new offers.')
+ON CONFLICT (config_key)
+    DO NOTHING;
+
+INSERT INTO public.ordelo_config (config_key, config_value, description)
+    VALUES ('RIDER_OFFER_ESCALATION_SECS', '120', 'Seconds after the first Telegram offer of a dispatch round at which overwatch is told once if nobody accepted. Missing, blank or not a positive whole number = the last RIDER_OFFER_ALERT_OFFSETS_SECS offset. Changes apply to rounds not yet seeded.')
 ON CONFLICT (config_key)
     DO NOTHING;
 

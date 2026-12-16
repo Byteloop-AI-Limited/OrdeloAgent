@@ -45,6 +45,17 @@ def test_seed_collapse_accept_and_escalation(db):
     assert val(db, "SELECT count(*) FROM public.rider_offer_alert WHERE status='pending'") == 0
 
 
+def test_escalation_delay_has_its_own_key(db):
+    db.execute("UPDATE public.ordelo_config SET config_value='10,20,30,45,60,90,120,150,600' WHERE config_key='RIDER_OFFER_ALERT_OFFSETS_SECS'")
+    for value, expected in (('120', 120), ('', 600), ('abc', 600), ('0', 600), ('-5', 600), (None, 600)):
+        db.execute("DELETE FROM public.rider_offer_alert")
+        db.execute("DELETE FROM public.ordelo_config WHERE config_key='RIDER_OFFER_ESCALATION_SECS'")
+        if value is not None:
+            db.execute("INSERT INTO public.ordelo_config(config_key, config_value) VALUES ('RIDER_OFFER_ESCALATION_SECS', %s)", (value,))
+        db.execute('SELECT public.job_rider_offer_alerts()')
+        assert val(db, "SELECT offset_secs FROM public.rider_offer_alert WHERE kind='escalation'") == expected
+
+
 def test_post_failure_keeps_pending_and_blank_cancels(db):
     db.execute('UPDATE public.http_stub_status SET status=500')
     assert not val(db, 'SELECT public.job_rider_offer_alerts()')
