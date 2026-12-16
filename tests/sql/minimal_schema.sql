@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS public.ordelo_config (
 CREATE TABLE IF NOT EXISTS public.restaurant_master (
     rest_ref  varchar(4) PRIMARY KEY,
     rest_name text NOT NULL,
+    public_phone text,
     city text NOT NULL DEFAULT 'Testville',
     rest_stale_active_threads_minutes integer,
     admins    text[] NOT NULL DEFAULT '{}',

@@ -392,19 +392,23 @@ Matching the house number or name saved for a delivery order when requesting rec
 Using house proof to obtain a recovered grant for a found delivery order.
 
 **Admin roster**:
-The people who receive a restaurant's alerts and may act for it right now. It is never edited directly: it follows the restaurant mode, being the restaurant's admin memberships in order when live or closed, and every tester when in test.
+The people who receive a restaurant's alerts and may act for it right now. It is never edited directly: it follows the restaurant mode, being the restaurant's regular admins in order when live or closed, and its test admins when in test.
 _Avoid_: active roster, admin list (as the authority)
 
+**Regular admin**:
+A person with an active admin membership of a restaurant: a real admin of it. They are the admin roster while the restaurant is live or closed. In test mode they are not on the roster, so they get no order alerts, but they can still link to Telegram, open the dashboard and use `/demo`. A person is a regular admin of a restaurant, not of the system.
+_Avoid_: admin (unqualified, when the kind matters), real admin, live admin, owner
+
 **Admin membership**:
-A person's lasting membership of one restaurant as a real admin, with a place in the order. Memberships are the authority on who a restaurant's admins are; a removed membership is kept as history. Testers are not given memberships for testing.
+The lasting record that makes someone a regular admin of one restaurant, with a place in the order. Memberships are the authority on who a restaurant's regular admins are; a removed membership is kept as history. A test admin has a test admin membership instead, never this one.
 _Avoid_: admin roster (who is reached right now)
 
 **Admin record**:
-The person-level record of an admin: phone, a name typed by an operator, Telegram link, messaging channels and whether they are a tester. It is shared by every restaurant the person is on and confers no authority by itself.
+The person-level record of an admin: phone, a name typed by an operator, Telegram link, messaging channels and whether they are a test admin of the restaurant asked about. It is shared by every restaurant the person is on and confers no authority by itself.
 
-**Tester**:
-A developer whose admin record is marked as a tester. Testers are the admin roster of every restaurant in test mode, and of no other restaurant through that mark.
-_Avoid_: overwatch, test admin
+**Test admin**:
+A developer an operator has added to one restaurant's test list (its test admin membership). The restaurant's test admins are its admin roster while it is in test mode; in live or closed mode the membership gives no rights. Every restaurant keeps the seed test admin (the number ending 754) so that it can always enter test. A person can be both a regular admin and a test admin of the same restaurant; the two memberships are separate.
+_Avoid_: tester (in prose; it survives only in code and database names such as `restaurant_tester_membership`), overwatch, regular admin
 
 **Admin link**:
 The binding between a Telegram account and a restaurant admin's identity, proved by sharing the account's own phone number. An overwatch member who admins no restaurant may also link; they get only the system dashboard. Moving the link to another account ends that phone's dashboard sessions.
@@ -496,10 +500,10 @@ Whether a restaurant is live, in test or closed. Switching the mode never change
 _Avoid_: prod mode, test/prod switch
 
 **Live mode**:
-The normal restaurant mode: its admin memberships are the admin roster, its regular hours and regular city are in force, and anyone may order.
+The normal restaurant mode: its regular admins are the admin roster, its regular hours and regular city are in force, and anyone may order.
 
 **Test mode**:
-The restaurant mode for developers' end-to-end tests: testers are the admin roster, the restaurant is open all day every day, it sits in the dummy town so only test riders are offered its work, and it accepts only test orders (baskets with the test item). Changes to its hours or city while in test are discarded when it leaves test.
+The restaurant mode for developers' end-to-end tests: its test admins are the admin roster, the restaurant is open all day every day, it sits in the dummy town so only test riders are offered its work, and it accepts only test orders (baskets with the test item). Changes to its hours or city while in test are discarded when it leaves test.
 _Avoid_: test order (an order, not a restaurant state)
 
 **Closed mode**:

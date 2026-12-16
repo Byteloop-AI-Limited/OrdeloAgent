@@ -201,6 +201,29 @@ def test_claim_carries_the_checkout_town_slug(order):  # noqa: F811
     assert "town" not in claim["milestone"]
 
 
+@pytest.mark.parametrize("restaurant,phone,expected_name", [
+    (True, '01689 123456', 'Test Kitchen'),
+    (True, None, 'Test Kitchen'),
+    (False, None, None),
+])
+def test_claim_restaurant_contact_does_not_change_milestone_or_due(order, restaurant, phone, expected_name):  # noqa: F811
+    if restaurant:
+        order.execute("INSERT INTO restaurant_master(rest_ref, rest_name, public_phone) VALUES ('STRK', %s, %s)",
+                      (expected_name, phone))
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    first = call(order, "order_event_claim", stage(order)[0])
+    assert first["result"] == "claimed" and first["update_due"] is True
+    assert first["restaurant_name"] == expected_name and first["restaurant_phone"] == phone
+    assert first["milestone"] == {"state": "waiting_for_restaurant", "collection": False}
+    assert order.execute("SELECT sent_state FROM ordelo_wa_subscription WHERE order_number=%s", (ORDER,)).fetchone()[0] == first["milestone"]
+    call(order, "order_event_finish", first["ticket"], True)
+    record(order, "next-event")
+    second = call(order, "order_event_claim", stage(order)[0])
+    assert second["milestone"] == first["milestone"] and second["update_due"] is False
+    assert second["restaurant_name"] == expected_name and second["restaurant_phone"] == phone
+
+
 def test_claim_town_is_null_without_a_checkout_session(order):  # noqa: F811
     bind(order)
     record(order, "paid")

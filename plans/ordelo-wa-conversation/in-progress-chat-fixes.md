@@ -1,5 +1,7 @@
 # Ordelo chat: in-progress order fixes (8 Dec 2026)
 
+> **16 Dec 2026, planned:** [Collection events](close-collection-threads.md) append the restaurant contact sentence to pushed ready-at and ready messages only; status replies remain unchanged. Deployment is pending.
+
 Status: **owner decisions taken 8 Dec 2026, ready to implement**. Source: live chat on STRK-FETT-22 / STRK-BAGV-24.
 Analysis came from three Sonnet panes in Rex (now closed). The load-bearing line references below were spot-checked.
 
