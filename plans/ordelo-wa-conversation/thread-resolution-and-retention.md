@@ -1,5 +1,7 @@
 # Ordelo chat: the order follows the customer's current thread; SFCS retention
 
+> **16 Dec 2026, planned:** [Collection release](close-collection-threads.md) releases a linked order after a due ready-at or ready message send returns; other unreleased orders can still retain the chat. The inactivity notice stays. Deployment is pending.
+
 > **14 Dec 2026: Unpaid events do not create threads or retain chats; paid claims can start a chat with a receipt and greeting. Checkout grace now extends the close deadline; old unpaid-retained checkpoints release only at the 24-hour cap. See [ADR-0033](../../../restaurant-agents/docs/adr/0033-ordelo-unpaid-checkouts-not-chat-orders.md).**
 
 Owner decisions, 8 December 2026 (grilling session). Recorded in restaurant-agents

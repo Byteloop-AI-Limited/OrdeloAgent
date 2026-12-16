@@ -9,6 +9,7 @@
 --                 notifications/ordelo_wa_receipt.sql first (redeem calls ordelo_wa_receipt_take).
 --               14 Dec 2026: unpaid claim/status guard and order-start keys (previous_thread_id, customer_name) applied
 --                 live ~18:05 UTC (ordelo_wa_status and ordelo_wa_order_event_claim only).
+--               16 Dec 2026: claim restaurant_name and restaurant_phone keys in repo, not yet applied live.
 --               8 Dec 2026 (P4): ordelo_wa_progress_state and ordelo_wa_status read order_progress(); NOT yet applied
 --                 live. Apply notifications/order_progress.sql first and run its cutover guard (0 rows).
 -- OBJECTS       table  ordelo_wa_invitation    one row per order: hashed one-use invitation, 10-minute lifetime.
@@ -34,7 +35,7 @@
 --               fn     ordelo_wa_status(text, text) -> jsonb          sender-scoped non-unpaid milestone, optional timing and rich details.
 --               fn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.
 --               fn     ordelo_wa_order_event_claim(uuid) -> jsonb  claimed, superseded, dropped, no_chat or missing;
---                   claimed includes town, previous_thread_id and customer_name (nullable).
+--                   claimed includes town, previous_thread_id, customer_name, restaurant_name and restaurant_phone (nullable).
 --               fn     ordelo_wa_order_event_finish(uuid, boolean) -> void
 --               fn     ordelo_wa_rich_offer(text) -> boolean           a live binding without private-access proof yet.
 --               fn     ordelo_wa_rich_start(text, bytea, boolean) -> uuid  backend: a check bound to the starting grant;
@@ -53,7 +54,7 @@
 --                 agent_threads/ordelo_wa_threads.sql (destination and current thread),
 --                 notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),
 --                 notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first),
---                 core/restaurant_master.sql (public_phone, read by ordelo_wa_status).
+--                 core/restaurant_master.sql (status public_phone; claim restaurant name and phone).
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
 --                 DROP NOT NULL is a no-op when already nullable, cron.schedule with an existing name updates in place).
 -- SIDE EFFECTS  Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after
@@ -85,7 +86,8 @@
 --                 (from watomation/routers/sweep_hooks.py customer_outbox_sweep).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py: Progress.status() -> ordelo_wa_status;
 --                 Progress.order_event() -> ordelo_wa_order_event_claim, ordelo_wa_order_event_finish
---                 (claim town builds the order-page URL; previous_thread_id and customer_name seed an order-started chat).
+--                 (claim town builds the order-page URL; previous_thread_id and customer_name seed an order-started chat;
+--                 Progress._order_event consumes restaurant_name and restaurant_phone for collection contact wording).
 --               restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/graph.py: redeem() -> ordelo_wa_redeem_invitation;
 --                 its 'receipt' key: RA ordelo_wa_agent progress.py / graph.py redeem (P2-PEER, pending).
 --               S3: utils_common/ordelo_wa/progress.py details_offered() -> ordelo_wa_rich_offer, details_start() ->
@@ -759,7 +761,11 @@ BEGIN
                 r.order_number = binding.order_number), 'previous_thread_id', v_previous_thread_id, 'customer_name', (
             SELECT NULLIF(btrim(cm.cust_name), '')
             FROM food_order f JOIN customer_master cm ON cm.cust_id = f.recipient
-            WHERE f.order_number = binding.order_number AND cm.cust_name IS DISTINCT FROM cm.cust_id)) || routing;
+            WHERE f.order_number = binding.order_number AND cm.cust_name IS DISTINCT FROM cm.cust_id), 'restaurant_name', (
+            SELECT rm.rest_name FROM restaurant_master rm
+            WHERE rm.rest_ref = split_part(binding.order_number, '-', 1)), 'restaurant_phone', (
+            SELECT rm.public_phone FROM restaurant_master rm
+            WHERE rm.rest_ref = split_part(binding.order_number, '-', 1))) || routing;
 END;
 $$;
 

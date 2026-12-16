@@ -15,6 +15,12 @@ An order-started thread seeds `wa_name` from the previous checkpoint when availa
 [implementation plan](../plans/ordelo-wa-conversation/thread-resolution-and-retention.md) and
 [legacy field cleanup](to-do.md#ordelo-whatsapp-peer-ordelo_wa-fences-added-6-dec-2026).
 
+**16 Dec 2026, planned (not yet applied live):** The claim adds nullable top-level `restaurant_name` and
+`restaurant_phone`; they do not affect the milestone or due comparison. The peer release planned in
+[close collection threads](../plans/ordelo-wa-conversation/close-collection-threads.md) releases a collection order
+only after a due ready-at or ready message send returns; normal idle closure retains the inactivity notice.
+Deployments and live verification remain pending.
+
 ## ADR-0029 database cutover (applied live 7 Dec 2026)
 
 **Applied to live 7 December 2026, 22:4x UTC**, in one guarded transaction (`SET LOCAL lock_timeout = '3s'`), in this order:
