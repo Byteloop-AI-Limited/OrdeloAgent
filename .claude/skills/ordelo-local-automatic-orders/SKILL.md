@@ -23,7 +23,7 @@ For a storefront journey with simulated payment and Telegram actions, use
 3. Inspect only the source needed to resolve the chosen test:
    - Backend entrypoint and routes: `watomation/fapp_ordelo_agent.py`,
      `watomation/routers/order_hooks.py`, `payment_hooks.py`, `delivery_hooks.py`.
-   - Routing and payment mode: `config/params.py`, `config/feature_flags.py`,
+   - Routing and payment mode: `config/params.py`, `config/feature_flags.py` (configuration strings only),
      `food_order_pymodel.py` and `test_order_dispatch.py` under
      `utils_common/order_management/`, plus `create_food_order_with_items.sql`.
      See `docs/test-orders.md`: the retained payment/Wren services use live/test

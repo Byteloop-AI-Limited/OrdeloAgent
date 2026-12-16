@@ -84,8 +84,6 @@ SELECT kind, dispatch_id, offset_secs, status, swept_at
   
   select * from ordelo_config where config_key like 'STRK_TGRAM_ORDER_ALERT_OFFSETS_SECS%';
 
-select * from ordelo_config where config_key like '%_WEB_ORDERING_PAUSED%'; 
-
-UPDATE public.ordelo_config SET config_value = 'false'
-   WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED'
-   RETURNING config_key, config_value;
+-- To stop new CRDO orders on all channels, subject to approval:
+-- python -m ordelo_env plan --to closed CRDO
+-- python -m ordelo_env apply --to closed CRDO

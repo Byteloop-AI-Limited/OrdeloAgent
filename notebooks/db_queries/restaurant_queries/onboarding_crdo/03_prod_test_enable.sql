@@ -1,23 +1,15 @@
--- CRDO test window. NOT to be run until the launch gates in plans/onboard-crdo-plan.md pass:
--- menu-manager, backend and frontend deployed, payment mapping confirmed, paused checkout verified.
--- Every test basket must contain the exact normal priced item TEST3100 (accepted item selects test payment).
--- An ordinary basket uses live payment even during this window. Run each statement on its own.
-
--- Open the window (sets false instead of deleting the key; absent or false both mean open).
--- UPDATE public.ordelo_config SET config_value = 'false', updated_at = CURRENT_TIMESTAMP
--- WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED'
--- RETURNING config_key, config_value;
-
--- Verify the pause state and recent orders / payment mode.
-SELECT config_key, config_value FROM public.ordelo_config WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED';
-
+-- Worked example: CRDO is already live. A new restaurant starts closed; after crdo_menu exists,
+-- switch closed to test. This adds TEST3100, projects testers, 24-hour hours and city dummy,
+-- and moves the shared test riders. Obtain approval before changing an existing restaurant.
+-- Preferred: python -m ordelo_env plan --to test CRDO
+--            python -m ordelo_env apply --to test CRDO
+-- Guard: switches only a restaurant that is still closed (onboarding); a live restaurant is left alone.
+SELECT public.restaurant_set_mode(rest_ref,'test','[]'::jsonb,'crdo-onboarding') AS result
+FROM public.restaurant_master WHERE rest_ref='CRDO' AND mode='closed';
+SELECT rest_ref,mode,city,cardinality(admins) AS admin_count FROM public.restaurant_master WHERE rest_ref='CRDO';
+SELECT count(*) AS test_items FROM public.crdo_menu WHERE title='TEST3100';
+-- Every test basket needs the exact TEST3100 item; ordinary accepted baskets use live payment.
 SELECT fo.order_number, fo.origin_channel, fo.payment_mode, fo.order_dtts,
-       EXISTS (SELECT 1 FROM public.order_item oi
-               WHERE oi.order_id = fo.order_id AND oi.product_name = 'TEST3100') AS has_test_item
+       EXISTS (SELECT 1 FROM public.order_item oi WHERE oi.order_id = fo.order_id AND oi.product_name = 'TEST3100') AS has_test_item
 FROM public.food_order fo WHERE fo.order_number LIKE 'CRDO-%'
 ORDER BY fo.order_dtts DESC LIMIT 20;
-
--- Re-pause after the test window (separate statement).
--- UPDATE public.ordelo_config SET config_value = 'true', updated_at = CURRENT_TIMESTAMP
--- WHERE config_key = 'CRDO_WEB_ORDERING_PAUSED'
--- RETURNING config_key, config_value;

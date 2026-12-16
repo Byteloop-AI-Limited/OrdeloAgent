@@ -1,5 +1,7 @@
 # The Chai Place (CHAI) onboarding: web only
 
+> 16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop and new restaurants are inserted closed, then switched to test (plans/remove-web-ordering-gates.md).
+
 Prepared 2026-12-15. **Approved 2026-12-15 (D1–D9); implementation in progress.**
 Bundle (to be written): `notebooks/db_queries/restaurant_queries/onboarding_chai/`.
 Research: three read-only workers (`openai-codex/gpt-6.1-terra`, medium) on 2026-12-15 — codemap, live DB (read-only

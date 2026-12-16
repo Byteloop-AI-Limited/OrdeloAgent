@@ -43,9 +43,9 @@ The frontend chooses restaurant/mode. Next.js proxies `/api/web/*` requests to O
 
 `availability.eligibility` geocodes a delivery postcode and quotes the pricing service's car option per restaurant. Collection bypasses geocoding and delivery pricing. A postcode check is an estimate, not the final address. Fresh `restaurant_master.service_hours_json` is evaluated in Europe/London, including yesterday's overnight interval. New orders stop at least 15 minutes before closing, or earlier if the mode's configured cutoff is larger. Missing hours provide no accepting intervals. A one-date override in `service_hours_json.dates` (a closed date, early close or special hours set from the restaurant dashboard) replaces that weekday's hours on that London date, and yesterday's past-midnight hours do not spill into an overridden date (`availability.day_intervals`; same rule as `restaurant_admin/restaurant_service_hours.sql`).
 
-For new orders, `{REST}_WEB_ORDERING_PAUSED` blocks checkout. The generic flag reader caches for 60 seconds and treats lookup errors as off: the pause is not strictly fail-closed during a config read failure. Tracking does not consult that pause.
+Restaurant mode `closed` stops new orders across channels. `WEB_HOLD` is a separate town-level stop.
 
-Reads: `restaurant_master`, `ordelo_config`; external geocoding/pricing. Source: [availability.py](../utils_common/web_ordering/availability.py), [feature_flags.py](../config/feature_flags.py).
+Reads: `restaurant_master`, `ordelo_config`; external geocoding/pricing. Source: [availability.py](../utils_common/web_ordering/availability.py).
 
 ### 2. Create or resume the checkout
 
@@ -63,7 +63,7 @@ This is an editable draft until copied during order creation. Frontend coordinat
 
 ### 4. Persist one order for one idempotency key
 
-`POST /web/orders` validates bounds (1–20 lines, integer quantities 1–99, bounded nonnegative unit prices), session restaurant, hours/pause, payment mode, address and total. Delivery minimum spend comes from the pricing service; item names/modifiers/prices are still supplied by the client under accepted decision D8. This is not SKU-based server repricing.
+`POST /web/orders` validates bounds (1–20 lines, integer quantities 1–99, bounded nonnegative unit prices), session restaurant, hours, payment mode, address and total. Delivery minimum spend comes from the pricing service; item names/modifiers/prices are still supplied by the client under accepted decision D8. This is not SKU-based server repricing.
 
 A fingerprint binds the full serialized input and address to `Idempotency-Key`. Transaction A takes a request advisory lock; a new request also locks its checkout and enforces the ten-order budget. It inserts a fresh per-order W customer, allocates a daily sequence, calls `create_food_order_with_items` and inserts `web_order_request` with its address copy. `create_food_order_with_items` first asks `order_intake_block` (`ordering/order_intake_guard.sql`): a closed date refuses with SQLSTATE P0C01 (`WebError restaurant_closed`) and a hidden menu item with P0C02 (`WebError items_unavailable`, HTTP 409, `items` lists the titles); nothing is written. An idempotent retry of an order created before the closure is answered from `web_order_request` before the insert, so it still succeeds. All these changes commit together. `food_order` starts at `requires_payment`, web origin, Ordelo storefront and selected payment mode.
 
@@ -81,7 +81,7 @@ If URL generation fails, Transaction A remains committed. Retry with the same ke
 
 ### 6. Authorize, then initialize fulfilment
 
-Ordelo's `/payment-hooks/payment-complete` parses the event and runs `lifecycle.reject_late` first. An unpaid web order older than 35 minutes, or paid after actual restaurant closure, gets a durable cancellation request and no fulfilment initialization. This uses zero new-order cutoff and ignores the emergency pause for an already-created order. Transient availability errors propagate instead of treating an outage as closure.
+Ordelo's `/payment-hooks/payment-complete` parses the event and runs `lifecycle.reject_late` first. An unpaid web order older than 35 minutes, or paid after actual restaurant closure, gets a durable cancellation request and no fulfilment initialization. This uses zero new-order cutoff for an already-created order. Transient availability errors propagate instead of treating an outage as closure.
 
 For a valid authorization, `record_payment_authorised` inserts `payment_event` under a unique provider event ID and conditionally changes `food_order.payment_status` from `requires_payment` to `requires_capture`. Replays and other invalid states do not schedule fulfilment again. Missing provider IDs use `authorised:<order_id>` as a compatibility key.
 
@@ -175,7 +175,7 @@ All three call `app_hook_post` ([`platform/app_hook_post.sql`](../ordelo_datamod
 | Table or view | Relationship / consumer | Role for a web order |
 |---|---|---|
 | `restaurant_master` | `rest_ref`; availability and init RPCs | Coordinates, hours, cutoffs, admins and acceptance defaults; registry alone is insufficient |
-| `ordelo_config` | `config_key`; flags/URL/policy helpers | Backend URL, emergency pause, test list, discount floor, operational timeouts/defaults |
+| `ordelo_config` | `config_key`; flags/URL/policy helpers | Backend URL, test configuration, discount floor, operational timeouts/defaults |
 | `delivery_summary` | Per `order_number`; customer/rider/dispatch links | Mutable delivery and restaurant-confirmation state, pickup time, codes/address; created by delivery init and read by customer projection |
 | `delivery_detail` | PK `(order_number,vehicle_type)` | Distance/payout and vehicle-specific assignment candidates; feeds dispatch workflow |
 | `delivery_dispatch` | `dispatch_id`, order/rider | Each rider offer/acceptance/assignment/pickup/completion/cancel reason; projection reads latest relevant offer |
@@ -242,7 +242,7 @@ The proposal asks how to build a stronger public-ordering foundation. The later 
 | R1b | Customer events/subscriptions/outbox and routing isolation | Parts of phases 1 and 4 |
 | R2 | Existing manual-payment path verified through test orders | A subset of phase 3 evidence; not full web rollout |
 | R3 | Guest checkout/address/idempotency, access and polling | Selected pieces of phases 1–5, with explicit decisions/deferments |
-| R3.1 / D35 | Remove rollout flags; registry presence + one test-payment list + emergency pause | Operational simplification in later accepted plan, absent from original proposal |
+| R3.1 / D35 | Remove rollout flags; registry presence and item-based test payment | Operational simplification in later accepted plan, absent from original proposal |
 | R4 | Secure WhatsApp handoff and aggregator attachment | Phase 6; deferred |
 | R5 | Later identity/catalogue/experience improvements | Remaining recommendations and phase 7; deferred |
 
@@ -257,7 +257,7 @@ Every function and method in `utils_common/web_ordering` has a docstring, includ
 | Module | Callables | Boundary |
 |---|---|---|
 | `common.py` | `WebError.__init__`, `utcnow`, `iso`, `query`, `one` | Public error contract; dictionary SQL results, per-call transaction and public search path |
-| `availability.py` | `minute`, `opening`, `restaurant`, `available`, `geocode`, `pricing`, `eligibility` | Registry/hours/pause/address/pricing; estimates versus full-address eligibility |
+| `availability.py` | `minute`, `opening`, `restaurant`, `available`, `geocode`, `pricing`, `eligibility` | Registry/hours/address/pricing; estimates versus full-address eligibility |
 | `web_checkout.py` | `Item.modifications_bounded`, `OrderInput.finite_estimate`, `start`, `session`, `address`, `fingerprint`, `create`, `_accept_by` | Editable checkout → atomic order → recoverable payment URL; caller prices retained |
 | `order_access.py` | `digest`, `issue`, `verify` | Hash-only page grants; order-number knowledge never grants access |
 | `customer_order_view.py` | `derive`, `get_view` | Pure state interpretation plus authorized-caller read projection; no sends/mutations |
@@ -273,7 +273,7 @@ All routes below require `X-Ordelo-Web-Key`; these are server-to-server contract
 |---|---|---|
 | `POST /web/eligibility` | Delivery postcode estimates or collection eligibility | UK postcode shape, bounded refs, registered refs filtered |
 | `POST /web/availability` | Collection availability without postcode | Registered refs filtered; no delivery geocode |
-| `POST /web/checkout-sessions` | New checkout | Visitor hash, 20/hour, restaurant/town/hours/pause; IDs and expiry |
+| `POST /web/checkout-sessions` | New checkout | Visitor hash, 20/hour, restaurant/town/hours; IDs and expiry |
 | `POST /web/checkout-sessions/resume` | Validate reusable checkout | Thread/key/expiry, no paid order on the checkout, and availability |
 | `POST /web/address` | Store complete geocoded draft address | Internal thread/customer keys and bounded fields |
 | `POST /web/orders` | Persist or retry order, create/cache payment URL | `Idempotency-Key` 16–100 URL-safe characters; quote and access grant |
@@ -315,14 +315,14 @@ The accepted plan's 6 October handover reports successful web delivery capture, 
 | Control | Current source meaning |
 |---|---|
 | Backend `RESTAURANTS` + frontend registry/build mode | Web presence is code configuration; no current backend enablement allowlist row |
-| `{REST}_WEB_ORDERING_PAUSED` | Emergency block on new checkout/order creation; absent = open; tracked orders remain readable |
+| Restaurant mode `closed` | Stops new orders for the restaurant across channels |
 | Exact `TEST3100` order item | Selects test for new orders; all other baskets select live. The RPC fixes the environment with the accepted items |
 | Test-order delivery | Only normally eligible overwatch riders receive dispatch offers; the ordering customer does not select the audience |
 | `{REST}_WEB_MAX_DISCOUNT_PERCENT` | Optional daily audit allowance; absent = 0%; does not price checkout |
 | `ORDELO_WEB_KEY` | Matching server secret at frontend/backend, minimum backend length 32; missing/short backend key gives `web_unavailable` |
 | `WEB_COOKIE_SECRET`, `NEXT_PUBLIC_WEB_ORDERING_MODE`, `ORDELO_APP_URL` | Frontend session/build/backend routing context; documented in accepted plan and deployment handover |
 
-The old inbox/notifier/late-guard/price-monitor/restaurant-allowlist rollout flags are removed from current R3.1 source. Migration comments and old release notes can still mention them. The generic pause flag's 60-second cache means changes need not be instantaneous.
+The old inbox/notifier/late-guard/price-monitor/restaurant-allowlist rollout flags are removed from current source. Migration comments and old release notes can still mention them.
 
 ### Remaining design limitations to remember
 

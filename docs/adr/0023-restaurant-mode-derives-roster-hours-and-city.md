@@ -4,6 +4,8 @@ status: accepted and applied 12 Dec 2026
 
 # ADR 0023: Restaurant mode derives the admin roster, hours and city
 
+16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop (plans/remove-web-ordering-gates.md).
+
 Accepted and applied to the live database on 12 December 2026. How it works and how to apply settings now:
 [docs/restaurant-mode.md](../restaurant-mode.md). The decision came from an owner grilling session
 (11-12 December 2026, questions Q1-Q13 below). It amends the roster plan's D3, D4 and D13

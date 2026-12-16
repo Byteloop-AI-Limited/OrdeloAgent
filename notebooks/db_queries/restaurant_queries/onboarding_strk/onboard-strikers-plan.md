@@ -130,8 +130,8 @@ Backend: `utils_common/web_ordering/common.py::RESTAURANTS`, proposed entry:
 ```
 
 Frontend: sibling `restaurant-frontend/config/restaurants.ts`, proposed `strk`
-entry with `apiName: 'strk'`, `orderApiName: 'strk'`, `towns: ['orpington']`,
-name/contactPhone, agreed branding, and `webOrderingEnabled: true`. If web-only,
+entry with `apiName: 'strk'`, `orderApiName: 'strk'`, name/contactPhone and agreed branding.
+Keep `towns` empty until the TEST3100 storefront rehearsal or launch; then use `towns: ['orpington']` to list it. If web-only,
 use `webOnly: true` and omit `STRK_APP_URL`; no restaurant-agents app changes.
 Check `/town/orpington`, `/town/orpington/strk`, `/restaurant/strk`, checkout and
 payment returns. Keep existing restaurants and routes unchanged.

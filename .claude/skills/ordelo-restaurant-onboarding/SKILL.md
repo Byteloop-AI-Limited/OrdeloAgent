@@ -42,8 +42,7 @@ label incomplete drafts; never execute unresolved values. Check whether existing
 rows/table/data belong to this restaurant before proposing an import.
 
 A first `restaurant_master` INSERT seeds regular hours, regular city and admin memberships.
-New restaurants default to `live`; after the menu exists, use `restaurant_set_mode` to
-start testing in `test` mode. On an existing restaurant, an `ON CONFLICT DO UPDATE`
+Explicitly insert new restaurants in `closed` with their real admins, hours and city; the column defaults to `live`. After the menu exists, use `ordelo_env` to switch from closed to test and add TEST3100. On an existing restaurant, an `ON CONFLICT DO UPDATE`
 that changes `admins`, `service_hours_json` or `city` is refused. Do not re-run that
 upsert. Use the sys-admin page or `admin_membership_add` / `admin_membership_remove`
 for the regular roster and the settings writers for hours and city. In `test`, edits
@@ -51,8 +50,7 @@ to hours and city are temporary; use `live` or `closed` to change the regular va
 After onboarding, use the `ordelo-restaurant-update` skill for admin, city, hours and acceptance changes.
 
 Implement backend/frontend registration only within the requested scope. Keep
-new web ordering paused until menu, payment, fulfilment, and operational evidence
-supports the requested launch. Web-only restaurants have no `{REF}_APP_URL` and
+`towns` empty until the TEST3100 storefront rehearsal or launch; a non-empty `towns` lists the restaurant. Keep the restaurant closed until the authorised test switch, and use live mode only when readiness is confirmed. Web-only restaurants have no `{REF}_APP_URL` and
 need no restaurant-agents app.
 
 To refresh or re-price an onboarded menu against Deliveroo (Deliveroo price as the struck-through price, items no longer
@@ -62,7 +60,7 @@ sold marked out of stock, new items inserted, missing images copied to `s3://ord
 ## Report the outcome
 
 Link the plan, SQL bundle, and changed code. Distinguish generated from executed
-SQL, local checks from deployed evidence, and paused setup from live onboarding.
+SQL, local checks from deployed evidence, and closed or test setup from live onboarding.
 Record missing inputs, external dependencies, and the next concrete launch gate.
 Skill validation or passing frontend tests alone does not prove order/payment
 readiness.

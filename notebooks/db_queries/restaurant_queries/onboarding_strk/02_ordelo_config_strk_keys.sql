@@ -1,10 +1,5 @@
--- Proposed STRK identity. Setup pause only; review before manual execution.
--- Apply before enabling a backend/frontend route. Confirm via actual checkout.
-INSERT INTO public.ordelo_config (config_key,config_value,description)
-VALUES ('STRK_WEB_ORDERING_PAUSED','true','Strikers onboarding: block new web orders pending launch verification')
-ON CONFLICT (config_key) DO UPDATE
-SET config_value='true',description=EXCLUDED.description,updated_at=CURRENT_TIMESTAMP
-RETURNING config_key,config_value;
+-- Proposed STRK identity. Review before manual execution.
+-- Insert the restaurant in test mode and leave towns empty until rehearsal or launch.
 
 -- Incomplete timing/offer draft: replace with agreed values before enabling.
 INSERT INTO public.ordelo_config (config_key,config_value,description) VALUES

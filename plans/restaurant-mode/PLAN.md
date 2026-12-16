@@ -1,5 +1,7 @@
 # Restaurant mode: implementation plan
 
+> 16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop and new restaurants are inserted closed, then switched to test (plans/remove-web-ordering-gates.md).
+
 Status: **implemented and applied to live** (12 Dec 2026 02:27 UTC; checks V1-V9 passed, see section 9). Approved by the owner 12 Dec 2026, revised after the review grilling the same day. Uncommitted on `feature/switch-mode` in OrdeloAgent and restaurant-frontend; the frontend and backend code deploy together.
 (decisions P5-P17 in section 2; the owner's answers supersede the earlier compat-mode, per-package live apply, hard-delete
 V2 and rollback text). Design: [ADR 0023](../../docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md).

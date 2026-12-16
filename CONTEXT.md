@@ -398,6 +398,6 @@ Edits to hours or city change the regular value while live or closed, and only t
 change is discarded on leaving test). `restaurant_set_mode(rest_ref, mode, riders)` is the only switch: it adds the test
 item to the restaurant's menu on entering test, moves the given test riders to the dummy town and back to the regular
 city, and refuses `live` when the restaurant has no memberships. Caches are reset by its caller after commit. `closed`
-is not a closed date, not the storefront hold (`WEB_HOLD`) and not `{REF}_WEB_ORDERING_PAUSED`; it is the only closure
+is not a closed date or the town-level storefront hold (`WEB_HOLD`); it is the per-restaurant closure
 checked for every channel, in `order_intake_block()`. See the [glossary](GLOSSARY.md) and
 [ADR 0023](docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md).

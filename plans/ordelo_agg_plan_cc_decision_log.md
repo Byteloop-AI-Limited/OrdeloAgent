@@ -1,5 +1,7 @@
 # ordelo-agg plan: decision log
 
+> 16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop and new restaurants are inserted closed, then switched to test (plans/remove-web-ordering-gates.md).
+
 - **Companion to:** `plans/ordelo-agg-plan-cc.md` (OrdeloAgent, branch `release/ordelo-agg`)
 - **Session date:** 2026-09-29 (entries 23–26 on 2026-09-30, 27–33 on 2026-10-01)
 - **Format:** Each entry records the question as it was put, the options offered (the recommended option is marked ★), the owner's answer **verbatim**, and how the plan applied it. `D#` refers to the decision table in §0 of the plan.

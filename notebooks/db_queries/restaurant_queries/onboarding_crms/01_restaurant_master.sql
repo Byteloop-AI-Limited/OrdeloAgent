@@ -1,13 +1,13 @@
 -- =============================================================================
 -- CRMS onboarding · 01 · first restaurant_master INSERT
 -- First INSERT only: seeds regular hours, regular city and admin memberships.
--- New restaurants start in live mode. Once the menu exists, use restaurant_set_mode for test.
+-- New restaurants are inserted in mode 'closed' (the column default is 'live'). Once the menu exists,
+-- 03_prod_test_enable.sql switches closed to test (adds TEST3100).
 -- Do not re-run this upsert for an existing restaurant: changing admins, service_hours_json
 -- or city in ON CONFLICT DO UPDATE is refused. Use admin_membership_add/remove and
 -- the settings writers (or the sys-admin editor) instead.
--- On its own it does NOT enable web ordering:
--- that needs CRMS in WEB_ORDERING_ENABLED_REST_REFS (03) and the backend
--- RESTAURANTS registry deployed.
+-- Web ordering also needs the backend RESTAURANTS registry deployed, and the storefront lists CRMS only
+-- once its frontend entry has towns.
 -- =============================================================================
 BEGIN;
 
@@ -18,7 +18,7 @@ INSERT INTO public.restaurant_master (
   restaurant_start_time, restaurant_end_time,           -- legacy WhatsApp columns (h.mm floats)
   service_hours_json,                                    -- what the web path actually enforces
   delivery_order_cutoff_minutes, takeaway_order_cutoff_minutes,
-  collection_commission, auto_accept
+  collection_commission, auto_accept, mode
 )
 VALUES (
   'CRMS',
@@ -48,7 +48,8 @@ VALUES (
   15,
   15,
   0.10,                           -- 10% collection commission
-  FALSE                           -- manual Accept/Decline by the admins over Ordelo WhatsApp
+  FALSE,                          -- manual Accept/Decline by the admins over Ordelo WhatsApp
+  'closed'                        -- never live on insert; 03 switches closed to test
 )
 ON CONFLICT (rest_ref) DO UPDATE
 SET rest_id                           = EXCLUDED.rest_id,

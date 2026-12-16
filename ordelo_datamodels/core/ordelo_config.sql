@@ -16,7 +16,7 @@
 --                 <REST>_DELIVERY_TIMEOUT_TIME, <REST>_RESTAURANT_CONFIRMATION_TIMEOUT_TIME, DISPATCH_BATCH_SIZE_<VEHICLE>,
 --                 CONFIRMATION_CODE_SALT, overwatch_list, alert interval keys, TGRAM_* keys and many more.
 --                 A per-restaurant key '<REST_REF>_<KEY>' wins over the global '<KEY>' wherever the code checks both.
---                 Python reads it through config/params.py and config/feature_flags.py; restaurant-frontend's lib/config.ts reads it
+--                 Python reads it through config/params.py and config/feature_flags.py: _read_str(); restaurant-frontend's lib/config.ts reads it
 --                 with a 60-second cache; restaurant-agents reads it through its operational lookup cache.
 --                 parse_alert_offsets() turns a comma-separated interval value into an int[] for the alert jobs.
 -- LIFECYCLE     Rows are added by feature SQL (idempotent INSERT ... ON CONFLICT DO NOTHING seeds) and edited by operators.
@@ -33,7 +33,7 @@
 --                           resolve_initial_restaurant_acceptance(), restaurant_confirmation_whook()
 --                           restaurant_updates_whook(), rider_location_event_update(), t_housekeeping()
 --                           t_invites_shareable, takeaway_pickup_time_whook(), takeaway_restaurant_updates_whook()
---                 python    config/feature_flags.py: _read_flag(), _read_str()
+--                 python    config/feature_flags.py: _read_str()
 --                 python    config/params.py: get_dashboard_app_url_async(), get_overwatch_list(), get_restaurant_base_url_async()
 --                 python    utils_common/order_management/test_order_dispatch.py: read_overwatch_riders()
 --                 python    utils_common/web_ordering/monitoring.py: sweep()

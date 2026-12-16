@@ -120,7 +120,7 @@ async def test_publish_never_wakes_the_ordelo_chat(monkeypatch):
 
 
 async def test_sweep_only_recovers_pending_unattempted_rows(
-    monkeypatch, patch_pg_pool, feature_flags
+    monkeypatch, patch_pg_pool
 ):
     """R3.1: no rollout rows, any restaurant (SFCS was never in the pilot)."""
     patch_pg_pool.register_sql(
@@ -139,7 +139,7 @@ async def test_sweep_only_recovers_pending_unattempted_rows(
     assert any("customer notifier: outbox sweep dispatching 1 unattempted rows ids=[1]" in line for line in lines)
 
 
-async def test_sweep_with_nothing_due_logs_no_dispatch_line(monkeypatch, patch_pg_pool, feature_flags):
+async def test_sweep_with_nothing_due_logs_no_dispatch_line(monkeypatch, patch_pg_pool):
     dispatch = AsyncMock()
     monkeypatch.setattr(n, "dispatch", dispatch)
     lines: list[str] = []

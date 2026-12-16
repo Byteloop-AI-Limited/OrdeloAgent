@@ -1,16 +1,9 @@
 -- CRDO ordelo_config keys for manual execution. Not executed by the agent.
--- Apply the pause FIRST, before any backend/frontend route is deployed. Web-only: no CRDO_APP_URL.
+-- Worked example: CRDO is already live. Web-only: no CRDO_APP_URL.
 -- Values copied from STRK's live keys (read 2026-11-12), except CRDO_WEB_MAX_DISCOUNT_PERCENT = 5 so the nightly
 -- price audit allows the 5% Ordelo web offer on the storefront (STRK's 0 is NOT copied).
 
--- 1. Pause (blocks new web orders; missing/false means open).
-INSERT INTO public.ordelo_config (config_key, config_value, description)
-VALUES ('CRDO_WEB_ORDERING_PAUSED', 'true', 'Crispy Dosa onboarding: block new web orders pending launch verification')
-ON CONFLICT (config_key) DO UPDATE
-SET config_value = 'true', description = EXCLUDED.description, updated_at = CURRENT_TIMESTAMP
-RETURNING config_key, config_value;
-
--- 2. Timings, discount ceiling and Telegram alert schedule.
+-- Timings, discount ceiling and Telegram alert schedule.
 INSERT INTO public.ordelo_config (config_key, config_value, description) VALUES
 ('CRDO_DEFAULT_DELIVERY_PICKUP_TIME', '30', 'Crispy Dosa delivery pickup default'),
 ('CRDO_DEFAULT_COLLECTION_PICKUP_TIME', '30', 'Crispy Dosa collection pickup default'),

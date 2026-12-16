@@ -1,6 +1,5 @@
--- Pause first; inspect any conflicts before proceeding. No CHAI_APP_URL for web-only.
+-- Inspect any conflicts before proceeding. No CHAI_APP_URL for web-only.
 INSERT INTO public.ordelo_config (config_key, config_value, description) VALUES
-('CHAI_WEB_ORDERING_PAUSED','true','Block CHAI web orders during onboarding'),
 ('CHAI_DEFAULT_DELIVERY_PICKUP_TIME','30','CHAI delivery pickup default in minutes'),
 ('CHAI_DEFAULT_COLLECTION_PICKUP_TIME','30','CHAI collection pickup default in minutes'),
 ('CHAI_DELIVERY_TIMEOUT_TIME','5','CHAI dispatch timeout in minutes'),

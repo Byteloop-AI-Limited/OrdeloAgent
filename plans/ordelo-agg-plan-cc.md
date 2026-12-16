@@ -1,3 +1,5 @@
+> 16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop (plans/remove-web-ordering-gates.md).
+>
 > Historical design/verification snapshot. Payment testing was superseded on 9 October 2026: new orders use test only with an exact `TEST3100` item, and test delivery offers are restricted to eligible overwatch riders. See the current test-orders guide.
 
 # Ordelo web ordering channel (ordelo-agg): design and release plan

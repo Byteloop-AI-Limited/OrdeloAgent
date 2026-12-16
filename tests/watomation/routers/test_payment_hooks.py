@@ -132,7 +132,7 @@ async def test_notifier_publishes_web_authorisation_once(patch_supabase_client):
     assert replay.tasks == []
 
 
-async def test_inbox_applies_once_and_skips_restaurant_app_for_web(patch_supabase_client, feature_flags) -> None:
+async def test_inbox_applies_once_and_skips_restaurant_app_for_web(patch_supabase_client) -> None:
     patch_supabase_client.register_rpc(
         "record_payment_authorised", FakeSupabaseResponse(data={"outcome": "applied", "order": _food_order_row("takeaway")})
     )
@@ -163,7 +163,7 @@ async def test_inbox_applies_once_and_skips_restaurant_app_for_web(patch_supabas
     ],
 )
 async def test_inbox_duplicate_rejected_unknown_and_ignored_have_no_side_effects(
-    patch_supabase_client, feature_flags, rpc_data, body, expected
+    patch_supabase_client, rpc_data, body, expected
 ) -> None:
     if rpc_data is not None:
         patch_supabase_client.register_rpc("record_payment_authorised", FakeSupabaseResponse(data=rpc_data))
