@@ -4,7 +4,7 @@ Linking flow (plans/restaurant-admin-roster-onboarding-plan.md, D2, D5, D6): /st
 "Share my phone number" button; the router accepts the contact ONLY when contact.user_id == from_user.id (the number is the
 sender's own), then t_admin_link() decides: linked | relinked (ops alert) | already_linked | not_on_roster (ops alert) |
 tuid_taken (ops alert) | bad_phone. Typed or forwarded numbers are never accepted. Linking moves the admin's alerts to Telegram
-only; /channels (channels.py) changes that. Invite links are retired (TRANSITION, removed in P3): an old "Link this chat?"
+only. Invite links are retired (TRANSITION, removed in P3): an old "Link this chat?"
 button gets a "not used any more" answer and an old claimed invite is told to share its number once.
 Dashboard link (/manage): manage.py. Sys-admin link (/sysadmin + the System dashboard button, overwatch only): sysadmin.py;
 the per-chat command menu that advertises it: menu.py. An overwatch phone on no restaurant list links too (t_admin_link) and
@@ -33,8 +33,9 @@ from ..replies import answer_quietly
 from .channels import build_channels_router
 from ordelo.dashboard_links import Actor, access
 from ordelo_surveys.demo.restaurant.router import build_demo_router
+from ordelo_surveys.router import build_survey_router
 
-from .commands import HELP_TEXT
+from .commands import ADMIN_CHANNELS_ENABLED, HELP_TEXT
 from .manage import build_manage_router
 from .menu import help_text, sync_admin_menu
 from .order_cards.model import TROUBLE
@@ -82,7 +83,9 @@ def restaurants_text(restaurants) -> str:
 def linked_text(out, again: bool) -> str:
     head = "✅ You're already linked." if again else "✅ You're linked."
     where = CHANNEL_LABELS.get(tuple(sorted(out.channels)), ", ".join(out.channels))
-    text = f"{head}\n{restaurants_text(out.restaurants)}\nOrder alerts: <b>{escape(where)}</b>. Change with /channels."
+    text = f"{head}\n{restaurants_text(out.restaurants)}\nOrder alerts: <b>{escape(where)}</b>."
+    if ADMIN_CHANNELS_ENABLED:
+        text += " Change with /channels."
     return text + ("\nSystem dashboard: /sysadmin" if getattr(out, "sys_admin", False) else "")
 
 
@@ -257,10 +260,12 @@ def build_router() -> Router:
     router.callback_query.register(on_invite_decision, InviteDecision.filter())  # TRANSITION (P3 removes)
     router.include_router(build_orders_router())  # order-card buttons (callback queries; the text fallback is a message handler)
     router.include_router(build_pauses_router())  # R6: /off (+ length taps), /on
-    router.include_router(build_channels_router())  # /channels + its 'ac1:' buttons
+    if ADMIN_CHANNELS_ENABLED:
+        router.include_router(build_channels_router())  # /channels + its 'ac1:' buttons
     router.include_router(build_manage_router())  # /manage: one-time dashboard link (WhatsApp /login twin)
     router.include_router(build_sysadmin_router())  # /sysadmin + System dashboard button (overwatch only)
     router.include_router(build_demo_router())  # /demo guided practice order (before the text fallback)
+    router.include_router(build_survey_router())  # riders' readiness survey answer taps (sv1)
     last = Router(name="rest_admin_fallback")  # last: swallows any other text
     last.message.register(fallback, F.text)
     router.include_router(last)
