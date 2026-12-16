@@ -128,7 +128,7 @@ class Scenario:
             spec.settings["config_key"]: spec.values["prod"] or spec.values["test"]
             for spec in self.env.services.values() if spec.kind == "ordelo_config_url"
         })
-        self.mode = FakeMode({"STRK": "test", "CRDO": "test", "CHAI": "live", "INDI": "closed"})
+        self.mode = FakeMode({"STRK": "test", "CRDO": "test", "CHAI": "live", "CRMS": "live", "BNAT": "test", "INDI": "closed"})
         adapters = {}
         for name, spec in self.env.services.items():
             if spec.kind == "ordelo_config_url":
@@ -177,7 +177,7 @@ async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     code, output, _ = await s.cli("status")
     rows = {row["name"]: row for row in output}
     assert code == 0
-    assert set(rows) == set(s.env.services) | {"STRK", "CRDO", "CHAI"}
+    assert set(rows) == set(s.env.services) | {"STRK", "CRDO", "CHAI", "CRMS", "BNAT"}
     assert rows["telegram_rider"] == {
         "name": "telegram_rider", "kind": "service", "actual": "test", "expected": "prod",
         "since": "audit-time-1", "host": "rider-agent-test.ordelo.app", "health": "down",

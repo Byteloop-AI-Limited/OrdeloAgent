@@ -233,7 +233,8 @@ Day-to-day SOP for onboarding restaurant admins onto the Telegram restaurant-adm
    every admin; not a secret.
 3. They `/start` in a private chat and tap "Share my phone number" (verified share:
    `contact.user_id` must equal the sender). `t_admin_link` decides
-   `linked | relinked | already_linked | not_on_roster | tuid_taken | bad_phone`. On `linked`,
+   `linked | relinked | already_linked | not_on_roster | tuid_taken | bad_phone`; an active regular or
+   tester member links whatever the restaurant's mode (`pending` until it is on the roster in force). On `linked`,
    channels become `{telegram}` and WhatsApp alerts stop.
 
 Operator SQL (service role; all roster objects are service-role only):

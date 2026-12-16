@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**179 SQL files · 445 objects** 329 functions · 87 tables · 20 triggers · 9 views · 28 cron jobs
+**179 SQL files · 446 objects** 330 functions · 87 tables · 20 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -18,7 +18,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 26 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 16 | 95 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 16 | 96 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
@@ -398,6 +398,7 @@ Admin dashboard reads and platform helpers.
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_roster` | view | One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_recipients` | function | Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_for_tuid` | function | The admin phone of this Telegram user for this restaurant, else NULL. |
+| [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_pending_restaurants` | function | Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}]. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `t_admin_link` | function | Link a Telegram account to an admin phone (the phone was shared by the sender, never typed). |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `t_admin_profile` | function | Who this Telegram account is as an admin (phone, channels, restaurants); read-only. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_set_channels` | function | Change where an admin's messages go. |
@@ -536,7 +537,7 @@ Admin dashboard reads and platform helpers.
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_mark_sent` | function | Record a completed send. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_mark_failed` | function | Record a failed (possibly partial) send. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_retry_failed` | function | Put failed recipients back to pending. |
-| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_respond` | function | Record a button tap; the first tap per question is final. |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_respond` | function | Record a button tap on the campaign's bot; the first tap per question is final. The four-argument overload keeps deployed rider-bot callers working. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_remind_targets` | function | Sent recipients with at least one unanswered question. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_mark_reminded` | function | Record a reminder send. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_close` | function | Close a survey now. |

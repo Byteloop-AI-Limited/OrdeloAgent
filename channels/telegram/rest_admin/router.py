@@ -8,7 +8,9 @@ only. Invite links are retired (TRANSITION, removed in P3): an old "Link this ch
 button gets a "not used any more" answer and an old claimed invite is told to share its number once.
 Dashboard link (/manage): manage.py. Sys-admin link (/sysadmin + the System dashboard button, overwatch only): sysadmin.py;
 the per-chat command menu that advertises it: menu.py. An overwatch phone on no restaurant list links too (t_admin_link) and
-then has only the sys-admin option. Order buttons: orders.py. Alert pauses (/off, /on, ADR 0013): pauses.py.
+then has only the sys-admin option. Linking never depends on the restaurant's mode: a member of a restaurant whose mode
+puts the other list in force (a regular admin while it is in test) links and is told the restaurant is "not active yet"
+(t_admin_link / t_admin_profile 'pending'; texts in commands.py); authority follows the roster in force. Order buttons: orders.py. Alert pauses (/off, /on, ADR 0013): pauses.py.
 The text fallback is a sub-router included LAST, because aiogram tries a
 router's own handlers before its included routers (a fallback registered here would swallow /off and /on).
 """
@@ -35,7 +37,7 @@ from ordelo.dashboard_links import Actor, access
 from ordelo_surveys.demo.restaurant.router import build_demo_router
 from ordelo_surveys.router import build_survey_router
 
-from .commands import ADMIN_CHANNELS_ENABLED, HELP_TEXT
+from .commands import ADMIN_CHANNELS_ENABLED, HELP_TEXT, pending_linked_text, pending_text
 from .manage import build_manage_router
 from .menu import help_text, sync_admin_menu
 from .order_cards.model import TROUBLE
@@ -86,6 +88,7 @@ def linked_text(out, again: bool) -> str:
     text = f"{head}\n{restaurants_text(out.restaurants)}\nOrder alerts: <b>{escape(where)}</b>."
     if ADMIN_CHANNELS_ENABLED:
         text += " Change with /channels."
+    text += ("\n" + pending_text(out.pending)) if getattr(out, "pending", ()) else ""
     return text + ("\nSystem dashboard: /sysadmin" if getattr(out, "sys_admin", False) else "")
 
 
@@ -109,7 +112,9 @@ async def cmd_start(message: Message, command: CommandObject, tgram_settings: Tg
     if prof.is_admin:
         await message.answer(linked_text(prof, again=True))
     elif prof.is_ops_only:
-        await message.answer(OPS_ONLY_START)
+        await message.answer(OPS_ONLY_START + (("\n" + pending_text(prof.pending)) if prof.pending else ""))
+    elif prof.is_pending:
+        await message.answer(pending_linked_text(prof.pending, again=True))
     elif prof.result == "not_on_roster":
         await message.answer(NO_LONGER_ADMIN)
     elif legacy:  # TRANSITION (P3 removes)
@@ -162,8 +167,14 @@ async def _link_contact(message: Message, tgram_settings: TgramBotSettings):
         if out.result in ("linked", "relinked"):
             text += "\n" + DEMO_HINT
         await message.answer(text, reply_markup=ReplyKeyboardRemove())
-    else:  # an overwatch phone on no restaurant list (t_admin_link admits it): sys-admin dashboard only
-        await message.answer(OPS_LINKED, reply_markup=ReplyKeyboardRemove())
+    elif out.sys_admin:  # an overwatch phone on no restaurant list (t_admin_link admits it): sys-admin dashboard only
+        text = OPS_LINKED + (("\n" + pending_text(out.pending)) if out.pending else "")
+        await message.answer(text, reply_markup=ReplyKeyboardRemove())
+    else:  # a member of restaurants not live yet (e.g. in test mode): linked now, active when the restaurant goes live
+        text = pending_linked_text(out.pending, again=out.result == "already_linked")
+        if out.result in ("linked", "relinked"):
+            text += "\n" + DEMO_HINT
+        await message.answer(text, reply_markup=ReplyKeyboardRemove())
     await _sync_menu(message, tgram_settings)
 
 
@@ -228,6 +239,9 @@ async def cmd_whoami(message: Message, tgram_settings: TgramBotSettings):
         channels_line = CHANNEL_LABELS.get(tuple(sorted(prof.channels)), ", ".join(prof.channels))
     elif prof.is_ops_only:
         link_line = "linked as Ordelo operations (no restaurant)"
+    elif prof.is_pending:
+        link_line = ", ".join(f"{r.rest_name} ({r.rest_ref})" for r in prof.pending) + " (not live yet)"
+        channels_line = CHANNEL_LABELS.get(tuple(sorted(prof.channels)), ", ".join(prof.channels))
     elif prof.result == "not_on_roster":
         link_line = "linked, but this number is on no admin list"
     elif legacy:  # TRANSITION (P3 removes)

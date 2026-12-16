@@ -60,6 +60,13 @@ class FakeAdminDb:
         return [{"rest_ref": k, "rest_name": n} for k, (n, adm) in sorted(self.restaurants.items())
                 if any(self._digits(a) == phone for a in adm)]
 
+    def _pending(self, phone):
+        """admin_pending_restaurants: active regular/tester member, not on the roster in force."""
+        refs = {row["rest_ref"] for row in [*self.member_rows, *self.tester_rows]
+                if row["phone"] == phone and row["removed_at"] is None}
+        on_roster = {r["rest_ref"] for r in self._rests(phone)}
+        return [{"rest_ref": k, "rest_name": self.restaurants[k][0]} for k in sorted(refs - on_roster)]
+
     def by_tuid(self, tuid):
         return next((r for r in self.records.values() if r["tuid"] == tuid), None)
 
@@ -67,7 +74,7 @@ class FakeAdminDb:
         phone = self._digits(a["p_phone"])
         if phone is None or a["p_tuid"] is None or a["p_tcid"] is None:
             return {"result": "bad_phone"}
-        if not self._rests(phone) and phone not in self.overwatch:
+        if not self._rests(phone) and phone not in self.overwatch and not self._pending(phone):
             return {"result": "not_on_roster"}
         other = self.by_tuid(a["p_tuid"])
         if other and other["phone"] != phone:
@@ -85,7 +92,7 @@ class FakeAdminDb:
             r.update(tuid=a["p_tuid"], tcid=a["p_tcid"], t_username=a["p_username"], t_first_name=a["p_first_name"])
             result = "relinked"
         out = {"result": result, "phone": phone, "channels": list(r["channels"]), "restaurants": self._rests(phone),
-               "sys_admin": phone in self.overwatch}
+               "sys_admin": phone in self.overwatch, "pending": self._pending(phone)}
         if result == "relinked":
             out.update(previous_tuid=prev[0], previous_username=prev[1])
         return out
@@ -94,10 +101,11 @@ class FakeAdminDb:
         r = self.by_tuid(a["p_tuid"])
         if r is None:
             return {"result": "not_linked"}
-        rests = self._rests(r["phone"])
+        rests, pending = self._rests(r["phone"]), self._pending(r["phone"])
         ops = r["phone"] in self.overwatch
-        return {"result": "ok" if rests else ("ops_only" if ops else "not_on_roster"), "phone": r["phone"],
-                "channels": list(r["channels"]), "t_first_name": r["t_first_name"], "restaurants": rests, "sys_admin": ops}
+        result = "ok" if rests else "ops_only" if ops else "pending" if pending else "not_on_roster"
+        return {"result": result, "phone": r["phone"], "channels": list(r["channels"]), "t_first_name": r["t_first_name"],
+                "restaurants": rests, "sys_admin": ops, "pending": pending}
 
     def _actor_phone(self, a):
         if a.get("p_tuid") is not None:

@@ -1,4 +1,6 @@
-"""Restaurant-admin bot command menu (published by notebooks/telegram/tgram_setup_bot.py)."""
+"""Restaurant-admin bot command menu (published by notebooks/telegram/tgram_setup_bot.py) and shared pending-link texts."""
+
+from html import escape
 
 from aiogram.types import BotCommand
 
@@ -35,3 +37,19 @@ OPS_ONLY_COMMANDS: list[BotCommand] = [
     SYSADMIN_COMMAND,
     *(c for c in REST_ADMIN_COMMANDS if c.command in ("help", "whoami")),
 ]
+
+
+# ---- pending memberships (t_admin_link / t_admin_profile 'pending') --------------------------------------------------
+# A member of a restaurant whose mode puts the other list in force (usually: the restaurant is in test mode) links
+# anyway; the restaurant becomes active for them when it goes live. Shared by router.py, manage.py and channels.py.
+def pending_text(pending) -> str:
+    """Lines naming restaurants not active for this admin yet, or "" when there are none."""
+    if not pending:
+        return ""
+    names = "\n".join(f"• {escape(r.rest_name)} ({escape(r.rest_ref)})" for r in pending)
+    return f"Not active yet:\n{names}\nOrder alerts and /manage for it start when the restaurant goes live."
+
+
+def pending_linked_text(pending, again: bool) -> str:
+    head = "✅ You're already linked." if again else "✅ You're linked."
+    return f"{head}\n{pending_text(pending)}"

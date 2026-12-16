@@ -112,6 +112,39 @@ def test_insert_seeds_valid_phones_and_onboarding_add_then_link(conn):
     assert [row['rest_ref'] for row in out['restaurants']] == ['ONBD']
 
 
+
+def test_a_regular_admin_links_while_the_restaurant_is_in_test_and_gains_authority_when_live(conn):
+    # Owner decision 2026-12-16: Telegram onboarding never depends on the restaurant's mode.
+    assert switch(conn, 'test') == 'ok'
+    assert fetch_one(conn, "SELECT public.admin_membership_add(%s, %s, 'Cal', 'test')", (REF, CAL))['result'] == 'ok'
+    assert fetch_one(conn, 'SELECT public.admin_pending_restaurants(%s)', (CAL,)) == [{'rest_ref': REF, 'rest_name': REF}]
+    out = fetch_one(conn, "SELECT public.t_admin_link(99973, 99973, %s, 'cal', 'Cal')", (CAL,))
+    assert out['result'] == 'linked' and out['channels'] == ['telegram']
+    assert out['restaurants'] == [] and out['pending'] == [{'rest_ref': REF, 'rest_name': REF}]
+    prof = fetch_one(conn, 'SELECT public.t_admin_profile(99973)')
+    assert prof['result'] == 'pending' and prof['restaurants'] == [] and [r['rest_ref'] for r in prof['pending']] == [REF]
+    # Linking grants nothing while the testers are in force.
+    assert fetch_one(conn, 'SELECT public.admin_for_tuid(99973, %s)', (REF,)) is None
+    assert fetch_one(conn, "SELECT count(*) FROM public.admin_recipients(%s, 'telegram') WHERE phone = %s", (REF, CAL)) == 0
+    assert switch(conn, 'live') == 'ok'
+    prof = fetch_one(conn, 'SELECT public.t_admin_profile(99973)')
+    assert prof['result'] == 'ok' and [r['rest_ref'] for r in prof['restaurants']] == [REF] and prof['pending'] == []
+    assert fetch_one(conn, 'SELECT public.admin_for_tuid(99973, %s)', (REF,)) == CAL
+
+
+def test_a_tester_of_a_live_restaurant_links_as_pending(conn):
+    set_tester(conn, CAL)
+    out = fetch_one(conn, "SELECT public.t_admin_link(99974, 99974, %s, NULL, 'Cal')", (CAL,))
+    assert out['result'] == 'linked' and out['restaurants'] == [] and [r['rest_ref'] for r in out['pending']] == [REF]
+
+
+def test_removed_membership_no_longer_admits_a_link(conn):
+    assert switch(conn, 'test') == 'ok'
+    assert fetch_one(conn, "SELECT public.admin_membership_add(%s, %s, NULL, 'test')", (REF, CAL))['result'] == 'ok'
+    assert fetch_one(conn, "SELECT public.admin_membership_remove(%s, %s, 'test')", (REF, CAL))['result'] == 'ok'
+    assert fetch_one(conn, "SELECT public.t_admin_link(99975, 99975, %s, NULL, 'Cal')", (CAL,)) == {'result': 'not_on_roster'}
+    assert fetch_one(conn, 'SELECT public.admin_pending_restaurants(%s)', (CAL,)) == []
+
 def test_switch_result_contract_and_mode_since(conn):
     assert switch(conn, 'paused') == 'bad_mode'
     assert switch(conn, None) == 'bad_mode'

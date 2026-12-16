@@ -4,11 +4,16 @@ Restaurant-admin bot identity: link a Telegram account to an admin record by a v
     . RPCs are DEFINED in: ordelo_datamodels/restaurant_admin/admin_roster.sql
       (keep this list and that file's header in sync whenever either changes)
     . Python function -> RPC it calls:
-        link    -> t_admin_link(p_tuid, p_tcid, p_phone, p_username, p_first_name)   link / move; refuses phones on no list
-                                                                                     and not in overwatch_list
+        link    -> t_admin_link(p_tuid, p_tcid, p_phone, p_username, p_first_name)   link / move; refuses phones on no list,
+                                                                                     with no active membership and not in
+                                                                                     overwatch_list
         profile -> t_admin_profile(p_tuid)                                           who this Telegram account is
     . sys_admin (both outcomes): the phone is in ordelo_config.overwatch_list (is_overwatch). An overwatch phone on no
       restaurant list links with restaurants=() and profiles as 'ops_only': it may open the sys-admin dashboard only.
+    . pending (both outcomes): restaurants where the phone is an active regular or tester member but not on the roster in
+      force (e.g. a regular admin of a restaurant in test mode; admin_pending_restaurants). Linking never depends on the
+      restaurant's mode; such a phone links with restaurants=() and profiles as 'pending' (no authority until the mode
+      changes).
     . Table behind them: restaurant_admin (restaurant_admin/admin_roster.sql): tuid authorises, tcid addresses
     . Callers MUST have checked contact.user_id == from_user.id before link(); the phone is never taken from text
     . Called by: channels/telegram/rest_admin/router.py, channels/telegram/rest_admin/channels.py
@@ -16,7 +21,7 @@ Restaurant-admin bot identity: link a Telegram account to an admin record by a v
     . Supabase REST is synchronous, so every call runs in asyncio.to_thread (CLAUDE.md rule)
     . Mirrors channels/telegram/rider_links.py (the rider bot's identity wrapper)
   Classes/Functions:
-    . AdminRestaurant, AdminLink, AdminProfile (is_admin, is_ops_only)
+    . AdminRestaurant, AdminLink, AdminProfile (is_admin, is_ops_only, is_pending)
     . link, profile
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
@@ -51,6 +56,7 @@ class AdminLink:
     phone: str | None = None
     channels: tuple[str, ...] = ()
     restaurants: tuple[AdminRestaurant, ...] = ()
+    pending: tuple[AdminRestaurant, ...] = ()
     previous_tuid: int | None = None
     previous_username: str | None = None
     phone_last4: str | None = None
@@ -65,12 +71,13 @@ class AdminLink:
 class AdminProfile:
     """Outcome of t_admin_profile."""
 
-    result: str  # ok | ops_only | not_linked | not_on_roster
+    result: str  # ok | ops_only | pending | not_linked | not_on_roster
     phone: str | None = None
     channels: tuple[str, ...] = ()
     t_first_name: str | None = None
     restaurants: tuple[AdminRestaurant, ...] = ()
     sys_admin: bool = False
+    pending: tuple[AdminRestaurant, ...] = ()
 
     @property
     def is_admin(self) -> bool:
@@ -81,6 +88,11 @@ class AdminProfile:
         """Linked overwatch member who admins no restaurant: sys-admin dashboard only."""
         return self.result == "ops_only"
 
+    @property
+    def is_pending(self) -> bool:
+        """Linked member of restaurants whose mode puts the other list in force (e.g. in test): no authority yet."""
+        return self.result == "pending"
+
 
 def _checked(data: Any) -> dict:
     if not isinstance(data, dict) or "result" not in data:
@@ -88,8 +100,8 @@ def _checked(data: Any) -> dict:
     return data
 
 
-def _restaurants(data: dict) -> tuple[AdminRestaurant, ...]:
-    return tuple(AdminRestaurant(r["rest_ref"], r["rest_name"]) for r in data.get("restaurants") or ())
+def _restaurants(data: dict, key: str = "restaurants") -> tuple[AdminRestaurant, ...]:
+    return tuple(AdminRestaurant(r["rest_ref"], r["rest_name"]) for r in data.get(key) or ())
 
 
 async def _rpc(name: str, args: dict) -> Any:
@@ -109,6 +121,7 @@ async def link(tuid: int, tcid: int, phone: str, username: str | None, first_nam
         phone=data.get("phone"),
         channels=tuple(data.get("channels") or ()),
         restaurants=_restaurants(data),
+        pending=_restaurants(data, "pending"),
         previous_tuid=data.get("previous_tuid"),
         previous_username=data.get("previous_username"),
         phone_last4=data.get("phone_last4"),
@@ -125,4 +138,5 @@ async def profile(tuid: int) -> AdminProfile:
         t_first_name=data.get("t_first_name"),
         restaurants=_restaurants(data),
         sys_admin=bool(data.get("sys_admin")),
+        pending=_restaurants(data, "pending"),
     )

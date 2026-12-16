@@ -205,7 +205,7 @@ def test_admin_add_test_mode_is_a_note_not_a_stop():
     assert code == 0
     assert any(c[1] == "admin_membership_add" for c in db.writes())
     assert any("test mode" in n for n in lines[-1]["notes"])
-    assert "not_on_roster" in lines[-1]["handoff"]["note"]
+    assert "can link now" in lines[-1]["handoff"]["note"] and "not_on_roster" not in lines[-1]["handoff"]["note"]
 
 
 def test_admin_add_notes_name_overwrite_and_other_restaurants():

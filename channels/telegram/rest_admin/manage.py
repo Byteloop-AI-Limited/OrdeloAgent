@@ -30,7 +30,9 @@ from loguru import logger
 from config.tgram_setting import TgramBotSettings
 from ordelo.dashboard_links import Actor, PortalAccess, access, issue
 
+from .. import admin_links
 from ..callbacks import SysAdminLink
+from .commands import pending_linked_text
 from .menu import sync_admin_menu
 from .order_cards.model import TROUBLE
 
@@ -62,6 +64,15 @@ def links_as_text(links: list[tuple[str, str]]) -> str:
     return INTRO + "\n\n" + "\n\n".join(f"<b>{escape(label)}</b>\n{escape(url)}" for label, url in links)
 
 
+async def _not_on_roster_text(tuid: int, key: str) -> str:
+    """A linked member of a restaurant that is not live yet (e.g. in test) is told so instead of 'not an admin'."""
+    try:
+        prof = await admin_links.profile(tuid)
+    except Exception:
+        logger.warning(f"telegram[{key}]: /manage profile lookup failed for user {tuid}")
+        return NOT_ON_ROSTER
+    return pending_linked_text(prof.pending, again=True) if prof.is_pending else NOT_ON_ROSTER
+
 async def cmd_manage(message: Message, tgram_settings: TgramBotSettings):
     if message.chat.type != "private":
         await message.answer(PRIVATE_ONLY)
@@ -86,8 +97,10 @@ async def cmd_manage(message: Message, tgram_settings: TgramBotSettings):
     if not out.ok:
         if sys_admin:
             await message.answer(OPS_ONLY, reply_markup=manage_keyboard([], sys_admin=True))
+        elif out.result == "not_linked":
+            await message.answer(NOT_LINKED)
         else:
-            await message.answer(NOT_LINKED if out.result == "not_linked" else NOT_ON_ROSTER)
+            await message.answer(await _not_on_roster_text(tuid, key))
         return
     links = [(link.label, link.url) for link in out.links]
     logger.info(f"telegram[{key}]: /manage sent {len(links)} dashboard link(s) to user {tuid}: "

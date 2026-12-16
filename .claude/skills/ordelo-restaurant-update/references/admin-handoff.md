@@ -32,9 +32,9 @@ Hi {name}, you're now an admin for {rest_name} on Ordelo.
 New-order alerts will come to Telegram once you're linked (instead of WhatsApp).
 ```
 
-In test mode the report adds `handoff.note`: linking will answer `not_on_roster` until the restaurant goes live
-(`python -m ordelo_env plan --to live <REF>`, then `apply`, with owner approval). Give the owner the message and the
-note together.
+In test mode the report adds `handoff.note`: the admin can link now and the bot says the restaurant is not active yet;
+order alerts and `/manage` start when it goes live (`python -m ordelo_env plan --to live <REF>`, then `apply`, with owner
+approval). Give the owner the message and the note together.
 
 ## What `t_admin_link` answers, and what to do
 
@@ -43,7 +43,7 @@ note together.
 | `linked` | First link for this phone. | Done. Alerts now go to Telegram. |
 | `relinked` | Same phone, new Telegram account; old portal sessions were ended. | Done. |
 | `already_linked` | This account was already linked to this phone. | Done. |
-| `not_on_roster` | The phone is on no restaurant's roster in force and is not overwatch. | Usually test mode (roster = testers) or a typo in the number. Check `link-status` and the restaurant's mode. |
+| `not_on_roster` | The phone is on no restaurant's roster in force, holds no active regular or tester membership and is not overwatch. | Usually a typo in the number or a removed admin. Check `link-status` and the memberships. |
 | `tuid_taken` | That Telegram account is linked to a different phone. | Find the other phone; `admin-unlink` it only if the owner confirms it is the same person. |
 | `bad_phone` | The shared contact had no usable number. | Ask the admin to share again from the phone itself. |
 

@@ -9768,6 +9768,12 @@
       "via": "sql"
      }
     ],
+    "admin_pending_restaurants": [
+     {
+      "text": "t_admin_link(), t_admin_profile()",
+      "via": "sql"
+     }
+    ],
     "admin_phone_digits": [
      {
       "text": "admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(), t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(), membership and person RPCs (restaurant_admin/admin_membership.sql)",
@@ -9782,7 +9788,7 @@
     ],
     "admin_roster": [
      {
-      "text": "admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(), t_admin_restaurants()",
+      "text": "admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(), t_admin_restaurants(), admin_pending_restaurants()",
       "via": "sql"
      }
     ],
@@ -9829,8 +9835,8 @@
    },
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 102,
-   "lines": 492,
+   "header_lines": 114,
+   "lines": 544,
    "objects": [
     {
      "description": "Digits only; NULL unless 8-15 digits. The one phone rule of the roster.",
@@ -9869,6 +9875,12 @@
      "signature": "admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text"
     },
     {
+     "description": "Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].",
+     "kind": "function",
+     "name": "admin_pending_restaurants",
+     "signature": "admin_pending_restaurants(p_phone text) -> jsonb"
+    },
+    {
      "description": "Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).",
      "kind": "function",
      "name": "t_admin_link",
@@ -9905,7 +9917,8 @@
     "core/restaurant_master.sql",
     "availability/pauses.sql",
     "telegram/t_invites.sql",
-    "(runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql)"
+    "(runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql;",
+    "restaurant_admin/admin_membership.sql and tester_membership.sql for admin_pending_restaurants())"
    ],
    "role": "definition",
    "section_order": [
@@ -9924,15 +9937,15 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "is_overwatch:\n  sql       t_admin_link(), t_admin_profile(), portal_access(), sys_admin_dashboard_mint(),\n            admin_session_authorised() (admin_dashboard/auth_sessions.sql)\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin()\nadmin_phone_digits:\n  sql       admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(),\n            t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(),\n            membership and person RPCs (restaurant_admin/admin_membership.sql)\nadmin_roster:\n  sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),\n            t_admin_restaurants()\nadmin_recipients:\n  python    ordelo/admin_roster.py: whatsapp_phones() (P2)\nadmin_for_tuid:\n  sql       t_order_admin_phone() (restaurant_admin/restaurant_order_decision.sql)\nt_admin_link:\n  python    channels/telegram/admin_links.py: link()\nt_admin_profile:\n  python    channels/telegram/admin_links.py: profile()\nadmin_set_channels:\n  python    channels/telegram/admin_links.py: set_channels(); restaurant-frontend sys-admin admins route\nadmin_unlink_telegram:\n  python    channels/telegram/admin_links.py: unlink()\nadmin_roster_status:\n  python    ordelo/admin_roster.py: status()",
+    "CALLED BY": "is_overwatch:\n  sql       t_admin_link(), t_admin_profile(), portal_access(), sys_admin_dashboard_mint(),\n            admin_session_authorised() (admin_dashboard/auth_sessions.sql)\n  python    watomation/routers/sys_admin_auth_session.py: _ensure_sys_admin()\nadmin_phone_digits:\n  sql       admin_roster, t_admin_link(), admin_roster_status(), admin_set_channels(), admin_unlink_telegram(),\n            t_order_card_destinations(), t_order_admin_phone(), restaurant_admin_label(),\n            membership and person RPCs (restaurant_admin/admin_membership.sql)\nadmin_roster:\n  sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),\n            t_admin_restaurants(), admin_pending_restaurants()\nadmin_pending_restaurants:\n  sql       t_admin_link(), t_admin_profile()\nadmin_recipients:\n  python    ordelo/admin_roster.py: whatsapp_phones() (P2)\nadmin_for_tuid:\n  sql       t_order_admin_phone() (restaurant_admin/restaurant_order_decision.sql)\nt_admin_link:\n  python    channels/telegram/admin_links.py: link()\nt_admin_profile:\n  python    channels/telegram/admin_links.py: profile()\nadmin_set_channels:\n  python    channels/telegram/admin_links.py: set_channels(); restaurant-frontend sys-admin admins route\nadmin_unlink_telegram:\n  python    channels/telegram/admin_links.py: unlink()\nadmin_roster_status:\n  python    ordelo/admin_roster.py: status()",
     "GOTCHAS": "An admins[] entry that admin_phone_digits() rejects is NOT on the roster (and so gets no Telegram); the\n  migration's PRE-CHECK 1 lists them. WhatsApp keeps reading the raw list until P2.\nA phone shared on two restaurants has ONE record (D3): linking it links every restaurant it is on.\nUnlinking or removing a phone from every list is the off switch; there is no \"delete the record\" function.",
-    "HOW IT FITS": "restaurant_master.admins is the derived roster (see ADR 0023). restaurant_admin holds what is true of the\n  PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels\n  they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;\n  the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is\n  on no restaurant's list is refused (not_on_roster), so a stranger who shares a number gets nothing.\n  Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.\n  The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,\n  telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed\n  invites (TRANSITION branches, removed in P3).",
+    "HOW IT FITS": "restaurant_master.admins is the derived roster (see ADR 0023). restaurant_admin holds what is true of the\n  PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels\n  they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;\n  the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is\n  on no restaurant's list, holds no active membership and is not overwatch is refused (not_on_roster), so a\n  stranger who shares a number gets nothing. Linking does not depend on the restaurant's mode: a regular\n  member of a restaurant in test (or a tester of a live one) links and gets that restaurant in `pending`;\n  alerts, order cards and dashboards still follow the roster in force (2026-12-16 owner decision).\n  Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.\n  The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,\n  telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed\n  invites (TRANSITION branches, removed in P3).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
-    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  t_admin_link:          linked          first link for this phone; channels := {telegram}\n                         relinked        another Telegram account proved this phone; link moved (previous_tuid /\n                                         previous_username returned for the ops alert)\n                         already_linked  same phone, same account; chat / username / first name refreshed\n                         not_on_roster   the phone is on no restaurant's admin list and not overwatch; nothing\n                                         written (an overwatch-only phone links with restaurants = [])\n                         tuid_taken      this Telegram account is linked to a DIFFERENT phone; refused\n                         bad_phone       not 8-15 digits, or ids missing\n                         (every success also returns sys_admin; relinked revokes the phone's dashboard\n                         sessions and unused links)\n  t_admin_profile:       ok | ops_only | not_linked | not_on_roster   (+ sys_admin)\n  admin_set_channels:    ok | not_found | bad_channels | not_linked\n  admin_unlink_telegram: ok | not_found | not_linked",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  t_admin_link:          linked          first link for this phone; channels := {telegram}\n                         relinked        another Telegram account proved this phone; link moved (previous_tuid /\n                                         previous_username returned for the ops alert)\n                         already_linked  same phone, same account; chat / username / first name refreshed\n                         not_on_roster   the phone is on no restaurant's admin list, has no active membership\n                                         and is not overwatch; nothing written (an overwatch-only or\n                                         membership-only phone links with restaurants = [])\n                         tuid_taken      this Telegram account is linked to a DIFFERENT phone; refused\n                         bad_phone       not 8-15 digits, or ids missing\n                         (every success also returns sys_admin and pending; relinked revokes the phone's\n                         dashboard sessions and unused links)\n  t_admin_profile:       ok | ops_only | pending | not_linked | not_on_roster   (+ sys_admin, pending)\n                         pending: linked, on no roster in force and not overwatch, but an active member of\n                         the restaurants listed in pending (they take effect when the mode changes)\n  admin_set_channels:    ok | not_found | bad_channels | not_linked\n  admin_unlink_telegram: ok | not_found | not_linked",
     "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nis_overwatch and the overwatch / revocation changes (docs/adr/0017-portal-access-is-decided-per-request-in-sql.md)\nare live since 19 Nov 2026 (migrations/telegram_portals_p1.sql).\nadmin_roster_status: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
-    "OBJECTS": "fn     admin_phone_digits(p_phone text) -> text\n    Digits only; NULL unless 8-15 digits. The one phone rule of the roster.\nfn     is_overwatch(p_phone text) -> boolean\n    The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.\ntable  restaurant_admin\n    The admin record: one row per phone (operator name, tester flag, channels and Telegram link).\nview   admin_roster\n    One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.\nfn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)\n    Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.\nfn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text\n    The admin phone of this Telegram user for this restaurant, else NULL.\nfn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb\n    Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).\nfn     t_admin_profile(p_tuid bigint) -> jsonb\n    Who this Telegram account is as an admin (phone, channels, restaurants); read-only.\nfn     admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb\n    Change where an admin's messages go.\nfn     admin_unlink_telegram(p_phone text, p_by text) -> jsonb\n    Clear the Telegram link; the admin goes back to WhatsApp only.\nfn     admin_roster_status(p_rest_ref text) -> jsonb\n    One restaurant's admin list with link and channel state, for the sys-admin page.",
+    "OBJECTS": "fn     admin_phone_digits(p_phone text) -> text\n    Digits only; NULL unless 8-15 digits. The one phone rule of the roster.\nfn     is_overwatch(p_phone text) -> boolean\n    The one overwatch membership rule (ordelo_config.overwatch_list); grants the sys-admin dashboard.\ntable  restaurant_admin\n    The admin record: one row per phone (operator name, tester flag, channels and Telegram link).\nview   admin_roster\n    One row per (restaurant, phone) on a restaurant's admin list, with that phone's admin record.\nfn     admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)\n    Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.\nfn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text\n    The admin phone of this Telegram user for this restaurant, else NULL.\nfn     admin_pending_restaurants(p_phone text) -> jsonb\n    Restaurants where the phone is an active regular or tester member but not on the roster in force\n    (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].\nfn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb\n    Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).\nfn     t_admin_profile(p_tuid bigint) -> jsonb\n    Who this Telegram account is as an admin (phone, channels, restaurants); read-only.\nfn     admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb\n    Change where an admin's messages go.\nfn     admin_unlink_telegram(p_phone text, p_by text) -> jsonb\n    Clear the Telegram link; the admin goes back to WhatsApp only.\nfn     admin_roster_status(p_rest_ref text) -> jsonb\n    One restaurant's admin list with link and channel state, for the sys-admin page.",
     "PYTHON MODEL": "channels/telegram/admin_links.py (AdminLink, AdminProfile outcome dataclasses)",
-    "REQUIRES": "core/restaurant_master.sql\navailability/pauses.sql\ntelegram/t_invites.sql\n(runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql)",
+    "REQUIRES": "core/restaurant_master.sql\navailability/pauses.sql\ntelegram/t_invites.sql\n(runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql;\n restaurant_admin/admin_membership.sql and tester_membership.sql for admin_pending_restaurants())",
     "SECURITY": "Every function: REVOKE ALL FROM PUBLIC, anon, authenticated; called with client_ordelo_service only.\nrestaurant_admin has RLS on and no policies; admin_roster is security_invoker.",
     "SEE ALSO": "telegram/t_invites.sql\ntelegram/t_order_alerts.sql\nrestaurant_admin/restaurant_order_decision.sql\ntelegram/t_admin_pauses.sql\ntest_support/test_admin_onboarding.sql\nplans/restaurant-admin-roster-onboarding-plan.md",
     "SIDE EFFECTS": "Creates the table restaurant_admin (empty) and one ordelo_config row (ON CONFLICT DO NOTHING).",
@@ -13531,8 +13544,8 @@
    },
    "cron": [],
    "folder": "telegram",
-   "header_lines": 134,
-   "lines": 1315,
+   "header_lines": 137,
+   "lines": 1344,
    "objects": [
     {
      "description": "One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.",
@@ -13589,10 +13602,10 @@
      "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
     },
     {
-     "description": "Record a button tap; the first tap per question is final.",
+     "description": "Record a button tap on the campaign's bot; the first tap per question is final. The four-argument overload keeps deployed rider-bot callers working.",
      "kind": "function",
      "name": "t_survey_respond",
-     "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
+     "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb"
     },
     {
      "description": "Sent recipients with at least one unanswered question.",
@@ -13692,11 +13705,11 @@
    "sections": {
     "CALLED BY": "all functions:\n  python    ordelo_surveys/storage.py: upsert_survey(), add_recipients(), pending_recipients(), mark_sent(),\n            mark_failed(), retry_failed(), record_response(), remind_targets(), mark_reminded(), close_survey(),\n            survey_report()\n            (from ordelo_surveys/cli.py, the survey sender and the rider router's SurveyTap handler)\nrun functions:\n  python    ordelo_surveys/demo/runs.py: start_run(), active_run(), advance(), answer(), abandon(), run_report()\n            (from the demo engine ordelo_surveys/demo/engine.py: /demo, the DemoTap handler and Replay; the rider\n            adapter ordelo_surveys/demo/rider/router.py: typed codes and the auto-advance; the restaurant adapter\n            ordelo_surveys/demo/restaurant/router.py; and ordelo_surveys/cli.py)\nt_demo_identity:\n  sql       t_survey_run_start(), t_survey_run_active(), t_survey_run_answer(), t_survey_run_report()",
     "GOTCHAS": "t_survey_retry_failed puts failed rows back to pending and the next send resends ALL messages of the survey to those\nriders (message_ids of the partial send are merged, but nothing resumes). t_survey_add_recipients puts a ref whose\ntuid another recipient already holds in duplicate_tuid (not registered) instead of calling it existing.\nText, label and reminder_text need a non-whitespace char (~ '\\S'); ids and keys fullmatch ^[a-z0-9]{1,8}$;\nreminder_text may be absent or JSON null. ordelo_surveys/definition.py applies the same rules.\nt_survey_run: a run is lazily expired (an RPC that finds state 'active' and expires_at <= now() abandons it with reason\n'expired'); every successful start / advance sets expires_at = now() + definition.run_ttl_minutes (default 30). Demo codes\nlive in the JSON, never here. One active run per (survey_id, tuid) (partial unique index). A person who is both a rider\nand a restaurant admin has two independent runs: the rider and restaurant demos are different surveys.\nRuns now serve rider AND rest_admin; surveys proper stay rider-only. t_survey_run_advance accepts any step matching\n^[a-z0-9_]{1,12}$ except 'done' (only t_survey_run_answer completes a run); the adapters own their step vocabulary\n(rider: intro offer card pickup dropoff question; restaurant: intro order pickup finding receipt pickedup question).\nA restaurant admin's name is restaurant_admin.t_first_name and may be NULL. The run report's invite branch is rider-only\n(t_survey_recipient registers riders only). The report's name comes from t_demo_identity, so a person whose link was\nremoved since the run has a NULL name there.\nNo purge: rows are the audit trail. A survey is closed when closed_at IS NOT NULL or closes_at <= now(); a tap on a\nclosed survey records nothing, but an already-answered tap still reports the stored answer. Only the sender\n(a send_state of pending) may change a definition: once anything was sent the definition is locked.",
-    "HOW IT FITS": "python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot\n  sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.\nRider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).\n--remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.\nGuided demo (kind 'guided_demo', plans/telegram-rider-demo-plan.md): /demo -> t_survey_run_start (upserts the survey,\n  abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer\n  (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are\n  never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug\n  (wrong_kind) and a run RPC refuses a survey slug.\nSurveys proper (t_survey_upsert and the other plain-survey functions) stay rider-only: bot 'rider', audience 'rider'.\nGuided demos serve two bots: the run functions read definition.bot_key ('rider' when absent; 'rest_admin' for the\n  restaurant demo) and resolve the person through t_demo_identity. Audience follows the bot (rider -> rider,\n  rest_admin -> restaurant_admin) and t_survey_run.recipient_ref is the rider id or the admin phone digits.\ndefinition = {\"messages\": [{\"id\", \"text\", \"options\"?: [{\"key\", \"label\"}]}], \"reminder_text\"}; a message with\n  options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.",
+    "HOW IT FITS": "python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot\n  sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.\nRider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).\n--remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.\nGuided demo (kind 'guided_demo', plans/telegram-rider-demo-plan.md): /demo -> t_survey_run_start (upserts the survey,\n  abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer\n  (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are\n  never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug\n  (wrong_kind) and a run RPC refuses a survey slug.\nSurveys use bot 'rider' or 'rest_admin' with audience 'rider'. The bot is fixed for each slug.\nGuided demos serve two bots: the run functions read definition.bot_key ('rider' when absent; 'rest_admin' for the\n  restaurant demo) and resolve the person through t_demo_identity. Audience follows the bot (rider -> rider,\n  rest_admin -> restaurant_admin) and t_survey_run.recipient_ref is the rider id or the admin phone digits.\ndefinition = {\"messages\": [{\"id\", \"text\", \"options\"?: [{\"key\", \"label\"}]}], \"reminder_text\"}; a message with\n  options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.\n  A message may include demo_button {label, target: \"rider_demo\"} to open the rider walkthrough.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.",
     "LIFECYCLE": "survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by\n  t_survey_retry_failed). A question: unanswered -> answered (final).\nRESULT VOCABULARY (jsonb {result, ...})\n  upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience | wrong_kind\n  add_recipients: ok | unknown_survey | closed | wrong_kind (+ added, existing, not_linked, unknown, duplicate_tuid)\n  pending: ok | unknown_survey | closed | wrong_kind      remind_targets: ok | unknown_survey | closed\n  mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient\n  retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey\n  respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option\n  run_start: started | not_linked | invalid_definition (+ error; also an unknown or changed bot_key) | wrong_kind\n  run_active: active | none | expired\n  run_advance: ok | bad_step | unknown_run | not_owner | not_active | expired | stale\n  run_answer: recorded | already_answered | unknown_run | not_owner | not_active | expired | stale | unknown_question | unknown_option\n  run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind\n  RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | live_order | unlinked | caller reason)\n  t_demo_identity returns no row (never an error) for an unknown bot, an unlinked person or, for 'rest_admin', a phone\n  that is on no restaurant's admin list; run_start turns that into not_linked.",
-    "LIVE CHECK": "applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);\nrestaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).\nPENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the\nchanged bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file\n(and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.",
-    "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\ntable  t_survey_run\n    One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record a button tap; the first tap per question is final.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator (and the survey kind).\nalter  t_survey ADD COLUMN IF NOT EXISTS kind\n    Applies the new column to the live table.\nfn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)\n    Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list.\nfn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb\n    Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key).\nfn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb\n    The person's active run (lazy expiry).\nfn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb\n    Compare-and-set step change; merges message ids and extends the expiry.\nfn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record the recap answer and complete the run.\nfn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb\n    Abandon an active run (for example a live job started).\nfn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb\n    Counts and one row per person for the operator, joined to the invite survey (rider demo only).",
+    "LIVE CHECK": "applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);\nrestaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).\nRestaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.\nPENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the\nchanged bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file\n(and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.",
+    "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\ntable  t_survey_run\n    One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb\n    Record a button tap on the campaign's bot; the first tap per question is final.\n    The four-argument overload keeps deployed rider-bot callers working.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator (and the survey kind).\nalter  t_survey ADD COLUMN IF NOT EXISTS kind\n    Applies the new column to the live table.\nfn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)\n    Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list.\nfn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb\n    Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key).\nfn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb\n    The person's active run (lazy expiry).\nfn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb\n    Compare-and-set step change; merges message ids and extends the expiry.\nfn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record the recap answer and complete the run.\nfn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb\n    Abandon an active run (for example a live job started).\nfn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb\n    Counts and one row per person for the operator, joined to the invite survey (rider demo only).",
     "PYTHON MODEL": "ordelo_surveys/storage.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)\nordelo_surveys/demo/runs.py (run outcome dataclasses; generic ref / name for both bots)",
     "REQUIRES": "core/rider_master.sql (rider_id, rider_name, tuid, tcid)\nrestaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)",
     "SECURITY": "RLS on all three tables; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
@@ -14093,7 +14106,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 243,
+   "line": 255,
    "role": "definition",
    "signature": "admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text"
   },
@@ -14137,6 +14150,21 @@
    "role": "definition",
    "signature": "admin_memberships(p_rest_ref text) -> jsonb"
   },
+  "admin_pending_restaurants": {
+   "called_by": [
+    {
+     "text": "t_admin_link(), t_admin_profile()",
+     "via": "sql"
+    }
+   ],
+   "description": "Restaurants where the phone is an active regular or tester member but not on the roster in force (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].",
+   "file": "restaurant_admin/admin_roster.sql",
+   "folder": "restaurant_admin",
+   "kind": "function",
+   "line": 291,
+   "role": "definition",
+   "signature": "admin_pending_restaurants(p_phone text) -> jsonb"
+  },
   "admin_phone_digits": {
    "called_by": [
     {
@@ -14148,7 +14176,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 109,
+   "line": 121,
    "role": "definition",
    "signature": "admin_phone_digits(p_phone text) -> text"
   },
@@ -14163,14 +14191,14 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 211,
+   "line": 223,
    "role": "definition",
    "signature": "admin_recipients(p_rest_ref text, p_channel text) -> TABLE(phone text, tcid bigint, tuid bigint, label text)"
   },
   "admin_roster": {
    "called_by": [
     {
-     "text": "admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(), t_admin_restaurants()",
+     "text": "admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(), t_admin_restaurants(), admin_pending_restaurants()",
      "via": "sql"
     }
    ],
@@ -14178,7 +14206,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "view",
-   "line": 180,
+   "line": 192,
    "role": "definition",
    "signature": "admin_roster"
   },
@@ -14193,7 +14221,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 434,
+   "line": 486,
    "role": "definition",
    "signature": "admin_roster_status(p_rest_ref text) -> jsonb"
   },
@@ -14218,7 +14246,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 371,
+   "line": 423,
    "role": "definition",
    "signature": "admin_set_channels(p_phone text, p_channels text[], p_by text) -> jsonb"
   },
@@ -14273,7 +14301,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 404,
+   "line": 456,
    "role": "definition",
    "signature": "admin_unlink_telegram(p_phone text, p_by text) -> jsonb"
   },
@@ -15502,7 +15530,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 127,
+   "line": 139,
    "role": "definition",
    "signature": "is_overwatch(p_phone text) -> boolean"
   },
@@ -17619,7 +17647,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "table",
-   "line": 149,
+   "line": 161,
    "role": "definition",
    "signature": "restaurant_admin"
   },
@@ -18864,7 +18892,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 269,
+   "line": 312,
    "role": "definition",
    "signature": "t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb"
   },
@@ -18924,7 +18952,7 @@
    "file": "restaurant_admin/admin_roster.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 340,
+   "line": 389,
    "role": "definition",
    "signature": "t_admin_profile(p_tuid bigint) -> jsonb"
   },
@@ -19006,7 +19034,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 794,
+   "line": 823,
    "role": "definition",
    "signature": "t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)"
   },
@@ -19803,7 +19831,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 141,
+   "line": 144,
    "role": "definition",
    "signature": "t_survey"
   },
@@ -19813,7 +19841,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 361,
+   "line": 375,
    "role": "definition",
    "signature": "t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb"
   },
@@ -19823,7 +19851,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 715,
+   "line": 744,
    "role": "definition",
    "signature": "t_survey_close(p_survey_id integer) -> jsonb"
   },
@@ -19833,7 +19861,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 508,
+   "line": 522,
    "role": "definition",
    "signature": "t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb"
   },
@@ -19843,7 +19871,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 687,
+   "line": 716,
    "role": "definition",
    "signature": "t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -19853,7 +19881,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 472,
+   "line": 486,
    "role": "definition",
    "signature": "t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -19863,7 +19891,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 434,
+   "line": 448,
    "role": "definition",
    "signature": "t_survey_pending(p_survey_id integer) -> jsonb"
   },
@@ -19873,7 +19901,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 159,
+   "line": 162,
    "role": "definition",
    "signature": "t_survey_recipient"
   },
@@ -19883,7 +19911,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 645,
+   "line": 674,
    "role": "definition",
    "signature": "t_survey_remind_targets(p_survey_id integer) -> jsonb"
   },
@@ -19893,19 +19921,19 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 750,
+   "line": 779,
    "role": "definition",
    "signature": "t_survey_report(p_slug text) -> jsonb"
   },
   "t_survey_respond": {
    "called_by": [],
-   "description": "Record a button tap; the first tap per question is final.",
+   "description": "Record a button tap on the campaign's bot; the first tap per question is final. The four-argument overload keeps deployed rider-bot callers working.",
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 579,
+   "line": 593,
    "role": "definition",
-   "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
+   "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb"
   },
   "t_survey_retry_failed": {
    "called_by": [],
@@ -19913,7 +19941,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 543,
+   "line": 557,
    "role": "definition",
    "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
   },
@@ -19923,7 +19951,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 187,
+   "line": 190,
    "role": "definition",
    "signature": "t_survey_run"
   },
@@ -19933,7 +19961,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1150,
+   "line": 1179,
    "role": "definition",
    "signature": "t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb"
   },
@@ -19943,7 +19971,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 957,
+   "line": 986,
    "role": "definition",
    "signature": "t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb"
   },
@@ -19953,7 +19981,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1011,
+   "line": 1040,
    "role": "definition",
    "signature": "t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb"
   },
@@ -19963,7 +19991,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1070,
+   "line": 1099,
    "role": "definition",
    "signature": "t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
   },
@@ -19973,7 +20001,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1197,
+   "line": 1226,
    "role": "definition",
    "signature": "t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb"
   },
@@ -19983,7 +20011,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 843,
+   "line": 872,
    "role": "definition",
    "signature": "t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb"
   },
@@ -19993,7 +20021,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 236,
+   "line": 239,
    "role": "definition",
    "signature": "t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb"
   },

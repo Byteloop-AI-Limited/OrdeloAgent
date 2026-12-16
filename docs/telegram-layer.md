@@ -369,7 +369,7 @@ API references: [rich buttons](https://docs.aiogram.dev/en/v3.31.0/api/types/ric
 
 ## Admin roster (P1 of the restaurant-admin onboarding plan)
 
-Admins now link by **sharing their phone** (contact share, `contact.user_id` must equal the sender), not by invite. Telegram checks the roster in force (`restaurant_master.admins`) or overwatch. The roster comes from regular memberships in `live` and `closed`, and after the pending rollout from that restaurant's testers in `test`. Production retains the global tester pool until rollout. See [ADR 0023](adr/0023-restaurant-mode-derives-roster-hours-and-city.md) and [ADR 0024](adr/0024-testers-are-per-restaurant-and-the-rider-pool-moves-on-every-switch.md). Details: [plans/restaurant-admin-roster-onboarding-plan.md](../plans/restaurant-admin-roster-onboarding-plan.md).
+Admins now link by **sharing their phone** (contact share, `contact.user_id` must equal the sender), not by invite. Linking accepts a phone on the roster in force (`restaurant_master.admins`), with an active regular or tester membership, or on the overwatch list; authority (cards, alerts, `/manage`) still follows the roster in force. Linking does not depend on the restaurant's mode: a regular member of a restaurant in test (or a tester of a live one) links anyway and the bot says the restaurant is not active yet (`pending`); order cards, alerts and `/manage` still follow the roster in force and start when the mode changes (owner decision 2026-12-16). The roster comes from regular memberships in `live` and `closed`, and after the pending rollout from that restaurant's testers in `test`. Production retains the global tester pool until rollout. See [ADR 0023](adr/0023-restaurant-mode-derives-roster-hours-and-city.md) and [ADR 0024](adr/0024-testers-are-per-restaurant-and-the-rider-pool-moves-on-every-switch.md). Details: [plans/restaurant-admin-roster-onboarding-plan.md](../plans/restaurant-admin-roster-onboarding-plan.md).
 
 | Piece | Where |
 |---|---|
@@ -398,7 +398,7 @@ change needs no doc change).
    accepts the contact only when `contact.user_id == from_user.id` — a typed or forwarded number
    is refused.
 4. `t_admin_link()` decides: `linked` | `relinked` (same phone, new Telegram account — the link
-   moves, ops is told) | `already_linked` | `not_on_roster` (refused, ops told) | `tuid_taken`
+   moves, ops is told) | `already_linked` | `not_on_roster` (no roster, membership or overwatch — refused, ops told) | `tuid_taken`
    (that Telegram account is linked to another admin's phone — refused, ops told) | `bad_phone`.
 5. On `linked` the admin's channels are set to Telegram only — WhatsApp alerts stop (D6). They get
    "You're linked" with their restaurants. Afterwards, `/whoami` shows the profile and `/manage`
@@ -423,7 +423,8 @@ deleting needs explicit approval.
 
 - Same phone + same Telegram account without an unlink returns `already_linked` (channels are not
   reset) — unlink first if you want the fresh-link path.
-- To test `not_on_roster`, use a phone that is neither on any roster in force nor on the overwatch list.
+- To test `not_on_roster`, use a phone that is on no roster in force, holds no active membership and is not on the overwatch list.
+- A regular member of a restaurant in test links and gets "Not active yet" (`t_admin_link` / `t_admin_profile` return `pending`).
 - To test `tuid_taken`, share a second rostered phone from an already-linked Telegram account.
 - `admin_roster_status('<rest_ref>')` shows every roster phone's link state and channels; the
   sys-admin page reads the same data.
@@ -473,6 +474,8 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 Status: derived from the SQL; not yet confirmed live with an auto-accept restaurant (place a test order on one and check the card arrives once).
 
 ## Change log
+
+- 2026-12-16 — Restaurant admins can link to the restaurant bot whatever the restaurant's mode. `t_admin_link` also admits an active regular or tester member (`admin_pending_restaurants`), and `t_admin_profile` returns `pending` for one who is on no roster in force; `/start`, `/whoami` and `/manage` tell them the restaurant is not active yet. Authority still follows the roster in force. Files: `restaurant_admin/admin_roster.sql`, `channels/telegram/admin_links.py`, `rest_admin/router.py`, `manage.py`, `channels.py`, `commands.py`.
 
 - 2026-12-16 — Disabled restaurant-admin self-service alert channel changes. The command is absent from Telegram menus and help. The alert channel router and its buttons can be re-enabled with `ADMIN_CHANNELS_ENABLED` in `channels/telegram/rest_admin/commands.py`.
 

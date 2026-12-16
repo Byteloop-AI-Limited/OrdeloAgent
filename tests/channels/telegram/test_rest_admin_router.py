@@ -280,3 +280,31 @@ async def test_hanging_callback_answer_does_not_block_the_old_invite_reply(recor
     session.make_request = make_request
     await asyncio.wait_for(feed(bot, callback_update(f"inv:{code}:y", user_id=111, username="ada")), timeout=5)
     assert session.edited_texts == ["Invite links aren't used any more."]
+
+
+# ---- linking never depends on the restaurant's mode (owner decision 2026-12-16) --------------------------------------
+def member_of_test_restaurant(admin_db, phone=ADA, ref="ELAS"):
+    admin_db.modes[ref] = "test"
+    assert admin_db._membership_add({"p_rest_ref": ref, "p_phone": phone, "p_name": "Ada", "p_by": "test"})["result"] == "ok"
+
+
+async def test_a_regular_admin_of_a_restaurant_in_test_links_and_is_told_it_is_not_active_yet(
+        recording_bot, invite_db, admin_db, ops_alerts):
+    member_of_test_restaurant(admin_db)
+    bot, session = recording_bot
+    await feed(bot, contact_update(ADA))
+    text = session.sent_texts[0]
+    assert "You're linked" in text and "Not active yet" in text and "Ela&#x27;s Kitchen (ELAS)" in text
+    assert "goes live" in text and "/demo" in text and "operations" not in text
+    assert admin_db.records[ADA]["channels"] == ["telegram"] and ops_alerts == []
+
+
+async def test_start_and_whoami_for_a_pending_admin(recording_bot, invite_db, admin_db):
+    member_of_test_restaurant(admin_db)
+    bot, session = recording_bot
+    await feed(bot, contact_update(ADA))
+    await feed(bot, message_update("/start", update_id=5))
+    assert "already linked" in session.sent_texts[-1] and "Not active yet" in session.sent_texts[-1]
+    assert "any more" not in session.sent_texts[-1]
+    await feed(bot, message_update("/whoami", update_id=6))
+    assert "(ELAS) (not live yet)" in session.sent_texts[-1]

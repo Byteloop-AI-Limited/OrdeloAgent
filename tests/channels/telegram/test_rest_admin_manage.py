@@ -250,3 +250,13 @@ async def test_menu_failure_never_fails_the_command(recording_bot, admin_db):
     session.fail = refuse_menus
     await feed(bot, message_update("/manage"))
     assert buttons(sent(session)[-1])[0].text == "Manage Ela's Kitchen"
+
+
+async def test_a_linked_member_of_a_restaurant_in_test_is_told_it_is_not_live_yet(recording_bot, admin_db):
+    admin_db.modes["ELAS"] = "test"
+    admin_db._membership_add({"p_rest_ref": "ELAS", "p_phone": ADA, "p_name": "Ada", "p_by": "test"})
+    link_admin(admin_db)
+    bot, session = recording_bot
+    await feed(bot, message_update("/manage"))
+    assert "Not active yet" in session.sent_texts[-1] and "any more" not in session.sent_texts[-1]
+    assert admin_db.minted == []

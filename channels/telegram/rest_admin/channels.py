@@ -29,6 +29,7 @@ from ..callbacks import AdminChannels
 from ..inbox import process_once
 from ..keyboards import CHANNEL_CHOICES, admin_channels_kb, contact_request_kb
 from ..replies import answer_quietly
+from .commands import pending_linked_text
 from .order_cards.model import TROUBLE
 
 # Flipped to True in phase P2, when the WhatsApp senders start following restaurant_admin.channels.
@@ -66,6 +67,9 @@ async def cmd_channels(message: Message, tgram_settings: TgramBotSettings):
         return
     if prof.result == "not_on_roster":
         await message.answer(NO_LONGER_ADMIN)
+        return
+    if prof.is_pending:  # member of a restaurant not live yet: nothing to route until it goes live
+        await message.answer(pending_linked_text(prof.pending, again=True))
         return
     if prof.is_ops_only:
         await message.answer(OPS_ONLY)

@@ -176,8 +176,8 @@ def handoff_message(name: str, rest_name: str, bot_username: str | None, phone: 
     ]
     out = {"link": link, "message": "\n".join(lines)}
     if mode == "test":
-        out["note"] = ("The restaurant is in test mode: linking answers not_on_roster until it goes live "
-                       "(python -m ordelo_env plan --to live <REF>, then apply, with owner approval).")
+        out["note"] = ("The restaurant is in test mode: they can link now (the bot says it is not active yet); "
+                       "order alerts and /manage start when it goes live.")
     return out
 
 
@@ -263,8 +263,9 @@ class Run:
             raise InputError(f"rest_ref {ref} matches {len(rows)} restaurants; it must match exactly one")
         row = rows[0]
         if row.get("mode") == "test":
-            self.note(f"{ref} is in test mode: admin changes wait for live/closed; hours and city edits change only "
-                      "the temporary test values.")
+            self.note(f"{ref} is in test mode: regular admin changes are saved now and take effect when it goes live or "
+                      "closed (admins can link to Telegram meanwhile); hours and city edits change only the temporary "
+                      "test values.")
         return row
 
     def members(self, ref: str) -> dict:
@@ -305,6 +306,10 @@ class Run:
     def finish(self, **data: Any) -> int:
         self.emit("report", notes=self.notes, **data)
         return self.status
+
+
+def member_rows(members: dict) -> list[dict]:
+    return [{k: m.get(k) for k in ("phone", "name", "linked", "channels")} for m in (members or {}).get("members", [])]
 
 
 def member_phones(members: dict) -> list[str]:
@@ -455,12 +460,16 @@ def cmd_link_status(run: Run) -> int:
     ref = check_rest_ref(run.args.rest_ref)
     row = run.restaurant(ref)
     roster = run.db.call("admin_roster_status", {"p_rest_ref": ref}) or []
+    # In test the roster in force is the testers; regular members can still link, so show their link state too.
+    members = member_rows(run.members(ref)) if row["mode"] == "test" else None
     if run.args.phone:
         phone = normalise_phone(run.args.phone)
         roster = [r for r in roster if r.get("phone") == phone]
-        if not roster:
-            run.note("Not on the roster in force: in test mode, or not a member of this restaurant.")
-    return run.finish(mode=row["mode"], roster=roster)
+        members = None if members is None else [m for m in members if m.get("phone") == phone]
+        if not roster and not members:
+            run.note("Not on the roster in force and not a regular member of this restaurant.")
+    extra = {} if members is None else {"regular_members": members}
+    return run.finish(mode=row["mode"], roster=roster, **extra)
 
 
 def _setting(run: Run, ref: str, by: str, setting: str, key: str | None, value: Any) -> Any:

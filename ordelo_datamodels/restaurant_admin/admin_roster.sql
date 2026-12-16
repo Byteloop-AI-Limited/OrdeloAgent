@@ -18,6 +18,9 @@
 --                   Who gets a NEW message on this channel: on the list, channel chosen, not paused, (Telegram) linked.
 --               fn     admin_for_tuid(p_tuid bigint, p_rest_ref text) -> text
 --                   The admin phone of this Telegram user for this restaurant, else NULL.
+--               fn     admin_pending_restaurants(p_phone text) -> jsonb
+--                   Restaurants where the phone is an active regular or tester member but not on the roster in force
+--                   (the restaurant's mode puts the other list in force): [{rest_ref, rest_name}].
 --               fn     t_admin_link(p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text) -> jsonb
 --                   Link a Telegram account to an admin phone (the phone was shared by the sender, never typed).
 --               fn     t_admin_profile(p_tuid bigint) -> jsonb
@@ -31,7 +34,8 @@
 -- REQUIRES      core/restaurant_master.sql
 --               availability/pauses.sql
 --               telegram/t_invites.sql
---               (runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql)
+--               (runtime only: admin_dashboard/auth_sessions.sql for auth_sessions_revoke_phone(), called by plpgsql;
+--                restaurant_admin/admin_membership.sql and tester_membership.sql for admin_pending_restaurants())
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  Creates the table restaurant_admin (empty) and one ordelo_config row (ON CONFLICT DO NOTHING).
@@ -39,7 +43,10 @@
 --                 PERSON (phone): operator name, tester flag, the Telegram account that proved the number and the channels
 --                 they want. A restaurant owner opens the restaurant bot, shares their own phone number with Telegram's button;
 --                 the router accepts it only when contact.user_id == from_user.id and calls t_admin_link(). A phone that is
---                 on no restaurant's list is refused (not_on_roster), so a stranger who shares a number gets nothing.
+--                 on no restaurant's list, holds no active membership and is not overwatch is refused (not_on_roster), so a
+--                 stranger who shares a number gets nothing. Linking does not depend on the restaurant's mode: a regular
+--                 member of a restaurant in test (or a tester of a live one) links and gets that restaurant in `pending`;
+--                 alerts, order cards and dashboards still follow the roster in force (2026-12-16 owner decision).
 --                 Linking moves the admin to Telegram only (D6); admin_set_channels() can put WhatsApp back.
 --                 The t_* destination functions (telegram/t_order_alerts.sql, restaurant_admin/restaurant_order_decision.sql,
 --                 telegram/t_admin_pauses.sql) read admin_roster; while an admin has no record they keep reading claimed
@@ -49,13 +56,16 @@
 --                                        relinked        another Telegram account proved this phone; link moved (previous_tuid /
 --                                                        previous_username returned for the ops alert)
 --                                        already_linked  same phone, same account; chat / username / first name refreshed
---                                        not_on_roster   the phone is on no restaurant's admin list and not overwatch; nothing
---                                                        written (an overwatch-only phone links with restaurants = [])
+--                                        not_on_roster   the phone is on no restaurant's admin list, has no active membership
+--                                                        and is not overwatch; nothing written (an overwatch-only or
+--                                                        membership-only phone links with restaurants = [])
 --                                        tuid_taken      this Telegram account is linked to a DIFFERENT phone; refused
 --                                        bad_phone       not 8-15 digits, or ids missing
---                                        (every success also returns sys_admin; relinked revokes the phone's dashboard
---                                        sessions and unused links)
---                 t_admin_profile:       ok | ops_only | not_linked | not_on_roster   (+ sys_admin)
+--                                        (every success also returns sys_admin and pending; relinked revokes the phone's
+--                                        dashboard sessions and unused links)
+--                 t_admin_profile:       ok | ops_only | pending | not_linked | not_on_roster   (+ sys_admin, pending)
+--                                        pending: linked, on no roster in force and not overwatch, but an active member of
+--                                        the restaurants listed in pending (they take effect when the mode changes)
 --                 admin_set_channels:    ok | not_found | bad_channels | not_linked
 --                 admin_unlink_telegram: ok | not_found | not_linked
 -- CALLED BY     is_overwatch:
@@ -68,7 +78,9 @@
 --                           membership and person RPCs (restaurant_admin/admin_membership.sql)
 --               admin_roster:
 --                 sql       admin_recipients(), admin_for_tuid(), t_admin_link(), t_admin_profile(), t_order_card_destinations(),
---                           t_admin_restaurants()
+--                           t_admin_restaurants(), admin_pending_restaurants()
+--               admin_pending_restaurants:
+--                 sql       t_admin_link(), t_admin_profile()
 --               admin_recipients:
 --                 python    ordelo/admin_roster.py: whatsapp_phones() (P2)
 --               admin_for_tuid:
@@ -257,15 +269,46 @@ REVOKE ALL ON FUNCTION public.admin_for_tuid (bigint, text) FROM PUBLIC, anon, a
 --     linked          first link for this phone: record created/filled, channels := {telegram} (D6)
 --     relinked        another Telegram account proved this phone: link moved, channels kept; previous_tuid/username returned (D8)
 --     already_linked  same phone, same account: tcid / username / first name refreshed, channels kept
---     not_on_roster   the phone is on no restaurant's admin list AND not in overwatch_list: nothing written (D5)
+--     not_on_roster   the phone is on no restaurant's admin list, holds no active regular/tester membership AND is
+--                     not in overwatch_list: nothing written (D5)
 --     tuid_taken      this Telegram account is linked to a DIFFERENT phone: refused (D8)
 --     bad_phone       not 8-15 digits, or missing ids
---   Every linked/relinked/already_linked result carries phone, channels, restaurants:[{rest_ref, rest_name}] and sys_admin.
+--   Every linked/relinked/already_linked result carries phone, channels, restaurants:[{rest_ref, rest_name}], sys_admin
+--   and pending:[{rest_ref, rest_name}] (memberships not in force in the restaurant's current mode; see
+--   admin_pending_restaurants). Linking never depends on the restaurant's mode.
 --   An overwatch phone links even with no restaurant (restaurants = [], sys_admin = true): it then gets only the sys-admin
 --   dashboard; admin_roster (a join on the lists) gives it no destinations, order rights or pauses.
 --   relinked also revokes every rest_admin / sys_admin dashboard session and unused link of the phone
 --   (auth_sessions_revoke_phone, admin_dashboard/auth_sessions.sql), in this transaction.
 -- ---------------------------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------------------------
+-- function admin_pending_restaurants(p_phone text) -> jsonb  [{rest_ref, rest_name}] ordered by rest_ref
+--   Restaurants where the phone holds an active regular membership (restaurant_admin_membership) or tester membership
+--   (restaurant_tester_membership) but is not on admin_roster, i.e. the restaurant's mode puts the other list in force
+--   (a regular admin of a test restaurant, or a tester of a live/closed one). Grants nothing by itself.
+--   plpgsql so this file can be applied before the membership files (bodies resolve at call time).
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.admin_pending_restaurants (p_phone text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SET search_path = public
+    AS $$
+BEGIN
+    RETURN (
+        SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', rm.rest_ref, 'rest_name', rm.rest_name)
+                                  ORDER BY rm.rest_ref), '[]'::jsonb)
+        FROM restaurant_master rm
+        WHERE (EXISTS (SELECT 1 FROM restaurant_admin_membership m
+                       WHERE m.rest_ref = rm.rest_ref AND m.phone = p_phone AND m.removed_at IS NULL)
+               OR EXISTS (SELECT 1 FROM restaurant_tester_membership t
+                          WHERE t.rest_ref = rm.rest_ref AND t.phone = p_phone AND t.removed_at IS NULL))
+          AND NOT EXISTS (SELECT 1 FROM admin_roster r WHERE r.rest_ref = rm.rest_ref AND r.phone = p_phone));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_pending_restaurants (text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_pending_restaurants (text) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.t_admin_link (p_tuid bigint, p_tcid bigint, p_phone text, p_username text, p_first_name text)
     RETURNS jsonb
     LANGUAGE plpgsql
@@ -278,11 +321,14 @@ DECLARE
     v_result text;
     v_prev_tuid bigint;
     v_prev_username text;
+    v_pending jsonb;
 BEGIN
     IF v_phone IS NULL OR p_tuid IS NULL OR p_tcid IS NULL THEN
         RETURN jsonb_build_object('result', 'bad_phone');
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM admin_roster r WHERE r.phone = v_phone) AND NOT is_overwatch (v_phone) THEN
+    v_pending := admin_pending_restaurants (v_phone);
+    IF NOT EXISTS (SELECT 1 FROM admin_roster r WHERE r.phone = v_phone) AND NOT is_overwatch (v_phone)
+        AND jsonb_array_length(v_pending) = 0 THEN
         RETURN jsonb_build_object('result', 'not_on_roster');
     END IF;
     SELECT phone INTO v_other FROM restaurant_admin WHERE tuid = p_tuid AND phone <> v_phone;
@@ -320,7 +366,7 @@ BEGIN
         'restaurants', (SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', r.rest_ref, 'rest_name', r.rest_name)
                                                   ORDER BY r.rest_ref), '[]'::jsonb)
                           FROM admin_roster r WHERE r.phone = v_phone),
-        'sys_admin', is_overwatch (v_phone),
+        'sys_admin', is_overwatch (v_phone), 'pending', v_pending,
         'previous_tuid', v_prev_tuid, 'previous_username', v_prev_username);
 EXCEPTION
     WHEN unique_violation THEN
@@ -332,10 +378,13 @@ REVOKE ALL ON FUNCTION public.t_admin_link (bigint, bigint, text, text, text) FR
 
 -- ---------------------------------------------------------------------------------------------
 -- function t_admin_profile(p_tuid bigint) -> jsonb
---   {result: ok | ops_only | not_linked | not_on_roster, phone, channels, t_first_name, restaurants:[{rest_ref, rest_name}],
---    sys_admin}
+--   {result: ok | ops_only | pending | not_linked | not_on_roster, phone, channels, t_first_name,
+--    restaurants:[{rest_ref, rest_name}], sys_admin, pending:[{rest_ref, rest_name}]}
 --   ok: admin of at least one restaurant. ops_only: on no list but in overwatch_list (sys-admin dashboard only).
---   not_on_roster: linked record whose phone is on no list and not overwatch (removed by an operator): no authority.
+--   pending: on no list and not overwatch, but an active member of the restaurants in pending, whose mode puts the
+--   other list in force (e.g. a regular admin of a restaurant in test): linked, no authority until the mode changes.
+--   not_on_roster: linked record whose phone is on no list, has no membership and is not overwatch (removed by an
+--   operator): no authority.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.t_admin_profile (p_tuid bigint)
     RETURNS jsonb
@@ -350,15 +399,18 @@ CREATE OR REPLACE FUNCTION public.t_admin_profile (p_tuid bigint)
             jsonb_build_object(
                 'result', CASE WHEN EXISTS (SELECT 1 FROM admin_roster r WHERE r.phone = ra.phone) THEN 'ok'
                                WHEN is_overwatch (ra.phone) THEN 'ops_only'
+                               WHEN jsonb_array_length(pend.list) > 0 THEN 'pending'
                                ELSE 'not_on_roster' END,
                 'phone', ra.phone, 'channels', to_jsonb(ra.channels), 't_first_name', ra.t_first_name,
-                'sys_admin', is_overwatch (ra.phone),
+                'sys_admin', is_overwatch (ra.phone), 'pending', pend.list,
                 'restaurants', (SELECT coalesce(jsonb_agg(jsonb_build_object('rest_ref', r.rest_ref, 'rest_name', r.rest_name)
                                                           ORDER BY r.rest_ref), '[]'::jsonb)
                                   FROM admin_roster r WHERE r.phone = ra.phone))
         END
     FROM (SELECT 1) one
     LEFT JOIN restaurant_admin ra ON ra.tuid = p_tuid
+    LEFT JOIN LATERAL (SELECT CASE WHEN ra.phone IS NULL THEN '[]'::jsonb
+                                   ELSE admin_pending_restaurants (ra.phone) END AS list) pend ON true
 $$;
 REVOKE ALL ON FUNCTION public.t_admin_profile (bigint) FROM PUBLIC, anon, authenticated;
 

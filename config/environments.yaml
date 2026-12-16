@@ -72,3 +72,9 @@ restaurants:
   CHAI:
     kind: restaurant
     rest_ref: CHAI
+  CRMS:
+    kind: restaurant
+    rest_ref: CRMS
+  BNAT:
+    kind: restaurant
+    rest_ref: BNAT

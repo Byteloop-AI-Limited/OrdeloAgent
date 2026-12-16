@@ -82,7 +82,8 @@ sys-admin save replaces the weekly schedule and keeps the stored dates.
 
 Python wrappers: `ordelo/admin_roster.py` (`membership_add`, `membership_remove`, `membership_reorder`, `set_name`,
 `tester_add`, `tester_remove`, `testers`, `memberships`). An admin links Telegram by sharing their phone with the restaurant-admin bot
-(`/start admin`); see the [operator SOP](telegram-layer.md#onboarding-a-restaurant-admin-operator-sop).
+(`/start admin`), whatever the restaurant's mode: a regular member of a restaurant in test links now and is told it is not
+active yet (`pending`); cards and `/manage` start when it goes live. See the [operator SOP](telegram-layer.md#onboarding-a-restaurant-admin-operator-sop).
 For operator changes from Claude Code use the [ordelo-restaurant-update skill](../.claude/skills/ordelo-restaurant-update/SKILL.md),
 which calls these functions (and the settings writers in §4.1) one restaurant at a time and builds the link-up message.
 
@@ -319,7 +320,7 @@ This snapshot predates the 16 December changes; INDI was subsequently removed. D
 | `bad_riders` | Shared pool missing, empty, invalid or contains unknown riders | Correct `ordelo_config.test_riders` through an approved change |
 | `last_member` | Removing the last admin of a live or closed restaurant | Add the replacement in the same save |
 | Undo returns `mode_changed` | The change was made in another mode | Make the edit again in the current mode |
-| Real admin gets no cards | The restaurant is in test | Expected; switch it to live or closed |
+| Real admin gets no cards | The restaurant is in test | Expected; switch it to live or closed (they can still link to Telegram meanwhile) |
 | Storefront still shows old hours | Process cache (60 s frontend, 1 h OrdeloAgent) | Re-run the same `ordelo_env apply` to retry resets, or wait |
 | Order refused "not taking orders right now" | closed, or test without `TEST3100`, or `mode_check_failed` | Check `mode`; an Overwatch alert means the check errored |
 | `ordelo_env` shows `drift` | The actual value differs from the last audit row | Someone changed it outside the tool; check before applying |
