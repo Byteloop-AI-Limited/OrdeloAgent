@@ -266,6 +266,18 @@ Rules for agents:
 - Same phone + same Telegram account without an unlink returns `already_linked` (channels not
   reset) — unlink first to re-test the fresh-link path.
 
+## Known rider and restaurant-admin names
+
+Use these phone numbers when the operator refers to these people by name in either workflow. Use the international digits for database lookups and roster commands.
+
+| Name | Phone |
+| --- | --- |
+| Lohith | `447448440754` |
+| lohithnwg | `447929843965` |
+| Rahul | `447446933210` |
+
+Check rider registration, restaurant membership and Telegram linkage in the relevant records.
+
 ## Rider invites (create a link from a phone number)
 
 When the user gives a rider phone number and asks for an invite link, run (venv active, `PYTHONPATH="$PWD"`):

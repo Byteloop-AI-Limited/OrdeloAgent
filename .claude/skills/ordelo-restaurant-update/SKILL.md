@@ -65,7 +65,8 @@ database-operations "anon first" rule does not apply, so mention the service rol
 
 ## Add an admin (the main job)
 
-The owner gives a phone number, a name and a restaurant.
+The owner gives a phone number, a name and a restaurant. Resolve known names using the shared
+[rider and restaurant-admin phone mapping](../database-operations/SKILL.md#known-rider-and-restaurant-admin-names).
 
 ```bash
 python $RU admin-add --rest-ref CRDO --phone "07700 900123" --name "Asha" --by operator:lohith

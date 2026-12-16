@@ -279,7 +279,16 @@ class Run:
         return rows[0] if rows else None
 
     def tester_restaurants(self, phone: str) -> list[str]:
-        rows = self.db.select("restaurant_tester_membership", "rest_ref", phone=phone, removed_at=None)
+        from postgrest.exceptions import APIError
+
+        try:
+            rows = self.db.select("restaurant_tester_membership", "rest_ref", phone=phone, removed_at=None)
+        except APIError as exc:
+            if exc.code not in {"42P01", "PGRST205"}:
+                raise
+            # Before the per-restaurant rollout, the tester flag applies to every restaurant.
+            global_tester = self.db.select("restaurant_admin", "phone", phone=phone, is_tester=True)
+            rows = self.db.select("restaurant_master", "rest_ref") if global_tester else []
         return sorted({row["rest_ref"] for row in rows})
 
     def write(self, name: str, args: dict) -> Any:
