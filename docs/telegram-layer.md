@@ -250,7 +250,7 @@ When you add, rename or change an RPC, update **all three** in the same change.
 | function `t_demo_identity(p_bot_key, p_tuid)` and the changed bodies of the `t_survey_run_*` RPCs (`bot_key` from the demo JSON, `ref` / `name` keys, `counts.people`, step rule `^[a-z0-9_]{1,12}$` except `done`) (applied to live 10 Dec 2026) | `telegram/t_surveys.sql` | [`ordelo_surveys/demo/runs.py`](../ordelo_surveys/demo/runs.py) (same wrapper, now both bots) | restaurant bot `/demo` ([`ordelo_surveys/demo/restaurant/router.py`](../ordelo_surveys/demo/restaurant/router.py)); `python -m ordelo_surveys restaurant-demo-v1.json --report` (admin phone masked) | `tests/sql/test_t_survey_runs_sql.py` (admin cases), `tests/ordelo_surveys/demo/restaurant/test_runs_contract.py`, `FakeRunDb` in `tests/ordelo_surveys/conftest.py` |
 | RPC `t_admin_awaiting_order(p_tuid)` (applied to live 10 Dec 2026) | [`restaurant_admin/t_admin_awaiting_order.sql`](../ordelo_datamodels/restaurant_admin/t_admin_awaiting_order.sql) | [`ordelo_surveys/demo/restaurant/guard.py`](../ordelo_surveys/demo/restaurant/guard.py) `awaiting_order` | restaurant bot `/demo` (at the start and at every tap); a real order waiting for Accept or Decline ends the run with reason `live_order` | `tests/sql/test_t_admin_awaiting_order_sql.py`, `tests/ordelo_surveys/demo/restaurant/test_guard.py` |
 | restaurant bot `/demo` command, menu entry and link hint (no database object) | none | [`channels/telegram/rest_admin/commands.py`](../channels/telegram/rest_admin/commands.py) (`demo` after `manage`; not in `OPS_ONLY_COMMANDS`), [`channels/telegram/rest_admin/router.py`](../channels/telegram/rest_admin/router.py) (`DEMO_HINT`, appended after `linked` and `relinked`; demo router included before the fallback) | `/demo`, the `/` menu, `/help`, the message after sharing a phone number | `tests/channels/telegram/test_rest_admin_demo_wiring.py` |
-| RPC `t_survey_respond(p_survey_id, p_tuid, p_qid, p_opt)` | `telegram/t_surveys.sql` | `storage.record_response` | rider bot `SurveyTap` buttons (`sv1`) | `tests/sql/test_t_surveys_sql.py` (first tap final, closed by `closed_at` and `closes_at`, not_recipient), `tests/ordelo_surveys/test_storage.py` |
+| RPC `t_survey_respond(p_survey_id, p_tuid, p_qid, p_opt, p_bot_key)` | `telegram/t_surveys.sql` | `storage.record_response` | Both bots' `SurveyTap` buttons (`sv1`) | `tests/sql/test_t_surveys_sql.py`, `tests/ordelo_surveys/test_router.py` |
 | function `job_rider_invite_alerts()` | `telegram/job_rider_invite_alerts.sql` | none (pg_cron `job_rider_invite_alerts`, every minute) | POSTs `/rider-hooks/invite-alerts` only when an alert is due | `tests/sql/test_rider_invites_sql.py` (idle, due, sending, 5xx, exception, rest_admin rows) |
 | route `POST /rider-hooks/invite-alerts` | `watomation/routers/sweep_hooks.py` | `rider/invite_alerts.sweep_pending` (BackgroundTasks) | n/a | `tests/watomation/routers/test_sweep_hooks.py`, `tests/watomation/test_no_lifespan_loops.py` |
 | table `pauses`, functions `is_paused`, `pause_duration` | `availability/pauses.sql` | none directly; `get_available_riders()` calls `is_paused` | n/a | `tests/sql/test_pauses_sql.py`, `test_rider_onboarding_sql.py` (dispatch gate) |
@@ -376,7 +376,7 @@ Admins now link by **sharing their phone** (contact share, `contact.user_id` mus
 | Roster table, view, RPCs (`t_admin_link`, `t_admin_profile`, `admin_set_channels`, `admin_unlink_telegram`, `admin_roster_status`) | `ordelo_datamodels/restaurant_admin/admin_roster.sql` |
 | Python wrappers | `ordelo/admin_roster.py`, `channels/telegram/admin_links.py` |
 | `/start` (profile, contact ask, legacy invite fallback), `/whoami` | `channels/telegram/rest_admin/router.py` |
-| `/channels` (WhatsApp / Telegram / Both; `ac1` callback) | `channels/telegram/rest_admin/channels.py` |
+| Disabled `/channels` command and `ac1` callback implementation | `channels/telegram/rest_admin/channels.py` |
 | `/manage` (one-time restaurant-admin dashboard link per restaurant, the Telegram twin of WhatsApp `/login`; overwatch members also get a System dashboard button) | `channels/telegram/rest_admin/manage.py` → `ordelo/dashboard_links.py` `issue("rest_admin")`; `/sysadmin` and the button: `channels/telegram/rest_admin/sysadmin.py` |
 | Ops alerts (not on roster, Telegram account taken, relinked) | `channels/telegram/ops_alerts.py` |
 | Sys-admin UI (one row per admin, channel control, unlink, copy bot link) | `restaurant-frontend/app/sys-admin/restaurants/page.tsx` and `.../[rest_ref]/admins/*` |
@@ -401,9 +401,9 @@ change needs no doc change).
    moves, ops is told) | `already_linked` | `not_on_roster` (refused, ops told) | `tuid_taken`
    (that Telegram account is linked to another admin's phone — refused, ops told) | `bad_phone`.
 5. On `linked` the admin's channels are set to Telegram only — WhatsApp alerts stop (D6). They get
-   "You're linked" with their restaurants. Afterwards: `/channels` switches Telegram / WhatsApp /
-   both, `/whoami` shows the profile, `/manage` sends a one-time dashboard link per restaurant,
-   `/off` `/on` pauses them on all channels.
+   "You're linked" with their restaurants. Afterwards, `/whoami` shows the profile and `/manage`
+   sends a one-time dashboard link per restaurant. Operators manage alert channels from the sys-admin page.
+   `/off` and `/on` control pauses on all channels.
 
 ### Re-testing onboarding (unlink and relink)
 
@@ -473,6 +473,10 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 Status: derived from the SQL; not yet confirmed live with an auto-accept restaurant (place a test order on one and check the card arrives once).
 
 ## Change log
+
+- 2026-12-16 — Disabled restaurant-admin self-service alert channel changes. The command is absent from Telegram menus and help. The alert channel router and its buttons can be re-enabled with `ADMIN_CHANNELS_ENABLED` in `channels/telegram/rest_admin/commands.py`.
+
+- 2026-12-16 — The restaurant bot can send rider readiness surveys. The response RPC checks the sending bot and stores the first readiness answer. The survey's Demo button opens the rider bot's practice delivery and stays visible after the reply. Applied the survey RPCs to shared Supabase and verified the reply and demo link with one test rider through the local webhooks. [Survey operator guide](telegram-surveys.md)
 
 - 2026-12-14 — Kitchen receipts show a vertical text timeline. The kitchen phase keeps progress in a collapsed section. After handover the timeline is visible and order details fold away. Receipt edits keep the same message ID. The snapshot supplies the recorded pickup time while the matching dispatch is picked up. [Basic 2 plan](../plans/telegram-kitchen-receipt-basic-2.md)
 

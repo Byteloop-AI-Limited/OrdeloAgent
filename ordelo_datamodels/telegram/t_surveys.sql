@@ -4,6 +4,7 @@
 -- =============================================================================================
 -- LIVE CHECK    applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);
 --               restaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).
+--               Restaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.
 --               PENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the
 --               changed bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file
 --               (and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.
@@ -25,8 +26,9 @@
 --                   Record a failed (possibly partial) send.
 --               fn     t_survey_retry_failed(p_survey_id integer) -> jsonb
 --                   Put failed recipients back to pending.
---               fn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text) -> jsonb
---                   Record a button tap; the first tap per question is final.
+--               fn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb
+--                   Record a button tap on the campaign's bot; the first tap per question is final.
+--                   The four-argument overload keeps deployed rider-bot callers working.
 --               fn     t_survey_remind_targets(p_survey_id integer) -> jsonb
 --                   Sent recipients with at least one unanswered question.
 --               fn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb
@@ -64,12 +66,13 @@
 --                 (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are
 --                 never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug
 --                 (wrong_kind) and a run RPC refuses a survey slug.
---               Surveys proper (t_survey_upsert and the other plain-survey functions) stay rider-only: bot 'rider', audience 'rider'.
+--               Surveys use bot 'rider' or 'rest_admin' with audience 'rider'. The bot is fixed for each slug.
 --               Guided demos serve two bots: the run functions read definition.bot_key ('rider' when absent; 'rest_admin' for the
 --                 restaurant demo) and resolve the person through t_demo_identity. Audience follows the bot (rider -> rider,
 --                 rest_admin -> restaurant_admin) and t_survey_run.recipient_ref is the rider id or the admin phone digits.
 --               definition = {"messages": [{"id", "text", "options"?: [{"key", "label"}]}], "reminder_text"}; a message with
 --                 options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.
+--                 A message may include demo_button {label, target: "rider_demo"} to open the rider walkthrough.
 -- LIFECYCLE     survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by
 --                 t_survey_retry_failed). A question: unanswered -> answered (final).
 --               RESULT VOCABULARY (jsonb {result, ...})
@@ -229,7 +232,7 @@ COMMENT ON TABLE public.t_survey_recipient IS 'Survey recipient: Telegram ids, s
 --   Create or update a survey by slug.
 --   Returns {result, survey_id?, error?}: 'created' | 'updated' | 'unchanged' | 'definition_locked' (the definition differs and a
 --     recipient is no longer pending; closes_at is still updated) | 'invalid_definition' (+ error text) | 'unsupported_audience'
---     (anything except bot rider / audience rider) | 'wrong_kind' (+ survey_id: the slug is a guided_demo; use t_survey_run_start).
+--     (anything except rider or rest_admin bot with rider audience) | 'wrong_kind' (the slug is a guided demo).
 --   Data: takes advisory lock (81072, hashtext(slug)); reads and writes t_survey; reads t_survey_recipient.
 --   Why: the operator re-runs the same file; the first send freezes the wording so every rider saw the same questions.
 -- ---------------------------------------------------------------------------------------------
@@ -247,7 +250,7 @@ DECLARE
     v_row t_survey%ROWTYPE;
     v_id integer;
 BEGIN
-    IF p_bot_key IS DISTINCT FROM 'rider' OR p_audience IS DISTINCT FROM 'rider' THEN
+    IF p_bot_key IS NULL OR p_bot_key NOT IN ('rider', 'rest_admin') OR p_audience IS DISTINCT FROM 'rider' THEN
         RETURN jsonb_build_object('result', 'unsupported_audience');
     END IF;
     IF p_slug IS NULL OR p_slug !~ '^[a-z0-9][a-z0-9-]{2,63}$' THEN
@@ -280,6 +283,14 @@ BEGIN
         IF jsonb_typeof(v_msg -> 'text') IS DISTINCT FROM 'string' OR (v_msg ->> 'text') !~ '\S' THEN
             RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'message ' || (v_msg ->> 'id') || ' needs non-empty text');
         END IF;
+        IF v_msg ? 'demo_button' AND (
+            jsonb_typeof(v_msg -> 'demo_button') IS DISTINCT FROM 'object'
+            OR (v_msg -> 'demo_button' ->> 'target') IS DISTINCT FROM 'rider_demo'
+            OR jsonb_typeof(v_msg -> 'demo_button' -> 'label') IS DISTINCT FROM 'string'
+            OR (v_msg -> 'demo_button' ->> 'label') !~ '\S'
+        ) THEN
+            RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'demo_button needs a label and target rider_demo');
+        END IF;
         IF v_msg ? 'options' THEN
             IF jsonb_typeof(v_msg -> 'options') <> 'array' OR jsonb_array_length(v_msg -> 'options') NOT BETWEEN 1 AND 6 THEN
                 RETURN jsonb_build_object('result', 'invalid_definition', 'error', 'message ' || (v_msg ->> 'id') || ' needs 1-6 options');
@@ -310,6 +321,9 @@ BEGIN
     FOR UPDATE;
     IF FOUND AND v_row.kind <> 'survey' THEN
         RETURN jsonb_build_object('result', 'wrong_kind', 'survey_id', v_row.survey_id);
+    END IF;
+    IF FOUND AND v_row.bot_key <> p_bot_key THEN
+        RETURN jsonb_build_object('result', 'definition_locked', 'survey_id', v_row.survey_id);
     END IF;
     IF NOT FOUND THEN
         INSERT INTO t_survey (slug, bot_key, audience, definition, closes_at, created_by)
@@ -572,11 +586,11 @@ COMMENT ON FUNCTION public.t_survey_retry_failed (integer) IS 'Put failed survey
 --   Record a button tap. The first tap per question is final.
 --   Returns {result, qid, opt, label}: 'recorded' | 'already_answered' (opt / label are the STORED answer) | 'closed' |
 --     'not_recipient' | 'unknown_survey' | 'unknown_question' | 'unknown_option'.
---   Check order: unknown_survey, not_recipient, already_answered (even if now closed), closed, unknown_question,
+--   Check order: unknown_survey (also wrong bot or kind), not_recipient, already_answered (even if now closed), closed, unknown_question,
 --     unknown_option, recorded. Row-locks the recipient (FOR UPDATE) so two concurrent taps cannot both record.
 --   Data: reads t_survey; writes t_survey_recipient.answers and first_responded_at.
 -- ---------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.t_survey_respond (p_survey_id integer, p_tuid bigint, p_qid text, p_opt text)
+CREATE OR REPLACE FUNCTION public.t_survey_respond (p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text)
     RETURNS jsonb
     LANGUAGE plpgsql
     SET search_path = public, pg_temp
@@ -590,7 +604,9 @@ DECLARE
 BEGIN
     SELECT * INTO v_survey
     FROM t_survey
-    WHERE survey_id = p_survey_id;
+    WHERE survey_id = p_survey_id
+        AND kind = 'survey'
+        AND bot_key = p_bot_key;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('result', 'unknown_survey');
     END IF;
@@ -631,6 +647,19 @@ BEGIN
         AND recipient_ref = v_rec.recipient_ref;
     RETURN jsonb_build_object('result', 'recorded', 'qid', p_qid, 'opt', p_opt, 'label', v_label);
 END;
+$$;
+
+REVOKE ALL ON FUNCTION public.t_survey_respond (integer, bigint, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.t_survey_respond (integer, bigint, text, text, text) TO service_role;
+COMMENT ON FUNCTION public.t_survey_respond (integer, bigint, text, text, text) IS 'Record the first answer to a survey question for the receiving bot.';
+
+-- Keep deployed rider bot callers working during rollout.
+CREATE OR REPLACE FUNCTION public.t_survey_respond (p_survey_id integer, p_tuid bigint, p_qid text, p_opt text)
+    RETURNS jsonb
+    LANGUAGE sql
+    SET search_path = public, pg_temp
+    AS $$
+    SELECT public.t_survey_respond(p_survey_id, p_tuid, p_qid, p_opt, 'rider');
 $$;
 
 REVOKE ALL ON FUNCTION public.t_survey_respond (integer, bigint, text, text) FROM PUBLIC, anon, authenticated;

@@ -130,6 +130,13 @@ async def to_question(bot, session, env, run_db):
 
 
 # ---- happy path ----------------------------------------------------------------------------------------------------
+async def test_demo_deep_link_starts_the_rider_walkthrough(recording_bot, env, run_db):
+    bot, session = recording_bot
+    await say(bot, env, "/start rider_demo")
+    assert run_db.active_of(TUID)["step"] == "intro"
+    assert "Start demo" in session.sends[0].reply_markup.inline_keyboard[0][0].text
+
+
 async def test_the_whole_demo_from_start_to_yes(recording_bot, env, run_db):
     bot, session = recording_bot
     await say(bot, env, "/demo")

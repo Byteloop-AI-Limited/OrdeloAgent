@@ -56,7 +56,7 @@ async def test_start_for_a_linked_admin_shows_restaurants_and_channels(recording
     await feed(bot, message_update("/start"))
     text = session.sent_texts[0]
     assert "already linked" in text and "Ela&#x27;s" not in text and "Ela's Kitchen (ELAS)" in text
-    assert "Wren &lt;Cafe&gt; (WREN)" in text and "<b>Telegram</b>" in text and "/channels" in text
+    assert "Wren &lt;Cafe&gt; (WREN)" in text and "<b>Telegram</b>" in text and "/channels" not in text
 
 
 async def test_start_for_a_removed_admin_says_so(recording_bot, invite_db, admin_db):

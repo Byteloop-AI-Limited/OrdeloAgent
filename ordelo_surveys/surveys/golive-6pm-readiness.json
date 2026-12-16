@@ -1,0 +1,17 @@
+{
+  "slug": "golive-6pm-readiness",
+  "bot_key": "rider",
+  "audience": "rider",
+  "closes_at": null,
+  "messages": [
+    {
+      "id": "ready6pm",
+      "text": "<b>Ordelo goes live today at 6 pm</b>\n\nPlease be ready to accept delivery orders from 6 pm today.\n\nTap <b>Try the demo now</b> below to walk through a practice delivery. You can also type <code>/demo</code> in this chat anytime to start the demo.\n\n<b>Will you be ready to accept delivery orders at 6 pm?</b>",
+      "options": [
+        {"key": "ready", "label": "Yes, I’ll be ready"},
+        {"key": "unavail", "label": "I’m unavailable"}
+      ],
+      "demo_button": {"label": "Try the demo now", "target": "rider_demo"}
+    }
+  ]
+}

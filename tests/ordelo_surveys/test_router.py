@@ -8,7 +8,7 @@ from aiogram.methods import EditMessageReplyMarkup, EditMessageText
 from aiogram.types import Update
 
 from ordelo_surveys import storage as surveys
-from channels.telegram.bots import build_rider_dispatcher
+from channels.telegram.bots import build_rest_admin_dispatcher, build_rider_dispatcher
 from channels.telegram.callbacks import SurveyTap
 from config.tgram_setting import TgramBotSettings
 
@@ -18,6 +18,9 @@ from .test_storage import DEFN
 pytestmark = pytest.mark.usefixtures("inbox_db")
 
 SETTINGS = TgramBotSettings.for_bot("rider", {"tgram_rider_bot_token": "654321:TEST-rider", "tgram_rider_webhook_secret": "abc"})
+REST_SETTINGS = TgramBotSettings.for_bot(
+    "rest_admin", {"tgram_rest_admin_bot_token": "123456:TEST-rest", "tgram_rest_admin_webhook_secret": "abc"}
+)
 
 
 async def feed(bot, payload):
@@ -47,6 +50,27 @@ async def test_recorded_edits_message_and_thanks(recording_bot, survey_db, sid):
     assert session.edits[0].reply_markup is None
     assert session.answers == [("Thanks!", False)]
     assert survey_db.recipient_of(sid, "R1")["answers"]["q1"]["opt"] == "y"
+
+
+async def test_restaurant_survey_answer_keeps_the_demo_link(recording_bot, survey_db):
+    bot, session = recording_bot
+    survey_db.add_rider("R1", 11)
+    sid = (await surveys.upsert_survey("rest-ready", "rest_admin", "rider", DEFN, None, "t")).survey_id
+    await surveys.add_recipients(sid, ["R1"])
+    payload = tap(sid)
+    link = {"text": "Try the demo now", "url": "https://t.me/ByteloopRidersBot?start=rider_demo"}
+    payload["callback_query"]["message"]["reply_markup"] = {"inline_keyboard": [[link]]}
+    wrong_bot = tap(sid, update_id=3)
+    await feed(bot, wrong_bot)
+    assert session.answers == [("This button is no longer valid", False)]
+    assert survey_db.recipient_of(sid, "R1")["answers"] == {}
+
+    dp = build_rest_admin_dispatcher(REST_SETTINGS)
+    await dp.feed_update(bot, Update.model_validate(payload, context={"bot": bot}))
+    assert session.answers[-1] == ("Thanks!", False)
+    assert survey_db.recipient_of(sid, "R1")["answers"]["q1"]["opt"] == "y"
+    buttons = session.edits[0].reply_markup.inline_keyboard
+    assert [[button.url for button in row] for row in buttons] == [[link["url"]]]
 
 
 async def test_second_tap_keeps_the_first_answer(recording_bot, survey_db, sid):

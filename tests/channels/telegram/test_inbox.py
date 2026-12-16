@@ -87,7 +87,10 @@ async def test_protected_admin_link_redelivery_runs_once_across_dispatchers(reco
     assert len(session.sent_texts) == 1
 
 
-async def test_protected_channel_tap_redelivery_runs_once(recording_bot, inbox_db, admin_db):
+async def test_protected_channel_tap_redelivery_runs_once(recording_bot, inbox_db, admin_db, monkeypatch):
+    from channels.telegram.rest_admin import router
+
+    monkeypatch.setattr(router, "ADMIN_CHANNELS_ENABLED", True)
     bot, session = recording_bot
     admin_db.add_admin("447700900111")
     admin_db.record("447700900111", tuid=111, tcid=111, channels=["telegram"])

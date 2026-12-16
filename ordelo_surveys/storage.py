@@ -10,7 +10,7 @@ Telegram survey storage access (t_survey, t_survey_recipient). Thin async wrappe
         mark_sent          -> t_survey_mark_sent(p_survey_id, p_recipient_ref, p_message_ids)
         mark_failed        -> t_survey_mark_failed(p_survey_id, p_recipient_ref, p_error, p_message_ids)
         retry_failed       -> t_survey_retry_failed(p_survey_id)
-        record_response    -> t_survey_respond(p_survey_id, p_tuid, p_qid, p_opt)
+        record_response    -> t_survey_respond(p_survey_id, p_tuid, p_qid, p_opt[, p_bot_key])
         remind_targets     -> t_survey_remind_targets(p_survey_id)
         mark_reminded      -> t_survey_mark_reminded(p_survey_id, p_recipient_ref, p_message_ids)
         close_survey       -> t_survey_close(p_survey_id)
@@ -197,8 +197,12 @@ async def close_survey(survey_id: int) -> str:
     return (await _call("t_survey_close", {"p_survey_id": survey_id}))["result"]
 
 
-async def record_response(survey_id: int, tuid: int, qid: str, opt: str) -> ResponseOutcome:
-    data = await _call("t_survey_respond", {"p_survey_id": survey_id, "p_tuid": tuid, "p_qid": qid, "p_opt": opt})
+async def record_response(survey_id: int, tuid: int, qid: str, opt: str, *, bot_key: str = "rider") -> ResponseOutcome:
+    args = {"p_survey_id": survey_id, "p_tuid": tuid, "p_qid": qid, "p_opt": opt}
+    # The four-argument rider RPC is also available before the SQL rollout.
+    if bot_key != "rider":
+        args["p_bot_key"] = bot_key
+    data = await _call("t_survey_respond", args)
     return ResponseOutcome(data["result"], data.get("qid"), data.get("opt"), data.get("label"))
 
 

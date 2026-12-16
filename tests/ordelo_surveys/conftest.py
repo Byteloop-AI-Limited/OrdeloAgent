@@ -47,7 +47,7 @@ class FakeSurveyDb:
 
         from ordelo_surveys.definition import validate_definition
 
-        if (a["p_bot_key"], a["p_audience"]) != ("rider", "rider"):
+        if a["p_bot_key"] not in ("rider", "rest_admin") or a["p_audience"] != "rider":
             return {"result": "unsupported_audience"}
         if a["p_slug"] in self.demo_slugs:
             return {"result": "wrong_kind", "survey_id": 99}
@@ -63,6 +63,8 @@ class FakeSurveyDb:
             self.surveys[sid] = dict(id=sid, slug=a["p_slug"], bot_key=a["p_bot_key"], audience=a["p_audience"],
                                      definition=a["p_definition"], closes_at=a["p_closes_at"], closed_at=None, recipients={})
             return {"result": "created", "survey_id": sid}
+        if s["bot_key"] != a["p_bot_key"]:
+            return {"result": "definition_locked", "survey_id": s["id"]}
         same_def = s["definition"] == a["p_definition"]
         if not same_def and any(r["send_state"] != "pending" for r in s["recipients"].values()):
             s["closes_at"] = a["p_closes_at"]
@@ -136,7 +138,7 @@ class FakeSurveyDb:
 
     def _respond(self, a):
         s = self.surveys.get(a["p_survey_id"])
-        if s is None:
+        if s is None or s["bot_key"] != a.get("p_bot_key", "rider"):
             return {"result": "unknown_survey"}
         r = next((x for x in s["recipients"].values() if x["tuid"] == a["p_tuid"]), None)
         if r is None:

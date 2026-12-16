@@ -41,13 +41,13 @@ def names(commands) -> list[str]:
 
 def test_demo_is_in_the_default_menu_after_manage():
     default = names(REST_ADMIN_COMMANDS)
-    assert default[:4] == ["start", "channels", "manage", "demo"]
+    assert default[:3] == ["start", "manage", "demo"]
     assert "/demo - Practice order" in HELP_TEXT
 
 
-def test_demo_is_in_the_admin_and_ops_menu_with_sysadmin_fourth():
+def test_demo_is_in_the_admin_and_ops_menu_with_sysadmin_after_manage():
     ops_and_admin = names(ADMIN_AND_OPS_COMMANDS)
-    assert "demo" in ops_and_admin and ops_and_admin[3] == "sysadmin"
+    assert "demo" in ops_and_admin and ops_and_admin[2] == "sysadmin" and "channels" not in ops_and_admin
 
 
 def test_demo_is_not_in_the_ops_only_menu():

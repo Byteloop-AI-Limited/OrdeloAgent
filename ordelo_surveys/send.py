@@ -1,5 +1,5 @@
 """
-Send a survey (or a reminder) to its recipients through the rider bot.
+Send a survey (or a reminder) to riders through the campaign's bot.
     . send_survey: every message of the definition, in order, to each pending recipient; questions carry one SurveyTap
       button per option (one per row). Records mark_sent (all message ids) or mark_failed (the error, partial ids kept).
     . send_reminders: reminder_text, then a FRESH copy of each question the recipient has not answered. Message id keys
@@ -76,8 +76,9 @@ class _Sender:
         raise AssertionError("unreachable")  # pragma: no cover
 
     async def message(self, survey_id: int, chat_id: int, m: dict) -> int:
-        options = m.get("options")
-        markup = survey_kb(survey_id, m["id"], options) if options else None
+        options = m.get("options") or []
+        demo_button = m.get("demo_button")
+        markup = survey_kb(survey_id, m["id"], options, demo_button) if options or demo_button else None
         return await self.send(chat_id, m["text"], markup)
 
 
