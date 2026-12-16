@@ -244,25 +244,37 @@ runs a LangGraph agent. It is not a customer channel.
 
 Who a restaurant reaches and who may act for it right now: one entry per person per restaurant, keyed by the person's
 phone number (`restaurant_master.admins`, read through the `admin_roster` view). It is derived, never edited directly
-(ADRs 0023 and 0024): in live and closed mode it is the restaurant's admin memberships in order; in test mode it is that restaurant's testers in added order.
+(ADRs 0023 and 0024): in live and closed mode it is the restaurant's regular admins in order; in test mode it is that restaurant's test admins in added order.
 A person may be on several restaurants' rosters and is an admin only while on at least one. Every channel's reach and
 every admin action is checked against the roster.
 
+### Regular admin
+
+A person with an active admin membership of a restaurant: a real admin of it. Regular admins are the restaurant's
+roster while it is live or closed. In test mode they are off the roster, so they receive no order alerts, but they can
+still link to Telegram (the link does not depend on the mode), open `/manage` and run `/demo`; the bot tells them the
+restaurant is not active yet. Authority is per restaurant: the same person may be a regular admin of one restaurant and
+only a test admin of another. Contrast **Test admin**.
+
 ### Admin membership
 
-A person's lasting membership of one restaurant as a real admin (`restaurant_admin_membership`, ADR 0023): restaurant,
-phone, place in the order, who added it and when, and when it was removed. Memberships are the authority on a
-restaurant's admins; removing one keeps it as history. Only an operator adds or removes memberships. Testers are not
-given memberships for testing.
+The lasting record that makes someone a regular admin of one restaurant (`restaurant_admin_membership`, ADR 0023):
+restaurant, phone, place in the order, who added it and when, and when it was removed. Memberships are the authority on
+a restaurant's regular admins; removing one keeps it as history. Only an operator adds or removes memberships. A test
+admin has a test admin membership (`restaurant_tester_membership`, ADR 0024), never this one.
 
 ### Admin record
 
 One restaurant admin as a person, keyed by phone and shared by every restaurant they are on: a name typed by an operator
-(separate from the Telegram first name), their Telegram link and how they want to be reached. An operator creates it when adding a first regular or tester membership (WhatsApp only until they link); linking creates it if missing. It confers no authority by itself; a record on no restaurant's roster receives nothing. Only linking writes the Telegram fields.
+(separate from the Telegram first name), their Telegram link and how they want to be reached. An operator creates it when adding a first regular or test admin membership (WhatsApp only until they link); linking creates it if missing. It confers no authority by itself; a record on no restaurant's roster receives nothing. Only linking writes the Telegram fields.
 
-### Tester
+### Test admin
 
-A person on a particular restaurant's tester list. That list is the restaurant's roster while it is in test; tester membership alone gives no rights there in live or closed mode and is not overwatch.
+A person on one restaurant's test list (`restaurant_tester_membership`, ADR 0024; "tester" survives only as the code and
+database name). That list is the restaurant's roster while it is in test; the membership alone gives no rights in live or
+closed mode and is not overwatch. Every restaurant keeps the seed test admin (the number ending 754) so it can always
+enter test, and test entry is refused with none. A person can be a regular admin and a test admin of the same restaurant;
+the memberships are independent, and removing one leaves the other. Contrast **Regular admin**.
 
 ### Admin link
 
@@ -387,7 +399,7 @@ INSERT of a new restaurant seeds the regular values and memberships from what it
 | Mode | Admin roster | Hours in force | City | New orders |
 |---|---|---|---|---|
 | `live` | memberships, in order | regular hours | regular city | everyone |
-| `test` | that restaurant's testers | open 24 hours, every day | `dummy` | test orders only (basket has the test item) |
+| `test` | that restaurant's test admins | open 24 hours, every day | `dummy` | test orders only (basket has the test item) |
 | `closed` | memberships, in order | closed every day | regular city | nobody, overwatch included |
 
 Edits to hours or city change the regular value while live or closed, and only the value in force while in test (that
