@@ -9,7 +9,7 @@ This page is the operator and developer guide. It covers what the database does,
 change, the `ordelo_env` tool, what the storefront and sys-admin page show, and how to rebuild the database objects from
 the files.
 
-**Rollout status as of 16 December 2026.** ADR 0024's per-restaurant testers, normalised test item and shared rider rules are implemented locally, **not yet applied to production**. The storefront visibility rule is live; the rider selector and backend checks await coordinated rollout. Until approval and rollout, production retains the global tester flag and its existing rider rules.
+**Rollout status as of 16 December 2026.** The production database uses per-restaurant testers, the £50 test item and the shared rider pool. All restaurants remained live through the migration. Supabase backups blocked removal of the legacy tester column. Its trigger now does nothing, and the new rules do not use the column. Live order verification is pending.
 Use the [database-operations skill](../.claude/skills/database-operations/SKILL.md#switching-testproduction-environments) for switch and verification steps.
 
 ## 1. The idea in one paragraph
@@ -48,7 +48,7 @@ through `python -m ordelo_env`.
 | `restaurant_settings_audit.target`, `mode` | Which value an edit changed (`regular` or `current`) and the mode at the time | `restaurant_setting_change` |
 | `ordelo_env_switch_log` | One row per change attempted by `ordelo_env` | `ordelo_env apply` |
 
-Regular memberships hold real admins. Tester memberships are independent and scoped to a restaurant; both retain history. The seed tester for restaurant-admin tests is `447448440754` (ending **754**): the pending seed adds it to every restaurant present at seed time, and onboarding adds it to each new restaurant. A person row is shared by every restaurant, so a mode switch never touches Telegram links or channels. `admin_memberships()` and `admin_roster_status()` retain their `is_tester` output key, now computed for the requested restaurant.
+Regular memberships hold real admins. Tester memberships are independent and scoped to a restaurant; both retain history. The seed tester for restaurant-admin tests is `447448440754` (ending **754**): the production seed added it to every restaurant present at seed time, and onboarding adds it to each new restaurant. A person row is shared by every restaurant, so a mode switch never touches Telegram links or channels. `admin_memberships()` and `admin_roster_status()` retain their `is_tester` output key, now computed for the requested restaurant.
 
 ## 4. How a setting is applied
 
@@ -280,7 +280,7 @@ table shows. The total still reports differences: those are that noise plus olde
 `tests/sql/conftest.py` `MIGRATION_FILES` is a different list: it applies a subset on top of the test stand-ins in
 `tests/sql/minimal_schema.sql`, so it is not a rebuild order.
 
-The first-fill migration and `scripts/restaurant_mode/live_apply.sql` are historical; the latter is superseded and must not be re-run after the old `is_tester` column is dropped. Follow the approved ADR 0024 plan and its ordered scripts for the pending rollout.
+The first-fill migration and `scripts/restaurant_mode/live_apply.sql` are historical; the latter is superseded and must not be re-run after the old `is_tester` column is dropped. Follow the approved ADR 0024 plan and its ordered scripts for the rollout and remaining legacy cleanup.
 
 
 ## 11. Historical live state after the rollout (12 Dec 2026)

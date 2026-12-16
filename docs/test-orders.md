@@ -62,9 +62,7 @@ Source: [FoodOrder routing](../utils_common/order_management/food_order_pymodel.
 
 ## Payment lifetime and dispatch audience
 
-**Rollout status as of 16 December 2026.** The dummy-town rule below is the tested implementation awaiting rollout.
-Production still requires normally eligible riders to be in Overwatch for test offers until both the backend and
-the database selector are updated. The [shared rider setup](../scripts/restaurant_mode/shared_test_riders.sql) only writes the pool. Every test entry moves riders to dummy/car/in-shift; every exit moves them to that restaurant's regular city with configured vehicle or bicycle, shift unchanged, even while another restaurant is in test. This can leave riders eligible for live-town offers.
+**Rollout status as of 16 December 2026.** The production database selector uses the dummy-town rule below. A live end-to-end test order is pending. The [shared rider setup](../scripts/restaurant_mode/shared_test_riders.sql) only writes the pool. Every test entry moves riders to dummy/car/in-shift; every exit moves them to that restaurant's regular city with configured vehicle or bicycle, shift unchanged, even while another restaurant is in test. This can leave riders eligible for live-town offers.
 
 The atomic `create_food_order_with_items` RPC derives and stores `food_order.payment_mode` from its accepted item array, ignoring any supplied mode. The order and items commit or roll back together. `FoodOrder.payment_uri` uses that stored mode throughout checkout, capture, cancellation and print-only handling.
 

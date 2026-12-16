@@ -28,7 +28,7 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 
 <section class="panel" id="chapter-0" role="tabpanel" aria-labelledby="tab-0">
 <h2>Start here</h2>
-<div class="intro"><h1>Restaurant mode playground</h1><p>Companion to <a href="restaurant-mode.md">docs/restaurant-mode.md</a>. The base mode was applied on 12 December 2026; the per-restaurant tester and shared rider changes shown here await production rollout. The simulator runs in your browser only; it never touches a database.</p></div>
+<div class="intro"><h1>Restaurant mode playground</h1><p>Companion to <a href="restaurant-mode.md">docs/restaurant-mode.md</a>. The production database has used per-restaurant testers and the shared rider pool since 16 December 2026. The simulator runs in your browser only; it never touches a database.</p></div>
 <p>Before this change, testing a restaurant meant running a hand-written switch file that <strong>overwrote</strong> its admins, hours and city. Going back re-ran a "prod" block with stale values. Now three columns are <strong>values in force</strong>, recalculated by the database:</p>
 <div class="table-wrap"><table><thead><tr><th>mode</th><th>admins (who gets cards)</th><th>service_hours_json</th><th>city</th><th>new orders</th></tr></thead><tbody>
 <tr><td><span class="pill mode-live">live</span></td><td>active memberships, in order</td><td>regular_hours_json</td><td>regular_city</td><td>everyone</td></tr>
