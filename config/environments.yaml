@@ -37,7 +37,8 @@ services:
     config_key: WREN_APP_URL
     test: https://wren-agg-test.ordelo.app
     prod: null  # TODO(owner): confirm the deployed WREN URL; the legacy switch has no prod value.
-  waba:
+  ordelo-backend:
+    # The Bloop number's webhook (rider/main WhatsApp; formerly `waba`).
     kind: waba_webhook
     app_id_setting: bloop_waa_app_id
     phone_id_setting: bloop_waa_phone_id
@@ -77,7 +78,7 @@ aliases:
   local_loop: [ordelo_api, restaurant_frontend, ordelo_wa_api, ordelo_agg_waba, telegram_rider, telegram_rest_admin]
   # The owner's usual full switch: rider + Ordelo aggregator WhatsApp, both Telegram bots and the three
   # app URLs (ordelo, restaurant frontend, restaurant-agents). Use `--to prod` to go live, `--to test` to return.
-  ordelo_stack: [waba, ordelo_agg_waba, telegram_rider, telegram_rest_admin, ordelo_api, restaurant_frontend, ordelo_wa_api]
+  ordelo_stack: [ordelo-backend, ordelo_agg_waba, telegram_rider, telegram_rest_admin, ordelo_api, restaurant_frontend, ordelo_wa_api]
 
 restaurants:
   # The shared rider pool lives in ordelo_config.test_riders.

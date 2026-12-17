@@ -33,7 +33,7 @@ from ordelo.rider_messaging import (
 from ordelo.rider_messaging.job_card import JobCardDetails, JobCardView, job_card_view
 from ordelo.rider_messaging.fake import RecordingRiderMessenger
 from ordelo.rider_messaging.formatting import TELEGRAM_TEXT_LIMIT, wa_to_html
-from ordelo.rider_messaging.telegram import TelegramRiderMessenger
+from ordelo.rider_messaging.telegram import CLOSED_TEXT, TelegramRiderMessenger, closed_html, offer_html
 from ordelo.rider_messaging.whatsapp import WhatsAppRiderMessenger, missed_offer_text
 from tests.channels.telegram.conftest import RecordingSession
 
@@ -46,6 +46,23 @@ OFFER = JobOffer(dispatch_id=84217, order_number="ELAS-CEKT-22", header="2.1 mil
 def recording_bot():
     session = RecordingSession()
     return Bot(token="654321:TEST-rider", session=session), session
+
+
+@pytest.mark.parametrize("reason", list(CLOSED_TEXT))
+def test_closed_html_preserves_text_and_escapes_header(reason):
+    original = CLOSED_TEXT[reason].format(order="X&amp;1")
+    assert closed_html(reason, "X&1") == original
+    first, sep, rest = original.partition("\n")
+    assert closed_html(reason, "X&1", "2 < 3 & more") == (
+        first + "\n2 &lt; 3 &amp; more" + (sep + rest if sep else "")
+    )
+    assert "<b></b>" not in closed_html(reason, "", None)
+
+
+def test_offer_html_unchanged():
+    expected = "<b>2.1 miles, £4.50, @12:30</b>\nPickup time - <b>12:30</b>\n\nOrder number - <b>ELAS-CEKT-22</b>"
+    assert offer_html(OFFER) == expected
+    assert offer_html(OFFER, "a & b") == "<i>a &amp; b</i>\n" + expected
 
 
 # ---- refs ----------------------------------------------------------------------------------------------------------

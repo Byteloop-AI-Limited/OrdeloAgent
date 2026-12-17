@@ -178,7 +178,7 @@ class WhatsAppRiderMessenger:
             )
         )
 
-    async def offer_closed(self, ref: MsgRef | None, order_number: str, reason: OfferClosedReason) -> None:
+    async def offer_closed(self, ref: MsgRef | None, order_number: str, reason: OfferClosedReason, header: str | None = None) -> None:
         # WhatsApp cannot edit the offer; today only 'taken' sends anything (notify_missed_dispatches_hook).
         if reason == "taken":
             await self.wa.send_message(to=self.phone, text=missed_offer_text(order_number))

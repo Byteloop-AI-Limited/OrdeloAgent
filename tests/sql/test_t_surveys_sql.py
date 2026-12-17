@@ -378,6 +378,7 @@ def test_report_counts_and_rows(db):
     assert [r["recipient_ref"] for r in out["recipients"]] == [R1, R2, R4]
     assert by[R1]["name"] == "Ann" and by[R1]["answers"]["q1"]["opt"] == "y" and by[R1]["first_responded_at"]
     assert by[R4]["send_error"] == "blocked" and by[R4]["send_state"] == "failed"
+    assert by[R1]["tcid"] == T1 and by[R1]["message_ids"] == {} and by[R4]["message_ids"] is not None
     rpc(db, "SELECT public.t_survey_close(%s)", (sid,))
     assert rpc(db, "SELECT public.t_survey_report(%s)", (SLUG,))["survey"]["is_open"] is False
 

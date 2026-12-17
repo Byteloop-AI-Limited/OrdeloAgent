@@ -38,6 +38,7 @@ from config.tgram_setting import TgramBotSettings
 from ordelo import rider_shift
 from ordelo_surveys.demo.rider.router import build_demo_router
 from ordelo_surveys.router import build_survey_router
+from ordelo_surveys.sim_offer.router import build_sim_offer_router
 
 from .. import rider_invites, rider_links
 from ..callbacks import RiderInviteSignup, RiderSignup
@@ -337,6 +338,7 @@ def build_router() -> Router:
     router.callback_query.register(on_signup_choice, RiderSignup.filter())
     router.callback_query.register(on_signup_choice, RiderInviteSignup.filter())
     router.include_router(build_survey_router())  # survey answer taps (sv1)
+    router.include_router(build_sim_offer_router())  # simulated offer taps (so1)
     demo = build_demo_router()
     demo.message.register(cmd_start, CommandStart())  # general onboarding follows the demo deep-link handler
     router.include_router(demo)  # practice delivery and onboarding before the jobs router

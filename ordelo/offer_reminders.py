@@ -129,7 +129,7 @@ async def remind(dispatch_id: int, n: int, of: int, *, store: OfferReminderStore
         again = await store.snapshot(dispatch_id)
         reason = again.reason if again.state == "closed" else None
     if reason:
-        await _quietly("close new copy", messenger.offer_closed(new_ref, snap.order_number or "", reason))
+        await _quietly("close new copy", messenger.offer_closed(new_ref, snap.order_number or "", reason, header=job_offer(snap.offer, dispatch_id).header))
         return f"closed:{reason}"
     logger.info(f"offer reminder {dispatch_id}: {n}/{of} sent to {snap.rider_id[-4:]}")
     return "sent"

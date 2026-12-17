@@ -18,8 +18,8 @@ TEST_PHONE = "447700900123"
 
 @pytest.fixture
 def notebook():
-    setup, remaining_cells = NOTEBOOK.read_text().split("# %% Preview\n", 1)
-    preview, send = remaining_cells.split("# %% Send one marketing message\n", 1)
+    setup, remaining_cells = NOTEBOOK.read_text().split("# %% Preview all recipients\n", 1)
+    preview, send = remaining_cells.split("# %% Send one marketing message per rider\n", 1)
     scope = {"__name__": __name__}
     exec(compile(setup, str(NOTEBOOK), "exec"), scope)
     return scope, preview, send
@@ -29,11 +29,16 @@ async def test_send_cell_submits_only_after_preview(notebook, monkeypatch, capsy
     scope, preview, send = notebook
     wa = SimpleNamespace(send_template=AsyncMock(return_value=SimpleNamespace(id="message-1")))
     monkeypatch.setattr(waba_setting, "_async_wa_client", wa)
-    assert scope["recipient"] == ""
-    with pytest.raises(ValueError):
-        await eval(compile(send, str(NOTEBOOK), "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT), scope)
+    scope["recipients"] = []
+    await eval(compile(send, str(NOTEBOOK), "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT), scope)
+    wa.send_template.assert_not_awaited()
 
-    scope["recipient"] = TEST_PHONE
+    scope["recipients"] = [("Test", TEST_PHONE)]
+    scope["offer"] = replace(
+        scope["offer"], pickup_london_time=time(21, 41), dropoff_name="Alex Example",
+        street="1 Example Lane", postcode="BR6 0XX", order_suffix="DEMO",
+        distance_miles=scope["Decimal"]("1.45"), payout=scope["Decimal"]("6.55"),
+    )
     exec(compile(preview, str(NOTEBOOK), "exec"), scope)
     output = capsys.readouterr().out
     assert "••••0123" in output and TEST_PHONE not in output

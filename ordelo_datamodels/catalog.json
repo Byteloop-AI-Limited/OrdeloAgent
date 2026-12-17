@@ -13653,8 +13653,8 @@
    },
    "cron": [],
    "folder": "telegram",
-   "header_lines": 138,
-   "lines": 1351,
+   "header_lines": 139,
+   "lines": 1353,
    "objects": [
     {
      "description": "One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.",
@@ -13735,7 +13735,7 @@
      "signature": "t_survey_close(p_survey_id integer) -> jsonb"
     },
     {
-     "description": "Counts and one row per recipient for the operator (and the survey kind).",
+     "description": "Counts and one row per recipient for the operator (and the survey kind), with tcid and message_ids. Python: ordelo_surveys.storage.survey_report (--report; the sim_offer runner reads answers, tcid and message_ids).",
      "kind": "function",
      "name": "t_survey_report",
      "signature": "t_survey_report(p_slug text) -> jsonb"
@@ -13819,7 +13819,7 @@
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.",
     "LIFECYCLE": "survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by\n  t_survey_retry_failed). A question: unanswered -> answered (final).\nRESULT VOCABULARY (jsonb {result, ...})\n  upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience | wrong_kind\n  add_recipients: ok | unknown_survey | closed | wrong_kind (+ added, existing, not_linked, unknown, duplicate_tuid)\n  pending: ok | unknown_survey | closed | wrong_kind      remind_targets: ok | unknown_survey | closed\n  mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient\n  retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey\n  respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option\n  run_start: started | not_linked | invalid_definition (+ error; also an unknown or changed bot_key) | wrong_kind\n  run_active: active | none | expired\n  run_advance: ok | bad_step | unknown_run | not_owner | not_active | expired | stale\n  run_answer: recorded | already_answered | unknown_run | not_owner | not_active | expired | stale | unknown_question | unknown_option\n  run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind\n  RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | live_order | unlinked | caller reason)\n  t_demo_identity returns no row (never an error) for an unknown bot, an unlinked person or, for 'rest_admin', a phone\n  that is on no roster in force and holds no active regular membership; run_start turns that into not_linked.",
     "LIVE CHECK": "applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);\nrestaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).\nRestaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.\nPENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the\nchanged bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file\n(and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.",
-    "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\ntable  t_survey_run\n    One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb\n    Record a button tap on the campaign's bot; the first tap per question is final.\n    The four-argument overload keeps deployed rider-bot callers working.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator (and the survey kind).\nalter  t_survey ADD COLUMN IF NOT EXISTS kind\n    Applies the new column to the live table.\nfn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)\n    Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list.\nfn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb\n    Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key).\nfn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb\n    The person's active run (lazy expiry).\nfn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb\n    Compare-and-set step change; merges message ids and extends the expiry.\nfn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record the recap answer and complete the run.\nfn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb\n    Abandon an active run (for example a live job started).\nfn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb\n    Counts and one row per person for the operator, joined to the invite survey (rider demo only).",
+    "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\ntable  t_survey_run\n    One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb\n    Record a button tap on the campaign's bot; the first tap per question is final.\n    The four-argument overload keeps deployed rider-bot callers working.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator (and the survey kind), with tcid and message_ids.\n    Python: ordelo_surveys.storage.survey_report (--report; the sim_offer runner reads answers, tcid and message_ids).\nalter  t_survey ADD COLUMN IF NOT EXISTS kind\n    Applies the new column to the live table.\nfn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)\n    Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list.\nfn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb\n    Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key).\nfn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb\n    The person's active run (lazy expiry).\nfn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb\n    Compare-and-set step change; merges message ids and extends the expiry.\nfn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record the recap answer and complete the run.\nfn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb\n    Abandon an active run (for example a live job started).\nfn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb\n    Counts and one row per person for the operator, joined to the invite survey (rider demo only).",
     "PYTHON MODEL": "ordelo_surveys/storage.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)\nordelo_surveys/demo/runs.py (run outcome dataclasses; generic ref / name for both bots)",
     "REQUIRES": "core/rider_master.sql (rider_id, rider_name, tuid, tcid)\nrestaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)\nrestaurant_admin/admin_membership.sql (restaurant_admin_membership: read by t_demo_identity, checked at create time)",
     "SECURITY": "RLS on all three tables; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
@@ -19242,7 +19242,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 825,
+   "line": 827,
    "role": "definition",
    "signature": "t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)"
   },
@@ -20039,7 +20039,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 145,
+   "line": 146,
    "role": "definition",
    "signature": "t_survey"
   },
@@ -20049,7 +20049,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 376,
+   "line": 377,
    "role": "definition",
    "signature": "t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb"
   },
@@ -20059,7 +20059,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 745,
+   "line": 746,
    "role": "definition",
    "signature": "t_survey_close(p_survey_id integer) -> jsonb"
   },
@@ -20069,7 +20069,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 523,
+   "line": 524,
    "role": "definition",
    "signature": "t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb"
   },
@@ -20079,7 +20079,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 717,
+   "line": 718,
    "role": "definition",
    "signature": "t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -20089,7 +20089,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 487,
+   "line": 488,
    "role": "definition",
    "signature": "t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -20099,7 +20099,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 449,
+   "line": 450,
    "role": "definition",
    "signature": "t_survey_pending(p_survey_id integer) -> jsonb"
   },
@@ -20109,7 +20109,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 163,
+   "line": 164,
    "role": "definition",
    "signature": "t_survey_recipient"
   },
@@ -20119,17 +20119,17 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 675,
+   "line": 676,
    "role": "definition",
    "signature": "t_survey_remind_targets(p_survey_id integer) -> jsonb"
   },
   "t_survey_report": {
    "called_by": [],
-   "description": "Counts and one row per recipient for the operator (and the survey kind).",
+   "description": "Counts and one row per recipient for the operator (and the survey kind), with tcid and message_ids. Python: ordelo_surveys.storage.survey_report (--report; the sim_offer runner reads answers, tcid and message_ids).",
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 780,
+   "line": 782,
    "role": "definition",
    "signature": "t_survey_report(p_slug text) -> jsonb"
   },
@@ -20139,7 +20139,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 594,
+   "line": 595,
    "role": "definition",
    "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb"
   },
@@ -20149,7 +20149,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 558,
+   "line": 559,
    "role": "definition",
    "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
   },
@@ -20159,7 +20159,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 191,
+   "line": 192,
    "role": "definition",
    "signature": "t_survey_run"
   },
@@ -20169,7 +20169,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1186,
+   "line": 1188,
    "role": "definition",
    "signature": "t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb"
   },
@@ -20179,7 +20179,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 993,
+   "line": 995,
    "role": "definition",
    "signature": "t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb"
   },
@@ -20189,7 +20189,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1047,
+   "line": 1049,
    "role": "definition",
    "signature": "t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb"
   },
@@ -20199,7 +20199,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1106,
+   "line": 1108,
    "role": "definition",
    "signature": "t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
   },
@@ -20209,7 +20209,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1233,
+   "line": 1235,
    "role": "definition",
    "signature": "t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb"
   },
@@ -20219,7 +20219,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 879,
+   "line": 881,
    "role": "definition",
    "signature": "t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb"
   },
@@ -20229,7 +20229,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 240,
+   "line": 241,
    "role": "definition",
    "signature": "t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb"
   },

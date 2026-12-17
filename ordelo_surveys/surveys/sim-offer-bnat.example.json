@@ -1,0 +1,20 @@
+{
+  "slug": "sim-offer-bnat",
+  "bot_key": "rider",
+  "audience": "rider",
+  "kind": "sim_offer",
+  "closes_at": null,
+  "sim_offer": {
+    "restaurant": {"name": "Burger Nation", "address": "261 High St. Orpington BR6 0NW"},
+    "dropoff": {"name": "Tarik", "address": "The Small Hall, Charterhouse Rd, Orpington BR6 9ET"},
+    "order_number": "BNAT-<ORDER_SUFFIX>-07",
+    "distance_miles": "0.45",
+    "payout": "7.25",
+    "pickup_in_minutes": 25,
+    "vehicle_type": "car",
+    "reminder_offsets_secs": [10, 20, 30, 45, 60],
+    "close_after_secs": 90,
+    "accept_flip_secs": 7
+  },
+  "recipients": []
+}

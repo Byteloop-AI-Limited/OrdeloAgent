@@ -54,6 +54,23 @@ CLOSED_TEXT: dict[str, str] = {
 }
 
 
+def offer_html(offer: JobOffer, notice: str | None = None) -> str:
+    body = f"<b>{escape(offer.header, quote=False)}</b>\n{wa_to_html(offer.text.strip())}"
+    if notice:
+        body = f"<i>{escape(notice, quote=False)}</i>\n{body}"
+    return body
+
+
+def closed_html(reason: OfferClosedReason, order_number: str, header: str | None = None) -> str:
+    text = CLOSED_TEXT[reason].format(order=escape(order_number or "", quote=False))
+    if not order_number:
+        text = text.replace(" · <b></b>", "")
+    if header:
+        first, sep, rest = text.partition("\n")
+        text = f"{first}\n{escape(header, quote=False)}" + (sep + rest if sep else "")
+    return text
+
+
 class TelegramRiderMessenger:
     channel = "telegram"
 
@@ -156,20 +173,15 @@ class TelegramRiderMessenger:
         return tg_ref(self.tcid, sent.message_id)
 
     async def offer_job(self, offer: JobOffer) -> MsgRef:
-        body = f"<b>{escape(offer.header, quote=False)}</b>\n{wa_to_html(offer.text.strip())}"
-        if offer.notice:
-            body = f"<i>{escape(offer.notice, quote=False)}</i>\n{body}"
-        sent = await self.bot.send_message(self.tcid, body, reply_markup=rider_offer_kb(offer.dispatch_id))
+        sent = await self.bot.send_message(self.tcid, offer_html(offer, offer.notice), reply_markup=rider_offer_kb(offer.dispatch_id))
         return tg_ref(self.tcid, sent.message_id)
 
-    async def offer_closed(self, ref: MsgRef | None, order_number: str, reason: OfferClosedReason) -> None:
+    async def offer_closed(self, ref: MsgRef | None, order_number: str, reason: OfferClosedReason, header: str | None = None) -> None:
         parsed = parse_tg_ref(ref)
         if parsed is None or parsed[0] != self.tcid:
             logger.warning(f"telegram[rider]: offer_closed without a Telegram offer ref ({ref!r}); nothing to edit")
             return
-        text = CLOSED_TEXT[reason].format(order=escape(order_number or "", quote=False))
-        if not order_number:  # the offer row is gone and its order unknown: no empty "· <b></b>"
-            text = text.replace(" · <b></b>", "")
+        text = closed_html(reason, order_number, header)
         try:
             await self.bot.edit_message_text(text, chat_id=self.tcid, message_id=parsed[1], reply_markup=None)
         except TelegramBadRequest as e:  # already edited, or deleted by the rider: the buttons are gone either way

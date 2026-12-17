@@ -8,6 +8,8 @@ Companion: [interactive guide](alerts-and-notifications.html). Canonical vocabul
 
 **Telegram operations update (22 October 2026):** This guide's detailed paths below are the 7 October source-review snapshot. Rider offers and active-job messages now route through the rider's WhatsApp or Telegram channel (R2-R4). For R5-R6, the owner confirms code deployment and both bot menus; the live database excludes paused restaurant admins from **new Telegram** cards, receipts and notices. Existing cards remain usable and WhatsApp admin notices are unchanged. The pause sweep is active every five minutes on live, with a one-minute schedule in its SQL file still pending. See the [Telegram layer](telegram-layer.md) and [database guide](../ordelo_datamodels/ordelo-database-guide.md) for current paths; live R5-R6 bot behavior is not established by this database check. **Restaurant dashboard (19 November 2026):** an admin can also change their alert channels and pause new Telegram alerts for one restaurant from the dashboard's My alerts card; it calls the same SQL rules as `/channels`, `/off` and `/on` (`restaurant_admin/rest_admin_dashboard_alerts.sql`, pauses with `created_via = 'dashboard'`).
 
+**Rider offer update:** Real Telegram closed offer cards retain the distance, payout and pickup-time header beneath the status when the offer snapshot is available; a deleted offer or failed lookup may leave a one-line status. Simulated offer reminders are instead driven by the operator's CLI process, not the real-offer pg_cron job. See [simulated offers](telegram-surveys.md#simulated-offers-kind-sim_offer).
+
 ## Start here
 
 There are **two main communication paths**, with several direct-send exceptions and supporting flows:

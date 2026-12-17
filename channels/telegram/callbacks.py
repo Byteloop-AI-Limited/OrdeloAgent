@@ -159,6 +159,17 @@ class SurveyTap(CallbackData, prefix="sv1"):
     opt: str
 
 
+class SimOfferTap(CallbackData, prefix="so1"):
+    """Accept/Decline under a simulated offer card (ordelo_surveys/sim_offer), e.g. 'so1:12:a' (survey id, a=accept d=decline).
+
+    About 12 bytes. Carries no authority: t_survey_respond() checks the tapping person (from_user.id) is a recipient.
+    It never reaches delivery_dispatch, rider_links or the rider agent.
+    """
+
+    survey_id: int
+    a: Literal["a", "d"]
+
+
 class DemoTap(CallbackData, prefix="dm1"):
     """A tap in a guided practice run (/demo), on the rider bot or the restaurant bot, e.g. 'dm1:12:offer:accept'.
 

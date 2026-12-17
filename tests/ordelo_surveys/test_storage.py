@@ -168,7 +168,7 @@ async def test_remind_and_report(survey_db):
     survey_db.add_rider("R2", 12)
     sid = (await surveys.upsert_survey("golive-1", "rider", "rider", DEFN, None, "t")).survey_id
     await surveys.add_recipients(sid, ["R1", "R2"])
-    await surveys.mark_sent(sid, "R1", {})
+    await surveys.mark_sent(sid, "R1", {"q1": 5})
     await surveys.mark_sent(sid, "R2", {})
     await surveys.record_response(sid, 12, "q1", "n")
     batch = await surveys.remind_targets(sid)
@@ -177,7 +177,12 @@ async def test_remind_and_report(survey_db):
     rep = await surveys.survey_report("golive-1")
     assert rep.counts["responded"] == 1 and rep.counts["no_response"] == 1
     assert rep.recipients[0]["name"] == "Sam" and rep.recipients[0]["reminder_count"] == 1
+    assert rep.recipients[0]["tcid"] == 11
+    assert rep.recipients[0]["message_ids"] == {"q1": 5, "r1": 9}
+    assert (await surveys.read_answers("golive-1")) == rep
+    assert (await surveys.read_answers("golive-1")).recipients[1]["answers"]["q1"]["opt"] == "n"
     assert (await surveys.survey_report("nope")).result == "unknown_survey"
+    assert (await surveys.read_answers("nope")).result == "unknown_survey"
     assert await surveys.close_survey(sid) == "closed"
     assert await surveys.close_survey(sid) == "already_closed"
     assert await surveys.close_survey(55) == "unknown_survey"
