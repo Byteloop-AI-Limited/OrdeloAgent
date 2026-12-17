@@ -1,6 +1,19 @@
 # Ordelo ordering and delivery
 
-Shared language for orders, customer progress and operational communication. This glossary defines business concepts; implementation paths and delivery guarantees belong in the alerts-and-notifications guide.
+Shared language for orders, customer progress, operational communication and service routing. See the [alerts and notifications guide](docs/alerts-and-notifications.md) for message flows and delivery guarantees.
+
+## Service identities and routing
+
+Use these names in operational requests, status reports and handoffs. The `ordelo_env` targets below match the [service registry](config/environments.yaml). See [AGENTS.md](AGENTS.md#service-identities) for the owning projects and entry points.
+
+| Preferred name | Also known as | `ordelo_env` target | What it identifies |
+| --- | --- | --- | --- |
+| **Ordelo app URL** | `ordelo_api`, Ordelo backend, rider agent | `ordelo_api` | The OrdeloAgent HTTP base URL stored in `ordelo_config.ORDELO_APP_URL`. |
+| **rider-waba** | Main WhatsApp, Bloop WhatsApp, former target `waba` | `ordelo-backend` | The inbound webhook for the rider/main WhatsApp number, served by OrdeloAgent. |
+| **ordelo-customer waba** | `ordelo-agg-waba`, Ordelo customer agent | `ordelo_wa_api` | The customer agent's HTTP base URL stored in `ordelo_config.ORDELO_WA_APP_URL`. |
+| **Ordelo customer WhatsApp webhook** | Customer WABA webhook, Meta callback | `ordelo_agg_waba` | The inbound Meta callback for the Ordelo customer WhatsApp number, served by the same `ordelo-wa-agent` app. |
+
+The Ordelo app URL and rider-waba are independently switched routes on the same service. The name **Ordelo backend** refers to the Ordelo app URL, while the exact CLI target `ordelo-backend` selects rider-waba. For a request to switch **ordelo-customer waba**, **ordelo-agg-waba** or the **Ordelo customer agent**, use `ordelo_wa_api`. When the request explicitly names the Meta webhook, use `ordelo_agg_waba`.
 
 ## Orders and participants
 

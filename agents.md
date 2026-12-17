@@ -14,6 +14,21 @@
 
 This document maps the codebase structure and explains how agents, webhooks, messaging, and data layers work together. Use it as your starting point and as a quick index for searching code.
 
+## Service identities
+
+Use the [shared service vocabulary](GLOSSARY.md#service-identities-and-routing) when interpreting requests, selecting routing targets and reporting service status. Match the requested route to its exact `ordelo_env` target before switching.
+
+| Preferred name | Names used in requests | `ordelo_env` target | Project and entry point |
+| --- | --- | --- | --- |
+| **Ordelo app URL** | `ordelo_api`, Ordelo backend, rider agent | `ordelo_api` | OrdeloAgent (this repository). [FastAPI entry point](watomation/fapp_ordelo_agent.py) |
+| **rider-waba** | Main WhatsApp, Bloop WhatsApp | `ordelo-backend` | OrdeloAgent (this repository). [WhatsApp webhook app](watomation/fapp_ordelo_agent.py) |
+| **ordelo-customer waba** | `ordelo-agg-waba`, Ordelo customer agent | `ordelo_wa_api` | [`restaurant-agents/apps/ordelo_agg`](../restaurant-agents/apps/ordelo_agg/). [`ordelo-wa-agent` entry point](../restaurant-agents/apps/ordelo_agg/src/ordelo_wa_agent/main.py) |
+| **Ordelo customer WhatsApp webhook** | Customer WABA webhook, Meta callback | `ordelo_agg_waba` | [`ordelo-wa-agent` webhook app](../restaurant-agents/apps/ordelo_agg/src/ordelo_wa_agent/app.py) |
+
+In a routing request, **Ordelo backend** means `ordelo_api`. The exact CLI target `ordelo-backend` selects rider-waba. **Ordelo-customer waba**, **ordelo-agg-waba** and **Ordelo customer agent** mean `ordelo_wa_api` (`ORDELO_WA_APP_URL`). When the request explicitly names the customer WhatsApp webhook, use `ordelo_agg_waba`. See the [service registry](config/environments.yaml).
+
+## Local testing and routing
+
 Follow the [local testing runbook](docs/local-testing-runbook.md) for startup, shell preparation and Cloudflare Tunnel routing. Use `python -m ordelo_env` for service routing and restaurant mode; use the sys-admin page or membership RPCs for the regular admin roster. Direct UPDATEs of the derived restaurant fields are refused.
 
 **Local test hosts (Cloudflare Tunnel).** All services normally run locally in the Rex pane `RunServices`; use these hosts for local testing and verification. Config excerpt and switching steps: [runbook](docs/local-testing-runbook.md).
