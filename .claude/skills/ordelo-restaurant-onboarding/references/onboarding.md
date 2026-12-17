@@ -110,7 +110,7 @@ Adapt these supported CRMS keys after checking their current readers:
 {REF}_WEB_MAX_DISCOUNT_PERCENT
 ```
 
-Use `(config_key, config_value, description)` and update `updated_at` when changing existing keys. Match the ceiling to frontend `ordeloOffers`; audit floor is `discounted_price` if set, otherwise `price`. CHAI uses 5% and leaves `discounted_price` NULL pending owner pricing. STRK example: confirmation timeout 2 minutes, offsets `0,10,25,40,60,80,95,105,115`. Manual acceptance plus decline times out unanswered orders; auto-accept bypasses that policy. Omit `{REF}_APP_URL` for web-only: Python callers may raise while SQL callers skip missing URLs.
+Use `(config_key, config_value, description)` and update `updated_at` when changing existing keys. Match the ceiling to frontend `ordeloOffers`; audit floor is `discounted_price` if set, otherwise `price`. The current storefront offer is CHAI-only at 5%; new restaurants get no `ordeloOffers` and no `{REF}_WEB_MAX_DISCOUNT_PERCENT` key (or an explicit `0`) unless the owner approves an offer. CHAI leaves `discounted_price` NULL pending owner pricing; menu `discounted_price` remains separate from the storefront offer. STRK example: confirmation timeout 2 minutes, offsets `0,10,25,40,60,80,95,105,115`. Manual acceptance plus decline times out unanswered orders; auto-accept bypasses that policy. Omit `{REF}_APP_URL` for web-only: Python callers may raise while SQL callers skip missing URLs.
 
 ### Creating core/menus.sql and menu data
 

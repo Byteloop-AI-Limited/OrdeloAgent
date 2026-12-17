@@ -69,9 +69,13 @@ def load_environments(path: Path = DEFAULT_FILE) -> Environments:
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     settings_for = {
         "ordelo_config_url": ("config_key",),
-        "waba_webhook": ("account_id_setting", "phone_id_setting", "app_id_setting"),
+        "waba_webhook": ("account_id_setting", "phone_id_setting"),
         "telegram_webhook": ("bot_key",),
     }
+    # waba_webhook: app_id_setting picks one app subscription (absent: the WABA must have exactly one);
+    # secret_name + token_setting read a number kept in another agent secret (default: this repo's Bloop number);
+    # verify_token_setting defaults to bloop_waa_verify_token.
+    optional_for = {"waba_webhook": ("app_id_setting", "secret_name", "token_setting", "verify_token_setting")}
     services = {}
     for name, row in document["services"].items():
         values = {state: row[state] for state in SERVICE_STATES}
@@ -83,7 +87,11 @@ def load_environments(path: Path = DEFAULT_FILE) -> Environments:
         if not health_path.startswith("/") or health_path.startswith("//"):
             raise ValueError(f"{name}: health_path must be a path on the destination")
         kind = row["kind"]
-        services[name] = Service(kind, values, health_path, {key: row[key] for key in settings_for[kind]})
+        settings = {key: row[key] for key in settings_for[kind]}
+        settings.update({key: row[key] for key in optional_for.get(kind, ()) if row.get(key)})
+        if ("secret_name" in settings) != ("token_setting" in settings):
+            raise ValueError(f"{name}: secret_name and token_setting go together")
+        services[name] = Service(kind, values, health_path, settings)
     restaurants = {}
     for name, row in document["restaurants"].items():
         if row["kind"] != "restaurant" or row["rest_ref"] != name:

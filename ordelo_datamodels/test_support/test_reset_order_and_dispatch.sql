@@ -5,10 +5,10 @@
 -- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
 -- OBJECTS       fn     test_reset_order_and_dispatch(p_order_number text) -> text
 --                   Delete the order's dispatch-side rows and put the summary back to 'restaurant_unconfirmed'; returns the counts.
--- REQUIRES      none
+-- REQUIRES      notifications/ordelo_wa_progress.sql (ordelo_wa_stop_order)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
--- SIDE EFFECTS  Each call deletes the order's inflight, dispatch and detail rows and resets its delivery_summary
+-- SIDE EFFECTS  Stops the chat subscription first. Each call deletes the order's inflight, dispatch and detail rows and resets its delivery_summary
 --               (status and restaurant_confirmation_status 'restaurant_unconfirmed', pickup_time NULL, dtts now): the restaurant trigger fires.
 -- HOW IT FITS   Developer and operator helpers for live testing. They change real rows, so they are run by hand (or by the WhatsApp
 --                 /reset and /test utility commands in watomation/on_message_wa_handler.py), never by the application flow.
@@ -18,6 +18,7 @@
 --                 nothing found (no code, trigger, cron job or other SQL refers to it)
 -- PYTHON MODEL  none
 -- SECURITY      test_reset_order_and_dispatch(): executable by PUBLIC (default)
+--                 The stop RPC is service-role-only; invoke this helper as service_role or the database owner.
 -- TESTS         none
 -- GOTCHAS       none
 -- SEE ALSO      test_support/cleanup_delivery_order.sql
@@ -40,6 +41,7 @@ DECLARE
     v_detail_deleted integer;
     v_summary_updated integer;
 BEGIN
+    PERFORM public.ordelo_wa_stop_order(p_order_number, 'test_reset');
     -- Delete inflight rows for the order
     DELETE FROM delivery_inflight
     WHERE order_number = p_order_number;

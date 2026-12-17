@@ -171,6 +171,8 @@ CREATE TABLE IF NOT EXISTS public.delivery_dispatch (
     rider_id    varchar(12) NOT NULL,
     status      varchar(50) NOT NULL CHECK (status IN ('unassigned', 'timedout', 'declined', 'accepted', 'missed', 'assigned', 'pickedup', 'completed')),
     status_update_dtts timestamp,
+    picked_up_at timestamptz,
+    delivered_at timestamptz,
     reason_for_decline text,
     vehicle_type varchar(15) NOT NULL DEFAULT 'bike',
     rider_payout double precision NOT NULL DEFAULT 3.25,

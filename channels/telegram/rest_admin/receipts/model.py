@@ -130,7 +130,7 @@ class ReceiptFacts:
     notes: str | None
     pay_at_restaurant: bool
     completed_at: datetime | None
-    # Recorded only while the matching dispatch is picked up; old snapshots and completed receipts can omit it.
+    # Retained on the matching dispatch after completion; legacy snapshots can omit it.
     rider_picked_up_at: datetime | None = None
     # D58: who accepted, and when. Defaults keep snapshots from a database without the new keys working.
     accepted_by: Actor | None = None

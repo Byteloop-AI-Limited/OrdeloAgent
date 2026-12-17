@@ -2,13 +2,18 @@
 -- ordelo_datamodels/dispatch/delivery_dispatch.sql
 -- One row per job offer sent to a rider, with the rider's answer, payout and payment state.
 -- =============================================================================================
--- LIVE CHECK    Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).
+-- LIVE CHECK    2026-12-17: pickup/delivery columns and stamp trigger pending targeted migration; no backfill.
+--               Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).
 --                 thread_id, delivery_dispatch_thread_id_idx and trigger_delivery_dispatch_stamp_channel (migrations/rider_telegram_r2_r4.sql,
 --                 applied by the owner on 2026-10-22; a rider job was tested live on Telegram and WhatsApp the same day).
 -- OBJECTS       fn     delivery_dispatch_whook_statement() -> trigger
 --                   Statement trigger function: POST every offer inserted by one statement to /delivery-hooks/delivery-dispatch.
 --               fn     delivery_dispatch_stamp_channel() -> trigger
 --                   Row trigger function: copy the rider's channel (rider_master.channel) onto each new offer (D44).
+--               fn     delivery_dispatch_stamp_times() -> trigger
+--                   Stamp the first pickup and completion status changes on the dispatch.
+--               trg    trigger_delivery_dispatch_stamp_times on delivery_dispatch -> delivery_dispatch_stamp_times()
+--                   BEFORE UPDATE OF status when the status changes.
 --               table  delivery_dispatch
 --                   Offer of one delivery order to one rider (dispatch_id), with payout, distance, status and payout-paid state.
 --               trg    trigger_delivery_dispatch_stamp_channel on delivery_dispatch -> delivery_dispatch_stamp_channel()
@@ -57,6 +62,8 @@
 --                 trigger   trigger_delivery_dispatch_whook on delivery_dispatch
 --               delivery_dispatch_stamp_channel:
 --                 trigger   trigger_delivery_dispatch_stamp_channel on delivery_dispatch
+--               delivery_dispatch_stamp_times:
+--                 trigger   trigger_delivery_dispatch_stamp_times on delivery_dispatch
 --               delivery_dispatch:
 --                 sql       assign_accepted_dispatch(), cleanup_delivery_order(), clear_dispatch()
 --                           complete_dispatch(), dispatch_accept_func(), dispatch_cancel_before_pickup()
@@ -199,6 +206,8 @@ CREATE TABLE IF NOT EXISTS public.delivery_dispatch (
     distance double precision NOT NULL,
     status character varying(50) NOT NULL,
     status_update_dtts timestamp without time zone,
+    picked_up_at timestamptz, -- first transition to pickedup
+    delivered_at timestamptz, -- first transition to completed
     reason_for_decline text,
     dt date NOT NULL DEFAULT CURRENT_DATE,
     dtts timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -212,6 +221,36 @@ CREATE TABLE IF NOT EXISTS public.delivery_dispatch (
     CONSTRAINT delivery_dispatch_paid_status_check CHECK (((paid_status)::text = ANY ((ARRAY['unpaid'::character varying, 'paid'::character varying])::text[]))),
     CONSTRAINT delivery_dispatch_status_check CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'timedout'::character varying, 'declined'::character varying, 'accepted'::character varying, 'missed'::character varying, 'assigned'::character varying, 'pickedup'::character varying, 'completed'::character varying])::text[])))
 );
+
+ALTER TABLE public.delivery_dispatch ADD COLUMN IF NOT EXISTS picked_up_at timestamptz;
+ALTER TABLE public.delivery_dispatch ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+
+-- ---------------------------------------------------------------------------------------------
+-- function delivery_dispatch_stamp_times() -> trigger
+--   Stamp the first pickup and completion status changes on the dispatch; no historical backfill.
+--   Data: reads OLD timestamps, writes NEW timestamps.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.delivery_dispatch_stamp_times ()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.status = 'pickedup' THEN
+        NEW.picked_up_at := coalesce(OLD.picked_up_at, now());
+    ELSIF NEW.status = 'completed' THEN
+        NEW.delivered_at := coalesce(OLD.delivered_at, now());
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+-- trigger trigger_delivery_dispatch_stamp_times on delivery_dispatch -> delivery_dispatch_stamp_times()
+--   BEFORE UPDATE OF status when the status changes.
+DROP TRIGGER IF EXISTS trigger_delivery_dispatch_stamp_times ON public.delivery_dispatch;
+CREATE TRIGGER trigger_delivery_dispatch_stamp_times
+    BEFORE UPDATE OF status ON public.delivery_dispatch
+    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
+    EXECUTE FUNCTION public.delivery_dispatch_stamp_times ();
 
 -- Rider dashboard: fast paid / unpaid listings per day.
 CREATE INDEX IF NOT EXISTS delivery_dispatch_paid_status_dt_idx ON public.delivery_dispatch USING btree (paid_status, dt DESC);
@@ -268,6 +307,9 @@ CREATE TRIGGER trigger_delivery_dispatch_whook
 -- shows them. Applied to live only with owner approval (plan Gate 2); until then they exist only in this file.
 -- ---------------------------------------------------------------------------------------------
 COMMENT ON FUNCTION public.delivery_dispatch_whook_statement () IS 'Statement trigger function: POST every offer inserted by one statement to /delivery-hooks/delivery-dispatch.';
+
+COMMENT ON FUNCTION public.delivery_dispatch_stamp_times () IS 'Stamp the first pickup and completion status changes on the dispatch.';
+COMMENT ON TRIGGER trigger_delivery_dispatch_stamp_times ON public.delivery_dispatch IS 'Stamp pickup and completion on real status changes.';
 
 COMMENT ON TABLE public.delivery_dispatch IS 'Offer of one delivery order to one rider (dispatch_id), with payout, distance, status and payout-paid state.';
 

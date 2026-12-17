@@ -5,10 +5,10 @@
 -- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
 -- OBJECTS       fn     cleanup_delivery_order(p_order_number text) -> text
 --                   Remove every delivery-workflow row of an order; returns a message with the counts.
--- REQUIRES      none
+-- REQUIRES      notifications/ordelo_wa_progress.sql (ordelo_wa_stop_order)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
--- SIDE EFFECTS  Each call DELETEs the order's rows from delivery_inflight, delivery_dispatch, delivery_detail and delivery_summary.
+-- SIDE EFFECTS  Stops the chat subscription before changes. Each call DELETEs the order's rows from delivery_inflight, delivery_dispatch, delivery_detail and delivery_summary.
 -- HOW IT FITS   Developer and operator helpers for live testing. They change real rows, so they are run by hand (or by the WhatsApp
 --                 /reset and /test utility commands in watomation/on_message_wa_handler.py), never by the application flow.
 --                 See docs/live-order-test-harness.md and test_support/test_restaurant_notices.sql.
@@ -17,6 +17,7 @@
 --                 python    watomation/on_message_wa_handler.py: test_delivery()
 -- PYTHON MODEL  none
 -- SECURITY      cleanup_delivery_order(): executable by PUBLIC (default)
+--                 The stop RPC is service-role-only; invoke this helper as service_role or the database owner.
 -- TESTS         tests/watomation/test_on_message_wa_handler.py
 -- GOTCHAS       none
 -- SEE ALSO      test_support/test_reset_order_and_dispatch.sql
@@ -39,6 +40,7 @@ DECLARE
     v_inflight_count integer;
     v_total_count integer;
 BEGIN
+    PERFORM public.ordelo_wa_stop_order(p_order_number, 'test_cleanup');
     -- Check if order exists
     IF NOT EXISTS (
         SELECT

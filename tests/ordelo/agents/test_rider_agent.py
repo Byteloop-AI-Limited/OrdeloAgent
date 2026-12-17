@@ -39,6 +39,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END
+from loguru import logger
 
 from ordelo.agents import rider_agent
 from ordelo.rider_messaging.whatsapp import WhatsAppRiderMessenger
@@ -544,7 +545,17 @@ async def test_pickup_time_change_redraws_the_card(patch_supabase_client, fake_a
     assert [c[:2] for c in redraws.calls] == [("m-1", 10)]
 
 
-async def test_verify_restaurant_confirmation_code_wrong_and_success_paths(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp, redraws) -> None:
+@pytest.fixture
+def verification_logs():
+    lines = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    try:
+        yield lines
+    finally:
+        logger.remove(sink)
+
+
+async def test_verify_restaurant_confirmation_code_wrong_and_success_paths(monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp, redraws, verification_logs) -> None:
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
     patch_supabase_client.register(table="delivery_dispatch", verb="update", response=FakeSupabaseResponse(data=[{"ok": True}]))
     webhook_calls = []
@@ -575,7 +586,8 @@ async def test_verify_restaurant_confirmation_code_wrong_and_success_paths(monke
     runtime = _runtime(client=patch_supabase_client, wa=fake_async_wa)
 
     wrong = await rider_agent.verify_restaurant_confirmation_code(99, state, "tool-1", runtime)
-    assert "Wrong *restaurant*" in wrong.update["messages"][0].content
+    assert wrong.update["messages"][0].content == "❌ Wrong *restaurant* confirmation code. Please try again. The restaurant has the 2-digit code on its order receipt."
+    assert "99" not in wrong.update["messages"][0].content and "11" not in wrong.update["messages"][0].content
     assert fake_async_wa.sent[-1].kwargs["emoji"] == "❌"
 
     success = await rider_agent.verify_restaurant_confirmation_code(11, state, "tool-2", runtime)
@@ -585,6 +597,9 @@ async def test_verify_restaurant_confirmation_code_wrong_and_success_paths(monke
     assert observations[0].longitude == -0.1278
     assert patch_supabase_client.calls[-1].payload["status"] == "pickedup"
     assert [c[1] for c in redraws.calls] == [10]
+    lines = [line for line in verification_logs if line.startswith("verify_restaurant_confirmation_code:")]
+    assert lines == ["verify_restaurant_confirmation_code: dispatch_id=10 match=False", "verify_restaurant_confirmation_code: dispatch_id=10 match=True"]
+    assert all("99" not in line and "11" not in line for line in lines)
 
 
 def _pickup_guard_setup(monkeypatch, patch_supabase_client, *, update_rows, current_status):
@@ -642,7 +657,7 @@ async def test_second_correct_restaurant_code_is_not_cancelled(monkeypatch, patc
     assert events == [] and logs == [] and observations == []
 
 
-async def test_verify_customer_confirmation_code_wrong_path(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
+async def test_verify_customer_confirmation_code_wrong_path(patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp, verification_logs) -> None:
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
 
     result = await rider_agent.verify_customer_confirmation_code(
@@ -652,8 +667,12 @@ async def test_verify_customer_confirmation_code_wrong_path(patch_supabase_clien
         _runtime(client=patch_supabase_client, wa=fake_async_wa),
     )
 
-    assert "Wrong *customer*" in result.update["messages"][0].content
+    assert result.update["messages"][0].content == "❌ Wrong *customer* confirmation code. Please try again. The customer has the 2-digit code."
+    assert "99" not in result.update["messages"][0].content and "22" not in result.update["messages"][0].content
     assert fake_async_wa.sent[-1].kwargs["emoji"] == "❌"
+    lines = [line for line in verification_logs if line.startswith("verify_customer_confirmation_code:")]
+    assert lines == ["verify_customer_confirmation_code: dispatch_id=10 match=False"]
+    assert all("99" not in line and "22" not in line for line in lines)
 
 
 async def test_terminate_delivery_job_closes_thread(monkeypatch, patch_pg_pool, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp) -> None:
@@ -793,7 +812,7 @@ async def test_respond_node_sends_last_ai_message(patch_supabase_client, fake_as
 
 
 async def test_verify_customer_confirmation_code_right_code_tells_the_restaurant_delivery_completed(
-    monkeypatch, patch_pg_pool, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp
+    monkeypatch, patch_pg_pool, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp, verification_logs
 ) -> None:
     from utils_common.notify import restaurant_notifier
     from utils_common.notify.restaurant_notifier import DeliveryCompleted
@@ -827,6 +846,9 @@ async def test_verify_customer_confirmation_code_right_code_tells_the_restaurant
     )
 
     assert result.update["is_customer_confirmation_code_verified"] is True
+    assert [line for line in verification_logs if line.startswith("verify_customer_confirmation_code:")] == [
+        "verify_customer_confirmation_code: dispatch_id=10 match=True"
+    ]
     assert seen == [DeliveryCompleted("ELAS-ABCD-1", "ELAS")]
     assert closed == ["ORDELO-dispatch-10"]
 

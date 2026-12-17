@@ -1,5 +1,7 @@
 # Live order test harness (STRK fake orders)
 
+Before manually deleting or resetting an order's workflow rows, call `ordelo_wa_stop_order(order_number, 'test_cleanup')` in the same transaction. This requires the database upgrade that installs the helper.
+
 `ordelo_datamodels/test_support/test_restaurant_notices.sql` creates fake **STRK-TEST-*** orders so you can walk the whole
 restaurant-admin journey on WhatsApp **and** Telegram with your own phone, without a real customer, restaurant or rider.
 Use it for any change that touches the order card, the kitchen receipt, Ready / +10 / +20, rider pickup alerts, the

@@ -5,10 +5,10 @@
 -- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
 -- OBJECTS       fn     test_reset_takeaway_order(p_order_number text) -> text
 --                   Reset one takeaway order to 'restaurant_unconfirmed' with no pickup time; returns a message.
--- REQUIRES      none
+-- REQUIRES      notifications/ordelo_wa_progress.sql (ordelo_wa_stop_order)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
--- SIDE EFFECTS  Each call sets the order back to 'restaurant_unconfirmed' with no pickup time (the restaurant trigger fires).
+-- SIDE EFFECTS  Stops the chat subscription first. Each call sets the order back to 'restaurant_unconfirmed' with no pickup time (the restaurant trigger fires).
 -- HOW IT FITS   Developer and operator helpers for live testing. They change real rows, so they are run by hand (or by the WhatsApp
 --                 /reset and /test utility commands in watomation/on_message_wa_handler.py), never by the application flow.
 --                 See docs/live-order-test-harness.md and test_support/test_restaurant_notices.sql.
@@ -17,6 +17,7 @@
 --                 nothing found (no code, trigger, cron job or other SQL refers to it)
 -- PYTHON MODEL  none
 -- SECURITY      test_reset_takeaway_order(): executable by PUBLIC (default)
+--                 The stop RPC is service-role-only; invoke this helper as service_role or the database owner.
 -- TESTS         none
 -- GOTCHAS       none
 -- SEE ALSO      test_support/test_reset_order_and_dispatch.sql
@@ -35,6 +36,7 @@ CREATE OR REPLACE FUNCTION test_reset_takeaway_order (p_order_number text)
 DECLARE
     v_summary_updated integer;
 BEGIN
+    PERFORM public.ordelo_wa_stop_order(p_order_number, 'test_reset');
     -- Reset takeaway summary status to restaurant_unconfirmed
     UPDATE
         takeaway_summary

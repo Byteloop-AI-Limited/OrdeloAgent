@@ -893,7 +893,7 @@ async def verify_restaurant_confirmation_code(
     customer_id = delivery_summary["customer_id"]
 
     logger.info(
-        f"verify_restaurant_confirmation_code: {restaurant_confirmation_code} == {correct_restaurant_confirmation_code}"
+        f"verify_restaurant_confirmation_code: dispatch_id={dispatch_id} match={restaurant_confirmation_code == correct_restaurant_confirmation_code}"
     )
 
     # If wrong restaurant confirmation code
@@ -908,7 +908,7 @@ async def verify_restaurant_confirmation_code(
             update={
                 "messages": [
                     ToolMessage(
-                        f" ❌ Wrong *restaurant* confirmation code. Please try again.\n\nCorrect code is: {correct_restaurant_confirmation_code}",
+                        "❌ Wrong *restaurant* confirmation code. Please try again. The restaurant has the 2-digit code on its order receipt.",
                         tool_call_id=tool_call_id,
                     )
                 ]
@@ -1241,7 +1241,7 @@ async def verify_customer_confirmation_code(
     correct_confirmation_code = delivery_summary["cust_confirmation_code"]
 
     logger.info(
-        f"verify_customer_confirmation_code: {customer_confirmation_code} == {correct_confirmation_code}"
+        f"verify_customer_confirmation_code: dispatch_id={dispatch_id} match={customer_confirmation_code == correct_confirmation_code}"
     )
     # If wrong confirmation code
     if (
@@ -1254,7 +1254,7 @@ async def verify_customer_confirmation_code(
             update={
                 "messages": [
                     ToolMessage(
-                        f"❌ Wrong *customer* confirmation code. Please try again.{correct_confirmation_code}",
+                        "❌ Wrong *customer* confirmation code. Please try again. The customer has the 2-digit code.",
                         tool_call_id=tool_call_id,
                     )
                 ]

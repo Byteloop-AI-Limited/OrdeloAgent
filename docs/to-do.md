@@ -440,6 +440,17 @@ not fixed live.
   - `no_access` from the new tools does not show the Find order button.
   - A repeated save in the same inbound turn creates a second revision (no per-turn de-duplication).
 
+## Day-one delivery findings (17 Dec 2026)
+
+- [ ] **Universal verification backdoors remain:** the restaurant and customer bypass codes 77 and 44 are accepted for every order (D12). Remove or replace them with an authorised recovery process.
+- [ ] **Wrong confirmation attempts have no limit.** A two-digit code can be guessed in at most 100 attempts (D12); add rate limiting or lockout.
+- [ ] **Customer event payload stores confirmation codes in plain text.** `order_customer_event` `rider_assigned` payloads (`webhook_type=rider-inflight`) contain both codes; remove or protect them.
+- [ ] **`cleanup_delivery_order` is executable by PUBLIC.** Restrict execution to authorised roles.
+- [ ] **Post-delivery refund has no evidence source.** Establish the evidence source needed for R1.3.
+- [ ] **Checkout Edit overwrites a typed address with the saved one (found before the day-1 work).** Live run, 17 Dec 2026, scenario C4. `restaurant-frontend/components/ordelo/SavedDetails.tsx` calls `onFill(data.address)` from its mount effect. Each Edit returns to the details step, which mounts the component again, so the saved address (`ordelo_wa_profile`, building 27) replaces what the buyer typed. The next Continue then posts a different address and creates a new unpaid order (STRK-WUCC-24) instead of replaying the first. `SavedDetails.tsx` is unchanged from git HEAD, and HEAD already had the same Edit buttons. S6a was therefore verified live only with an unchanged address. Fill saved details once per checkout, not on every mount. See `docs/releases/verify-test-order-local-setup-2026-12-17-day1-bugs.md`.
+- [ ] **Rider reply to a wrong code has no ❌.** The model rewords the tool result. The message still gets the 👎 reaction and never contains a code (R6). Decide whether the reply text must start with ❌.
+- [x] **Whole `delivery_summary` row logged at INFO** (`ordelo/agent_app_handlers.py`, rider job card), which included both confirmation codes. Fixed 17 Dec 2026: the line now logs the order and dispatch only.
+
 ## Rider location in the Ordelo WhatsApp chat: accepted gaps (added 14 Dec 2026)
 
 Owner-accepted when the feature shipped (`plans/ordelo-wa-rider-location/PLAN.md` section 7; operations: `docs/ordelo-wa-operations.md` section 14).

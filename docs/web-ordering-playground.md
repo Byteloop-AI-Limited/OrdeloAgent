@@ -125,7 +125,7 @@ pg_cron wakes three independent sweeps through `watomation/routers/sweep_hooks.p
 
 Lifecycle expiry deactivates WEB threads and deletes rate counters older than two days. It claims up to ten due cancellation jobs with `FOR UPDATE SKIP LOCKED`, schedules a one-minute claim lease and performs cancellation outside the claim transaction. Each release invocation tries delays 0/2/5/15 seconds. Continued failure schedules five minutes later and alerts on job attempts one and three. This is cancellation of a hold, not an implemented post-capture refund workflow.
 
-The price audit claims one `web_monitor_run` per London day, compares the previous 24 hours of order lines against `{ref}_menu` by normalized name and flags prices more than one penny below the allowed discount floor. Unmatched lines also need review. Missing `{REST}_WEB_MAX_DISCOUNT_PERCENT` means 0%. It never corrects a checkout price. Handled exceptions delete an unfinished claim, so the next hourly job run retries; a process crash can leave a claim that blocks rerunning that day. The one-minute cancellation lease can expire while a slow worker is still running; it is not an end-to-end exactly-once financial guarantee.
+The price audit claims one `web_monitor_run` per London day, compares the previous 24 hours of order lines against `{ref}_menu` by normalized name and flags prices more than one penny below the allowed discount floor. Unmatched lines also need review. The current frontend `ordeloOffers` exception is CHAI at 5%; the other restaurants have no offer and should have an absent or `0` `{REST}_WEB_MAX_DISCOUNT_PERCENT` key. The audit ceiling must equal any frontend offer, while menu `discounted_price` is a separate item-price field. It never corrects a checkout price. Handled exceptions delete an unfinished claim, so the next hourly job run retries; a process crash can leave a claim that blocks rerunning that day. The one-minute cancellation lease can expire while a slow worker is still running; it is not an end-to-end exactly-once financial guarantee.
 
 ## Tables
 
@@ -318,7 +318,7 @@ The accepted plan's 6 October handover reports successful web delivery capture, 
 | Restaurant mode `closed` | Stops new orders for the restaurant across channels |
 | Exact `TEST3100` order item | Selects test for new orders; all other baskets select live. The RPC fixes the environment with the accepted items |
 | Test-order delivery | Only normally eligible overwatch riders receive dispatch offers; the ordering customer does not select the audience |
-| `{REST}_WEB_MAX_DISCOUNT_PERCENT` | Optional daily audit allowance; absent = 0%; does not price checkout |
+| `{REST}_WEB_MAX_DISCOUNT_PERCENT` | Optional daily audit allowance that must equal frontend `ordeloOffers`; CHAI is currently 5%, while new and other restaurants use no key or `0`. It does not price checkout or replace menu `discounted_price`. |
 | `ORDELO_WEB_KEY` | Matching server secret at frontend/backend, minimum backend length 32; missing/short backend key gives `web_unavailable` |
 | `WEB_COOKIE_SECRET`, `NEXT_PUBLIC_WEB_ORDERING_MODE`, `ORDELO_APP_URL` | Frontend session/build/backend routing context; documented in accepted plan and deployment handover |
 
