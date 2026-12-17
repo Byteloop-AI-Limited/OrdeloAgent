@@ -45,6 +45,18 @@ services:
     test: https://rider-agent-test.ordelo.app/
     prod: https://rider-agent.ordelo.app/
     health_path: /docs
+  ordelo_agg_waba:
+    # The Ordelo Agg number's inbound webhook (customer chat -> ordelo-wa peer). Its keys live in
+    # restaurant-agents' secret; app check left out on purpose: the WABA has one subscription
+    # (EmbeddedSignupApp), not the app in ordelo_wa_waa_app_id (owner, 17 Dec 2026).
+    kind: waba_webhook
+    secret_name: restaurant-agents-env
+    token_setting: ordelo_wa_waa_token
+    account_id_setting: ordelo_wa_waa_account_id
+    phone_id_setting: ordelo_wa_waa_phone_id
+    verify_token_setting: ordelo_wa_waa_verify_token
+    test: https://rest-agent-test.ordelo.app/
+    prod: https://ordelo-wa-agent.fly.dev/
   telegram_rider:
     kind: telegram_webhook
     bot_key: rider
@@ -60,6 +72,9 @@ services:
 
 aliases:
   telegram: [telegram_rider, telegram_rest_admin]
+  # Everything the local verification loop needs routed to the local servers
+  # (verify-test-order-local-setup skill). Not waba (Bloop number) or the restaurant agents.
+  local_loop: [ordelo_api, restaurant_frontend, ordelo_wa_api, ordelo_agg_waba, telegram_rider, telegram_rest_admin]
 
 restaurants:
   # The shared rider pool lives in ordelo_config.test_riders.

@@ -131,7 +131,7 @@ def test_steps_apply_repeatably_and_verify(mig):
                        ).fetchone() == ("whatsapp", None, None)
     triggers = {r[0] for r in mig.execute("SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.delivery_dispatch'::regclass"
                                           " AND NOT tgisinternal")}
-    assert triggers == {"trigger_delivery_dispatch_whook", "trigger_delivery_dispatch_stamp_channel"}
+    assert triggers == {"trigger_delivery_dispatch_whook", "trigger_delivery_dispatch_stamp_channel", "trigger_delivery_dispatch_stamp_times"}
 
 
 def test_new_offers_take_the_riders_channel_and_threads_follow_dispatches(mig):

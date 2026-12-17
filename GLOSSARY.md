@@ -53,6 +53,8 @@ _Avoid_: every operations contact, the ordering customer
 
 ## Events and communication
 
+**Final progress**: An order's progress once delivered, collected or cancelled. The chat binding freezes its status and reason at staging; for a cancelled order only, the payment outcome may still move forward.
+
 **Order event**:
 A fact about an order's lifecycle, such as payment authorization or food collection. A fact exists independently of whether anyone has been told about it.
 _Avoid_: message, alert

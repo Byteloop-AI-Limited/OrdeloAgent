@@ -2,9 +2,10 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
 -- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices.
 -- =============================================================================================
--- LIVE CHECK    2026-12-14 (kitchen receipt Basic 2): t_receipt_snapshot() facts.rider_picked_up_at is NEW in this file
---               and PENDING until the owner applies it. Read-only and additive: the UTC pickup stamp only while the selected
---               dispatch row for this order is 'pickedup'; NULL in every other state. Python can default the absent key to None.
+-- LIVE CHECK    2026-12-17: dispatch pickup/completion timestamps and snapshot projection pending targeted migration;
+--               supersedes the 14 Dec pickup projection. No backfill.
+--               The previous 14 Dec projection used status_update_dtts only while picked up and is superseded.
+--               Python defaults the absent pickup key to None for old snapshots.
 --               2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.
 --               2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and
 --               t_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.
@@ -727,21 +728,13 @@ BEGIN
                     FROM public.rider_master m
                     WHERE
                         m.rider_id = d.rider_id LIMIT 1)),
-            CASE WHEN d.status = 'pickedup' THEN
-                d.status_update_dtts AT TIME ZONE 'UTC'
-            END INTO v_rider, v_rider_picked_up_at
+            d.picked_up_at,
+            d.delivered_at INTO v_rider, v_rider_picked_up_at, v_completed
         FROM
             public.delivery_dispatch d
         WHERE
             d.dispatch_id = v_dispatch
             AND d.order_number = p_order_number;
-        SELECT
-            max(d.status_update_dtts) INTO v_completed
-        FROM
-            public.delivery_dispatch d
-        WHERE
-            d.order_number = p_order_number
-            AND d.status = 'completed';
     ELSIF p_order_type = 'takeaway' THEN
         SELECT
             s.rest_ref,

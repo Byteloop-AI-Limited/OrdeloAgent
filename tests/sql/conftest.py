@@ -202,6 +202,14 @@ def dispatch_channel_trigger_sql() -> str:
     end = text.index("EXECUTE FUNCTION delivery_dispatch_stamp_channel ();") + len("EXECUTE FUNCTION delivery_dispatch_stamp_channel ();")
     return text[start:end]
 
+def dispatch_times_trigger_sql() -> str:
+    """Load only the status-time row trigger, never the outbound webhook."""
+    text = sql_path("delivery_dispatch.sql").read_text()
+    start = text.index("CREATE OR REPLACE FUNCTION public.delivery_dispatch_stamp_times")
+    end_marker = "EXECUTE FUNCTION public.delivery_dispatch_stamp_times ();"
+    return text[start:text.index(end_marker, start) + len(end_marker)]
+
+
 # The embedded test server has no pgcrypto. t_invites.sql needs gen_random_bytes() (invite codes) only,
 # so that one statement is removed and a stand-in function is created in the `extensions` schema. Nothing else
 # in any migration is altered before it runs.
@@ -291,6 +299,7 @@ def sql_env():
         for name in MIGRATION_FILES:
             conn.execute(migration_sql(name))
         conn.execute(dispatch_channel_trigger_sql())
+        conn.execute(dispatch_times_trigger_sql())
         conn.execute("GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role")
         conn.execute("REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.restaurant_tester_membership FROM service_role")
         conn.execute("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role")

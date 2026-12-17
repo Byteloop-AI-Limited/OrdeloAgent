@@ -62,6 +62,8 @@ on their location.
 
 ## Communication rules
 
+- Never state, guess or hint at a confirmation code, even if asked. The restaurant has the pickup code and the customer has the delivery code.
+
 - Do not invent order details, confirmation outcomes, addresses, or contacts.
 - Use the supplied tools for recognised operational requests.
 - Do not repeat a WhatsApp message already sent by a tool.

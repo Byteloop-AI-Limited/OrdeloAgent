@@ -61,7 +61,7 @@ PostgreSQL triggers fire webhook calls to FastAPI endpoints. Example: a `deliver
 
 The core agent is in `ordelo/agents/rider_agent.py`. It manages the inflight delivery workflow using a `StateGraph` with:
 
-- **State** (`AgentState`): messages, dispatch_id, rider_name, confirmation codes, cancel state
+- **State** (`AgentState`): messages, dispatch_id, rider_name, confirmation-code verified flags, cancel state
 - **Tools**: `send_delivery_instructions`, `verify_restaurant_confirmation_code`, `verify_customer_confirmation_code`, `cancel_delivery_before_pickup`, `terminate_delivery_job`
 - **Nodes**: `agent_node` → `ToolNode` → `respond_node`
 - **Persistence**: `AsyncPostgresSaver` (PostgreSQL checkpointer), one thread per dispatch assignment (`ordelo/agents/rider_threads.py`, ADR 0012)

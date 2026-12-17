@@ -431,7 +431,8 @@ async def _send_delivery_instructions(
 
     summary = await asyncio.to_thread(DeliverySummary.from_order_number, order_number)
     summary: dict = summary.model_dump()
-    logger.info(f"Summary: {summary}")
+    # Never log the whole row: it holds both confirmation codes (R6.2).
+    logger.info(f"Summary loaded: order={order_number} dispatch_id={dispatch_id}")
 
     pickup_display = fmt_uk_time(summary["pickup_time"])
     note = await asyncio.to_thread(rider_job_card.read_rider_note, order_number)  # delivery instructions (ADR 0022)

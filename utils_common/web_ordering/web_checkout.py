@@ -11,6 +11,8 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
   . customer_master (table, ordelo_datamodels/core/customer_master.sql): writes (SQL)
   . food_order (table, restaurant-agents): reads (SQL)
   . get_next_daily_seq (function, restaurant-agents): calls (SQL)
+  . ordelo_wa_checkout_preferences (RPC, ordelo_datamodels/ordering/ordelo_wa_entry.sql): reconciles checkout choices
+  . ordelo_wa_checkout_preference (table, ordelo_datamodels/ordering/ordelo_wa_entry.sql): reads saved choices
   . web_order_request (table, ordelo_datamodels/ordering/web_order_request.sql): reads (SQL), writes (SQL)
   . web_session_meta (table, ordelo_datamodels/ordering/web_session_meta.sql): reads (SQL), writes (SQL)
 (end of database objects)
@@ -84,6 +86,8 @@ class OrderInput(BaseModel):
     # Chat-started orders: send updates to the WhatsApp chat the link came from (ordering/ordelo_wa_entry.sql).
     # Not part of the order, so it is left out of the idempotency fingerprint.
     whatsapp_updates: bool = True
+    share_delivery_code: bool = False
+    preferences_revision: int | None = Field(default=None, ge=1, strict=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -348,7 +352,7 @@ def fingerprint(req, address_snapshot):
     Include all serialized request fields so reuse of a key with changed input
     is detected. Reject non-finite JSON values rather than hashing them.
     """
-    data = req.model_dump(mode="json", exclude={"whatsapp_updates"}) | {"address": address_snapshot}
+    data = req.model_dump(mode="json", exclude={"whatsapp_updates", "share_delivery_code", "preferences_revision"}) | {"address": address_snapshot}
     if data.get("lookup_postcode") is None:
         data.pop("lookup_postcode", None)
     return hashlib.sha256(
@@ -366,7 +370,7 @@ def fingerprint_matches(stored_hash, req, address_snapshot):
     """
     if stored_hash == fingerprint(req, address_snapshot):
         return True
-    data = req.model_dump(mode="json", exclude={"whatsapp_updates"}) | {"address": address_snapshot}
+    data = req.model_dump(mode="json", exclude={"whatsapp_updates", "share_delivery_code", "preferences_revision"}) | {"address": address_snapshot}
     if data.get("lookup_postcode") is None:
         data.pop("lookup_postcode", None)
     for old_value in (False, True):
@@ -428,6 +432,7 @@ async def create(req, key):
                 "SELECT * FROM web_order_request WHERE idempotency_key=%s", (key,)
             )
             attempt = await cur.fetchone()
+            created = attempt is None
             if attempt:
                 if (
                     attempt["thread_id"] != req.thread_id
@@ -548,9 +553,18 @@ async def create(req, key):
                         "INSERT INTO ordelo_wa_order (order_number) VALUES (%s)",
                         (order_number,),
                     )
-                    if req.whatsapp_updates:
-                        await _subscribe_chat(cur, order_number, req.thread_id)
                 attempt = {"order_number": order_number, "quote": None}
+            await cur.execute(
+                "SELECT ordelo_wa_checkout_preferences(%s,%s,%s,%s,%s,%s) AS result",
+                (attempt["order_number"], req.thread_id, req.whatsapp_updates,
+                 req.share_delivery_code, req.preferences_revision, created),
+            )
+            result = (await cur.fetchone())["result"]
+            if result["result"] == "stale_preferences":
+                raise WebError("stale_preferences", 409, preferences=result["preferences"])
+            if result["result"] != "saved":
+                raise WebError("preferences_unavailable", 503)
+            preferences = result["preferences"]
         # The order is now durable. Failed/ambiguous external calls never cause
         # another order; only a missing payment URL may be regenerated (D22).
         # Read outside the transaction so the config lookup never holds the advisory lock.
@@ -601,7 +615,9 @@ async def create(req, key):
                 )
     return {
         **quote,
+        "_replayed": not created,
         "handoff_supported": True,
+        "preferences": preferences,
         "access": {
             "token": token,
             "page_path": f"/town/{co['town_slug']}/orders/{attempt['order_number']}",
@@ -618,7 +634,14 @@ async def pending_quote(thread_id, cust_id, order_number, *, start_payment=False
     async with pool.connection() as conn:
         async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
-                """SELECT r.quote, f.payment_status
+                """SELECT r.quote, f.payment_status,
+                          coalesce((SELECT jsonb_build_object('whatsapp_updates', p.whatsapp_updates,
+                              'share_delivery_code', p.share_delivery_code, 'revision', p.revision)
+                           FROM ordelo_wa_checkout_preference p WHERE p.order_number=r.order_number),
+                           jsonb_build_object('whatsapp_updates', EXISTS (
+                             SELECT 1 FROM ordelo_wa_subscription s WHERE s.order_number=r.order_number
+                             AND s.stopped_at IS NULL AND s.expires_at > now()),
+                             'share_delivery_code', false, 'revision', 1)) AS preferences
                    FROM web_order_request r JOIN food_order f USING (order_number)
                    WHERE r.thread_id=%s AND r.order_number=%s AND f.origin_channel='web'
                    FOR UPDATE OF f""",
@@ -639,7 +662,7 @@ async def pending_quote(thread_id, cust_id, order_number, *, start_payment=False
                        ON CONFLICT (order_number,event_key) DO NOTHING""",
                     (order_number,),
                 )
-            return {**row["quote"], "handoff_supported": True}
+            return {**row["quote"], "handoff_supported": True, "preferences": row["preferences"]}
 
 
 async def _accept_by(cur, order_number):

@@ -164,8 +164,9 @@ The normal way to switch. It reads [config/environments.yaml](../config/environm
 hours or city) and handles two kinds of target:
 
 - **services** (`test` | `prod`): `ordelo_config` URL rows (`ordelo_api`, `restaurant_frontend`, `ordelo_wa_api`,
-  `elas_agent`, `sfcs_agent`, `wren_agent`), the WhatsApp Business webhook (`waba`) and the two Telegram bot webhooks
-  (`telegram_rider`, `telegram_rest_admin`; alias `telegram`);
+  `elas_agent`, `sfcs_agent`, `wren_agent`), the WhatsApp Business webhooks (`waba`, the Bloop number; `ordelo_agg_waba`, the Ordelo Agg number, keys in
+  `restaurant-agents-env`) and the two Telegram bot webhooks (`telegram_rider`, `telegram_rest_admin`; alias `telegram`).
+  Alias `local_loop` names the six services the local verification loop needs;
 - **restaurants** (`live` | `test` | `closed`): configured targets STRK, CRDO and CHAI.
 
 ```bash

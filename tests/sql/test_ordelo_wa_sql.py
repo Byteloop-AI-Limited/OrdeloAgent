@@ -582,7 +582,7 @@ def test_handover_code_proof_before_assignment_then_once_per_dispatch(order):
 
 def test_handover_code_after_assignment_via_the_progress_ticket(order):
     bind(order)
-    assign(order, "pickedup")
+    dispatch = assign(order, "pickedup")
     delivery = call(order, "stage_order_events", ORDER)
     assert call(order, "order_event_claim", delivery)["result"] == "claimed"
     call(order, "order_event_finish", delivery, True)
@@ -590,8 +590,78 @@ def test_handover_code_after_assignment_via_the_progress_ticket(order):
     from psycopg.types.json import Jsonb
     ticket = code_sent(order)
     rich(order, "verify", ORDER, PAGE, sha256(b"123456").digest(), Jsonb(DETAILS))
-    assert handover(order, delivery)["code"] == "57"
+    assert handover(order, delivery) is None  # legacy on-the-way ticket has no dispatch identity
+    assert call(order, 'handover_claim', delivery, str(dispatch))["kind"] == "handover"
     assert handover(order, ticket) is None
+
+
+def test_entry_handover_permission_expected_dispatch_and_deferral(order):
+    bind(order)
+    order.execute("UPDATE ordelo_wa_subscription SET source='entry'")
+    first = assign(order)
+    ticket = call(order, 'stage_order_events', ORDER)
+    assert call(order, 'order_event_claim', ticket)['result'] == 'claimed'
+    assert call(order, 'handover_claim', ticket, str(first)) is None
+    order.execute("UPDATE ordelo_wa_subscription SET share_delivery_code=true")
+    assert call(order, 'handover_claim', ticket, str(first + 100)) is None
+    assert call(order, 'handover_claim', ticket, str(first))['kind'] == 'handover'
+    assert call(order, 'handover_claim', ticket, str(first)) is None
+    order.execute("UPDATE delivery_dispatch SET status='declined' WHERE dispatch_id=%s", (first,))
+    second = assign(order)
+    assert call(order, 'handover_claim', ticket, str(first)) is None
+    assert call(order, 'handover_claim', ticket, str(second)) is None
+    next_ticket = call(order, 'stage_order_events', ORDER)
+    assert call(order, 'order_event_claim', next_ticket)['result'] == 'claimed'
+    assert call(order, 'handover_claim', next_ticket, str(second))['kind'] == 'handover'
+
+
+def test_legacy_event_ticket_cannot_consume_a_later_assignment(order):
+    proved(order)
+    first = assign(order)
+    old = call(order, 'stage_order_events', ORDER)
+    assert call(order, 'order_event_claim', old)['result'] == 'claimed'
+    call(order, 'order_event_finish', old, True)
+    order.execute("UPDATE delivery_dispatch SET status='declined' WHERE dispatch_id=%s", (first,))
+    second = assign(order)
+    new = call(order, 'stage_order_events', ORDER)
+    assert call(order, 'order_event_claim', new)['result'] == 'claimed'
+    call(order, 'order_event_finish', new, True)
+    assert call(order, 'handover_claim', old) is None
+    assert call(order, 'handover_claim', new)['kind'] == 'handover'
+    assert order.execute('SELECT code_dispatch_id FROM ordelo_wa_subscription').fetchone()[0] == second
+
+
+def test_entry_page_proof_does_not_grant_code_permission(order):
+    ticket = proved(order)
+    order.execute("UPDATE ordelo_wa_subscription SET source='entry', share_delivery_code=false")
+    assign(order)
+    assert handover(order, ticket) is None
+    order.execute("UPDATE ordelo_wa_subscription SET share_delivery_code=true")
+    assert handover(order, ticket)['kind'] == 'handover'
+
+
+def test_late_proof_waits_for_pending_assignment(order):
+    ticket = proved(order)
+    assign(order)
+    event = call(order, 'stage_order_events', ORDER)
+    assert handover(order, ticket) == {'result': 'deferred'}
+    assert call(order, 'order_event_claim', event)['result'] == 'claimed'
+    call(order, 'order_event_finish', event, True)
+    assert handover(order, ticket)['kind'] == 'handover'
+    assert handover(order, ticket) is None
+
+
+def test_entry_permission_is_denied_after_withdrawal_and_expiry(order):
+    bind(order)
+    order.execute("UPDATE ordelo_wa_subscription SET source='entry', share_delivery_code=true")
+    dispatch = assign(order)
+    event = call(order, 'stage_order_events', ORDER)
+    assert call(order, 'order_event_claim', event)['result'] == 'claimed'
+    order.execute("UPDATE ordelo_wa_subscription SET expires_at=now()-interval '1 second'")
+    assert call(order, 'handover_claim', event, str(dispatch)) is None
+    order.execute("UPDATE ordelo_wa_subscription SET expires_at=now()+interval '1 hour'")
+    call(order, 'stop_order', ORDER, 'checkout_opt_out')
+    assert call(order, 'handover_claim', event, str(dispatch)) is None
 
 
 def test_no_handover_code_for_collection_or_after_stop(order):

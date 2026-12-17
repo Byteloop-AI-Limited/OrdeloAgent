@@ -140,9 +140,14 @@ async def create(
 ):
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,100}", idempotency_key):
         raise WebError("invalid_request", 400)
-    return JSONResponse(
-        await web_checkout.create(body, idempotency_key), 201, headers=PRIVATE
-    )
+    try:
+        result = await web_checkout.create(body, idempotency_key)
+    except WebError as exc:
+        if exc.body.get("error") == "stale_preferences":
+            return JSONResponse({"detail": exc.body}, status_code=409, headers=PRIVATE)
+        raise
+    replayed = result.pop("_replayed", False)
+    return JSONResponse(result, 200 if replayed else 201, headers=PRIVATE)
 
 
 def visitor_hash(request: Request) -> str:

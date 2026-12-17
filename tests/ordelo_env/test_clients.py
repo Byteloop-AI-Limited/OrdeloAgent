@@ -171,3 +171,25 @@ def test_help_does_not_load_environment_or_network(monkeypatch, capsys, argv):
         main(argv)
     assert exc.value.code == 0
     assert "usage: ordelo-env" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_ordelo_agg_waba_uses_its_own_keys_and_the_single_subscription():
+    service = load_environments().services["ordelo_agg_waba"]
+    assert service.settings["secret_name"] == "restaurant-agents-env"
+    assert "app_id_setting" not in service.settings
+    graph = FakeGraph([{"whatsapp_business_api_data": {"id": "any"}, "override_callback_uri": service.values["test"]}])
+    env = {"ordelo_wa_waa_phone_id": "10", "ordelo_wa_waa_account_id": "20", "ordelo_wa_waa_verify_token": "agg-verify"}
+    adapter = WabaAdapter(service, WabaClient(service.settings, lambda: (env, graph)))
+    assert await adapter.read_actual() == "test"
+    assert (await adapter.apply("prod")).result == "ok"
+    assert graph.writes == [{"callback_url": service.values["prod"], "verify_token": "agg-verify", "waba_id": "20"}]
+    graph.rows.append({"whatsapp_business_api_data": {"id": "second"}, "override_callback_uri": service.values["prod"]})
+    assert await adapter.read_actual() == "unknown"
+
+
+def test_local_loop_alias_names_the_six_loop_services():
+    env = load_environments()
+    assert env.select(["local_loop"]) == [
+        "ordelo_api", "restaurant_frontend", "ordelo_wa_api", "ordelo_agg_waba", "telegram_rider", "telegram_rest_admin",
+    ]

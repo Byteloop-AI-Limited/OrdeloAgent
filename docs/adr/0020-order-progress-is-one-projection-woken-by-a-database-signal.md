@@ -34,11 +34,12 @@ Waking the chat depends on Python paths remembering to call `customer_notifier.p
    - The pg_cron minute sweep stays, as recovery only.
    - Python `publish()` no longer wakes the peer.
 5. **The page stays pull.** It needs no signal, because it reads `order_progress` when opened.
+6. **Final progress is frozen per chat binding.** On first staging delivered, collected or cancelled, save the milestone. Subsequent reads retain its state and reason. For a cancellation only, payment may advance from release_pending to released, refund_pending to refunded, or released to refunded. A post-delivery refund has no evidence source today.
 
 ## Consequences
 
 - No code path can forget to wake the chat, and it doesn't matter which instance made the write.
-- The page and the chat cannot disagree about progress. The page's refund wording is fixed.
+- The page reads fresh progress; a chat binding retains its final progress even if underlying test data is reset. The page's refund wording is fixed.
 - This is the first use of pg_net in this database, so it is smoke-tested before it is relied on. Existing triggers keep the synchronous `http_post` until they are next edited (`docs/to-do.md`).
 - This is consistent with ADR 0019: the trigger is an immediate reaction to a row change, not a retry schedule. pg_cron still owns recovery.
 - The migration that introduces `order_progress` must leave every active binding's `milestone` byte-identical, or rewrite `staged_state` and `sent_state` in the same transaction. Otherwise live chats re-send their current status.

@@ -10,9 +10,19 @@ Run the real journey in the dedicated Agent Chrome, then prove each step three w
 ## Facts to hold on to
 
 - **One database: production Supabase.** Local services, deployed services and both bots share it. While the shared URLs point at the test hosts, real restaurants' triggers also run on the local code.
-- **The owner switches routing, never the agent.** `ordelo_config.ORDELO_APP_URL` = `https://rider-agent-test.ordelo.app` (localhost:3100) and `RESTAURANT_MENU_APP_URL` = `https://restaurant-test.ordelo.app` (localhost:3000). Switch and restore SQL: [runbook](../../../docs/local-testing-runbook.md) sections 5 and 7.
-- **The two URLs do not move the bot webhooks.** Check `getWebhookInfo`. The table says which code your evidence covers.
-- **The owner runs both servers** (uvicorn and `next dev`). Never stop or restart them. They reload on save and serve live traffic, so keep every save importable and apply SQL before code that calls it.
+- **Routing goes through `python -m ordelo_env`** ([config/environments.yaml](../../../config/environments.yaml)). The local loop needs these six services on `test` (alias `local_loop`); `status local_loop` shows them:
+
+  | Service | What it moves | `test` value (local) |
+  | --- | --- | --- |
+  | `ordelo_api` | `ordelo_config.ORDELO_APP_URL`: database triggers, cron, hooks | `https://rider-agent-test.ordelo.app` (3100) |
+  | `restaurant_frontend` | `RESTAURANT_MENU_APP_URL`: storefront, checkout, tracking | `https://restaurant-test.ordelo.app` (3000) |
+  | `ordelo_wa_api` | `ORDELO_WA_APP_URL`: order-event, details and handover wakes to the Ordelo Agg peer | `https://rest-agent-test.ordelo.app` (peer, 3101) |
+  | `ordelo_agg_waba` | the Ordelo Agg number's Meta inbound webhook: customer chat messages to the peer (prod `https://ordelo-wa-agent.fly.dev/`) | `https://rest-agent-test.ordelo.app/` (peer, 3101) |
+  | `telegram_rider`, `telegram_rest_admin` (alias `telegram`) | both bot webhooks (taps, typed messages) | `https://rider-agent-test.ordelo.app/telegram/...`, pending 0 |
+
+  Switching routing moves **every** restaurant's live traffic (CRDO, CHAI, BNAT are `live`) onto the local code, so the owner switches it, or the agent only with the owner's approval for that run: `python -m ordelo_env plan --to test local_loop`, then `apply --to test local_loop --yes`; restore with `--to prod local_loop`. Leave the others alone: `waba` is the rider/main WhatsApp number (stays `prod`), the `*_agent` rows are restaurant agents, and `bnat_agent`'s `test` value is the same host as the peer. `ordelo_agg_waba` reads the number's keys from `restaurant-agents-env` and has no app-id check (one subscription); still prove inbound by sending a chat message and seeing the reply and the 3101 `POST /` log line.
+- **The restaurant under test is the agent's to switch for the run:** `python -m ordelo_env apply --to test STRK --yes` (resets the backend and frontend caches), and back to its earlier mode (`--to closed`) at the end. Record both times.
+- **The owner runs the three servers** (backend uvicorn on 3100, Ordelo Agg peer uvicorn on 3101, `next dev` on 3000). Never stop or restart them. They reload on save and serve live traffic, so keep every save importable and apply SQL before code that calls it.
 - **Only exact `TEST3100` for the test basket.** Any configured restaurant can be tested with owner approval; the browser steps below use STRK. After the pending rider rollout, test offers go only to normally eligible riders in town `dummy`, not specifically overwatch. The normalised item is £50; two items total £100 before fees. Before rollout, verify the deployed rule and actual menu price.
 - **Open the configured storefront:** `https://restaurant-test.ordelo.app/town/orpington/strk`.
 
@@ -41,12 +51,18 @@ cd /Users/basavaraj/bloop/OrdeloAgent && source .venv/bin/activate && export PYT
 SK=.claude/skills/verify-test-order-local-setup/scripts
 ac() { uv run --script "$HOME/.codex/skills/agent-chrome/scripts/cdp.py" "$@"; }
 python "$SK/db_evidence.py" preflight
+python -m ordelo_env status          # local_loop services on test (status local_loop), the restaurant's mode
+curl -s http://127.0.0.1:3101/identity   # {"app":"ORDELO_WA",...}
 ac status
+H="$SK/live_helpers.py"              # CDP helpers used below
 ```
 
 - If the dedicated Chrome is down, record that the run uses the [Agent Desktop fallback](references/agent-desktop.md). If Chrome is up but an account or tab is missing, fix the dedicated setup before running.
-- Require `ENABLE_SIMULATE_PAYMENT=true` and the two local test URLs above. Check the Telegram webhook hosts and pending counts. For WhatsApp, confirm both routing directions and the peer's release or hold state for this scenario.
+- Require `ENABLE_SIMULATE_PAYMENT=true` and the six `local_loop` services on `test` (table above; SQL fallback in the [runbook](../../../docs/local-testing-runbook.md) sections 5 and 7). Check the Telegram webhook pending counts (0). For WhatsApp, confirm both routing directions and the peer's release or hold state for this scenario.
 - Confirm the running backend checkout with `lsof -a -p $(lsof -tiTCP:3100 -sTCP:LISTEN | head -1) -d cwd`. Record the commit and whether it is deployed, current timeout and pickup defaults, and the intended eligible rider.
+
+- **The running code is your code.** The servers reload on save (uvicorn `StatReload`, `next dev`). Check the process started after your last edit: `ps -o lstart= -p $(lsof -tiTCP:3101 -sTCP:LISTEN | head -1)` (same for 3100), or the last `Reloading...` / `Application startup complete` lines in its pane.
+- **Logs.** The services run in Rex panes labelled `OrdeloAgent` (3100), `restaurant-agents` (3101) and `restaurant-frontend` (3000): find them with `rex block ls -A`, read with `rex capture -b <id> --trim`. Captured lines wrap at the pane width, so join lines (`tr -d '\n'`) before searching for a phrase, and cut from the run's first timestamp.
 
 Use [Rex CLI for Ordelo verification](../rex-cli-verification/SKILL.md) to locate the local services and capture compact logs. If SQL is part of the change, check the live definition against the intended worktree and commit before deciding whether an earlier migration needs applying.
 
@@ -78,6 +94,8 @@ TAB=$(ac web open "$ORIGIN/town/orpington/strk" | jq -r .tab)
 ac web read "$TAB" --origin "$ORIGIN" --controls-only \
   --control-match '^(Collection|Delivery|Add TEST3100|View basket)$'
 ```
+
+**Storefront hold.** When the frontend's `.env.local` sets `WEB_HOLD` (it did on 17 Dec 2026: `WEB_HOLD=orpington`), menus show **ORDERING PAUSED** and checkout is refused. Open the run tab, then set the preview cookie in that same tab: `python $H preview "$TAB" /town/orpington/strk` (runs `npm run preview-link` with the frontend's env, token masked). The banner stays on the page while previewing, but checkout works. Clear it at the end with `python $H preview-exit "$TAB"`. For a chat-started order, set the preview before opening the chat's menu link.
 
 Use a filtered read for the current controls, `ac web click "$TAB" SELECTOR --label 'Exact label' --origin "$ORIGIN"`, and `ac web fill "$TAB" SELECTOR VALUE --origin "$ORIGIN"`. Narrow the selector to one visible control. Keep the same tab for checkout, review and tracking.
 
@@ -139,11 +157,20 @@ ac wa send 'Ordelo Agg' 'Where is my order?'
 ac wa wait 'Ordelo Agg' --after 'Where is my order?' --timeout 70 --evidence "$HOME/.chrome-agent/evidence/<run>.jsonl"
 ```
 
-**Chat-started order.** Open the confirmed test storefront link from the bot and use its entry session. The checkout must show the WhatsApp subscription checkbox for that conversation. With opt-in checked, expect the first chat message after payment.
+**Chat-started order** (proved 17 Dec 2026, [report](../../../docs/releases/verify-test-order-local-setup-2026-12-17-agent-delivery-code.md)):
+
+1. `ac wa send 'Ordelo Agg' 'Hi, I want to order food in Orpington'`, then `ac wa wait ... --after '<that text>'`. The welcome carries an **Open menu** link button.
+2. `ac wa tap 'Ordelo Agg' 'Open menu'` opens WhatsApp Web's "Open this link?" dialog (no new tab). `python $H wa-menu-link "$S/menu_url"` saves the private URL (`/town/orpington?via=wa&entry=…`) and cancels the dialog.
+3. In the run tab (preview already set if the hold is on): `python $H goto "$TAB" @"$S/menu_url"`. The page posts the entry token (`/api/web/entry`, OA log `entry_status result=clear`).
+4. Go to the restaurant **with attribution**: `python $H goto "$TAB" "$ORIGIN/town/orpington/strk?via=wa"`. It redirects to `?via=wa&basket=<32 hex>`, a separate WhatsApp basket. A plain `/town/orpington/strk` link (such as the preview's `next`) drops it: checkout then has no WhatsApp boxes and the entry stays unclaimed.
+5. Build `TEST3100 × 2`, **Go to checkout**, and check `python $H checkboxes "$TAB"`: "Send order updates to the WhatsApp chat…" (on by default) and "Share my delivery code…" (off). Tick what the scenario needs (a CDP `click()` on the checkbox works). If the boxes are missing, a reused checkout session is the other cause: `python $H cookies "$TAB" --delete ordelo_co`, then reopen checkout from the `?via=wa` basket.
+6. Review must read "WhatsApp updates: On · Delivery code sharing: On/Off". After **Simulate payment**, `ordelo_wa_subscription` for the order has `source=entry` and the chosen `share_delivery_code`; the receipt and "waiting" messages follow within about 10 s.
 
 **Storefront-started order.** Use `?via=wa` if attribution is in scope. The tracking page's WhatsApp link contains a one-time invitation. Opening the link alone must leave `ordelo_wa_subscription` absent. Pipe the exact private text to `ac wa send 'Ordelo Agg' --invite-stdin`; keep it out of terminal output, logs and the report. Expect one updates-on reply. Replay only in a scenario expressly checking replay rejection.
 
 **Progress.** Correlate each expected transition with `ordelo_wa_order_event`, the local sweep and peer logs, and observed chat messages. Allow about 70 s. Use `wa buttons` and `wa tap` for reply controls. For a status response that should quote a receipt, read both rows as JSON and compare the response's `quoted_id` with that receipt's `id` for this order. If the rendered page omits the quote ID, record the assertion as unverified.
+
+**Delivery code.** With sharing on, the rider-found update carries the customer code, written by the agent (`update_customer`), and the agent repeats it when asked ("what's my delivery code?"). With sharing off, the agent says the code is on the order page. `python $H code-check "$O"` shows which recent chat messages carry the order's real code (booleans only) and how many checkpoint rows hold `Delivery code for <order>: <code>.`; search the joined 3100 and 3101 logs for `code is <code>` / `Delivery code for <order>` (expect 0). Never print the code: compare in a script.
 
 **Stop.** Send `STOP` and verify that the confirmation appears while the subscription remains active. Tap the exact **Yes** reply and verify `stopped_at` and the final text. Only stop a subscription created for the run.
 
@@ -169,7 +196,7 @@ Limits of simulated payment:
 - A decline showing “Payment released” proves simulated order and customer state. The test decline releases inline and creates no `web_payment_release` row. To claim scheduled release recovery, show a due queue row, a lifecycle tick that processes it, and the resulting row transition. Use isolated tests for the queued path and `ordelo-local-automatic-orders` for real Stripe sandbox evidence.
 - Test orders appear in the STRK dashboard and the nightly price audit.
 
-Before finishing, restore any grants you revoked, stop any `ordelo_wa_subscription` created for the run, and confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher and close only the run’s storefront and tracking tabs with `ac web close "$TAB" --origin "$ORIGIN"`. Keep both Telegram tabs and WhatsApp Web open. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore.
+Before finishing, restore any grants you revoked, stop any `ordelo_wa_subscription` created for the run, and confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher and close only the run’s storefront and tracking tabs with `ac web close "$TAB" --origin "$ORIGIN"`. Keep both Telegram tabs and WhatsApp Web open. Clear the storefront preview cookie and set the restaurant back to its earlier mode (`python -m ordelo_env apply --to closed STRK --yes`). A chat-started order's subscription stays open after delivery: stop it with `ordelo_wa_stop_order(order, reason)` (service role), never a delete helper. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore unless they asked you to.
 
 ## When something goes wrong
 
@@ -179,6 +206,9 @@ Before finishing, restore any grants you revoked, stop any `ordelo_wa_subscripti
 | Unknown or ambiguous button | Re-read the bot with the order marker, check its exact label and select one matching card. |
 | Tap or send returned an uncertain result | Check `t_inbox`, the order row and the live chat before retrying. Do not re-click blindly. |
 | Checkout summary is unclear | Read the basket and checkout again. If review might have created a draft, find it before trying again. |
+| Storefront shows **ORDERING PAUSED** / checkout refused (`storefront_on_hold`) | `WEB_HOLD` is on: set the preview cookie in the run tab (`live_helpers.py preview`). |
+| Checkout has no WhatsApp boxes on a chat-started order | The tab lost `?via=wa&basket=`, or a reused `ordelo_co` session predates the entry. Reopen `/town/<town>/<rest>?via=wa`; delete `ordelo_co` if needed. Check `ordelo_wa_entry.claimed_at` after checkout. |
+| `ac tg send`: "Telegram composer already contains a draft" | `live_helpers.py tg-draft` shows it (digits masked). A stray in the test rider/kitchen account can be cleared with `--clear`; record it. Ask first if it looks like the owner's text. |
 | WhatsApp draft already exists | Leave the draft in place, verify the chat and ask the owner to clear it if appropriate. |
 | Missing WhatsApp quote ID | Record the check as unverified and use the visible quote text for diagnosis. |
 | `drift_check.py` fails locally | It needs `ORDELO_LIVE_DB_URI` and the `vector` extension in local Postgres. Compare live definitions in a rolled-back transaction and say so. |

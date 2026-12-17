@@ -8,6 +8,9 @@
 --                 ordelo_wa_entry_destination (ADR-0030): applied live 8 Dec 2026 ~16:22 UTC with owner approval
 --                 (in place, before ordering/ordelo_wa_profile.sql); 9 legacy claims backfilled.
 -- OBJECTS       table  ordelo_wa_entry                       token hash -> chat destination, 24 h.
+--               table  ordelo_wa_checkout_preference         per-order updates, explicit code sharing and revision.
+--               fn     ordelo_wa_checkout_preferences(text,text,boolean,boolean,integer,boolean) -> jsonb
+--                                                            validate checkout, reconcile preferences and binding.
 --               table  ordelo_wa_entry_checkout              one row per checkout thread that claimed an entry
 --                                                            (many checkouts per entry; CASCADE with the entry).
 --               fn     ordelo_wa_entry_create(text, text, text) -> boolean      peer: a shopping link for this chat.
@@ -18,7 +21,8 @@
 --                                                                          rows included) for the in-progress block.
 --               fn     ordelo_wa_progress_linked(text) -> boolean         backend: the order already has a chat.
 --               fn     ordelo_wa_entry_purge() -> integer                 pg_cron 'job_ordelo_wa_entry_purge' (hourly).
--- REQUIRES      notifications/ordelo_wa_progress.sql (subscription, progress_state, progress_enabled),
+-- REQUIRES      notifications/ordelo_wa_progress.sql (subscription, progress_state, progress_enabled, stop_order),
+--                 ordering/web_order_request.sql, food_order,
 --                 ordering/web_session_meta.sql, pg_cron.
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (the claim backfill is
 --                 ON CONFLICT DO NOTHING). Apply before ordering/ordelo_wa_profile.sql, which reads
@@ -44,7 +48,8 @@
 --                 ThreadDatabase.entry_destination() -> ordelo_wa_entry_destination (peer POST /entry-status, reached
 --                 from OrdeloAgent utils_common/ordelo_wa/entry.py status() via POST /web/entry/status and start()).
 --                 OrdeloAgent utils_common/web_ordering/web_checkout.py: start() -> _claim_entry() ->
---                 ordelo_wa_entry_claim; create() -> _subscribe_chat() -> ordelo_wa_entry_subscribe.
+--                 ordelo_wa_entry_claim; create() -> ordelo_wa_checkout_preferences -> ordelo_wa_entry_subscribe;
+--                 pending_quote() reads ordelo_wa_checkout_preference.
 --                 watomation/routers/web_hooks.py view() -> utils_common/ordelo_wa/progress.py linked() ->
 --                 ordelo_wa_progress_linked. ordering/ordelo_wa_profile.sql ordelo_wa_profile_session reads
 --                 ordelo_wa_entry_checkout.
@@ -199,6 +204,8 @@ END IF;
 END;
 $$;
 
+-- Legacy deployed checkout caller: this can create a binding, but never grants or changes
+-- share_delivery_code (default FALSE); only ordelo_wa_checkout_preferences can grant it.
 CREATE OR REPLACE FUNCTION public.ordelo_wa_entry_subscribe (p_order_number text, p_thread_id text)
     RETURNS boolean
     LANGUAGE plpgsql
@@ -209,6 +216,12 @@ DECLARE
     e ordelo_wa_entry%ROWTYPE;
     SNAPSHOT jsonb;
 BEGIN
+    -- Same order-row lock as the preferences RPC, including when no preference row exists yet.
+    PERFORM 1 FROM food_order WHERE order_number = p_order_number FOR UPDATE;
+    IF EXISTS (SELECT 1 FROM ordelo_wa_checkout_preference
+               WHERE order_number = p_order_number AND NOT whatsapp_updates) THEN
+        RETURN FALSE;
+    END IF;
     SELECT
         en.* INTO e
     FROM
@@ -229,8 +242,8 @@ BEGIN
         AND expires_at <= now();
     -- Staged at the current state: nothing is sent until the order moves on (normally its payment).
     SNAPSHOT := ordelo_wa_progress_state (p_order_number);
-    INSERT INTO ordelo_wa_subscription (order_number, destination, expires_at, staged_state, sent_state)
-        VALUES (p_order_number, e.destination, e.created_at + interval '23 hours 50 minutes', snapshot, snapshot)
+    INSERT INTO ordelo_wa_subscription (order_number, destination, expires_at, staged_state, sent_state, source)
+        VALUES (p_order_number, e.destination, e.created_at + interval '23 hours 50 minutes', snapshot, snapshot, 'entry')
     ON CONFLICT (order_number)
 WHERE
     stopped_at IS NULL
@@ -238,6 +251,84 @@ WHERE
     RETURN FOUND;
 END;
 $$;
+
+-- Per-order checkout preferences, separate from the replaceable subscription.
+CREATE TABLE IF NOT EXISTS public.ordelo_wa_checkout_preference (
+    order_number text PRIMARY KEY REFERENCES public.food_order(order_number) ON DELETE CASCADE,
+    whatsapp_updates boolean NOT NULL,
+    share_delivery_code boolean NOT NULL DEFAULT false,
+    revision integer NOT NULL DEFAULT 1 CHECK (revision > 0)
+);
+ALTER TABLE public.ordelo_wa_checkout_preference ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.ordelo_wa_checkout_preference FROM PUBLIC, anon, authenticated, service_role;
+
+-- The caller holds its checkout advisory lock. Locking this row also protects direct RPC callers.
+-- Result: {result:'saved'|'stale_preferences', preferences:{whatsapp_updates,share_delivery_code,revision}},
+-- or {result:'unavailable'} when the order/thread/unpaid ownership check fails.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_checkout_preferences(
+    p_order_number text, p_thread_id text, p_updates boolean, p_share boolean,
+    p_revision integer DEFAULT NULL, p_create boolean DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    pref ordelo_wa_checkout_preference%ROWTYPE;
+    linked boolean;
+    delivery boolean;
+    wanted_updates boolean;
+    wanted_share boolean;
+    existing_updates boolean;
+    was_updates boolean;
+    value jsonb;
+BEGIN
+    SELECT f.action = 'delivery', EXISTS (
+        SELECT 1 FROM ordelo_wa_entry_checkout c JOIN ordelo_wa_entry e ON e.token_hash=c.token_hash
+        WHERE c.thread_id=r.thread_id AND e.created_at + interval '23 hours 50 minutes' > now()
+    ) INTO delivery, linked
+    FROM web_order_request r JOIN food_order f USING (order_number)
+    WHERE r.order_number=p_order_number AND r.thread_id=p_thread_id
+      AND f.origin_channel='web' AND f.payment_status='requires_payment'
+    FOR UPDATE OF f;
+    IF NOT FOUND THEN RETURN jsonb_build_object('result','unavailable'); END IF;
+    wanted_updates := coalesce(p_updates,false) AND linked;
+    wanted_share := coalesce(p_share,false) AND wanted_updates AND delivery;
+    SELECT EXISTS(SELECT 1 FROM ordelo_wa_subscription
+      WHERE order_number=p_order_number AND stopped_at IS NULL AND expires_at > now())
+      INTO existing_updates;
+    INSERT INTO ordelo_wa_checkout_preference(order_number, whatsapp_updates, share_delivery_code)
+    VALUES (p_order_number, CASE WHEN p_create THEN wanted_updates ELSE existing_updates END,
+            CASE WHEN p_create THEN wanted_share ELSE false END)
+    ON CONFLICT DO NOTHING;
+    SELECT * INTO pref FROM ordelo_wa_checkout_preference WHERE order_number=p_order_number FOR UPDATE;
+    value := jsonb_build_object('whatsapp_updates',pref.whatsapp_updates,
+        'share_delivery_code',pref.share_delivery_code,'revision',pref.revision);
+    IF (pref.whatsapp_updates, pref.share_delivery_code) IS DISTINCT FROM (wanted_updates, wanted_share)
+       AND p_revision IS DISTINCT FROM pref.revision THEN
+        RETURN jsonb_build_object('result','stale_preferences','preferences',value);
+    END IF;
+    was_updates := pref.whatsapp_updates;
+    -- Record an accepted change before invoking the legacy subscriber; both writes roll back on failure.
+    IF (pref.whatsapp_updates, pref.share_delivery_code) IS DISTINCT FROM (wanted_updates,wanted_share) THEN
+        UPDATE ordelo_wa_checkout_preference SET whatsapp_updates=wanted_updates,
+          share_delivery_code=wanted_share, revision=revision+1
+        WHERE order_number=p_order_number RETURNING * INTO pref;
+    END IF;
+    IF NOT wanted_updates THEN
+        PERFORM ordelo_wa_stop_order(p_order_number,'checkout_opt_out');
+    ELSE
+        IF p_create OR NOT was_updates THEN
+            PERFORM ordelo_wa_entry_subscribe(p_order_number,p_thread_id);
+        END IF;
+        UPDATE ordelo_wa_subscription SET share_delivery_code=wanted_share
+        WHERE order_number=p_order_number AND stopped_at IS NULL AND source='entry'
+          AND destination=(SELECT e.destination FROM ordelo_wa_entry_checkout c
+             JOIN ordelo_wa_entry e ON e.token_hash=c.token_hash WHERE c.thread_id=p_thread_id);
+        IF NOT FOUND THEN RAISE EXCEPTION 'checkout binding unavailable'; END IF;
+    END IF;
+    RETURN jsonb_build_object('result','saved','preferences',jsonb_build_object(
+      'whatsapp_updates',pref.whatsapp_updates,'share_delivery_code',pref.share_delivery_code,'revision',pref.revision));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.ordelo_wa_checkout_preferences(text,text,boolean,boolean,integer,boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_checkout_preferences(text,text,boolean,boolean,integer,boolean) TO service_role;
 
 -- Peer (POST /entry-status): the chat destination of a shopping link, from the SHA-256 hex of its token. Any row
 -- still present counts, expired or not (the purge removes rows a day after expiry), so an old link opened while the

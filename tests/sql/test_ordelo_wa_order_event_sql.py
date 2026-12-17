@@ -25,6 +25,77 @@ def stage(db, order_number=ORDER):
     return [row[0] for row in db.execute("SELECT ordelo_wa_stage_order_events(%s)", (order_number,))]
 
 
+def test_frozen_final_status_survives_missing_summary(order):  # noqa: F811
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    final = {"state": "delivered", "collection": False}
+    order.execute("UPDATE ordelo_wa_subscription SET final_milestone=%s, staged_state=%s, sent_state=%s", (Jsonb(final), Jsonb(final), Jsonb(final)))
+    assert stage(order) == []
+    status, = call(order, "status", CHAT, ORDER)
+    assert status["state"] == "delivered"
+
+
+def test_cancel_reason_freezes_while_payment_advances(order):  # noqa: F811
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    order.execute("INSERT INTO delivery_summary(order_number,status,restaurant_confirmation_status) VALUES (%s,'declined','auto_decline')", (ORDER,))
+    first, = stage(order)
+    initial = call(order, 'order_event_claim', first)
+    assert initial['milestone']['reason'] == 'not_answered'
+    assert initial['milestone']['payment'] == 'release_pending'
+    call(order, 'order_event_finish', first, True)
+    order.execute("UPDATE delivery_summary SET restaurant_confirmation_status='restaurant_unconfirmed' WHERE order_number=%s", (ORDER,))
+    assert stage(order) == []
+    order.execute("INSERT INTO order_customer_event(order_number,event_key,event_type) VALUES (%s,'released-test','payment_released')", (ORDER,))
+    ticket, = stage(order)
+    result = call(order, 'order_event_claim', ticket)
+    assert result['update_due'] is True
+    assert result['milestone']['reason'] == 'not_answered'
+    assert result['milestone']['payment'] == 'released'
+    status, = call(order, 'status', CHAT, ORDER)
+    assert status['payment_state'] == 'released'
+
+
+def test_stop_order_supersedes_pending_and_removes_status(order):  # noqa: F811
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    ticket, = stage(order)
+    assert call(order, "stop_order", ORDER, "test") == {"result": "stopped", "count": 1}
+    assert order.execute("SELECT outcome FROM ordelo_wa_order_event WHERE id=%s", (ticket,)).fetchone()[0] == "superseded"
+    assert call(order, "status", CHAT, ORDER) == []
+
+
+@pytest.mark.parametrize("helper,role", [
+    ("cleanup_delivery_order", "postgres"),
+    ("test_reset_order_and_dispatch", "service_role"),
+    ("test_reset_takeaway_order", "service_role"),
+    ("clear_dispatch", "postgres"),
+])
+def test_test_helpers_stop_subscription_before_changes(order, helper, role):  # noqa: F811
+    from pathlib import Path
+    bind(order)
+    order.execute("UPDATE food_order SET payment_status='paid' WHERE order_number=%s", (ORDER,))
+    if helper == "test_reset_takeaway_order":
+        order.execute("UPDATE food_order SET action='takeaway' WHERE order_number=%s", (ORDER,))
+        order.execute("INSERT INTO takeaway_summary(order_number,status) VALUES (%s,'restaurant_unconfirmed')", (ORDER,))
+    else:
+        order.execute("INSERT INTO delivery_summary(order_number,status) VALUES (%s,'restaurant_unconfirmed')", (ORDER,))
+    if helper == "clear_dispatch":
+        order.execute("INSERT INTO delivery_dispatch(order_number,rider_id,status) VALUES (%s,'R9','assigned')", (ORDER,))
+    ticket, = stage(order)
+    root = Path(__file__).resolve().parents[2]
+    order.execute((root / "ordelo_datamodels" / "test_support" / (helper + ".sql")).read_text())
+    order.execute("SET LOCAL ROLE " + role)
+    if helper == "clear_dispatch":
+        order.execute("SELECT clear_dispatch()")
+    else:
+        order.execute("SELECT " + helper + "(%s)", (ORDER,))
+    order.execute("RESET ROLE")
+    assert order.execute("SELECT outcome FROM ordelo_wa_order_event WHERE id=%s", (ticket,)).fetchone()[0] == "superseded"
+    assert call(order, "status", CHAT, ORDER) == []
+    assert stage(order) == []
+
+
 def test_status_only_timing_does_not_stage_a_new_milestone(order):  # noqa: F811
     bind(order)
     order.execute("UPDATE food_order SET payment_status = 'paid' WHERE order_number = %s", (ORDER,))

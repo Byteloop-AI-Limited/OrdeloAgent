@@ -32,6 +32,8 @@
 --               fn     ordelo_wa_redeem_invitation(text, text, text) -> jsonb   milestone + order_number; a paid
 --                                              order adds 'receipt' (ordelo_wa_receipt_take payload, once per order).
 --               fn     ordelo_wa_stop(text) -> void
+--               fn     ordelo_wa_stop_order(text, text) -> jsonb  stop one order and supersede pending tickets.
+--               fn     ordelo_wa_effective_milestone(uuid) -> jsonb  frozen final progress for a binding.
 --               fn     ordelo_wa_status(text, text) -> jsonb          sender-scoped non-unpaid milestone, optional timing and rich details.
 --               fn     ordelo_wa_stage_order_events(text) -> setof uuid    up to 50 current pending tickets.
 --               fn     ordelo_wa_order_event_claim(uuid) -> jsonb  claimed, superseded, dropped, no_chat or missing;
@@ -43,7 +45,8 @@
 --               fn     ordelo_wa_rich_claim(uuid, text) -> jsonb       S3 peer: store the code hash, or take the one-time summary.
 --               fn     ordelo_wa_rich_verify(text, bytea, bytea, jsonb) -> jsonb  backend: the typed code; summary + proof.
 --               fn     ordelo_wa_private_link_claim(uuid, text) -> jsonb  peer: mint the chat's full page grant, once.
---               fn     ordelo_wa_handover_claim(uuid) -> jsonb         peer: the handover code, once per current dispatch.
+--               fn     ordelo_wa_handover_claim(uuid, text) -> jsonb   peer: expected dispatch, or deferred late claim.
+--               alter  ordelo_wa_subscription.source, share_delivery_code, code_dispatch_id, final_milestone.
 --               fn     ordelo_wa_full_grant(text, bytea) -> boolean    internal (checkout full grants only).
 --               fn     ordelo_wa_full_grant_id(text, bytea) -> bigint  internal.
 --               fn     ordelo_wa_expire_chat_grants() -> trigger       internal.
@@ -71,6 +74,7 @@
 --               The legacy chat_thread_id fields and the invitation RPC argument are pending cleanup.
 -- LIFECYCLE     invitation: issued -> redeemed | expired -> purged after 7 days.
 --               subscription: active -> stopped | expired -> destination cleared after 30 days (row kept).
+--                 Entry-linked code sharing requires an explicit per-order choice; invitation bindings require page proof.
 --               milestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |
 --                 looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->
 --                 collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |
@@ -136,6 +140,12 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_subscription (
     chat_thread_id text, -- legacy column pending cleanup
     event_version bigint NOT NULL DEFAULT 0
 );
+
+-- Frozen at first final staging; cancelled payment outcomes can only advance.
+ALTER TABLE public.ordelo_wa_subscription ADD COLUMN IF NOT EXISTS final_milestone jsonb;
+ALTER TABLE public.ordelo_wa_subscription ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'invitation';
+ALTER TABLE public.ordelo_wa_subscription ADD COLUMN IF NOT EXISTS share_delivery_code boolean NOT NULL DEFAULT FALSE;
+ALTER TABLE public.ordelo_wa_subscription ADD COLUMN IF NOT EXISTS code_dispatch_id bigint;
 
 -- S5: invitations and subscriptions belong to any eligible web order, not only Ordelo-credited ones.
 -- Live tables were created referencing ordelo_wa_order: retarget once (NOT VALID, then VALIDATE), idempotently.
@@ -276,6 +286,11 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_private (
     code_dispatch_id bigint, -- the dispatch whose handover code was released; never the code itself
     code_sent_at timestamptz
 );
+
+-- Preserve existing at-most-once claims when moving the marker to the binding.
+UPDATE public.ordelo_wa_subscription s SET code_dispatch_id = p.code_dispatch_id
+FROM public.ordelo_wa_private p
+WHERE p.subscription_id = s.id AND s.code_dispatch_id IS NULL AND p.code_dispatch_id IS NOT NULL;
 
 ALTER TABLE public.ordelo_wa_invitation ENABLE ROW LEVEL SECURITY;
 
@@ -460,6 +475,43 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_stop (p_sender text)
         AND stopped_at IS NULL;
 $$;
 
+-- Stop the active binding before deleting or resetting its underlying order rows.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_stop_order (p_order_number text, p_reason text)
+    RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    ids uuid[];
+BEGIN
+    WITH stopped AS (
+        UPDATE ordelo_wa_subscription SET stopped_at = now()
+        WHERE order_number = p_order_number AND stopped_at IS NULL
+        RETURNING id
+    ) SELECT array_agg(id) INTO ids FROM stopped;
+    UPDATE ordelo_wa_order_event SET outcome = 'superseded'
+    WHERE subscription_id = ANY(ids) AND outcome = 'pending';
+    RETURN jsonb_build_object('result', 'stopped', 'count', coalesce(array_length(ids, 1), 0));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.ordelo_wa_stop_order(text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_stop_order(text, text) TO service_role;
+
+-- Compute one binding's frozen final state, allowing only forward cancellation payments.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_effective_milestone (p_subscription_id uuid)
+    RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT CASE
+        WHEN s.final_milestone IS NULL THEN fresh.milestone
+        WHEN s.final_milestone->>'state' = 'cancelled'
+          AND ((s.final_milestone->>'payment' = 'release_pending' AND fresh.milestone->>'payment' = 'released')
+            OR (s.final_milestone->>'payment' = 'refund_pending' AND fresh.milestone->>'payment' = 'refunded')
+            OR (s.final_milestone->>'payment' = 'released' AND fresh.milestone->>'payment' = 'refunded'))
+          THEN jsonb_set(s.final_milestone, '{payment}', fresh.milestone->'payment')
+        ELSE s.final_milestone END
+    FROM ordelo_wa_subscription s
+    CROSS JOIN LATERAL (SELECT ordelo_wa_progress_state(s.order_number) AS milestone) fresh
+    WHERE s.id = p_subscription_id;
+$$;
+REVOKE ALL ON FUNCTION public.ordelo_wa_effective_milestone(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_effective_milestone(uuid) TO service_role;
+
 -- Read up to five current non-unpaid subscriptions for p_sender, optionally filtered by order number.
 -- Additive keys: timing.rider_picked_up_at (delivery only, from order_progress), top-level payment_state
 -- (order_progress payment.state; absent when null) and restaurant_phone (restaurant_master.public_phone; absent when null). Timing is a read-only projection. The milestone used by the queue keeps its existing shape.
@@ -494,7 +546,7 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_numbe
         coalesce(jsonb_agg(m.state || jsonb_build_object('order_number', s.order_number)
                 || CASE WHEN r.subscription_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('details', r.details) END
                 || CASE WHEN timing.facts = '{}'::jsonb THEN '{}'::jsonb ELSE jsonb_build_object('timing', timing.facts) END
-                || CASE WHEN p.progress->'payment'->>'state' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('payment_state', p.progress->'payment'->>'state') END
+                || CASE WHEN m.state->>'state' = 'cancelled' THEN CASE WHEN m.state->>'payment' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('payment_state', m.state->>'payment') END WHEN p.progress->'payment'->>'state' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('payment_state', p.progress->'payment'->>'state') END
                 || CASE WHEN rm.public_phone IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('restaurant_phone', rm.public_phone) END
                 ORDER BY s.order_number), '[]'::jsonb)
     FROM
@@ -502,7 +554,7 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_status (p_sender text, p_order_numbe
     LEFT JOIN ordelo_wa_rich r ON r.subscription_id = s.id
     LEFT JOIN restaurant_master rm ON rm.rest_ref = split_part(s.order_number, '-', 1)
     CROSS JOIN LATERAL (SELECT public.order_progress(s.order_number) AS progress) p
-    CROSS JOIN LATERAL (SELECT p.progress->'milestone' AS state) m
+    CROSS JOIN LATERAL (SELECT ordelo_wa_effective_milestone(s.id) AS state) m
     CROSS JOIN LATERAL (SELECT p.progress->'timing' AS facts) timing;
 $$;
 
@@ -545,7 +597,10 @@ BEGIN
             subscription_id = binding.id
             AND outcome = 'attempted'
             AND attempted_at < now() - interval '5 minutes';
-        SNAPSHOT := ordelo_wa_progress_state (binding.order_number);
+        SNAPSHOT := ordelo_wa_effective_milestone (binding.id);
+        IF SNAPSHOT->>'state' IN ('delivered', 'collected', 'cancelled') THEN
+            UPDATE ordelo_wa_subscription SET final_milestone = SNAPSHOT WHERE id = binding.id;
+        END IF;
         SELECT
             coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'event_key', e.event_key, 'created_at', e.occurred_at)
                 ORDER BY e.id), '[]'::jsonb) INTO new_events
@@ -726,11 +781,12 @@ BEGIN
         ORDER BY t.last_access_dtts DESC NULLS LAST, t.thread_id DESC
         LIMIT 1;
     END IF;
-    SNAPSHOT := ordelo_wa_progress_state (binding.order_number);
+    SNAPSHOT := ordelo_wa_effective_milestone (binding.id);
     due := SNAPSHOT IS DISTINCT FROM binding.sent_state;
     UPDATE
         ordelo_wa_subscription
     SET
+        final_milestone = CASE WHEN SNAPSHOT->>'state' IN ('delivered', 'collected', 'cancelled') THEN SNAPSHOT ELSE final_milestone END,
         staged_state = SNAPSHOT,
         sent_state = CASE WHEN due THEN
             SNAPSHOT
@@ -751,7 +807,7 @@ BEGIN
 
     -- 'town': the storefront town slug from the order's checkout session (web_session_meta.town_slug, checked against
     -- RESTAURANTS at checkout), for the order-page URL /town/{town}/orders/{order}; JSON null without a session row.
-    RETURN jsonb_build_object('result', 'claimed', 'ticket', p_ticket, 'subscription_id', binding.id, 'order_number', binding.order_number, 'version', candidate.version, 'milestone', SNAPSHOT, 'events', candidate.events, 'update_due', due, 'destination', binding.destination, 'town', (
+    RETURN jsonb_build_object('result', 'claimed', 'ticket', p_ticket, 'subscription_id', binding.id, 'order_number', binding.order_number, 'version', candidate.version, 'milestone', SNAPSHOT, 'dispatch_id', (SELECT dd.dispatch_id FROM delivery_dispatch dd WHERE dd.order_number = binding.order_number AND dd.status IN ('assigned', 'pickedup') ORDER BY dd.dispatch_id DESC LIMIT 1), 'events', candidate.events, 'update_due', due, 'destination', binding.destination, 'town', (
             SELECT
                 m.town_slug
             FROM
@@ -943,7 +999,7 @@ BEGIN
         WHERE
             ticket = p_ticket;
         IF (routing ->> 'thread_started')::boolean THEN
-            routing := routing || jsonb_build_object('milestone', ordelo_wa_progress_state(s.order_number));
+            routing := routing || jsonb_build_object('milestone', ordelo_wa_effective_milestone(s.id));
         END IF;
         RETURN jsonb_build_object('kind', 'summary', 'destination', s.destination, 'order_number', s.order_number, 'details', (
                 SELECT
@@ -978,7 +1034,7 @@ BEGIN
     WHERE
         ticket = p_ticket;
     IF (routing ->> 'thread_started')::boolean THEN
-        routing := routing || jsonb_build_object('milestone', ordelo_wa_progress_state(s.order_number));
+        routing := routing || jsonb_build_object('milestone', ordelo_wa_effective_milestone(s.id));
     END IF;
     RETURN jsonb_build_object('kind', 'code', 'destination', s.destination, 'order_number', s.order_number) || routing;
 END;
@@ -1078,22 +1134,13 @@ BEGIN
     IF p_ticket IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$' THEN
         RETURN NULL;
     END IF;
-    SELECT
-        * INTO p
-    FROM
-        ordelo_wa_private
-    WHERE
-        ticket = p_ticket
-    FOR UPDATE;
-    IF NOT FOUND OR p.link_sent_at IS NOT NULL THEN
-        RETURN NULL;
-    END IF;
-    SELECT
-        * INTO s
-    FROM
-        ordelo_wa_subscription
-    WHERE
-        id = p.subscription_id;
+    -- Lock the binding first, matching the handover claim and STOP paths.
+    SELECT s0.* INTO s FROM ordelo_wa_subscription s0
+    JOIN ordelo_wa_private p0 ON p0.subscription_id = s0.id
+    WHERE p0.ticket = p_ticket FOR UPDATE OF s0;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    SELECT * INTO p FROM ordelo_wa_private WHERE ticket = p_ticket AND subscription_id = s.id FOR UPDATE;
+    IF NOT FOUND OR p.link_sent_at IS NOT NULL THEN RETURN NULL; END IF;
     IF NOT FOUND OR s.stopped_at IS NOT NULL OR s.expires_at <= now() OR s.destination IS NULL OR NOT ordelo_wa_progress_enabled (s.order_number) THEN
         RETURN NULL;
     END IF;
@@ -1122,114 +1169,83 @@ BEGIN
     WHERE
         subscription_id = p.subscription_id;
     IF (routing ->> 'thread_started')::boolean THEN
-        routing := routing || jsonb_build_object('milestone', ordelo_wa_progress_state(s.order_number));
+        routing := routing || jsonb_build_object('milestone', ordelo_wa_effective_milestone(s.id));
     END IF;
     RETURN jsonb_build_object('kind', 'link', 'destination', s.destination, 'order_number', s.order_number) || routing;
 END;
 $$;
 
 -- Peer: release the delivery handover code for the CURRENT dispatch, at most once per dispatch. Reached from the
--- details wake (proof ticket) and after an order-event claim (order-event ticket); both converge on the proof row lock.
--- Eligible only with live proof (binding active, source grant valid), a delivery order whose summary is 'assigned'
--- and an assigned or picked-up dispatch (the latest such). The code is read here and never stored.
--- Returns {kind:'handover', destination, order_number, chat_thread_id, thread_started, code} or NULL.
-CREATE OR REPLACE FUNCTION public.ordelo_wa_handover_claim (p_ticket uuid)
-    RETURNS jsonb
-    LANGUAGE plpgsql
-    SECURITY DEFINER
-    SET search_path = public
-    AS $$
+-- details wake (proof ticket) and after an order-event claim (order-event ticket); both lock the binding first.
+-- Entry bindings require consent; invitation bindings require live proof. A late proof ticket defers while an
+-- assignment event is pending. Legacy event claims use their ticket's rider; a ticket without one fails closed.
+-- Returns {kind:'handover', destination, order_number, chat_thread_id, thread_started, code}, {result:'deferred'} or NULL.
+-- The subscription row serializes claims and withdrawal. Lock the selected dispatch and summary too:
+-- cancellation/reassignment updates those rows, so an in-flight transition either precedes this read
+-- or waits until the claim commits. The expected dispatch rejects a ticket for an older assignment.
+-- The single-argument invocation remains valid through the default parameter.
+DROP FUNCTION IF EXISTS public.ordelo_wa_handover_claim (uuid);
+CREATE OR REPLACE FUNCTION public.ordelo_wa_handover_claim (p_ticket uuid, p_dispatch_id text DEFAULT NULL)
+    RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
-    routing jsonb;
-    p ordelo_wa_private%ROWTYPE;
     s ordelo_wa_subscription%ROWTYPE;
     d record;
+    routing jsonb;
     code integer;
+    event_ticket boolean;
+    expected_dispatch text;
 BEGIN
-    IF p_ticket IS NULL THEN
+    SELECT sub.* INTO s FROM ordelo_wa_subscription sub
+    WHERE sub.id = coalesce(
+        (SELECT subscription_id FROM ordelo_wa_order_event
+         WHERE id = p_ticket AND outcome IN ('attempted', 'accepted', 'unconfirmed')),
+        (SELECT subscription_id FROM ordelo_wa_private WHERE ticket = p_ticket))
+    FOR UPDATE;
+    IF NOT FOUND OR s.stopped_at IS NOT NULL OR s.expires_at <= now()
+       OR s.destination IS NULL OR NOT ordelo_wa_progress_enabled(s.order_number) THEN RETURN NULL; END IF;
+    IF s.source = 'entry' THEN
+        IF NOT s.share_delivery_code THEN RETURN NULL; END IF;
+    ELSIF NOT EXISTS (
+        SELECT 1 FROM ordelo_wa_private p JOIN order_access_grant g ON g.id = p.page_grant_id
+        WHERE p.subscription_id = s.id AND g.expires_at > now()
+    ) THEN RETURN NULL; END IF;
+    SELECT true, q.milestone->>'rider' INTO event_ticket, expected_dispatch
+    FROM ordelo_wa_order_event q
+    WHERE q.id = p_ticket AND q.subscription_id = s.id
+      AND q.outcome IN ('attempted', 'accepted', 'unconfirmed');
+    event_ticket := coalesce(event_ticket, false);
+    IF event_ticket AND p_dispatch_id IS NOT NULL AND expected_dispatch IS NOT NULL
+       AND p_dispatch_id <> expected_dispatch THEN RETURN NULL; END IF;
+    IF event_ticket AND p_dispatch_id IS NULL AND expected_dispatch IS NULL THEN
+        -- An old on-the-way event has no dispatch identity; never consume a later assignment.
         RETURN NULL;
     END IF;
-    SELECT
-        pr.* INTO p
-    FROM
-        ordelo_wa_private pr
-    WHERE
-        pr.ticket = p_ticket
-        OR pr.subscription_id = (
-            SELECT
-                dl.subscription_id
-            FROM
-                ordelo_wa_order_event dl
-            WHERE
-                dl.id = p_ticket
-                AND dl.outcome IN ('attempted', 'accepted', 'unconfirmed'))
-    FOR UPDATE
-        OF pr;
-    IF NOT FOUND THEN
-        RETURN NULL;
-    END IF;
-    SELECT
-        * INTO s
-    FROM
-        ordelo_wa_subscription
-    WHERE
-        id = p.subscription_id;
-    IF NOT FOUND OR s.stopped_at IS NOT NULL OR s.expires_at <= now() OR s.destination IS NULL OR NOT ordelo_wa_progress_enabled (s.order_number) THEN
-        RETURN NULL;
-    END IF;
-    IF NOT EXISTS (
-        SELECT
-            1
-        FROM
-            order_access_grant
-        WHERE
-            id = p.page_grant_id
-            AND expires_at > now()) THEN
-    RETURN NULL;
-END IF;
-    -- Each rider offer is its own row: the current assignment is the latest assigned or picked-up one. A redispatch
-    -- reopens the summary (status 'unassigned'), so the summary check below rejects a stale assignment.
-    SELECT
-        dd.dispatch_id,
-        dd.status INTO d
-    FROM
-        delivery_dispatch dd
-    WHERE
-        dd.order_number = s.order_number
-        AND dd.status IN ('assigned', 'pickedup')
-    ORDER BY
-        dd.dispatch_id DESC
-    LIMIT 1;
-    IF NOT FOUND OR p.code_dispatch_id IS NOT DISTINCT FROM d.dispatch_id THEN
-        RETURN NULL;
-    END IF;
-    SELECT
-        ds.cust_confirmation_code INTO code
-    FROM
-        delivery_summary ds
-        JOIN food_order f USING (order_number)
-    WHERE
-        ds.order_number = s.order_number
-        AND ds.status = 'assigned'
-        AND f.action = 'delivery';
-    IF code IS NULL THEN
-        RETURN NULL;
-    END IF;
+    expected_dispatch := coalesce(p_dispatch_id, expected_dispatch);
+    IF NOT event_ticket AND p_dispatch_id IS NULL AND EXISTS (
+        SELECT 1 FROM ordelo_wa_order_event q
+        WHERE q.subscription_id = s.id AND q.outcome IN ('pending', 'attempted')
+          AND q.milestone->>'state' IN ('rider_assigned', 'on_its_way')
+    ) THEN RETURN jsonb_build_object('result', 'deferred'); END IF;
+    SELECT dd.dispatch_id INTO d FROM delivery_dispatch dd
+    WHERE dd.order_number = s.order_number AND dd.status IN ('assigned', 'pickedup')
+    ORDER BY dd.dispatch_id DESC LIMIT 1 FOR UPDATE;
+    IF NOT FOUND OR (expected_dispatch IS NOT NULL AND d.dispatch_id::text <> expected_dispatch)
+       OR s.code_dispatch_id IS NOT DISTINCT FROM d.dispatch_id THEN RETURN NULL; END IF;
+    SELECT ds.cust_confirmation_code INTO code
+    FROM delivery_summary ds JOIN food_order f USING (order_number)
+    WHERE ds.order_number = s.order_number AND ds.status = 'assigned' AND f.action = 'delivery'
+    FOR UPDATE OF ds;
+    IF code IS NULL OR coalesce(ordelo_wa_effective_milestone(s.id)->>'state', '') NOT IN ('rider_assigned', 'on_its_way') THEN RETURN NULL; END IF;
     routing := ordelo_wa_thread_for_destination(s.destination);
-    IF routing IS NULL THEN
-        RETURN NULL;
-    END IF;
-    UPDATE
-        ordelo_wa_private
-    SET
-        code_dispatch_id = d.dispatch_id,
-        code_sent_at = now()
-    WHERE
-        subscription_id = p.subscription_id;
+    IF routing IS NULL THEN RETURN NULL; END IF;
+    UPDATE ordelo_wa_subscription SET code_dispatch_id = d.dispatch_id WHERE id = s.id;
+    UPDATE ordelo_wa_private SET code_dispatch_id = d.dispatch_id, code_sent_at = now()
+    WHERE subscription_id = s.id;
     IF (routing ->> 'thread_started')::boolean THEN
-        routing := routing || jsonb_build_object('milestone', ordelo_wa_progress_state(s.order_number));
+        routing := routing || jsonb_build_object('milestone', ordelo_wa_effective_milestone(s.id));
     END IF;
-    RETURN jsonb_build_object('kind', 'handover', 'destination', s.destination, 'order_number', s.order_number, 'code', code::text) || routing;
+    RETURN jsonb_build_object('kind', 'handover', 'destination', s.destination,
+        'order_number', s.order_number, 'code', code::text) || routing;
 END;
 $$;
 
@@ -1310,9 +1326,9 @@ SELECT
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_full_grant (text, bytea), public.ordelo_wa_full_grant_id (text, bytea), public.ordelo_wa_expire_chat_grants () FROM PUBLIC, anon, authenticated, service_role;
 
-REVOKE ALL ON FUNCTION public.ordelo_wa_private_link_claim (uuid, text), public.ordelo_wa_handover_claim (uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ordelo_wa_private_link_claim (uuid, text), public.ordelo_wa_handover_claim (uuid, text) FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.ordelo_wa_private_link_claim (uuid, text), public.ordelo_wa_handover_claim (uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_private_link_claim (uuid, text), public.ordelo_wa_handover_claim (uuid, text) TO service_role;
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_rich_offer (text), public.ordelo_wa_rich_start (text, bytea, boolean), public.ordelo_wa_rich_claim (uuid, text), public.ordelo_wa_rich_verify (text, bytea, bytea, jsonb) FROM PUBLIC, anon, authenticated;
 

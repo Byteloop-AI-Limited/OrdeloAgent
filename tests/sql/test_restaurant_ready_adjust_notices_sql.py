@@ -479,7 +479,9 @@ def test_receipt_snapshot_rider_picked_up_at_while_pickedup_and_distinct_from_sc
     picked_up = datetime(2026, 1, 2, 10, 5, 6, 123456)
     db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup', status_update_dtts = %s WHERE dispatch_id = %s", (picked_up, did))
     f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did))["facts"]
-    assert datetime.fromisoformat(f["rider_picked_up_at"]) == picked_up.replace(tzinfo=timezone.utc)
+    assert datetime.fromisoformat(f["rider_picked_up_at"]) == db.execute(
+        "SELECT picked_up_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)
+    ).fetchone()[0]
     scheduled = datetime.fromisoformat(f["pickup_at"])
     assert scheduled.astimezone(timezone.utc) == datetime(2099, 1, 2, 10, 30, tzinfo=timezone.utc)
     assert f["rider_picked_up_at"] != f["pickup_at"]  # actual pickup, not the scheduled kitchen time
@@ -498,7 +500,9 @@ def test_receipt_snapshot_rider_picked_up_at_uses_only_the_matching_dispatch(db)
     old = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did1))["facts"]
     current = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did2))["facts"]
     assert old["rider_picked_up_at"] is None  # the cancelled dispatch is no longer picked up
-    assert datetime.fromisoformat(current["rider_picked_up_at"]) == picked_up.replace(tzinfo=timezone.utc)
+    assert datetime.fromisoformat(current["rider_picked_up_at"]) == db.execute(
+        "SELECT picked_up_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did2,)
+    ).fetchone()[0]
 
     other = fetch_one(
         db,
@@ -508,9 +512,35 @@ def test_receipt_snapshot_rider_picked_up_at_uses_only_the_matching_dispatch(db)
     )
     mismatched = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, other))["facts"]
     assert mismatched["rider_picked_up_at"] is None  # never borrowed from a dispatch of another order
+    db.execute("UPDATE public.delivery_dispatch SET status = 'completed' WHERE dispatch_id = %s", (did2,))
+    current = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did2))["facts"]
+    old = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did1))["facts"]
+    assert current["rider_picked_up_at"] is not None and current["completed_at"] is not None
+    assert old["rider_picked_up_at"] is None and old["completed_at"] is None
 
 
-def test_receipt_snapshot_rider_picked_up_at_is_null_once_completed(db):
+def test_dispatch_times_status_changes_only_and_stamp_once(db):
+    delivery(db)
+    did = rider(db)
+    db.execute("UPDATE public.delivery_dispatch SET status = 'declined' WHERE dispatch_id = %s", (did,))
+    assert db.execute("SELECT picked_up_at, delivered_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)).fetchone() == (None, None)
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup' WHERE dispatch_id = %s", (did,))
+    pickup = db.execute("SELECT picked_up_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)).fetchone()[0]
+    assert pickup is not None
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup' WHERE dispatch_id = %s", (did,))
+    db.execute("UPDATE public.delivery_dispatch SET reason_for_decline = 'test' WHERE dispatch_id = %s", (did,))
+    assert db.execute("SELECT picked_up_at, delivered_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)).fetchone() == (pickup, None)
+    db.execute("UPDATE public.delivery_dispatch SET status = 'assigned' WHERE dispatch_id = %s", (did,))
+    db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup' WHERE dispatch_id = %s", (did,))
+    db.execute("UPDATE public.delivery_dispatch SET status = 'completed' WHERE dispatch_id = %s", (did,))
+    pickup2, delivered = db.execute("SELECT picked_up_at, delivered_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)).fetchone()
+    assert pickup2 == pickup and delivered is not None and delivered >= pickup
+    db.execute("UPDATE public.delivery_dispatch SET status = 'assigned' WHERE dispatch_id = %s", (did,))
+    db.execute("UPDATE public.delivery_dispatch SET status = 'completed' WHERE dispatch_id = %s", (did,))
+    assert db.execute("SELECT delivered_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)).fetchone()[0] == delivered
+
+
+def test_receipt_snapshot_rider_picked_up_at_survives_completion(db):
     delivery(db)
     did = rider(db)
     db.execute("UPDATE public.delivery_dispatch SET status = 'pickedup', status_update_dtts = %s WHERE dispatch_id = %s",
@@ -520,7 +550,10 @@ def test_receipt_snapshot_rider_picked_up_at_is_null_once_completed(db):
     db.execute("DELETE FROM public.delivery_inflight WHERE dispatch_id = %s", (did,))
     db.execute("UPDATE public.delivery_summary SET status = 'completed' WHERE order_number = %s", (ORDER,))
     f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, 'delivery', %s)", (BOT, ORDER, did))["facts"]
-    assert f["rider_picked_up_at"] is None  # completion overwrote status_update_dtts
+    pickup, delivered = db.execute("SELECT picked_up_at, delivered_at FROM public.delivery_dispatch WHERE dispatch_id = %s", (did,)).fetchone()
+    assert datetime.fromisoformat(f["rider_picked_up_at"]) == pickup
+    assert datetime.fromisoformat(f["completed_at"]) == delivered
+    assert pickup <= delivered
 
 
 def test_receipt_snapshot_accepted_by_and_time(db):

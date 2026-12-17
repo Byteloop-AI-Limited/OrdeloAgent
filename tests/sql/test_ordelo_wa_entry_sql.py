@@ -61,6 +61,26 @@ def test_via_wa_checkout_claims_and_order_is_subscribed_silently(db_tx):
     assert set(fn(db_tx, "status", CHAT, ORDER)[0]) == {"order_number", "state", "collection", "timing", "payment_state"}
 
 
+def test_checkout_preferences_revision_and_withdrawal(db_tx):
+    create(db_tx)
+    assert fn(db_tx, 'entry_claim', h('tok'), THREAD)
+    db_tx.execute("UPDATE food_order SET action='delivery' WHERE order_number=%s", (ORDER,))
+    db_tx.execute("INSERT INTO web_order_request(idempotency_key,thread_id,body_hash,order_number) VALUES ('pref',%s,'hash',%s)", (THREAD, ORDER))
+    def prefs(updates, share, revision, new=False):
+        return fn(db_tx, 'checkout_preferences', ORDER, THREAD, updates, share, revision, new)
+    first = prefs(True, True, None, True)
+    assert first['preferences'] == {'whatsapp_updates': True, 'share_delivery_code': True, 'revision': 1}
+    assert db_tx.execute("SELECT source,share_delivery_code FROM ordelo_wa_subscription WHERE stopped_at IS NULL").fetchone() == ('entry', True)
+    second = prefs(False, True, 1)
+    assert second['preferences'] == {'whatsapp_updates': False, 'share_delivery_code': False, 'revision': 2}
+    assert prefs(True, True, 1)['result'] == 'stale_preferences'
+    assert not fn(db_tx, 'entry_subscribe', ORDER, THREAD)  # delayed legacy checkout cannot undo withdrawal
+    assert db_tx.execute("SELECT count(*) FROM ordelo_wa_subscription WHERE stopped_at IS NULL").fetchone()[0] == 0
+    assert prefs(True, False, 2)['preferences']['revision'] == 3
+    assert db_tx.execute("SELECT share_delivery_code FROM ordelo_wa_subscription WHERE stopped_at IS NULL").fetchone()[0] is False
+    assert fn(db_tx, 'checkout_preferences', ORDER, 'WEB-E2', True, True, 3, False)['result'] == 'unavailable'
+
+
 def test_subscribe_refusals(db_tx):
     assert not fn(db_tx, "entry_subscribe", ORDER, THREAD)    # nothing claimed
     create(db_tx)

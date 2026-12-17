@@ -69,6 +69,18 @@ def test_resume_route(monkeypatch, checkout_session, paid, status, body):
     assert (response.status_code, response.json()) == (status, body)
 
 
+def test_create_route_wraps_stale_preferences_in_detail(monkeypatch):
+    monkeypatch.setenv('ORDELO_WEB_KEY', 'k' * 48)
+    prefs = {'whatsapp_updates': False, 'share_delivery_code': False, 'revision': 2}
+    monkeypatch.setattr(checkout, 'create', AsyncMock(side_effect=WebError('stale_preferences', 409, preferences=prefs)))
+    app = FastAPI()
+    app.include_router(web_hooks.router, prefix='/web')
+    response = TestClient(app).post('/web/orders', json=request().model_dump(mode='json'),
+        headers={'X-Ordelo-Web-Key': 'k' * 48, 'Idempotency-Key': 'a' * 16})
+    assert response.status_code == 409
+    assert response.json() == {'detail': {'error': 'stale_preferences', 'preferences': prefs}}
+
+
 class ReplayCursor:
     """The stored attempt, its order's payment status and its saved quote."""
 
@@ -80,6 +92,8 @@ class ReplayCursor:
         self.executed.append(sql)
 
     async def fetchone(self):
+        if "ordelo_wa_checkout_preferences" in self.sql:
+            return {"result": {"result": "saved", "preferences": {"whatsapp_updates": False, "share_delivery_code": False, "revision": 1}}}
         if "FROM food_order" in self.sql:
             return {"payment_status": self.payment_status}
         if "SELECT quote" in self.sql:
@@ -108,6 +122,23 @@ def replay(monkeypatch, checkout_session):
 
     run.executed = executed
     return run
+
+
+async def test_stale_preference_replay_is_rejected_before_payment(replay, monkeypatch):
+    original = ReplayCursor.fetchone
+
+    async def fetch(self):
+        if 'ordelo_wa_checkout_preferences' in self.sql:
+            return {'result': {'result': 'stale_preferences', 'preferences': {
+                'whatsapp_updates': False, 'share_delivery_code': False, 'revision': 2}}}
+        return await original(self)
+
+    monkeypatch.setattr(ReplayCursor, 'fetchone', fetch)
+    with pytest.raises(WebError) as caught:
+        await replay('requires_payment')
+    assert caught.value.status == 409
+    assert caught.value.body['preferences']['revision'] == 2
+    assert not any('SELECT quote' in sql for sql in replay.executed)
 
 
 async def test_retry_before_payment_returns_the_same_order(replay):

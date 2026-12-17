@@ -8,6 +8,7 @@
 ## investigate all the release gates
 
 ## Restaurant checklist
+### the agent itself says the correct code, this is leaky
 ### review the opening and closing hrs
 ### Review admins are onboarded and are linked
 ### Check the commission rate are correct
