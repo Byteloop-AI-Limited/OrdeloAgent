@@ -33,7 +33,7 @@ Use the restaurant's real admins, never the tester pool. Use `ARRAY['<REAL_ADMIN
 
 | Per-restaurant key | Behavior / example |
 |---|---|
-| `_WEB_MAX_DISCOUNT_PERCENT` | Match frontend `ordeloOffers`; CHAI uses 5%. Audit floor is `discounted_price` when set, otherwise `price`. Missing key means 0% (`monitoring.py`), so any storefront offer would flag every order. |
+| `_WEB_MAX_DISCOUNT_PERCENT` | Match the frontend `ordeloOffers` percentage exactly. The current offer is CHAI-only at 5%; new restaurants get no `ordeloOffers` and no key (or an explicit `0`) unless the owner approves an offer. Audit floor is `discounted_price` when set, otherwise `price`. Missing key means 0% (`monitoring.py`), so any storefront offer would flag every order. |
 | `_DEFAULT_DELIVERY_PICKUP_TIME`, `_DEFAULT_COLLECTION_PICKUP_TIME` | Per-mode pickup defaults, otherwise global defaults. |
 | `_DELIVERY_TIMEOUT_TIME` | Dispatch timeout; global fallback, then 10 minutes. |
 | `_RESTAURANT_CONFIRMATION_TIMEOUT_TIME` | Manual confirmation timeout; STRK example 2 minutes. |
@@ -41,7 +41,7 @@ Use the restaurant's real admins, never the tester pool. Use `ARRAY['<REAL_ADMIN
 | `_TGRAM_ORDER_ALERT_OFFSETS_SECS` | STRK example `0,10,25,40,60,80,95,105,115` seconds; last offset below timeout. |
 | `_APP_URL` | Omit for web-only: Python callers can raise; SQL callers skip missing URLs. |
 
-Prefix each key with `{REF}`. CHAI leaves menu `discounted_price` NULL for the owner to set later using [ordelo-menu-refresh](../.claude/skills/ordelo-menu-refresh/SKILL.md); this is separate from its 5% storefront offer.
+Prefix each key with `{REF}`. Add `_WEB_MAX_DISCOUNT_PERCENT` only for an owner-approved storefront offer; otherwise omit it or set it to `0`. CHAI leaves menu `discounted_price` NULL for the owner to set later using [ordelo-menu-refresh](../.claude/skills/ordelo-menu-refresh/SKILL.md); menu `discounted_price` is separate from a storefront `ordeloOffers` percentage.
 
 ### Capture and mirror
 
