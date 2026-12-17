@@ -75,6 +75,9 @@ aliases:
   # Everything the local verification loop needs routed to the local servers
   # (verify-test-order-local-setup skill). Not waba (Bloop number) or the restaurant agents.
   local_loop: [ordelo_api, restaurant_frontend, ordelo_wa_api, ordelo_agg_waba, telegram_rider, telegram_rest_admin]
+  # The owner's usual full switch: rider + Ordelo aggregator WhatsApp, both Telegram bots and the three
+  # app URLs (ordelo, restaurant frontend, restaurant-agents). Use `--to prod` to go live, `--to test` to return.
+  ordelo_stack: [waba, ordelo_agg_waba, telegram_rider, telegram_rest_admin, ordelo_api, restaurant_frontend, ordelo_wa_api]
 
 restaurants:
   # The shared rider pool lives in ordelo_config.test_riders.
