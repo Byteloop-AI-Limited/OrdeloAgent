@@ -172,7 +172,7 @@ async def test_stale_yaml_riders_are_rejected(tmp_path):
 async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     await s.audit.append({"target_kind": "service", "name": "telegram_rider", "to_value": "prod", "result": "ok"})
     s.hooks["telegram_rider"].url = s.env.services["telegram_rider"].values["test"]
-    s.hooks["waba"].url = ""
+    s.hooks["ordelo-backend"].url = ""
     s.http.get_results["https://rider-agent-test.ordelo.app/docs"] = TimeoutError()
     code, output, _ = await s.cli("status")
     rows = {row["name"]: row for row in output}
@@ -185,7 +185,7 @@ async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     }
     assert rows["telegram_rest_admin"]["actual"] == "prod"
     assert rows["STRK"]["mode_since"] == "db-mode-time"
-    assert rows["waba"]["actual"] == rows["waba"]["health"] == "unknown"
+    assert rows["ordelo-backend"]["actual"] == rows["ordelo-backend"]["health"] == "unknown"
     assert all(kwargs["timeout"] == 5 for _, kwargs in s.http.gets)
     assert "https://elas-agg.ordelo.app/healthz" in [url for url, _ in s.http.gets]
     assert "https://restaurant.ordelo.app/restaurant/elas" in [url for url, _ in s.http.gets]
@@ -219,7 +219,7 @@ async def test_plan_telegram_alias_text_and_no_writes(s):
     code, out, err = await s.cli("plan --to test telegram", json_output=False)
     assert code == 0 and not err
     assert "telegram_rider" in out and "telegram_rest_admin" in out and "switch" in out
-    assert all(name not in out for name in ("ordelo_api", "STRK", "waba"))
+    assert all(name not in out for name in ("ordelo_api", "STRK", "ordelo-backend"))
     assert not s.audit.rows
     s.assert_no_writes()
 
@@ -255,7 +255,7 @@ async def test_unknown_actual_requires_force(s):
 @pytest.mark.parametrize("unhealthy", [301, 503, TimeoutError()])
 async def test_unhealthy_test_host_is_refused_before_any_write(s, unhealthy):
     s.http.get_results["https://rider-agent-test.ordelo.app/docs"] = unhealthy
-    code, out, _ = await s.cli("apply --to test waba --force")
+    code, out, _ = await s.cli("apply --to test ordelo-backend --force")
     assert code == 1 and out["changes"][0]["result"] == "test_host_unhealthy"
     assert not s.audit.rows
     s.assert_no_writes()

@@ -1,5 +1,7 @@
 # Burger Nation simulated offer on the Telegram rider bot
 
+> **Superseded (2026-12-17) by [telegram-rider-sim-offer.md](telegram-rider-sim-offer.md)**, which adds reminders, survey storage and headers on real cards.
+
 Plan only, nothing implemented yet. Date: 2026-12-16. Companion to [the WhatsApp simulation plan](whatsapp-rider-simulation-bnat.md).
 
 ## Goal

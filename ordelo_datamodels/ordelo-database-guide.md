@@ -551,7 +551,7 @@ Admin dashboard reads and platform helpers.
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_remind_targets` | function | Sent recipients with at least one unanswered question. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_mark_reminded` | function | Record a reminder send. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_close` | function | Close a survey now. |
-| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_report` | function | Counts and one row per recipient for the operator (and the survey kind). |
+| [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_report` | function | Counts and one row per recipient for the operator (and the survey kind), with tcid and message_ids. Python: ordelo_surveys.storage.survey_report (--report; the sim_offer runner reads answers, tcid and message_ids). |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey` | additions | Applies the new column to the live table. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_demo_identity` | function | Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list. |
 | [`t_surveys.sql`](telegram/t_surveys.sql) | `t_survey_run_start` | function | Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key). |

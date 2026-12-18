@@ -199,7 +199,8 @@ class FakeSurveyDb:
                       closed_at=s["closed_at"], is_open=not self._is_closed(s), created_at="now", definition=s["definition"])
         rows = [dict(recipient_ref=r["recipient_ref"], name=self.names.get(r["recipient_ref"]), send_state=r["send_state"],
                      send_error=r["send_error"], sent_at=None, first_responded_at=r["first_responded_at"],
-                     reminder_count=r["reminder_count"], answers=r["answers"]) for r in rs]
+                     reminder_count=r["reminder_count"], answers=r["answers"], tcid=r["tcid"],
+                     message_ids=dict(r["message_ids"])) for r in rs]
         return {"result": "ok", "survey": survey, "counts": counts, "recipients": rows}
 
     def rpc(self, name, args=None):

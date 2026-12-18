@@ -333,6 +333,8 @@ When a rider is assigned, the kitchen receipt is the start signal on both channe
 
 Telegram rider offers repeat at the seconds in `RIDER_OFFER_ALERT_OFFSETS_SECS` (blank disables reminders). Any acceptance stops reminders for the order; rider availability stops that rider's reminders. A decline restarts nothing; cancellation before pickup re-offers the order and starts a complete new cycle. One overwatch escalation per dispatch round fires `RIDER_OFFER_ESCALATION_SECS` seconds after the round's first Telegram offer (live: 120), or at the last offset when that key is missing, blank or not a positive whole number. See [the plan](../plans/rider-dispatch-alerts-plan.md).
 
+Closed real Telegram offer cards keep the distance, payout and pickup-time header below the status when the offer snapshot is available. If the offer was deleted or the lookup fails, the status may stand alone. Survey-backed [simulated offers](telegram-surveys.md#simulated-offers-kind-sim_offer) have a separate CLI-driven reminder loop, not this real-offer cron.
+
 #### 4a. Rider Acceptance
 
 **File:** `watomation/on_callback_wa_handler.py`

@@ -69,7 +69,7 @@ async def test_offer_equals_the_real_offer_job(recording_bot):
 
 async def test_offer_accepted_equals_the_real_closed_text(recording_bot):
     bot, session = recording_bot
-    await TelegramRiderMessenger(bot, TCID).offer_closed(tg_ref(TCID, 5), "DEMO-0001", "accepted")
+    await TelegramRiderMessenger(bot, TCID).offer_closed(tg_ref(TCID, 5), "DEMO-0001", "accepted", job_offer(real_row(), RUN).header)
     assert card_body(render.offer_accepted(CTX)) == session.edited_texts[-1]
 
 

@@ -4,7 +4,12 @@ import pytest
 
 from ordelo import offer_reminders as subject
 from ordelo.rider_messaging import use_messenger
-from ordelo.rider_messaging.fake import RecordingRiderMessenger
+from ordelo.rider_messaging.fake import RecordingRiderMessenger as BaseRecordingRiderMessenger
+
+
+class RecordingRiderMessenger(BaseRecordingRiderMessenger):
+    async def offer_closed(self, ref, order_number, reason, header=None):
+        self._record("offer_closed", ref=ref, order_number=order_number, reason=reason, header=header)
 
 ROW = dict(dispatch_id=41, order_number='STRK-TEST-101500', rider_id='447448440754', rider_payout=5,
            vehicle_type='bicycle', distance=1.5, pickup_time='2026-10-26T19:30:00+00:00', rest_name='Strk Kitchen',
@@ -46,6 +51,8 @@ async def test_swap_outcomes(monkeypatch, store, result, state, reason, expected
     with use_messenger(messenger):
         assert await subject.remind(41, 1, 7, store=store) == expected
     assert messenger.methods == methods
+    if reason:
+        assert messenger.calls[-1][1]["header"] == subject.job_offer(ROW).header
 
 
 async def test_rechecks_and_escalates(monkeypatch, store):
@@ -91,6 +98,19 @@ async def test_disallowed_send_failure_and_delete_failure(monkeypatch, store):
     with use_messenger(messenger):
         assert await subject.remind(41, 1, 7, store=store) == 'closed:taken'
     assert messenger.calls[-1][0] == 'offer_closed'
+
+
+async def test_offer_header_snapshot_success_missing_and_failure(monkeypatch):
+    from ordelo.rider_messaging.offers import offer_header
+
+    snapshot_mock = AsyncMock(return_value=snapshot())
+    monkeypatch.setattr(subject.SupabaseOfferReminderStore, "snapshot", snapshot_mock)
+    assert await offer_header(41) == subject.job_offer(ROW).header
+    snapshot_mock.assert_awaited_with(41)
+    snapshot_mock.return_value = subject.Snapshot("closed", "gone", 41)
+    assert await offer_header(41) is None
+    snapshot_mock.side_effect = RuntimeError("offline")
+    assert await offer_header(41) is None
 
 
 async def test_redispatch_escalation_text(store):

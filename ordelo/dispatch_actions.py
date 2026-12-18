@@ -183,6 +183,7 @@ async def close_open_offers(
     """
     from ordelo.rider_messaging import messenger_for
     from ordelo.rider_messaging.factory import _rider_row
+    from ordelo.rider_messaging.offers import offer_header
 
     rows = await asyncio.to_thread(
         lambda: client_ordelo.table("delivery_dispatch")
@@ -202,7 +203,8 @@ async def close_open_offers(
         try:
             tcid = (await _rider_row(row["rider_id"])).get("tcid")
             await messenger_for(row["rider_id"], "telegram", tcid).offer_closed(
-                row["channel_msg_ref"], order_number, "assigned" if is_winner else reason
+                row["channel_msg_ref"], order_number, "assigned" if is_winner else reason,
+                header=await offer_header(row["dispatch_id"]),
             )
             edited += 1
         except Exception:

@@ -12,9 +12,23 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from loguru import logger
+
 from utils_common.tz_utils import fmt_uk_time
 
 from .models import JobOffer
+
+
+async def offer_header(dispatch_id: int) -> str | None:
+    """Best-effort header from the existing reminder snapshot RPC."""
+    try:
+        from ordelo.offer_reminders import SupabaseOfferReminderStore
+
+        snap = await SupabaseOfferReminderStore().snapshot(dispatch_id)
+        return job_offer(snap.offer, dispatch_id).header if snap.offer is not None else None
+    except Exception:
+        logger.exception(f"offer {dispatch_id}: header lookup failed")
+        return None
 
 
 def job_offer(row: Mapping[str, Any], dispatch_id: int | None = None) -> JobOffer:

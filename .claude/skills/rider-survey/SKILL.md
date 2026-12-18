@@ -5,7 +5,7 @@ description: Run a Telegram survey for riders end to end with python -m ordelo_s
 
 # Rider survey
 
-Send a **survey** (messages plus tap-to-answer questions) to riders on the rider bot, watch who answers, remind, close, report. Reference: [docs/telegram-surveys.md](../../../docs/telegram-surveys.md) (file format, tables, RPCs, results SQL, gotchas). Run it as `python -m ordelo_surveys` (the old `python scripts/send_survey.py` still works as a shim). Use only the flags it has: `--dry-run` (default), `--send`, `--remind`, `--report`, `--close`, `--retry-failed`, `--only RIDER_ID ...`, and `--invite-slug SLUG` (demo report only).
+Send a **survey** (messages plus tap-to-answer questions) to riders on the rider bot, watch who answers, remind, close, report. Reference: [docs/telegram-surveys.md](../../../docs/telegram-surveys.md) (file format, tables, RPCs, results SQL, gotchas). Run it as `python -m ordelo_surveys` (the old `python scripts/send_survey.py` still works as a shim). Normal surveys use `--dry-run` (default), `--send`, `--remind`, `--report`, `--close`, `--retry-failed`, `--only RIDER_ID ...`, and `--invite-slug SLUG` (demo report only). Simulated offers have their own flags and workflow below.
 
 **Messages cannot be recalled.** Real riders get real notifications. Follow the approval gate in step 4.
 
@@ -208,6 +208,26 @@ python -m ordelo_surveys ordelo_surveys/surveys/restaurant-demo-v1.json --report
 1. Send `/demo`, tap Start demo, tap Decline (pop-up only), tap Accept.
 2. Tap one pickup time, then Next to get the kitchen receipt, then Next twice more (picked up, then delivered and the question).
 3. Tap an answer. Check the restaurant `--report`.
+
+## Simulated Telegram offers
+
+Use this flow when asked to send a simulated offer; the agent needs only rider IDs. Read [the simulated-offer reference](../../../docs/telegram-surveys.md#simulated-offers-kind-sim_offer) and do the shell and webhook preflight above. The server handling the rider webhook must include the `so1` router, and the database must have the current `t_survey_report` returning `tcid` and `message_ids`; do not apply SQL or switch services without owner approval. A dry run reads the database.
+
+1. Dry-run the example with the requested IDs and show the owner the full card, schedule, eligible and skipped riders:
+
+   ```bash
+   python -m ordelo_surveys ordelo_surveys/surveys/sim-offer-bnat.example.json --dry-run --riders <ID> ...
+   ```
+
+2. Smoke-test **only** `447448440754` and `447929843965`, using a separate test run, never a real slug. Obtain approval of the test file first. Before **any send to real riders**, ask the owner to approve the exact file and recipient list; ask again if either changes. Do not tap on real riders' behalf.
+3. After approval, run the send in a background job or Rex pane: it stays alive about 90 seconds to send reminders and close cards. Capture its printed run slug and output. Do not stop it early or blindly rerun it: each send creates a fresh run and can notify riders again.
+
+   ```bash
+   python -m ordelo_surveys ordelo_surveys/surveys/sim-offer-bnat.example.json --send --riders <ID> ...
+   python -m ordelo_surveys ordelo_surveys/surveys/sim-offer-bnat.example.json --report --run <RUN_SLUG>
+   ```
+
+If interrupted, `--resume --run <RUN_SLUG>` resumes its reminders/edits; `--close --run <RUN_SLUG>` finalises cards. Get owner approval before operating on real riders. Sim offers reject `--remind`, `--retry-failed`, and `--only`. Investigate `UNRECORDED` without resending; do not make database writes without approval. The CLI owns this schedule, not cron.
 
 ## 10. Troubleshooting
 

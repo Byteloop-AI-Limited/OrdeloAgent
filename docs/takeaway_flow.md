@@ -62,6 +62,7 @@ overwatch work, and sends the restaurant-admin takeaway receipt.
 | Payment capture | Manual capture at inflight (rider assigned) | Automatic capture at payment (no manual mode) |
 | Pay-at-restaurant option | Not supported | Supported (`payment_status = 'pay_at_rest'`) |
 | Confirmation code verification | Restaurant + customer codes via rider agent | Not applicable |
+| Commission and restaurant payout | Deployed pricing Lambda; rate hardcoded per restaurant (CHAI 20%); `rest_cost = total_price x (1 - rate)` | `restaurant_master.collection_commission` (CHAI 10%); `rest_cost = total_price x (1 - rate) - £0.25`; no customer fees. See [payment_and_order_flow.md](payment_and_order_flow.md#commission-and-restaurant-payout-delivery-vs-collection) |
 
 ---
 

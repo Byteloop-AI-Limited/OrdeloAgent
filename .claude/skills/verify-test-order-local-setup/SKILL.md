@@ -20,7 +20,7 @@ Run the real journey in the dedicated Agent Chrome, then prove each step three w
   | `ordelo_agg_waba` | the Ordelo Agg number's Meta inbound webhook: customer chat messages to the peer (prod `https://ordelo-wa-agent.fly.dev/`) | `https://rest-agent-test.ordelo.app/` (peer, 3101) |
   | `telegram_rider`, `telegram_rest_admin` (alias `telegram`) | both bot webhooks (taps, typed messages) | `https://rider-agent-test.ordelo.app/telegram/...`, pending 0 |
 
-  Switching routing moves **every** restaurant's live traffic (CRDO, CHAI, BNAT are `live`) onto the local code, so the owner switches it, or the agent only with the owner's approval for that run: `python -m ordelo_env plan --to test local_loop`, then `apply --to test local_loop --yes`; restore with `--to prod local_loop`. Leave the others alone: `waba` is the rider/main WhatsApp number (stays `prod`), the `*_agent` rows are restaurant agents, and `bnat_agent`'s `test` value is the same host as the peer. `ordelo_agg_waba` reads the number's keys from `restaurant-agents-env` and has no app-id check (one subscription); still prove inbound by sending a chat message and seeing the reply and the 3101 `POST /` log line.
+  Switching routing moves **every** restaurant's live traffic (CRDO, CHAI, BNAT are `live`) onto the local code, so the owner switches it, or the agent only with the owner's approval for that run: `python -m ordelo_env plan --to test local_loop`, then `apply --to test local_loop --yes`; restore with `--to prod local_loop`. Leave the others alone: `ordelo-backend` (formerly `waba`) is the rider/main WhatsApp number (stays `prod`), the `*_agent` rows are restaurant agents, and `bnat_agent`'s `test` value is the same host as the peer. `ordelo_agg_waba` reads the number's keys from `restaurant-agents-env` and has no app-id check (one subscription); still prove inbound by sending a chat message and seeing the reply and the 3101 `POST /` log line.
 - **The restaurant under test is the agent's to switch for the run:** `python -m ordelo_env apply --to test STRK --yes` (resets the backend and frontend caches), and back to its earlier mode (`--to closed`) at the end. Record both times.
 - **The owner runs the three servers** (backend uvicorn on 3100, Ordelo Agg peer uvicorn on 3101, `next dev` on 3000). Never stop or restart them. They reload on save and serve live traffic, so keep every save importable and apply SQL before code that calls it.
 - **Only exact `TEST3100` for the test basket.** Any configured restaurant can be tested with owner approval; the browser steps below use STRK. After the pending rider rollout, test offers go only to normally eligible riders in town `dummy`, not specifically overwatch. The normalised item is £50; two items total £100 before fees. Before rollout, verify the deployed rule and actual menu price.
@@ -45,6 +45,16 @@ Run cheaper evidence first, and note failures that already existed before your c
 Check the database and local logs first. Agent Chrome runs in background tabs and leaves the foreground app alone. Use Agent Chrome for a tap, a message, or the exact page or chat evidence the scenario needs. Read the affected card by order marker, keep chat reads short, and filter storefront reads to relevant text. Correlate Telegram callbacks with `t_inbox`, WhatsApp progress with `ordelo_wa_order_event`, and the final state with `db_evidence.py order`. Keep confirmation codes and invitation tokens out of the run report.
 
 ## 1. Preflight
+
+**Required local and Cloudflare gate before live work and at handback.** Use the database-operations skill to read only ORDELO_APP_URL, ORDELO_WA_APP_URL and RESTAURANT_MENU_APP_URL from ordelo_config. Compare with python -m ordelo_env status local_loop including the separate inbound Meta and Telegram routes. Record each independently. Check cloudflared is running and its ingress maps the test hosts to the intended ports. For each listener record PID, cwd and revision and verify it serves the intended edits.
+
+| Local origin | Cloudflare HTTPS host | Required GET evidence |
+| --- | --- | --- |
+| 127.0.0.1:3100 | rider-agent-test.ordelo.app | /openapi.json includes /web/eligibility |
+| 127.0.0.1:3101 | rest-agent-test.ordelo.app | /identity identifies ORDELO_WA |
+| 127.0.0.1:3000 | restaurant-test.ordelo.app | /api/web/catalogue returns expected towns and restaurants in live mode |
+
+Use bounded requests on both loopback HTTP and remote HTTPS, no redirects. Require 200 and matching application content, not just a socket, DNS, or Cloudflare response. Check a feature-specific probe too. Record time, host and outcome without customer data or secrets. A production route, wrong checkout, hold bypass or failed probe blocks the affected live claim. Continue offline and isolated checks. Never switch routing or restart shared services implicitly.
 
 ```zsh
 cd /Users/basavaraj/bloop/OrdeloAgent && source .venv/bin/activate && export PYTHONPATH="$PWD" && envLoad

@@ -338,6 +338,8 @@ Rules for agents:
 
 ## Switching Test/Production Environments
 
+Resolve service names to exact `ordelo_env` targets using the [shared service vocabulary](../../../GLOSSARY.md#service-identities-and-routing).
+
 Use `python -m ordelo_env` with the prepared shell in the [local testing runbook](../../../docs/local-testing-runbook.md). Preview and apply only owner-approved changes:
 
 ```bash
@@ -349,6 +351,8 @@ python -m ordelo_env apply --to test ordelo_api restaurant_frontend
 Service routing uses `test` / `prod`; restaurant mode uses `live` / `test` / `closed`. Name one configured restaurant (for example `STRK`) per command to switch its mode; `all` means services only. The old switch files are retired. The database refuses direct UPDATEs of `restaurant_master.admins`, `service_hours_json`, `city`, `mode` and `mode_since`. Use membership RPCs, settings writers and `restaurant_set_mode`, respectively. The first restaurant INSERT still seeds the regular values and memberships. Full guide: [docs/restaurant-mode.md](../../../docs/restaurant-mode.md).
 
 After applying a switch, run `python -m ordelo_env status <target> --json` and report the observed mode and any cache reset failures or skips.
+
+**After every change, give the owner a table** of the services (and restaurants) concerned, with each one's status and values: name, actual and expected state (`test`/`prod`, or the restaurant mode), destination host, health, drift and since. Take it from `python -m ordelo_env status` read after the apply, not from the apply output. The owner's usual full switch is the alias `ordelo_stack` (`ordelo-backend`, `ordelo_agg_waba`, `telegram_rider`, `telegram_rest_admin`, `ordelo_api`, `restaurant_frontend`, `ordelo_wa_api`): `plan|apply --to prod ordelo_stack`, one service per `apply` call.
 
 - **Restaurant test mode.** On every entry, the database upserts exact `TEST3100` at £50 in category `Test`, opens hours 24/7 and sets the city to `dummy`. The live storefront hides it, but live intake still accepts a crafted TEST3100 basket with test payment (owner Q6). Returning live restores regular admins, hours and city.
 - **Test admins.** `restaurant_tester_membership` holds the active testers per `rest_ref`, whose roster is in force in test. Entry refuses `no_testers`; removing the last while in test returns `last_tester`. Use the [restaurant update skill](../ordelo-restaurant-update/SKILL.md), e.g. `admin-tester --rest-ref CRDO --phone PHONE --set on --by operator:NAME`. The seed tester for every `rest_ref` is `447448440754` (ending 754); a new restaurant gets it at onboarding.

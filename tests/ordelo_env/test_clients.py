@@ -85,7 +85,7 @@ class FakeGraph:
 
 @pytest.mark.asyncio
 async def test_waba_reads_only_the_named_app_override_and_writes_at_legacy_scope():
-    service = load_environments().services["waba"]
+    service = load_environments().services["ordelo-backend"]
     graph = FakeGraph([
         {"whatsapp_business_api_data": {"id": "other"}, "override_callback_uri": service.values["test"]},
         {"whatsapp_business_api_data": {"id": "30"}, "override_callback_uri": service.values["prod"]},

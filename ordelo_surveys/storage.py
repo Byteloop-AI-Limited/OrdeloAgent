@@ -14,7 +14,7 @@ Telegram survey storage access (t_survey, t_survey_recipient). Thin async wrappe
         remind_targets     -> t_survey_remind_targets(p_survey_id)
         mark_reminded      -> t_survey_mark_reminded(p_survey_id, p_recipient_ref, p_message_ids)
         close_survey       -> t_survey_close(p_survey_id)
-        survey_report      -> t_survey_report(p_slug)
+        survey_report, read_answers -> t_survey_report(p_slug)
     . wrong_kind: t_survey_upsert, t_survey_add_recipients and t_survey_pending return it for a slug that is a guided demo
       (kind 'guided_demo'); the demo has its own wrapper, ordelo_surveys/demo/runs.py. cli.py turns it into exit 1 with a message.
     . validate_definition is pure Python (no RPC), defined in definition.py and re-exported here: the same rules t_survey_upsert re-checks in SQL
@@ -25,7 +25,7 @@ Telegram survey storage access (t_survey, t_survey_recipient). Thin async wrappe
     . UpsertOutcome, RegisterOutcome, Recipient, Batch, ResponseOutcome, Report
     . validate_definition
     . upsert_survey, add_recipients, pending_recipients, mark_sent, mark_failed, retry_failed
-    . record_response, remind_targets, mark_reminded, close_survey, survey_report
+    . record_response, remind_targets, mark_reminded, close_survey, survey_report, read_answers
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . t_survey_add_recipients (function, ordelo_datamodels/telegram/t_surveys.sql): calls (name passed to a helper)
@@ -97,6 +97,8 @@ class ResponseOutcome:
 
 @dataclass(frozen=True)
 class Report:
+    """Survey report; recipient dicts include tcid and message_ids for card recovery."""
+
     result: str  # ok | unknown_survey
     survey: dict = field(default_factory=dict)
     counts: dict = field(default_factory=dict)
@@ -209,3 +211,8 @@ async def record_response(survey_id: int, tuid: int, qid: str, opt: str, *, bot_
 async def survey_report(slug: str) -> Report:
     data = await _call("t_survey_report", {"p_slug": slug})
     return Report(data["result"], data.get("survey") or {}, data.get("counts") or {}, tuple(data.get("recipients") or ()))
+
+
+async def read_answers(slug: str) -> Report:
+    """Read the survey report, including answers and card references."""
+    return await survey_report(slug)

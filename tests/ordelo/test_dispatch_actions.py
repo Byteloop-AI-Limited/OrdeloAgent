@@ -10,7 +10,12 @@ import pytest
 
 from ordelo import dispatch_actions as da
 from ordelo.rider_messaging import use_messenger
-from ordelo.rider_messaging.fake import RecordingRiderMessenger
+from ordelo.rider_messaging.fake import RecordingRiderMessenger as BaseRecordingRiderMessenger
+
+
+class RecordingRiderMessenger(BaseRecordingRiderMessenger):
+    async def offer_closed(self, ref, order_number, reason, header=None):
+        self._record("offer_closed", ref=ref, order_number=order_number, reason=reason, header=header)
 from tests.fixtures.fake_supabase import FakeSupabaseResponse
 
 ORDER = "ELAS-ABCD-1"
@@ -122,7 +127,10 @@ async def test_record_offer_ref(patch_supabase_client):
     assert _updates(patch_supabase_client) == [({"channel_msg_ref": "tg:555:7"}, {"eq:dispatch_id": 10, "is:channel_msg_ref": "null"})]
 
 
-async def test_close_open_offers_edits_only_open_telegram_offers(patch_supabase_client):
+async def test_close_open_offers_edits_only_open_telegram_offers(patch_supabase_client, monkeypatch):
+    async def header(dispatch_id):
+        return f"header {dispatch_id}"
+    monkeypatch.setattr("ordelo.rider_messaging.offers.offer_header", header)
     patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[
         {"dispatch_id": 1, "rider_id": "A", "status": "unassigned", "channel": "telegram", "channel_msg_ref": "tg:1:10"},
         {"dispatch_id": 2, "rider_id": "B", "status": "assigned", "channel": "telegram", "channel_msg_ref": "tg:2:20"},
@@ -135,18 +143,22 @@ async def test_close_open_offers_edits_only_open_telegram_offers(patch_supabase_
         edited = await da.close_open_offers(ORDER, "taken", winner_dispatch_id=2)
     assert edited == 2
     assert [(kw["ref"], kw["reason"]) for _, kw in fake.calls] == [("tg:1:10", "taken"), ("tg:2:20", "assigned")]
+    assert [kw["header"] for _, kw in fake.calls] == ["header 1", "header 2"]
     select = next(c for c in patch_supabase_client.calls if c.table == "delivery_dispatch")
     assert select.filters == {"eq:order_number": ORDER, "eq:channel": "telegram"}  # WhatsApp offers are never touched
 
 
-async def test_close_open_offers_keeps_going_after_one_failure(patch_supabase_client):
+async def test_close_open_offers_keeps_going_after_one_failure(patch_supabase_client, monkeypatch):
+    async def no_header(dispatch_id):
+        return None
+    monkeypatch.setattr("ordelo.rider_messaging.offers.offer_header", no_header)
     patch_supabase_client.register(table="delivery_dispatch", verb="select", response=FakeSupabaseResponse(data=[
         {"dispatch_id": 1, "rider_id": "A", "status": "accepted", "channel": "telegram", "channel_msg_ref": "tg:1:10"},
         {"dispatch_id": 2, "rider_id": "B", "status": "unassigned", "channel": "telegram", "channel_msg_ref": "tg:2:20"},
     ]))
 
     class Flaky(RecordingRiderMessenger):
-        async def offer_closed(self, ref, order_number, reason):
+        async def offer_closed(self, ref, order_number, reason, header=None):
             if ref == "tg:1:10":
                 raise RuntimeError("telegram down")
             await super().offer_closed(ref, order_number, reason)

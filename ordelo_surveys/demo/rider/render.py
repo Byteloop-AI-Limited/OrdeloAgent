@@ -33,10 +33,11 @@ from channels.telegram.keyboards import rider_offer_kb
 from ordelo.rider_messaging.formatting import wa_to_html
 from ordelo.rider_messaging.job_card import JobCardDetails, job_card_view
 from ordelo.rider_messaging.offers import job_offer
-from ordelo.rider_messaging.telegram import CLOSED_TEXT
+from ordelo.rider_messaging.telegram import closed_html, offer_html
 from utils_common.tz_utils import fmt_uk_time
 
-from ..common import DIVIDER, Bubble, demo_text, option_reply_bubble, question_bubble
+from ..common import DIVIDER as DIVIDER
+from ..common import Bubble, demo_text, option_reply_bubble, question_bubble
 from ..common import fill as fill_values
 
 OFFER_KEYS = ("accept", "decline")  # positions of rider_offer_kb's two buttons
@@ -107,8 +108,7 @@ def offer(ctx: Ctx, run_id: int, notice_fn: Callable[[int, int], str] = reminder
     step = _step(ctx.defn, "offer")
     n, of = step["show"]["notice"]
     o = job_offer(_row(ctx), run_id)
-    body = f"<b>{escape(o.header, quote=False)}</b>\n{wa_to_html(o.text.strip())}"  # = TelegramRiderMessenger.offer_job
-    body = f"<i>{escape(notice_fn(n, of), quote=False)}</i>\n{body}"
+    body = offer_html(o, notice_fn(n, of))
     real = rider_offer_kb(run_id)
     # The real keyboard is one row of two buttons; keep its layout, switch its callbacks to dm1.
     flat = iter(OFFER_KEYS)
@@ -119,7 +119,7 @@ def offer(ctx: Ctx, run_id: int, notice_fn: Callable[[int, int], str] = reminder
 
 def offer_accepted(ctx: Ctx) -> str:
     """The offer message after Accept uses the real CLOSED_TEXT['accepted']."""
-    body = CLOSED_TEXT["accepted"].format(order=escape(ctx.dummy["order_number"], quote=False))
+    body = closed_html("accepted", ctx.dummy["order_number"], job_offer(_row(ctx), 0).header)
     return _dummy(ctx, _step(ctx.defn, "offer"), body, "accepted_action")
 
 

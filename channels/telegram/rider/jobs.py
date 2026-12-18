@@ -36,6 +36,7 @@ from ordelo import cancel_reasons, dispatch_actions, rider_instructions
 from ordelo.agents import rider_threads
 from ordelo.rider_messaging import JOB_CARD_ACTIONS, dispatch_channel, tg_ref
 from ordelo.rider_messaging.formatting import wa_to_html
+from ordelo.rider_messaging.offers import offer_header
 from ordelo.rider_messaging.models import CANCEL_REQUEST_TEXT, REASON_THANKS, reason_noted_text, wrong_channel_text
 from ordelo.rider_messaging.telegram import TelegramRiderMessenger
 
@@ -124,7 +125,7 @@ async def _handle_offer_tap(query: CallbackQuery, callback_data: RiderOffer, tgr
         logger.info(f"telegram[rider]: offer {dc.dispatch_id} tap by {rider_id}: {out.result}")
         reason = OFFER_EDIT.get(out.result)
         if reason:
-            await here.offer_closed(ref, out.order_number, reason)
+            await here.offer_closed(ref, out.order_number, reason, header=await offer_header(dc.dispatch_id))
     except Exception:
         logger.exception(f"telegram[{tgram_settings.bot_key}]: offer tap failed for dispatch {callback_data.d}")
     finally:

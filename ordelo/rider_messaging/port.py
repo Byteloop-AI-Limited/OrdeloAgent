@@ -84,7 +84,7 @@ class RiderMessenger(Protocol):
         """A job offer with Accept / Decline. Store the returned ref (delivery_dispatch.channel_msg_ref, R4)."""
         ...
 
-    async def offer_closed(self, ref: MsgRef | None, order_number: str, reason: OfferClosedReason) -> None:
+    async def offer_closed(self, ref: MsgRef | None, order_number: str, reason: OfferClosedReason, header: str | None = None) -> None:
         """The offer is no longer open for this rider (reason: taken, expired, cancelled, assigned, accepted, declined, gone).
         WhatsApp: today's text for 'taken' only, nothing otherwise. Telegram: edit the offer in place and remove its
         buttons, sending nothing new (D49)."""

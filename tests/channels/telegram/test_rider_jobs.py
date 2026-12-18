@@ -69,6 +69,10 @@ def offers(monkeypatch):
         o.calls.append((rider_id, dispatch_id, order_number, accept))
         return dispatch_actions.OfferOutcome(o.outcome, order_number, dispatch_id)
 
+    async def fake_header(dispatch_id):
+        return None
+
+    monkeypatch.setattr(jobs, "offer_header", fake_header)
     monkeypatch.setattr(jobs, "dispatch_channel", fake_dc)
     monkeypatch.setattr(jobs.dispatch_actions, "respond_to_offer", fake_respond)
     return o
@@ -120,6 +124,19 @@ def spawned(monkeypatch):
         return runs
 
     return drain
+
+
+async def test_offer_tap_includes_header(recording_bot, linked, offers, monkeypatch):
+    async def header(dispatch_id):
+        assert dispatch_id == 7
+        return "2 miles & £5"
+
+    monkeypatch.setattr(jobs, "offer_header", header)
+    bot, session = recording_bot
+    await feed(bot, callback_update(RiderOffer(d=7, a="a").pack()))
+    assert session.edited_texts == [
+        "👍 Accepted · <b>ELAS-ABCD-1</b>\n2 miles &amp; £5\nWaiting for confirmation…"
+    ]
 
 
 # ---- callbacks fit -------------------------------------------------------------------------------------------------

@@ -400,6 +400,23 @@ pytest -q tests/test_datamodels_standard.py
 
 If you change the SQL header, run `python scripts/datamodels/build_guide.py`. After a change to live, run `python scripts/datamodels/drift_check.py`.
 
+## Simulated offers (`kind: sim_offer`)
+
+A simulated offer is an operator-driven rider-bot survey, distinct from `/demo` and from the retained WhatsApp simulation. Copy or use `ordelo_surveys/surveys/sim-offer-bnat.example.json`: its `sim_offer` holds the fake restaurant, dropoff, order number, distance, payout, pickup minutes, vehicle and timing. The CLI supplies the fixed `offer` question with `accept` / `decline`; the database stores an ordinary survey, not a new survey kind. `<ORDER_SUFFIX>` is replaced with `TEST` for dry run and a random four-character suffix on send. The actual run gets a fresh timestamped slug, printed with the order number.
+
+`--dry-run --riders ID ...` reads eligibility from the database but writes and sends nothing. The rider must exist, have `tuid` and `tcid`, use the Telegram channel and have no active delivery thread (`active_for_rider(..., touch=False)`). Paused and off-shift riders are not excluded. Unknown, unlinked, non-Telegram and on-live-job riders are listed as skipped; registration can also reject duplicate Telegram identities. `--riders` overrides file recipients; callers can instead pass `main(rider_ids=...)`.
+
+After owner approval, `--send --riders ID ...` creates and registers the run, sends cards, then keeps the CLI alive to drive each rider independently. The example schedules fresh reminder copies at 10, 20, 30, 45 and 60 seconds, deleting the previous copy where possible; unanswered cards become taken at 90 seconds. A decline becomes taken; an accept first shows accepted, then taken after the configured seven seconds. These timings are configurable in the file. The cards do not disclose the simulation. No dispatch, assignment, rider agent, real-offer cron or delivery row is involved. The CLI, not pg_cron or FastAPI, runs these reminders.
+
+The rider callback `so1:<survey_id>:a|d` goes through the Telegram inbox and `storage.record_response` → `t_survey_respond`; first answer wins. It removes buttons, while the running CLI polls answers and edits the card. If interrupted, use `--resume --run <slug>` to reconstruct from stored messages and answers; overdue cards are closed immediately. `--close --run <slug>` finalises open cards as taken. `--report --run <slug>` shows each response, timing, reminder number, failures and skipped riders. Without `--run`, the CLI uses its local latest-run pointer; capture the printed slug for reliable reporting. `--remind`, `--retry-failed` and `--only` are not supported for simulated offers. Do not blindly resend after an `UNRECORDED` send; inspect the printed chat/message IDs and ask the owner before database changes.
+
+| Database object / owner | Python caller and tests |
+| --- | --- |
+| Survey tables and `t_survey_respond`, `t_survey_report`, send/reminder/close RPCs in [`telegram/t_surveys.sql`](../ordelo_datamodels/telegram/t_surveys.sql) | [`storage.py`](../ordelo_surveys/storage.py); [`sim_offer/router.py`](../ordelo_surveys/sim_offer/router.py) and [`runner.py`](../ordelo_surveys/sim_offer/runner.py); `tests/ordelo_surveys/sim_offer/`, `tests/ordelo_surveys/test_storage.py`, `tests/sql/test_t_surveys_sql.py`. Report recipient rows include `tcid` and `message_ids` for resume. |
+| `rider_offer_reminder_snapshot` in `dispatch/rider_offer_alert.sql` | [`offers.offer_header`](../ordelo/rider_messaging/offers.py) reads real offer headers; `tests/ordelo/test_offer_reminders.py`, `tests/ordelo/test_rider_messaging.py`. |
+
+Operator approval and test-account procedure: [rider-survey skill](../.claude/skills/rider-survey/SKILL.md). Implementation and callback map: [Telegram layer](telegram-layer.md).
+
 ## 10. Guided demo (/demo)
 
 ### What it is

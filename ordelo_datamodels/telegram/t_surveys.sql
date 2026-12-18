@@ -36,7 +36,8 @@
 --               fn     t_survey_close(p_survey_id integer) -> jsonb
 --                   Close a survey now.
 --               fn     t_survey_report(p_slug text) -> jsonb
---                   Counts and one row per recipient for the operator (and the survey kind).
+--                   Counts and one row per recipient for the operator (and the survey kind), with tcid and message_ids.
+--                   Python: ordelo_surveys.storage.survey_report (--report; the sim_offer runner reads answers, tcid and message_ids).
 --               alter  t_survey ADD COLUMN IF NOT EXISTS kind
 --                   Applies the new column to the live table.
 --               fn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)
@@ -775,7 +776,8 @@ COMMENT ON FUNCTION public.t_survey_close (integer) IS 'Close a survey now; late
 -- function t_survey_report(p_slug) -> jsonb
 --   Returns {result: 'ok' | 'unknown_survey', survey (includes kind), counts, recipients}. counts = {recipients, pending, sent, failed,
 --   responded (first_responded_at set), no_response (sent and never responded)}. recipients carry rider_master.rider_name as
---   name (LEFT JOIN, may be null), ordered by recipient_ref. Read-only.
+--   name (LEFT JOIN, may be null), plus tcid and message_ids (the simulated-offer runner finds each rider's last card with them),
+--   ordered by recipient_ref. Read-only.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.t_survey_report (p_slug text)
     RETURNS jsonb
@@ -798,7 +800,7 @@ BEGIN
                     AND first_responded_at IS NULL))
             FROM t_survey_recipient
             WHERE survey_id = v_survey.survey_id), 'recipients', coalesce((
-            SELECT jsonb_agg(jsonb_build_object('recipient_ref', r.recipient_ref, 'name', rm.rider_name, 'send_state', r.send_state, 'send_error', r.send_error, 'sent_at', r.sent_at, 'first_responded_at', r.first_responded_at, 'reminder_count', r.reminder_count, 'answers', r.answers) ORDER BY r.recipient_ref)
+            SELECT jsonb_agg(jsonb_build_object('recipient_ref', r.recipient_ref, 'name', rm.rider_name, 'send_state', r.send_state, 'send_error', r.send_error, 'sent_at', r.sent_at, 'first_responded_at', r.first_responded_at, 'reminder_count', r.reminder_count, 'answers', r.answers, 'tcid', r.tcid, 'message_ids', r.message_ids) ORDER BY r.recipient_ref)
             FROM t_survey_recipient r
             LEFT JOIN rider_master rm ON rm.rider_id = r.recipient_ref
             WHERE r.survey_id = v_survey.survey_id), '[]'::jsonb));

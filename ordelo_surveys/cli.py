@@ -2,6 +2,9 @@
 
     python -m ordelo_surveys FILE [--dry-run | --send | --remind | --report | --close | --retry-failed] [--only RIDER_ID ...]
 
+Simulated offer files ("kind": "sim_offer") support --dry-run, --send, --report, --close and --resume.
+  --riders replaces file recipients; --run selects a run (otherwise the latest locally recorded run).
+  Dry run checks eligibility in the database; send drives reminders until the run closes.
 Guided demo files ("kind": "guided_demo", e.g. ordelo_surveys/surveys/rider-demo-v1.json): the file's "bot_key" picks the demo's
   adapter through ordelo_surveys/demo/registry.py (rider, rest_admin).
   --dry-run validates the file and prints every bubble fully rendered (name "Alex") with its button labels, rich messages as an
@@ -9,7 +12,7 @@ Guided demo files ("kind": "guided_demo", e.g. ordelo_surveys/surveys/rider-demo
   --report [--invite-slug SLUG] prints the run counts and one row per rider (SLUG = the invite survey, to list riders who were
   invited but never ran the demo); the restaurant report prints each admin's phone MASKED and has no invite slug (it is refused,
   exit 2); --send, --remind, --close and --retry-failed refuse (exit 2): riders and admins start a demo themselves with /demo.
---dry-run (default) validates the file and prints the plan; it writes nothing, contacts nobody and needs no config or AWS access.
+Ordinary survey --dry-run (default) validates and prints the plan without config, writes or sends.
 --send registers the survey and its recipients, then sends every message to each pending recipient.
 --only limits the run to the listed rider ids (a smoke test to yourself first). CAUTION: once ANY recipient was sent to
   (even an --only smoke test) the definition is locked; changing the file then needs a NEW slug.
@@ -357,13 +360,163 @@ async def _retry(data: dict) -> int:
     return 0
 
 
+def _sim_pointer(slug: str) -> Path:
+    import hashlib
+    import os
+    root = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local' / 'state')) / 'ordelo-surveys'
+    return root / (hashlib.sha256(slug.encode()).hexdigest() + '.run')
+
+
+def _sim_run_slug(data, requested):
+    if requested:
+        if not requested.startswith(data['slug'] + '-'):
+            raise ValueError('Run slug does not belong to this file')
+        return requested
+    try:
+        slug = _sim_pointer(data['slug']).read_text().strip()
+    except FileNotFoundError:
+        raise ValueError('No local latest run; supply --run SLUG') from None
+    if not slug.startswith(data['slug'] + '-'):
+        raise ValueError('Invalid latest run pointer')
+    return slug
+
+
+def _main_sim(args, data, mode, rider_ids):
+    import secrets
+    import string
+    from copy import deepcopy
+    from datetime import timezone
+    from ordelo_surveys.sim_offer import definition, render
+
+    if mode in ('remind', 'retry-failed'):
+        print(f'--{mode} is not supported for simulated offers.', file=sys.stderr)
+        return 2
+    if args.only:
+        print('Use --riders instead of --only for simulated offers.', file=sys.stderr)
+        return 2
+    data = deepcopy(data)
+    data['recipients'] = args.riders if args.riders is not None else (rider_ids if rider_ids is not None else data.get('recipients', []))
+    if not isinstance(data.get('slug'), str) or not data['slug'] or not isinstance(data['recipients'], list):
+        print('Invalid simulated offer slug or recipients.', file=sys.stderr)
+        return 2
+    if data.get('bot_key', 'rider') != 'rider' or data.get('audience', 'rider') != 'rider':
+        print('Simulated offers require rider bot and audience.', file=sys.stderr)
+        return 2
+    sim = data.get('sim_offer')
+    if isinstance(sim, dict) and isinstance(sim.get('order_number'), str):
+        suffix = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(4)) if mode == 'send' else 'TEST'
+        sim['order_number'] = re.sub(r'<(?:ORDER_)?SUFFIX>', suffix, sim['order_number'])
+    errors = definition.validate_sim_offer(data)
+    if errors:
+        print('Invalid simulated offer: ' + '; '.join(errors), file=sys.stderr)
+        return 2
+    data = definition.with_offer_message(data)
+    if mode == 'send' and not data['recipients']:
+        print('No recipients specified.', file=sys.stderr)
+        return 2
+    try:
+        return asyncio.run(_sim_execute(args, data, mode, render, datetime.now(timezone.utc)))
+    except (ValueError, OSError) as exc:
+        print(f'Cannot use simulated offer: {exc}', file=sys.stderr)
+        return 2
+    except Exception:
+        print(f'Simulated offer {mode} failed. Check database and bot access.', file=sys.stderr)
+        return 1
+
+
+async def _sim_execute(args, data, mode, render, now):
+    from ordelo_surveys.sim_offer import runner
+    from ordelo_surveys.sim_offer.report import format_report
+    surveys = _surveys()
+    if mode in ('dry-run', 'send'):
+        eligibility = await runner.eligible(data['recipients'])
+        print('Eligible: ' + (', '.join(eligibility.eligible) or '-'))
+        for ref, reason in eligibility.skipped.items():
+            print(f'{ref}: skipped:{reason}')
+        print('Schedule: reminders at ' + ', '.join(map(str, data['sim_offer']['reminder_offsets_secs'])) +
+              f" seconds; close at {data['sim_offer']['close_after_secs']} seconds")
+        if mode == 'dry-run':
+            print('DRY RUN (nothing written, nothing sent):\n' + render.card_html(data['sim_offer'], now))
+            return 0
+        from datetime import timedelta
+        slug_base = data['slug']
+        # Within a minute choose the next free minute, without overwriting a prior run.
+        candidate = now.replace(second=0, microsecond=0)
+        while True:
+            slug = slug_base + '-' + candidate.strftime('%Y%m%d-%H%M')
+            existing = await surveys.survey_report(slug)
+            if existing.result == 'unknown_survey':
+                break
+            if existing.result != 'ok':
+                raise RuntimeError('Cannot check run slug')
+            candidate += timedelta(minutes=1)
+        data['slug'] = slug
+        print(f"Run: {slug}; order: {data['sim_offer']['order_number']}")
+        definition = definition_of(data)
+        definition['sim_offer'] = data['sim_offer']
+        definition['sim_skipped'] = eligibility.skipped
+        up = await surveys.upsert_survey(slug, 'rider', 'rider', definition, data.get('closes_at'), CREATED_BY)
+        if up.result != 'created':
+            raise RuntimeError('run slug was not created')
+        pointer = _sim_pointer(slug_base)
+        pointer.parent.mkdir(parents=True, exist_ok=True)
+        pointer.write_text(slug, encoding='utf-8')
+        reg = await surveys.add_recipients(up.survey_id, eligibility.eligible)
+        if reg.result != 'ok':
+            raise RuntimeError('registration failed')
+        for reason in ('not_linked', 'unknown', 'duplicate_tuid'):
+            for ref in getattr(reg, reason):
+                print(f'{ref}: skipped:{reason}')
+                eligibility.skipped[ref] = reason
+        definition['sim_skipped'] = eligibility.skipped
+        saved = await surveys.upsert_survey(slug, 'rider', 'rider', definition, data.get('closes_at'), CREATED_BY)
+        if saved.result not in ('updated', 'unchanged'):
+            raise RuntimeError('cannot save skipped riders')
+        batch = await surveys.pending_recipients(up.survey_id)
+        if batch.result != 'ok':
+            raise RuntimeError('cannot read recipients')
+        bot = _bot('rider')
+        try:
+            run = runner.Runner(slug, up.survey_id, data['sim_offer'], bot, surveys)
+            await run.send_all(batch.recipients)
+            await run.run_until_final()
+            rep = await surveys.survey_report(slug)
+            print(format_report(rep, data['sim_offer'], eligibility.skipped))
+            return 1 if run.errors else (3 if eligibility.skipped or reg.not_linked or reg.unknown or reg.duplicate_tuid else 0)
+        finally:
+            await _close_bot(bot)
+    slug = _sim_run_slug(data, args.run)
+    rep = await surveys.survey_report(slug)
+    if rep.result != 'ok':
+        raise ValueError('Unknown run')
+    stored = rep.survey.get('definition') or {}
+    if 'sim_offer' not in stored:
+        raise ValueError('Run is not a simulated offer')
+    if mode == 'report':
+        print(format_report(rep, stored['sim_offer'], stored.get('sim_skipped')))
+        return 0
+    bot = _bot('rider')
+    try:
+        run = await runner.resume(slug, bot, surveys)
+        if mode == 'close':
+            await run.finalise_open()
+        else:
+            await run.run_until_final()
+        print(format_report(await surveys.survey_report(slug), stored['sim_offer'], stored.get('sim_skipped')))
+        return 1 if run.errors else 0
+    finally:
+        await _close_bot(bot)
+
+
 def main(argv: list[str] | None = None, *, rider_ids: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("file", help="survey definition JSON")
     mode = parser.add_mutually_exclusive_group()
-    for name in ("dry-run", "send", "remind", "report", "close", "retry-failed"):
+    for name in ("dry-run", "send", "remind", "report", "close", "retry-failed", "resume"):
         mode.add_argument(f"--{name}", dest="mode", action="store_const", const=name)
     parser.add_argument("--only", nargs="+", metavar="RIDER_ID", help="restrict to these rider ids")
+    parser.add_argument("--riders", nargs="+", metavar="RIDER_ID", help="replace simulated offer recipients")
+    parser.add_argument("--run", metavar="SLUG", help="simulated offer run slug")
     parser.add_argument("--invite-slug", metavar="SLUG", help="guided demo --report: the invite survey, to list who was invited")
     args = parser.parse_args(argv)
     mode_name = args.mode or "dry-run"
@@ -371,6 +524,11 @@ def main(argv: list[str] | None = None, *, rider_ids: list[str] | None = None) -
         data = load_file(args.file)
         if is_demo(data):
             return _main_demo(args, data, mode_name)
+        if data.get("kind") == "sim_offer":
+            return _main_sim(args, data, mode_name, rider_ids)
+        if args.riders or args.run or mode_name == "resume":
+            print("--riders, --run and --resume are only for simulated offers.", file=sys.stderr)
+            return 2
         if rider_ids is not None:
             data["recipients"] = rider_ids
         errors = check_file(data)
