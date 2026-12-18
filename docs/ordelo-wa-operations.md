@@ -286,7 +286,7 @@ The peer (`restaurant-agents/apps/ordelo_agg/src/ordelo_wa_agent/`) follows the 
 
 **Menu location update (17 December).** A pin or a full postcode resolves the nearest listed storefront town within 10 miles. Open that town directly with an optional editable delivery hint. The customer confirms delivery separately. Browse towns always opens the picker. This supersedes earlier generic hint-only navigation for new matched links.
 
-- The welcome has one linked-order updates line and no STOP wording. **Open menu** uses the latest explicitly chosen shopping location or the saved town after catalogue validation. Without either, the chat asks for a postcode and offers **Share location** before **Browse towns**. Customers choose restaurants on the site.
+- The shopping welcome sends two messages in sequence. The greeting offers typing a postcode or tapping **Open Menu** to go straight to the town chooser. The second message offers WhatsApp’s native **Send location** button. The chooser opens the town’s restaurant list without asking for location or changing delivery or collection mode. The model writes navigation follow-ups from the verified lookup outcome. The app builds the attributed URL and enforces the active-order guard. Older valid reply buttons and native location requests still work. [Welcome implementation and verification](/Users/basavaraj/bloop/OrdeloAgent/plans/ordelo-wa-conversation/streamline-welcome.md)
 - Live orderability and the mode-specific published hours forecast are separate results. The public hours endpoint can carry a UTC instant derived by the peer for a relative request. A user-supplied ambiguous London wall time needs clarification.
 
 | Database object | Peer caller | Verification |
