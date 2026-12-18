@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-10-01). Plan decisions D9, D10, D24.
+Accepted (2026-10-01). Plan decisions D9, D10, D24. The "no name and no phone" rule is superseded by [ADR 0025](0025-web-checkout-captures-customer-contact-and-the-w-id-stays-the-key.md) (2026-12-18); the synthetic W-id key and web thread still stand.
 
 ## Decision
 

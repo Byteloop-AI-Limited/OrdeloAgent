@@ -388,7 +388,12 @@ A number identifying an order.
 _Avoid_: order access grant
 
 **Customer contact**:
-A way to reach the person who placed the order.
+The name and phone number of the person who placed an order, held so the order's restaurant and rider can reach them about it. A web order captures it at checkout, separately from its customer key; it is never an account identity or permission to send messages.
+_Avoid_: customer key, WhatsApp destination, marketing consent
+
+**Contact reveal**:
+A restaurant admin's explicit, recorded request to see one Ordelo-storefront order's customer contact. A kitchen receipt never carries the contact in its body; it offers the request instead.
+_Avoid_: receipt customer details, customer disclosure
 
 **Order page link**:
 A private link that opens the order status page under the permissions of its access grant.
