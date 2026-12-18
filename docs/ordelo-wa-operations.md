@@ -283,7 +283,10 @@ The peer (`restaurant-agents/apps/ordelo_agg/src/ordelo_wa_agent/`) follows the 
 
 - Order questions and **Check status** re-read sender-scoped status, excluding unpaid orders even for an exact number. A generic or per-order tap goes through the model, forced to call `order_status` first: no orders leads to the menu flow, one to its status, and several to per-order reply buttons (up to three) or a list (up to ten), not another generic Check status button. `customer_turn` provides a deterministic fallback if the model sends nothing. The order finder uses the existing website proof flow.
 - One UTC instant per inbound turn anchors elapsed and scheduled time. The reply displays UK time. The status read returns optional timestamps from the order, current fulfilment summary and confirmed customer events. Delivery arrival remains unknown when the source has no arrival estimate. The event milestone and its serialization are unchanged.
-- The welcome has one linked-order updates line and no STOP wording. **Open menu** uses the latest explicitly chosen shopping location or the saved town after catalogue validation. Without either, the chat asks for a postcode and offers **Share location** before **Browse towns**. A pin received through the native location request uses the existing postcode hint and web confirmation. Customers choose restaurants on the site.
+
+**Menu location update (17 December).** A pin or a full postcode resolves the nearest listed storefront town within 10 miles. Open that town directly with an optional editable delivery hint. The customer confirms delivery separately. Browse towns always opens the picker. This supersedes earlier generic hint-only navigation for new matched links.
+
+- The welcome has one linked-order updates line and no STOP wording. **Open menu** uses the latest explicitly chosen shopping location or the saved town after catalogue validation. Without either, the chat asks for a postcode and offers **Share location** before **Browse towns**. Customers choose restaurants on the site.
 - Live orderability and the mode-specific published hours forecast are separate results. The public hours endpoint can carry a UTC instant derived by the peer for a relative request. A user-supplied ambiguous London wall time needs clarification.
 
 | Database object | Peer caller | Verification |

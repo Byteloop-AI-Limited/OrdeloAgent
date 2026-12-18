@@ -46,6 +46,16 @@ Check the database and local logs first. Agent Chrome runs in background tabs an
 
 ## 1. Preflight
 
+**Required local and Cloudflare gate before live work and at handback.** Use the database-operations skill to read only ORDELO_APP_URL, ORDELO_WA_APP_URL and RESTAURANT_MENU_APP_URL from ordelo_config. Compare with python -m ordelo_env status local_loop including the separate inbound Meta and Telegram routes. Record each independently. Check cloudflared is running and its ingress maps the test hosts to the intended ports. For each listener record PID, cwd and revision and verify it serves the intended edits.
+
+| Local origin | Cloudflare HTTPS host | Required GET evidence |
+| --- | --- | --- |
+| 127.0.0.1:3100 | rider-agent-test.ordelo.app | /openapi.json includes /web/eligibility |
+| 127.0.0.1:3101 | rest-agent-test.ordelo.app | /identity identifies ORDELO_WA |
+| 127.0.0.1:3000 | restaurant-test.ordelo.app | /api/web/catalogue returns expected towns and restaurants in live mode |
+
+Use bounded requests on both loopback HTTP and remote HTTPS, no redirects. Require 200 and matching application content, not just a socket, DNS, or Cloudflare response. Check a feature-specific probe too. Record time, host and outcome without customer data or secrets. A production route, wrong checkout, hold bypass or failed probe blocks the affected live claim. Continue offline and isolated checks. Never switch routing or restart shared services implicitly.
+
 ```zsh
 cd /Users/basavaraj/bloop/OrdeloAgent && source .venv/bin/activate && export PYTHONPATH="$PWD" && envLoad
 SK=.claude/skills/verify-test-order-local-setup/scripts
