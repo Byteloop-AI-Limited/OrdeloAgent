@@ -19,6 +19,7 @@ This document covers the order creation and payment lifecycle within OrdeloAgent
    - [Minimum Order Value by Postcode](#minimum-order-value-by-postcode)
    - [Postcode Validator](#postcode-validator)
 3. [Order Creation](#order-creation)
+   - [Commission and Restaurant Payout (Delivery vs Collection)](#commission-and-restaurant-payout-delivery-vs-collection)
 4. [Payment Paths](#payment-paths)
    - [Stripe Payment (Delivery)](#stripe-payment-delivery)
    - [Stripe Payment (Takeaway)](#stripe-payment-takeaway)
@@ -151,6 +152,42 @@ Validates a UK postcode using the address resolver and returns the resolved addr
 5. **Atomic creation RPC**: `create_food_order_with_items` inserts `food_order` with `payment_status = 'requires_payment'`, the requested fulfilment action and item-derived `payment_mode`: exact `TEST3100` means test; otherwise live. Before inserting it calls `order_intake_block` (`ordering/order_intake_guard.sql`) for the order number's restaurant: a closed date (`service_hours_json.dates`) refuses with SQLSTATE P0C01 and a hidden menu item with P0C02. WhatsApp orders map these to `restaurant_closed` / `items_unavailable` in `order_service._insert_order_rpc`; any error inside the guard allows the order.
 6. **order_item INSERT**: The same RPC inserts all items linked to the order_id. Any failure rolls back the transaction; no separate compensating delete is used.
 7. **Final order value**: After insert, `FoodOrder.from_order_id()` is called, which triggers `update_final_order_value_in_db()` for delivery orders (calls pricing microservice to calculate fees)
+
+### Commission and Restaurant Payout (Delivery vs Collection)
+
+`food_order.rest_cost` is what the restaurant is paid and `food_order.commission_rate` is the rate behind it. Delivery and collection orders derive both in different places, from different inputs.
+
+| | Delivery | Collection (takeaway) |
+|---|---|---|
+| Where it is calculated | Deployed AWS Lambda `pricing-service`, called from `FoodOrder.update_final_order_value_in_db()` | This repo, `FoodOrder.update_takeaway_financials_in_db()` |
+| Where the rate is stored | Hardcoded in the Lambda (`config/restaurant_config.py`, per `rest_ref`). No database column and no `ordelo_config` key | `restaurant_master.collection_commission` (database) |
+| Rate source for CHAI | 0.20 (`"chai"` entry in `RESTAURANT_CONFIGS`) | 0.10 |
+| Restaurant payout | `rest_cost = F - commission_rate x F` (`F` = `total_price`) | `rest_cost = round(total_price x (1 - commission) - 0.25, 2)`, a flat £0.25 is also deducted |
+| `final_order_value` | `F` + service charge + delivery fee (+ small-order fee) | `total_price` only, no fees |
+| Changing the rate | Edit the Lambda config and redeploy it | Update `restaurant_master.collection_commission` |
+
+**Delivery flow** (verified against the deployed `pricing-service` package on 2026-12-18; its source is not in this repository, so re-check after any change to the Lambda):
+
+1. `FoodOrder.get_final_order_value()` (`utils_common/order_management/food_order_pymodel.py`) POSTs `total_food_value` (the order's `total_price`), the restaurant and customer coordinates and `rest_ref` (lowercased) to `ms_settings.pricing_url`. That URL is an HTTP API Gateway (`/prod/pricing`, `eu-west-2`) in front of the Lambda `pricing-service`.
+2. The Lambda calls `get_restaurant_config(rest_ref)`. A per-restaurant entry in `RESTAURANT_CONFIGS` overrides `DEFAULT_RESTAURANT_CONFIG`; an unknown `rest_ref` gets the defaults.
+3. For each vehicle type it searches commission rate (`base_commission_rate` to `max_commission_rate`), service-charge rate (7% to 10%, capped at £2.00) and delivery fee (£1.49 to £2.49), choosing the combination that gets profit closest to the restaurant's `target_profit` with the smallest extra charge to the customer. Defaults are commission 15% to 20% and `target_profit` £0.15. CHAI and the other overridden restaurants fix commission at 20% (`base` = `max` = 0.20), so only the service charge and delivery fee can move; CHAI's `target_profit` is £0.70.
+4. The response carries `rest_cost`, a `breakdown` (service charge, delivery fee, `commission_rate`, `commission`, `payment_processing_fee`, `profit`) and one entry per vehicle. The backend copies `rest_cost`, `service_charge`, `delivery_fee`, `small_order_fee` and `commission_rate` into `food_order`; the rate on the order is a record of what the Lambda returned, not a setting.
+
+**Profit per delivery order** = commission + service charge + delivery fee - rider payout - card fee, where the card fee is `2% x F + £0.20` (food value only, not the fees) and the rider payout is distance-based (CHAI: £4.85 base plus £1.00 per mile beyond the first). Worked example, `CHAI-WNYB-33` (F = £20.90, 1.93 miles, scooter):
+
+| Line | Amount |
+|---|---|
+| Commission (20% of £20.90) | £4.18 |
+| Service charge (7% of £20.90) | £1.46 |
+| Delivery fee | £1.49 |
+| Rider payout | -£5.78 |
+| Card fee (2% of £20.90 + £0.20) | -£0.62 |
+| **Profit** | **£0.74** |
+| Restaurant (`rest_cost`) | £16.72 |
+
+**Discounts.** The Lambda sees only one food value. If a storefront discount is already applied to the item prices (as the 5% Ordelo discount is), `total_price` is the discounted subtotal and the restaurant payout, commission and service charge are all calculated on that discounted amount. The restaurant therefore bears about 80% of the discount and Ordelo about 20%. Paying the restaurant on the undiscounted list price would need a separate field in the pricing payload and a change in the Lambda; it is not supported today.
+
+**Known limitation.** The delivery commission cannot be changed per restaurant from the database. A `delivery_commission` column on `restaurant_master`, passed to the Lambda with a fallback to the hardcoded config, would match how `collection_commission` already works.
 
 ### Payment URL Generation
 
