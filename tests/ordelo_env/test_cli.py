@@ -132,7 +132,7 @@ class Scenario:
         adapters = {}
         for name, spec in self.env.services.items():
             if spec.kind == "ordelo_config_url":
-                adapters[name] = ConfigUrlAdapter(spec, self.config)
+                adapters[name] = ConfigUrlAdapter(spec, self.config, self.http)
             else:
                 hook = self.hooks[name] = FakeWebhook(spec.values["prod"])
                 cls = WabaAdapter if spec.kind == "waba_webhook" else TelegramAdapter
@@ -229,11 +229,16 @@ async def test_ordelo_api_switch_is_isolated_and_repeat_is_noop(s):
     assert code == 0 and not err
     assert out["summary"] == {"done": ["ordelo_api"], "failed": [], "skipped": []}
     assert s.config.writes == [("ORDELO_APP_URL", "https://rider-agent.ordelo.app", "https://rider-agent-test.ordelo.app")]
-    assert len(s.config.reads) == 1 and not s.mode.reads and not s.http.posts
+    assert s.config.reads == ["ORDELO_APP_URL", "RESTAURANT_MENU_APP_URL"] and not s.mode.reads
+    assert s.http.posts == [("https://restaurant.ordelo.app/api/reset-config-cache",
+                             {"params": {}, "timeout": 5, "follow_redirects": False})]
     assert all(not hook.reads and not hook.writes for hook in s.hooks.values())
     assert s.audit.rows == [{
         "actor": "test-operator", "target_kind": "service", "name": "ordelo_api", "from_value": "prod",
-        "to_value": "test", "result": "ok", "detail": {}, "at": "audit-time-1",
+        "to_value": "test", "result": "ok", "detail": {"resets": [{
+            "key": "RESTAURANT_MENU_APP_URL", "path": "/api/reset-config-cache", "params": {},
+            "host": "https://restaurant.ordelo.app", "http_status": 200, "result": "ok",
+        }]}, "at": "audit-time-1",
     }]
     code, out, _ = await s.cli("apply --to test ordelo_api")
     assert code == 0 and out["changes"][0]["result"] == "unchanged"
@@ -289,7 +294,8 @@ async def test_apply_all_never_reads_or_switches_restaurant(s):
     code, out, _ = await s.cli("apply --to test all --yes")
     assert code == 0
     assert {row["name"] for row in out["changes"]} == set(s.env.services)
-    assert not s.mode.reads and not s.mode.calls and not s.http.posts
+    assert not s.mode.reads and not s.mode.calls
+    assert len(s.http.posts) == 4
     assert all(row["target_kind"] == "service" for row in s.audit.rows)
 
 
@@ -373,3 +379,42 @@ async def test_audit_unavailable_fails_closed_and_append_failure_is_reported(s):
     code, out, _ = await s.cli("apply --to test ordelo_api")
     assert code == 1 and out["changes"][0]["result"] == "audit_failed"
     assert out["changes"][0]["detail"]["apply_result"] == "ok" and len(s.config.writes) == 1
+
+@pytest.mark.parametrize("name,key,expected_urls", [
+    ("ordelo_wa_api", "ORDELO_WA_APP_URL", ["https://rider-agent.ordelo.app/internal/cache/reset"]),
+    ("restaurant_frontend", "RESTAURANT_MENU_APP_URL", [
+        "https://rider-agent.ordelo.app/internal/cache/reset",
+        "https://restaurant-test.ordelo.app/api/reset-config-cache",
+    ]),
+])
+async def test_url_switch_resets_dependent_services_after_write(s, name, key, expected_urls):
+    original_post = s.http.post
+
+    async def post(url, **kwargs):
+        assert s.config.values[key] == s.env.services[name].values["test"]
+        return await original_post(url, **kwargs)
+
+    s.http.post = post
+    _, plan, _ = await s.cli(f"plan --to test {name}")
+    assert plan[0]["changes"] == ["switch", "reset_caches"]
+    s.assert_no_writes()
+    code, result, _ = await s.cli(f"apply --to test {name}")
+    assert code == 0 and result["changes"][0]["result"] == "ok"
+    assert [url for url, _ in s.http.posts] == expected_urls
+
+
+async def test_service_reset_failure_retries_without_rewriting_url(s):
+    url = "https://restaurant.ordelo.app/api/reset-config-cache"
+    s.http.post_results[url] = 503
+    code, result, _ = await s.cli("apply --to test ordelo_api")
+    assert code == 1 and result["changes"][0]["result"] == "reset_failed"
+    assert s.config.values["ORDELO_APP_URL"] == s.env.services["ordelo_api"].values["test"]
+    _, plan, _ = await s.cli("plan --to test ordelo_api")
+    assert plan[0]["changes"] == ["retry_cache_resets"]
+    s.http.post_results.clear()
+    code, result, _ = await s.cli("apply --to test ordelo_api")
+    assert code == 0 and result["changes"][0]["detail"]["retry"] is True
+    assert len(s.config.writes) == 1 and len(s.http.posts) == 2
+    _, result, _ = await s.cli("apply --to test ordelo_api")
+    assert result["changes"][0]["result"] == "unchanged"
+    assert len(s.http.posts) == 2
