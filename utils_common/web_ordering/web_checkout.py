@@ -8,7 +8,8 @@ Client unit prices/discounts remain the explicitly accepted D8 risk.
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . create_food_order_with_items (function, ordelo_datamodels/ordering/create_food_order_with_items.sql): calls (SQL)
   . create_thread (function, restaurant-agents): calls (SQL)
-  . customer_master (table, ordelo_datamodels/core/customer_master.sql): writes (SQL)
+  . customer_master (table, ordelo_datamodels/core/customer_master.sql): writes (SQL; cust_name, cust_phone), reads (SQL; pending_quote contact)
+  . ordelo_wa_entry_prefill (RPC, ordelo_datamodels/ordering/ordelo_wa_entry.sql): reads the claimed chat number
   . food_order (table, restaurant-agents): reads (SQL)
   . get_next_daily_seq (function, restaurant-agents): calls (SQL)
   . ordelo_wa_checkout_preferences (RPC, ordelo_datamodels/ordering/ordelo_wa_entry.sql): reconciles checkout choices
@@ -21,6 +22,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 import asyncio
 import hashlib
 import json
+import os
 from contextlib import AsyncExitStack
 from decimal import Decimal
 from datetime import timedelta
@@ -41,6 +43,7 @@ from utils_common.payment_ms.payment import (
 from utils_common.payment_ms.return_urls import web_return_urls
 from utils_common.ordelo_wa import entry as entry_status
 from . import availability, order_access
+from .contact import Contact, normalise_contact
 from .common import (
     MAX_ORDER_LINES,
     RESTAURANTS,
@@ -74,6 +77,18 @@ class Item(BaseModel):
         return values
 
 
+class ContactInput(BaseModel):
+    """The checkout Details contact as typed; normalise_contact() decides validity (contact.py)."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(default="", max_length=500)
+    phone: str = Field(default="", max_length=64)
+
+
+def contact_required() -> bool:
+    """WEB_CONTACT_REQUIRED, read at call time (default off: the deployed frontend sends no contact)."""
+    return os.environ.get("WEB_CONTACT_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 class OrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     thread_id: str = Field(min_length=1, max_length=150)
@@ -88,6 +103,7 @@ class OrderInput(BaseModel):
     whatsapp_updates: bool = True
     share_delivery_code: bool = False
     preferences_revision: int | None = Field(default=None, ge=1, strict=True)
+    contact: ContactInput | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -131,6 +147,8 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
     (utils_common/ordelo_wa/entry.py) and, while that chat has an order in progress, raises 409
     order_in_progress with the order number and the chat's wa.me link before any session is created.
     The check fails open, so a slow or absent peer lets the customer through.
+
+    A claimed, unexpired entry also returns prefill_phone (digits-only chat number, else None).
     """
     await availability.available(rest_ref, mode)
     if town_slug != RESTAURANTS[rest_ref]["town"]:
@@ -162,12 +180,27 @@ async def start(rest_ref, mode, town_slug, visitor_id, district=None, postcode=N
             Jsonb({"ordelo_wa_basket": basket} if basket else {}),
         ),
     )
+    claimed = bool(basket and entry) and await _claim_entry(entry, thread["thread_id"])
     return {
         "thread_id": thread["thread_id"],
         "cust_id": cust_id,
         "expires_at": expiry.isoformat(),
-        "wa_chat": bool(basket and entry) and await _claim_entry(entry, thread["thread_id"]),
+        "wa_chat": claimed,
+        "prefill_phone": await _prefill_phone(thread["thread_id"]) if claimed else None,
     }
+
+
+async def _prefill_phone(thread_id):
+    """The verified chat number of a claimed, unexpired entry, digits-only, for the phone field (D10).
+
+    Reads ordelo_wa_entry_prefill (ordering/ordelo_wa_entry.sql); never raises: no prefill is not an error.
+    """
+    try:
+        row = await one("SELECT public.ordelo_wa_entry_prefill(%s) AS result", (thread_id,))
+    except psycopg.Error:
+        return None
+    result = row and row["result"]
+    return result["phone"] if result and result.get("result") == "ok" and result.get("phone") else None
 
 
 async def _claim_entry(entry, thread_id):
@@ -346,41 +379,45 @@ def pin_note(addr):
     return _PIN_NOTES.get((addr or {}).get("pin_precision"))
 
 
-def fingerprint(req, address_snapshot):
+def _canonical(req, address_snapshot, contact):
+    data = req.model_dump(mode="json", exclude={"whatsapp_updates", "share_delivery_code", "preferences_revision", "contact"}) | {"address": address_snapshot}
+    if data.get("lookup_postcode") is None:
+        data.pop("lookup_postcode", None)
+    if contact is not None:
+        # The normalised values, so "07700 900123" and "+44 7700 900123" are the same request.
+        data["contact"] = contact.as_rpc()
+    return data
+
+
+def _digest(data):
+    return hashlib.sha256(
+        json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def fingerprint(req, address_snapshot, contact: Contact | None = None):
     """Hash canonical order input and its address snapshot with SHA-256.
 
     Include all serialized request fields so reuse of a key with changed input
     is detected. Reject non-finite JSON values rather than hashing them.
+    The contact is the normalised one (create() passes it); no contact leaves the hash
+    exactly as it was before the feature, so an unpaid attempt made earlier still matches.
     """
-    data = req.model_dump(mode="json", exclude={"whatsapp_updates", "share_delivery_code", "preferences_revision"}) | {"address": address_snapshot}
-    if data.get("lookup_postcode") is None:
-        data.pop("lookup_postcode", None)
-    return hashlib.sha256(
-        json.dumps(
-            data, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode()
-    ).hexdigest()
+    return _digest(_canonical(req, address_snapshot, contact))
 
 
-def fingerprint_matches(stored_hash, req, address_snapshot):
+def fingerprint_matches(stored_hash, req, address_snapshot, contact: Contact | None = None):
     """Recognise old canonical hashes without using their toggle for routing.
 
-    Only the retired field may differ. Every basket/address/identity field
+    Only the retired field may differ. Every basket/address/identity/contact field
     remains part of the comparison, including on pre-cutover cached quotes.
+    A request without a contact matches the hash of an attempt made before contact capture
+    (or with the flag off); a request with a contact never matches that hash.
     """
-    if stored_hash == fingerprint(req, address_snapshot):
+    data = _canonical(req, address_snapshot, contact)
+    if stored_hash == _digest(data):
         return True
-    data = req.model_dump(mode="json", exclude={"whatsapp_updates", "share_delivery_code", "preferences_revision"}) | {"address": address_snapshot}
-    if data.get("lookup_postcode") is None:
-        data.pop("lookup_postcode", None)
-    for old_value in (False, True):
-        legacy = data | {"test_payment": old_value}
-        candidate = hashlib.sha256(json.dumps(
-            legacy, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode()).hexdigest()
-        if stored_hash == candidate:
-            return True
-    return False
+    return any(stored_hash == _digest(data | {"test_payment": old}) for old in (False, True))
 
 
 async def create(req, key):
@@ -397,9 +434,13 @@ async def create(req, key):
     retry with the same key; provider-session uniqueness is not guaranteed by
     this local lock. Accepted client item prices remain unchanged (decision D8).
     Issue a fresh order-access token even when returning a cached quote.
+    The contact (name, phone) is validated by normalise_contact (invalid_contact, 422); with WEB_CONTACT_REQUIRED
+    on, a new order without one is refused (contact_required, 422). The normalised contact goes to the W-id
+    customer_master row (cust_name, cust_phone) and into the idempotency fingerprint.
     A key whose order has already been paid raises payment_already_processed (409).
     """
     co = await session(req.thread_id, req.cust_id)
+    contact = normalise_contact(req.contact.name, req.contact.phone) if req.contact else None
     lookup = co.get("postcode") if co["mode"] == "delivery" else normalise_postcode(req.lookup_postcode)
     if co["mode"] == "collection" and req.lookup_postcode and not lookup:
         raise WebError("invalid_postcode", 400)
@@ -411,7 +452,7 @@ async def create(req, key):
     if co["mode"] == "delivery" and not addr:
         raise WebError("invalid_address")
     basket = (co.get("utm") or {}).get("ordelo_wa_basket")
-    body_hash = fingerprint(req, addr)
+    body_hash = fingerprint(req, addr, contact)
     total = sum((item.price * item.quantity for item in req.order_items), Decimal(0))
     if total <= 0 or total > 10000:
         raise WebError("invalid_request")
@@ -436,7 +477,7 @@ async def create(req, key):
             if attempt:
                 if (
                     attempt["thread_id"] != req.thread_id
-                    or not fingerprint_matches(attempt["body_hash"], req, addr)
+                    or not fingerprint_matches(attempt["body_hash"], req, addr, contact)
                 ):
                     raise WebError("idempotency_conflict", 409)
                 # A retry may only return an order that still needs paying. A tab left
@@ -448,6 +489,9 @@ async def create(req, key):
                 if (await cur.fetchone())["payment_status"] != "requires_payment":
                     raise WebError("payment_already_processed", 409)
             else:
+                # Only a new order needs a contact: a retry of an unpaid pre-feature order replays it above.
+                if contact is None and contact_required():
+                    raise WebError("contact_required", 422)
                 # Bound abandoned orders per checkout; idempotent retries do not consume this budget.
                 await cur.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -463,11 +507,12 @@ async def create(req, key):
                 # the address that init_delivery reads after Stripe authorises.
                 customer = new_web_customer_key()
                 await cur.execute(
-                    """INSERT INTO customer_master(cust_id,cust_name,house_number,building_name,street_name,city,postcode,lat,lon)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    """INSERT INTO customer_master(cust_id,cust_name,cust_phone,house_number,building_name,street_name,city,postcode,lat,lon)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (
                         customer,
-                        customer,
+                        contact.name if contact else customer,
+                        contact.phone if contact else None,
                         (addr or {}).get("house_number"),
                         " ".join(
                             filter(
@@ -641,7 +686,9 @@ async def pending_quote(thread_id, cust_id, order_number, *, start_payment=False
                            jsonb_build_object('whatsapp_updates', EXISTS (
                              SELECT 1 FROM ordelo_wa_subscription s WHERE s.order_number=r.order_number
                              AND s.stopped_at IS NULL AND s.expires_at > now()),
-                             'share_delivery_code', false, 'revision', 1)) AS preferences
+                             'share_delivery_code', false, 'revision', 1)) AS preferences,
+                          (SELECT jsonb_build_object('name', c.cust_name, 'phone', c.cust_phone)
+                           FROM customer_master c WHERE c.cust_id=f.recipient AND c.cust_phone IS NOT NULL) AS contact
                    FROM web_order_request r JOIN food_order f USING (order_number)
                    WHERE r.thread_id=%s AND r.order_number=%s AND f.origin_channel='web'
                    FOR UPDATE OF f""",
@@ -662,7 +709,9 @@ async def pending_quote(thread_id, cust_id, order_number, *, start_payment=False
                        ON CONFLICT (order_number,event_key) DO NOTHING""",
                     (order_number,),
                 )
-            return {**row["quote"], "handoff_supported": True, "preferences": row["preferences"]}
+            saved = row.get("contact")
+            contact = {"name": saved["name"], "phone": "+" + saved["phone"]} if saved else None
+            return {**row["quote"], "handoff_supported": True, "preferences": row["preferences"], "contact": contact}
 
 
 async def _accept_by(cur, order_number):

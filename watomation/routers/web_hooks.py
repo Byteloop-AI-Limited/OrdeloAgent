@@ -29,6 +29,7 @@ from utils_common.web_ordering import (
 )
 from utils_common.ordelo_wa import entry as entry_status, hint, profile, progress
 from utils_common.payment_ms.return_urls import order_link, storefront_base
+from utils_common.web_ordering.contact import normalise_contact
 from utils_common.web_ordering.common import WebError, query, RESTAURANTS, iso
 
 
@@ -249,6 +250,9 @@ class ProfileRequest(BaseModel):
     cust_id: str = Field(min_length=1, max_length=30)
     code: str | None = Field(default=None, max_length=6)
     version: int | None = Field(default=None, ge=1)
+    # remember: the contact typed in the Details step; forget: what to clear (default the address, as before).
+    contact: web_checkout.ContactInput | None = None
+    scope: Literal["address", "contact", "all"] = "address"
 
 
 # S1a saved details (utils_common/ordelo_wa/profile.py; rules in ordering/ordelo_wa_profile.sql).
@@ -274,14 +278,15 @@ async def profile_verify(body: ProfileRequest):
 async def profile_remember(body: ProfileRequest):
     if body.version is None:
         raise WebError("invalid_request")
-    return JSONResponse(await profile.remember(body.thread_id, body.cust_id, body.version), headers=PRIVATE)
+    contact = normalise_contact(body.contact.name, body.contact.phone) if body.contact else None  # invalid_contact 422
+    return JSONResponse(await profile.remember(body.thread_id, body.cust_id, body.version, contact=contact), headers=PRIVATE)
 
 
 @router.post("/profile/forget")
 async def profile_forget(body: ProfileRequest):
     if body.version is None:
         raise WebError("invalid_request")
-    return JSONResponse(await profile.forget(body.thread_id, body.cust_id, body.version), headers=PRIVATE)
+    return JSONResponse(await profile.forget(body.thread_id, body.cust_id, body.version, scope=body.scope), headers=PRIVATE)
 
 
 class DetailsCode(BaseModel):
