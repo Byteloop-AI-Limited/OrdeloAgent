@@ -1,9 +1,9 @@
 -- MIGRATION (history; do not edit the statements below)
--- Applied to live: 2026-12-19 00:45 GMT, in ONE transaction, exactly the statements in parts A to F below in this order (stage 1 of
---   plans/web-customer-contact/plan.md). They were run from the feature files as committed at 038a65e7 (whole files for parts A to E and
---   F, then the targeted statements 1 to 5); later commits changed only comments in those files. This file was rewritten on 2026-12-19,
---   at the owner's request, from "the targeted statements only" into the full record of that transaction, and each object was then
---   compared with the live catalogue (function definitions, grants, RLS, policies, constraints, triggers, comments).
+-- Applied to live: 2026-12-19 00:45 GMT, in ONE transaction: parts A to E, steps 1 to 5, then part F, in that order (stage 1 of
+--   plans/web-customer-contact/plan.md). Parts A to E (whole files) and steps 1 to 5 were run from the SQL worktree at commit 038a65e7;
+--   part F was run from the main checkout's notebooks/local-testing-using-db-updates/reset_customer_first_interaction.sql with the
+--   REVOKE already added (committed 42 s later as 17f64648). Later commits changed only comments in those files. This file was rewritten
+--   on 2026-12-19, at the owner's request, from "the targeted statements only" into the full record of that transaction.
 -- Current definitions now live in: ordering/order_closed_at.sql (part A)
 --   core/customer_master.sql (part B)
 --   ordering/customer_contact.sql (part C)
@@ -30,9 +30,11 @@
 --   service_role, so after the REVOKEs below service_role still holds EXECUTE on order_summary_stamp_closed_at() and
 --   reset_customer_first_interaction(). CREATE OR REPLACE keeps the existing grants of t_receipt_snapshot() (service_role) and of
 --   init_delivery(), init_takeaway() and delivery_dispatch_whook_statement() (PUBLIC, anon, authenticated, service_role).
--- Checked 2026-12-19: this file applied twice to a throwaway Postgres built by tests/sql/conftest.py (with those default privileges),
---   then every object it touches (pg_get_functiondef, EXECUTE grants, comments, columns, constraints, RLS, policies, triggers,
---   indexes, table grants) matched the live catalogue, read in a READ ONLY transaction; only the 4-argument remember/forget exist live.
+-- Checked 2026-12-19: a throwaway Postgres was built with the PRE-change schema (tests/sql/conftest.py at 076fb3ad, the commit before
+--   this work, plus Supabase's default privileges), so cust_phone, closed_at, ordelo_wa_profile.contact, customer_contact_reveal and the
+--   policy did not exist; this file was applied once, and every object it touches (pg_get_functiondef, EXECUTE grants, comments,
+--   columns, constraints, RLS, policies, triggers, indexes, table grants) then matched the live catalogue, read in a READ ONLY
+--   transaction. A second run changed nothing. Only the 4-argument remember/forget exist, both locally and live.
 -- The feature files above are the current truth; this file only records the one-off change.
 
 -- ---------------------------------------------------------------------------------------------
