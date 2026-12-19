@@ -2,13 +2,16 @@
 -- ordelo_datamodels/dispatch/rider_offer_alert.sql
 -- Telegram rider offer reminders and the unanswered-order escalation.
 -- =============================================================================================
--- LIVE CHECK    Applied to live 2026-10-27: migrations rider_offer_alerts.sql (r1), rider_offer_alerts_r2.sql (r2) and rider_offer_alerts_r3.sql (r3), owner-confirmed.
+-- LIVE CHECK    2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): rider_offer_reminder_snapshot() adds customer_postcode to its offer object, beside
+--               customer_name (web customer contact, ADR 0025 D14). CREATE OR REPLACE with the same signature: no overload; apply
+--               only the function, the rest of the file is unchanged.
+--               Applied to live 2026-10-27: migrations rider_offer_alerts.sql (r1), rider_offer_alerts_r2.sql (r2) and rider_offer_alerts_r3.sql (r3), owner-confirmed.
 -- OBJECTS       table  rider_offer_alert
 --               fn     rider_offer_order_open - whether an order is still looking for a rider
 --               fn     rider_offer_state - reminder eligibility and closure reason
 --               fn     rider_offer_reminder_snapshot - offer and current message reference
 --               fn     rider_offer_reminder_sent - atomically replace the message reference
--- REQUIRES      dispatch/delivery_dispatch.sql, availability/pauses.sql
+-- REQUIRES      dispatch/delivery_dispatch.sql, availability/pauses.sql, core/customer_master.sql
 -- HOW TO RUN    Apply the migration first; this file maintains the definitions. Safe to re-run.
 -- SIDE EFFECTS  Stores checkpoints and message references.
 -- HOW IT FITS   Telegram only: delivery_dispatch.sql step 4 -> job_rider_offer_alerts -> rider-hooks/offer-alerts.
@@ -250,10 +253,12 @@ COMMENT ON FUNCTION public.rider_offer_state (p_dispatch_id integer) IS 'Whether
 --   Everything needed to send one reminder, read in one call (the check BEFORE sending):
 --     {state, reason, dispatch_id, order_number, rider_id, tcid, msg_ref,
 --      offer: {dispatch_id, order_number, rider_id, rider_payout, vehicle_type, distance, pickup_time, rest_name, rest_address,
---              customer_name, customer_address} | null}
+--              customer_name, customer_address, customer_postcode} | null}
 --   offer has the SAME keys and json types as one bulk_dispatch item of delivery_dispatch_whook_statement()
 --   (dispatch/delivery_dispatch.sql), so ordelo/rider_messaging/offers.py job_offer() draws byte-identical text from either.
---   Data: reads delivery_dispatch, delivery_summary, rider_master; calls rider_offer_state().
+--   customer_postcode is the full delivery postcode (customer_master.postcode; JSON null when unknown); customer_name stays
+--   beside it until every renderer uses the postcode (web customer contact, ADR 0025 D14).
+--   Data: reads delivery_dispatch, delivery_summary, customer_master, rider_master; calls rider_offer_state().
 --   Python: ordelo/offer_reminders.py SupabaseOfferReminderStore.snapshot().
 CREATE OR REPLACE FUNCTION public.rider_offer_reminder_snapshot (p_dispatch_id integer)
     RETURNS jsonb
@@ -270,11 +275,12 @@ BEGIN
         jsonb_build_object('dispatch_id', d.dispatch_id, 'order_number', d.order_number, 'rider_id', d.rider_id, 'tcid', r.tcid, 'msg_ref', d.channel_msg_ref, 'offer', CASE WHEN s.order_number IS NULL THEN
                 NULL
             ELSE
-                jsonb_build_object('dispatch_id', d.dispatch_id, 'order_number', d.order_number, 'rider_id', d.rider_id, 'rider_payout', d.rider_payout, 'vehicle_type', d.vehicle_type, 'distance', d.distance, 'pickup_time', s.pickup_time, 'rest_name', s.rest_name, 'rest_address', s.rest_address, 'customer_name', s.customer_name, 'customer_address', s.customer_address)
+                jsonb_build_object('dispatch_id', d.dispatch_id, 'order_number', d.order_number, 'rider_id', d.rider_id, 'rider_payout', d.rider_payout, 'vehicle_type', d.vehicle_type, 'distance', d.distance, 'pickup_time', s.pickup_time, 'rest_name', s.rest_name, 'rest_address', s.rest_address, 'customer_name', s.customer_name, 'customer_address', s.customer_address, 'customer_postcode', cm.postcode)
             END) INTO v_out
     FROM
         public.delivery_dispatch d
     LEFT JOIN public.delivery_summary s ON s.order_number = d.order_number
+    LEFT JOIN public.customer_master cm ON cm.cust_id = s.customer_id
     LEFT JOIN public.rider_master r ON r.rider_id = d.rider_id
 WHERE
     d.dispatch_id = p_dispatch_id;

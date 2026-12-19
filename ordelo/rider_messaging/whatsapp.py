@@ -75,7 +75,12 @@ class WhatsAppRiderMessenger:
                 to=self.phone,
                 contact=Contact(
                     name=Contact.Name(formatted_name=contact.name, first_name=contact.name),
-                    phones=[Contact.Phone(phone=contact.phone, wa_id=contact.phone, type="MOBILE")],
+                    # wa_id only when the number IS the customer's WhatsApp id; a web checkout phone is just a number.
+                    phones=[Contact.Phone(
+                        phone=f"+{contact.phone}",
+                        wa_id=contact.phone if contact.phone_source == "whatsapp_number" else None,
+                        type="MOBILE",
+                    )],
                 ),
             )
         )

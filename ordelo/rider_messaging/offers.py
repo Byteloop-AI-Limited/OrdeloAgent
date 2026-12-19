@@ -3,7 +3,10 @@ The job offer a rider sees, built from one offer row (the bulk_dispatch item of 
 ordelo_datamodels/dispatch/delivery_dispatch.sql, or the 'offer' object of rider_offer_reminder_snapshot() in
 ordelo_datamodels/dispatch/rider_offer_alert.sql; same keys, same JSON types).
     . job_offer(row, dispatch_id=None) -> JobOffer: header "<distance> miles, £<payout>, @<pickup>" and the WhatsApp-style
-      body, byte-identical to what delivery_hooks.wa_send_delivery_dispatch_request_to_rider sent before (golden test).
+      body. An offer goes to several riders before one accepts, so it never shows the customer name (ADR 0025 D14):
+      "Drop off location - *<customer_postcode>*" plus the street address, or a neutral "*Drop off*" label for an old payload
+      (or a null postcode). Name and phone reach only the assigned rider, through Contact Customer. The postcode is not
+      printed twice when the address already ends with it. Golden tests: tests/ordelo/test_rider_offers_golden.py.
   Classes/Functions:
     . job_offer
 """
@@ -31,17 +34,37 @@ async def offer_header(dispatch_id: int) -> str | None:
         return None
 
 
+NEUTRAL_DROP_OFF = "Drop off"
+
+
+def _drop_off(row: Mapping[str, Any]) -> tuple[str, str]:
+    """(label, address line) for the Drop off block. Reads customer_postcode and customer_address only, never the name."""
+    postcode = " ".join(str(row.get("customer_postcode") or "").split())
+    address = str(row.get("customer_address") or "").strip()
+    if not postcode:
+        return NEUTRAL_DROP_OFF, address
+    squashed = lambda t: "".join(t.split()).upper()  # noqa: E731
+    if squashed(address).endswith(squashed(postcode)):
+        # Cut the postcode off the end of the address (the label carries it); spacing in the address may differ.
+        kept, tail = address, ""
+        while kept and squashed(tail) != squashed(postcode):
+            kept, tail = kept[:-1], kept[-1] + tail
+        address = kept.rstrip(" ,")
+    return postcode, address
+
+
 def job_offer(row: Mapping[str, Any], dispatch_id: int | None = None) -> JobOffer:
     pickup_time = fmt_uk_time(row["pickup_time"])
     header_text = f"{row['distance']} miles, £{row['rider_payout']}, @{pickup_time}"
+    drop_label, drop_address = _drop_off(row)
+    drop_lines = f"Drop off location - *{drop_label}*" + (f"\n{drop_address}" if drop_address else "")
     wa_text = f"""
     Pickup time - *{pickup_time}*
 
 Pickup location - *{row["rest_name"]}*
 {row["rest_address"]}
 
-Drop off location - *{row["customer_name"]}*
-{row["customer_address"]}
+{drop_lines}
 
 Order number - *{row["order_number"]}*
 

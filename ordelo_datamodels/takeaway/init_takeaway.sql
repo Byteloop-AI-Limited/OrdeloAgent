@@ -2,7 +2,8 @@
 -- ordelo_datamodels/takeaway/init_takeaway.sql
 -- Create the takeaway_summary row for a paid collection order.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    matches the live database (2026-12-19): the W-id placeholder change was applied to live on 2026-12-19 00:45 GMT
+--               (migrations/2026-12-web-customer-contact.sql step 1) and compared with the live body; the other objects were compared on 2026-10-16.
 -- OBJECTS       fn     init_takeaway(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_address text, town character varying, customer_id character varying, customer_name text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone)
 --                   Create the takeaway_summary row for an order and return it.
 -- REQUIRES      none
@@ -24,8 +25,13 @@
 -- PYTHON MODEL  none
 -- SECURITY      init_takeaway(): executable by PUBLIC (default)
 -- TESTS         tests/test_sql_returning_star.py
+--               tests/sql/test_customer_contact_sql.py (a web key never puts cust_name in the summary)
 -- GOTCHAS       RETURNING lists the columns: never RETURNING * (SQLSTATE 42804 once the table gains a column).
+--               A web customer key (W-id, 'W' + 11 upper-case letters/digits, as utils_common/order_management/customer_keys.py)
+--               gets the key itself as customer_name, never customer_master.cust_name: takeaway_summary is anon-readable
+--               (ADR 0025, plan D15). The regex is inline because there is no SQL is_web_customer_key().
 -- SEE ALSO      takeaway/takeaway_summary.sql
+--               ordering/customer_contact.sql (the one reader of the real checkout contact)
 --               restaurant_admin/resolve_initial_restaurant_acceptance.sql
 -- =============================================================================================
 
@@ -103,7 +109,8 @@ BEGIN
     WHERE
         cm.cust_id = p_cust_id;
 
-    IF NOT FOUND OR v_customer_name IS NULL THEN
+    -- A web customer key (W-id, ADR 0025): the summary is anon-readable, so it keeps the placeholder, never cust_name.
+    IF NOT FOUND OR v_customer_name IS NULL OR p_cust_id ~ '^W[A-Z0-9]{11}$' THEN
         v_customer_name := p_cust_id;
     END IF;
 

@@ -382,7 +382,7 @@ async def reset_restaurant_base_url_cache_endpoint(
     If ``rest_ref`` is provided, it limits the base-URL and RestaurantMaster
     eviction to that restaurant, and the response's ``scope`` reports the
     restaurant reference instead of ``"all"``.  The shared Overwatch and
-    dashboard URL entries are always cleared.  Without ``rest_ref``, every
+    dashboard and Ordelo customer API URL entries are always cleared.  Without ``rest_ref``, every
     entry in each cache is cleared.  This affects only the current Ordelo
     process.
     """
@@ -393,10 +393,13 @@ async def reset_restaurant_base_url_cache_endpoint(
     )
     from ordelo_datamodels.restaurant_master_pymodel import reset_restaurant_master_cache
 
+    from utils_common.ordelo_wa.app_url import reset_ordelo_wa_app_url_cache
+
     removed_base_url = reset_restaurant_base_url_cache(rest_ref)
     removed_overwatch = reset_overwatch_list_cache()
     removed_rest_master = reset_restaurant_master_cache(rest_ref)
     removed_app_url = reset_app_url_cache()
+    removed_ordelo_wa_url = reset_ordelo_wa_app_url_cache()
     return {
         "scope": rest_ref.upper() if rest_ref else "all",
         "removed_entries": {
@@ -404,6 +407,7 @@ async def reset_restaurant_base_url_cache_endpoint(
             "overwatch_list": removed_overwatch,
             "restaurant_master": removed_rest_master,
             "app_url": removed_app_url,
+            "ordelo_wa_app_url": removed_ordelo_wa_url,
         },
     }
 

@@ -2,15 +2,22 @@
 -- ordelo_datamodels/ordering/ordelo_wa_profile.sql
 -- Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout after a code check or a claimed chat link.
 -- =============================================================================================
--- LIVE CHECK    New in S1a. Applied to live 7 Dec 2026 ~11:13 UTC with owner approval (12-month profile retention confirmed).
+-- LIVE CHECK    Saved contact + collection (web customer contact, ADR 0025 D11; written 2026-12-19) is live since 2026-12-19 00:45 GMT (migrations/2026-12-web-customer-contact.sql): column
+--                 contact, ordelo_wa_profile_enabled for both modes, remember(.., p_contact) and forget(.., p_scope) (the old 3-argument
+--                 signatures are DROPPED and replaced by the 4-argument ones with a trailing default), read's contact/has_contact keys.
+--                 Deployed callers (3 arguments, by name) keep working: the new parameters have defaults.
+--                 Apply through migrations/2026-12-web-customer-contact.sql (only the changed objects), not this whole file:
+--                 the Ordelo WhatsApp owner files are behind live (docs/to-do.md "Commit the live-applied SQL").
+--               New in S1a. Applied to live 7 Dec 2026 ~11:13 UTC with owner approval (12-month profile retention confirmed).
 --               Control switches removed (owner, 7 Dec 2026): applied to live ~11:26 UTC (only the *_enabled function changed).
 --               Every delivery checkout + claimed-link proof + "proof" field (ADR 0031): applied live
 --                 8 Dec 2026 ~16:22 UTC with owner approval (in place, after ordering/ordelo_wa_entry.sql).
--- OBJECTS       table  ordelo_wa_profile         one row per chat (destination): last confirmed town/postcode,
---                                                optional remembered address, version, last_used_at.
+-- OBJECTS       table  ordelo_wa_profile         one row per chat (destination): last confirmed delivery town/postcode,
+--                                                optional remembered address, optional remembered contact, version, last_used_at.
+--               alter  ordelo_wa_profile ADD COLUMN contact   {"name", "phone"} remembered checkout contact (NULL when none).
 --               table  ordelo_wa_profile_check   one ownership check per "Use my saved details" press: token hash,
 --                                                claiming chat, code hash, failures, verified_at.
---               fn     ordelo_wa_profile_enabled(text, text) -> boolean          a live delivery checkout (no switch).
+--               fn     ordelo_wa_profile_enabled(text, text) -> boolean          a live checkout, delivery or collection (no switch).
 --               fn     ordelo_wa_profile_check_start(text, text, bytea) -> boolean  backend: new check for a checkout.
 --               fn     ordelo_wa_profile_check_claim(text, text, text) -> boolean   peer: the chat's Send claims it and
 --                                                                                 stores the hash of the code it will send.
@@ -19,10 +26,11 @@
 --               fn     ordelo_wa_profile_session(text, text) -> text             internal: the proven chat (code, else claimed link).
 --               fn     ordelo_wa_profile_proof(text, text) -> text               internal: 'code' | 'link' | NULL, same precedence.
 --               fn     ordelo_wa_profile_read(text, text) -> jsonb                 backend: saved details for a proven checkout,
---                                                                                 with "proof": "code" | "link".
+--                                                                                 with "proof": "code" | "link", "contact", "has_contact".
 --               fn     ordelo_wa_profile_town(text) -> text                        peer: saved town slug for the inbound chat.
---               fn     ordelo_wa_profile_remember(text, text, integer) -> jsonb    backend: save/replace from the checkout draft.
---               fn     ordelo_wa_profile_forget(text, text, integer) -> jsonb      backend: clear the remembered address.
+--               fn     ordelo_wa_profile_remember(text, text, integer, jsonb) -> jsonb   backend: save/replace the address (delivery)
+--                                                                                 and/or the contact, from the checkout draft and form.
+--               fn     ordelo_wa_profile_forget(text, text, integer, text) -> jsonb      backend: clear the address, the contact or both.
 --               fn     ordelo_wa_profile_purge() -> jsonb                         retention, pg_cron 'job_ordelo_wa_profile_purge'.
 -- REQUIRES      ordering/web_session_meta.sql, ordering/ordelo_wa_entry.sql (ordelo_wa_entry_checkout), pg_cron.
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE,
@@ -40,6 +48,12 @@
 --                 A verified code wins over a link. read returns the remembered address only when its postcode
 --                 equals the checkout's locked postcode. Remember/Forget change the saved copy explicitly; placing
 --                 or paying for an order never saves anything.
+--                 Contact (ADR 0025 D11): the profile also remembers {"name", "phone"}. Both proofs work for a collection checkout
+--                 too; a collection session reads and remembers the CONTACT ONLY (read hides the address, remember keeps any saved
+--                 address, verify never overwrites the last delivery town/postcode). A delivery remember still needs the address
+--                 and stores the contact when one is sent. forget(scope 'address' | 'contact' | 'all') clears what it names.
+--                 remember validates the contact in SQL too (name 1-60 chars, phone ^[1-9][0-9]{6,14}$); the backend has
+--                 already normalised it (utils_common/web_ordering/contact.py).
 -- LIFECYCLE     check: started -> claimed (code sent) -> verified | expired (10 min) | locked (5 wrong codes) -> purged after 1 day.
 --               profile: created at first verify, or at the first Remember of a link-proven checkout ->
 --                 address remembered/replaced/forgotten (version +1 each) -> purged
@@ -62,7 +76,14 @@
 --                 day; 10 wrong codes in 24 h lock recall for that number. Per check: 5 wrong codes; per checkout: 5.
 -- TESTS         tests/sql/test_ordelo_wa_profile_sql.py
 -- GOTCHAS       No control switch (owner, 7 Dec 2026): live for every delivery checkout (web or ?via=wa; 8 Dec 2026)
---                 from apply; collection checkouts never. A link proof needs both an unexpired checkout session and an
+--                 from apply; collection checkouts too since the contact change (before it: never, so applying this file
+--                 before the storefront knows about collection makes an old storefront's "enabled" true for collection).
+--                 read always carries "contact" (the object or JSON null) and "has_contact"; "has_address" is false for a
+--                 collection session whatever the row holds. remember results also include no_contact (collection without a
+--                 contact) and invalid_contact; forget adds invalid_scope. Callers on the old 3-argument shape get the old
+--                 behaviour (address only, scope 'address').
+--                 ordelo_wa_profile_purge deletes the whole row (address and contact) 12 months after last_used_at; a
+--                 contact-only row has NULL town_slug/postcode, which ordelo_wa_profile_town already treats as no town. A link proof needs both an unexpired checkout session and an
 --                 unexpired entry. "result": "not_verified" (with "proof": "code") is the storefront's code-mode
 --                 signal. Only read carries "proof"; remember and forget return a bare {"result": "not_verified"}
 --                 (the storefront learns the mode from read). A link-proven chat with no profile row reads without "version"; Remember provisions the
@@ -82,6 +103,11 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_profile (
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- The remembered checkout contact (ADR 0025, D11): {"name": text (1-60 chars), "phone": "<digits-only E.164>"}, validated by
+-- ordelo_wa_profile_remember. NULL when none. Held next to the address; each is remembered and forgotten on its own.
+ALTER TABLE public.ordelo_wa_profile
+    ADD COLUMN IF NOT EXISTS contact jsonb;
 
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_profile_check (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -103,13 +129,13 @@ ALTER TABLE public.ordelo_wa_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordelo_wa_profile_check ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ordelo_wa_profile, public.ordelo_wa_profile_check FROM PUBLIC, anon, authenticated, service_role;
 
--- A live, unexpired delivery checkout (web or ?via=wa, 8 Dec 2026). No control switch (owner, 7 Dec 2026).
+-- A live, unexpired checkout of either mode (web or ?via=wa). Delivery since 8 Dec 2026; collection since the web customer
+-- contact change (ADR 0025 D11: collection can remember a contact). No control switch (owner, 7 Dec 2026).
 CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_enabled(p_thread_id text, p_cust_id text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = public AS $$
     SELECT EXISTS (
         SELECT 1 FROM web_session_meta
         WHERE thread_id = p_thread_id AND cust_id = p_cust_id AND expires_at > now()
-          AND mode = 'delivery'
     );
 $$;
 
@@ -201,20 +227,25 @@ DECLARE
     how text := ordelo_wa_profile_proof(p_thread_id, p_cust_id);
     p ordelo_wa_profile%ROWTYPE;
     locked_postcode text;
+    v_delivery boolean;
 BEGIN
     -- "proof": "code" on not_verified tells the storefront to offer the code check.
     IF chat IS NULL THEN RETURN jsonb_build_object('result', 'not_verified', 'proof', 'code'); END IF;
     SELECT * INTO p FROM ordelo_wa_profile WHERE destination = chat;
-    SELECT postcode INTO locked_postcode FROM web_session_meta WHERE thread_id = p_thread_id;
+    SELECT postcode, mode = 'delivery' INTO locked_postcode, v_delivery FROM web_session_meta WHERE thread_id = p_thread_id;
+    -- A collection checkout gets the contact only: the address keys are absent and has_address is false (the saved
+    -- delivery address stays in the row, untouched). "contact" is always present: the object, or JSON null.
     RETURN jsonb_strip_nulls(jsonb_build_object(
         'result', 'ok',
         'proof', how,
         'version', p.version,
-        'has_address', p.address IS NOT NULL,
+        'has_address', coalesce(v_delivery AND p.address IS NOT NULL, false),
+        'has_contact', p.contact IS NOT NULL,
         -- Prefill only for the same full postcode: address() keeps the locked postcode and checks only the sector.
-        'address', CASE WHEN p.address->>'postcode' = locked_postcode THEN p.address END,
-        'saved_postcode', CASE WHEN p.address IS NOT NULL AND p.address->>'postcode' IS DISTINCT FROM locked_postcode
-                               THEN p.address->>'postcode' END));
+        'address', CASE WHEN v_delivery AND p.address->>'postcode' = locked_postcode THEN p.address END,
+        'saved_postcode', CASE WHEN v_delivery AND p.address IS NOT NULL AND p.address->>'postcode' IS DISTINCT FROM locked_postcode
+                               THEN p.address->>'postcode' END))
+        || jsonb_build_object('contact', p.contact);
 END;
 $$;
 
@@ -234,6 +265,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     target ordelo_wa_profile_check%ROWTYPE;
     m web_session_meta%ROWTYPE;
+    v_delivery boolean;
 BEGIN
     IF NOT ordelo_wa_profile_enabled(p_thread_id, p_cust_id) THEN RETURN jsonb_build_object('result', 'unavailable'); END IF;
     SELECT * INTO target FROM ordelo_wa_profile_check
@@ -250,37 +282,68 @@ BEGIN
     END IF;
     UPDATE ordelo_wa_profile_check SET verified_at = now() WHERE id = target.id;
     SELECT * INTO m FROM web_session_meta WHERE thread_id = p_thread_id;
-    -- First verified use provisions the profile; this checkout's town/postcode become the last confirmed pair.
+    -- First verified use provisions the profile. A DELIVERY checkout's town/postcode become the last confirmed pair; a
+    -- collection checkout only provisions or touches the row, so it never overwrites (or NULLs) the last delivery pair.
+    v_delivery := m.mode = 'delivery';
     INSERT INTO ordelo_wa_profile(destination, town_slug, postcode)
-        VALUES (target.destination, m.town_slug, m.postcode)
-    ON CONFLICT (destination) DO UPDATE SET town_slug = EXCLUDED.town_slug, postcode = EXCLUDED.postcode,
+        VALUES (target.destination, CASE WHEN v_delivery THEN m.town_slug END, CASE WHEN v_delivery THEN m.postcode END)
+    ON CONFLICT (destination) DO UPDATE SET
+        town_slug = CASE WHEN v_delivery THEN EXCLUDED.town_slug ELSE ordelo_wa_profile.town_slug END,
+        postcode = CASE WHEN v_delivery THEN EXCLUDED.postcode ELSE ordelo_wa_profile.postcode END,
         last_used_at = now();
     RETURN ordelo_wa_profile_read(p_thread_id, p_cust_id) || jsonb_build_object('result', 'verified');
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_remember(p_thread_id text, p_cust_id text, p_expected_version integer)
+-- Saved details are remembered with the contact the backend validated from the submitted form (ADR 0025 D11), bound to the
+-- version. The signatures changed (a trailing defaulted parameter): drop the old ones so there is exactly one function each
+-- (PostgREST cannot choose between overloads called by name). A caller that passes no contact / no scope behaves as before.
+DROP FUNCTION IF EXISTS public.ordelo_wa_profile_remember(text, text, integer);
+DROP FUNCTION IF EXISTS public.ordelo_wa_profile_forget(text, text, integer);
+
+-- remember(thread, cust, expected_version, contact): {result saved | stale | not_verified | no_address | no_contact | invalid_contact}
+--   p_contact {"name": 1-60 chars, "phone": ^[1-9][0-9]{6,14}$}, anything else invalid_contact; extra keys are dropped.
+--   delivery: needs the checkout's street and postcode (no_address); saves the address and, when given, the contact.
+--   collection: needs the contact (no_contact); saves the contact only and keeps any saved address.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_remember(p_thread_id text, p_cust_id text, p_expected_version integer, p_contact jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     chat text := ordelo_wa_profile_session(p_thread_id, p_cust_id);
     draft jsonb;
     saved jsonb;
     next_version integer;
+    v_delivery boolean;
+    v_contact jsonb := nullif(p_contact, 'null'::jsonb);
 BEGIN
     IF chat IS NULL THEN RETURN jsonb_build_object('result', 'not_verified'); END IF;
-    SELECT address INTO draft FROM web_session_meta WHERE thread_id = p_thread_id;
-    IF draft IS NULL OR coalesce(draft->>'street', '') = '' OR coalesce(draft->>'postcode', '') = '' THEN
-        RETURN jsonb_build_object('result', 'no_address');
+    IF v_contact IS NOT NULL THEN
+        IF jsonb_typeof(v_contact) <> 'object'
+           OR jsonb_typeof(v_contact->'name') IS DISTINCT FROM 'string'
+           OR jsonb_typeof(v_contact->'phone') IS DISTINCT FROM 'string'
+           OR char_length(btrim(v_contact->>'name')) NOT BETWEEN 1 AND 60
+           OR v_contact->>'phone' !~ '^[1-9][0-9]{6,14}$'
+        THEN RETURN jsonb_build_object('result', 'invalid_contact'); END IF;
+        v_contact := jsonb_build_object('name', btrim(v_contact->>'name'), 'phone', v_contact->>'phone');
     END IF;
-    SELECT jsonb_strip_nulls(jsonb_build_object('flat', draft->'flat', 'building', draft->'building',
-        'house_number', draft->'house_number', 'street', draft->'street', 'town', draft->'town',
-        'postcode', draft->'postcode')) INTO saved;
+    SELECT address, mode = 'delivery' INTO draft, v_delivery FROM web_session_meta WHERE thread_id = p_thread_id;
+    IF v_delivery THEN
+        IF draft IS NULL OR coalesce(draft->>'street', '') = '' OR coalesce(draft->>'postcode', '') = '' THEN
+            RETURN jsonb_build_object('result', 'no_address');
+        END IF;
+        SELECT jsonb_strip_nulls(jsonb_build_object('flat', draft->'flat', 'building', draft->'building',
+            'house_number', draft->'house_number', 'street', draft->'street', 'town', draft->'town',
+            'postcode', draft->'postcode')) INTO saved;
+    ELSIF v_contact IS NULL THEN
+        RETURN jsonb_build_object('result', 'no_contact');
+    END IF;
     -- A link-proven chat may have no profile yet (only check_verify provisions one): create it at version 1, the
-    -- version the storefront assumes when read returned none.
+    -- version the storefront assumes when read returned none. A collection checkout provisions no town/postcode.
     INSERT INTO ordelo_wa_profile(destination, town_slug, postcode)
-        SELECT chat, m.town_slug, m.postcode FROM web_session_meta m WHERE m.thread_id = p_thread_id
+        SELECT chat, CASE WHEN v_delivery THEN m.town_slug END, CASE WHEN v_delivery THEN m.postcode END
+        FROM web_session_meta m WHERE m.thread_id = p_thread_id
     ON CONFLICT (destination) DO NOTHING;
-    UPDATE ordelo_wa_profile SET address = saved, version = version + 1, last_used_at = now()
+    UPDATE ordelo_wa_profile SET address = CASE WHEN v_delivery THEN saved ELSE address END,
+        contact = coalesce(v_contact, contact), version = version + 1, last_used_at = now()
         WHERE destination = chat AND version = p_expected_version
         RETURNING version INTO next_version;
     IF next_version IS NULL THEN
@@ -291,14 +354,20 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_forget(p_thread_id text, p_cust_id text, p_expected_version integer)
+-- forget(thread, cust, expected_version, scope): {result forgotten | stale | not_verified | invalid_scope}
+--   scope 'address' (default, the old behaviour) | 'contact' | 'all'; each clears only what it names, and bumps the version.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_profile_forget(p_thread_id text, p_cust_id text, p_expected_version integer, p_scope text DEFAULT 'address')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     chat text := ordelo_wa_profile_session(p_thread_id, p_cust_id);
     next_version integer;
 BEGIN
     IF chat IS NULL THEN RETURN jsonb_build_object('result', 'not_verified'); END IF;
-    UPDATE ordelo_wa_profile SET address = NULL, version = version + 1, last_used_at = now()
+    IF p_scope IS NULL OR p_scope NOT IN ('address', 'contact', 'all') THEN RETURN jsonb_build_object('result', 'invalid_scope'); END IF;
+    UPDATE ordelo_wa_profile SET
+        address = CASE WHEN p_scope IN ('address', 'all') THEN NULL ELSE address END,
+        contact = CASE WHEN p_scope IN ('contact', 'all') THEN NULL ELSE contact END,
+        version = version + 1, last_used_at = now()
         WHERE destination = chat AND version = p_expected_version
         RETURNING version INTO next_version;
     IF next_version IS NULL THEN
@@ -326,14 +395,14 @@ $$;
 REVOKE ALL ON FUNCTION public.ordelo_wa_profile_enabled(text, text), public.ordelo_wa_profile_locked(text),
     public.ordelo_wa_profile_check_start(text, text, bytea), public.ordelo_wa_profile_check_claim(text, text, text),
     public.ordelo_wa_profile_session(text, text), public.ordelo_wa_profile_proof(text, text), public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_town(text),
-    public.ordelo_wa_profile_check_verify(text, text, bytea), public.ordelo_wa_profile_remember(text, text, integer),
-    public.ordelo_wa_profile_forget(text, text, integer), public.ordelo_wa_profile_purge()
+    public.ordelo_wa_profile_check_verify(text, text, bytea), public.ordelo_wa_profile_remember(text, text, integer, jsonb),
+    public.ordelo_wa_profile_forget(text, text, integer, text), public.ordelo_wa_profile_purge()
     FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_profile_enabled(text, text),
     public.ordelo_wa_profile_check_start(text, text, bytea), public.ordelo_wa_profile_check_claim(text, text, text),
     public.ordelo_wa_profile_read(text, text), public.ordelo_wa_profile_town(text), public.ordelo_wa_profile_check_verify(text, text, bytea),
-    public.ordelo_wa_profile_remember(text, text, integer), public.ordelo_wa_profile_forget(text, text, integer)
+    public.ordelo_wa_profile_remember(text, text, integer, jsonb), public.ordelo_wa_profile_forget(text, text, integer, text)
     TO service_role;
 
 SELECT cron.schedule('job_ordelo_wa_profile_purge', '50 3 * * *', 'SELECT public.ordelo_wa_profile_purge()');

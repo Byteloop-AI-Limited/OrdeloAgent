@@ -2,7 +2,10 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
 -- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices.
 -- =============================================================================================
--- LIVE CHECK    2026-12-17: dispatch pickup/completion timestamps and snapshot projection pending targeted migration;
+-- LIVE CHECK    2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): t_receipt_snapshot() gained facts.can_reveal_contact (web customer contact, ADR 0026). It calls
+--               order_customer_contact() and order_contact_window(), so apply ordering/customer_contact.sql and
+--               restaurant_admin/customer_contact_reveal.sql first. Python defaults the key to False, so Python may deploy first.
+--               2026-12-17: dispatch pickup/completion timestamps and snapshot projection pending targeted migration;
 --               supersedes the 14 Dec pickup projection. No backfill.
 --               The previous 14 Dec projection used status_update_dtts only while picked up and is superseded.
 --               Python defaults the absent pickup key to None for old snapshots.
@@ -47,6 +50,8 @@
 -- REQUIRES      dispatch/delivery_dispatch.sql
 --               notifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)
 --               restaurant_admin/restaurant_customer_disclosure.sql
+--               restaurant_admin/customer_contact_reveal.sql (order_contact_window; read at call time)
+--               ordering/customer_contact.sql (order_customer_contact; read at call time)
 --               dispatch/delivery_inflight.sql
 --               delivery/delivery_summary.sql
 --               takeaway/takeaway_summary.sql
@@ -139,6 +144,7 @@
 --               Not yet done: takeaway adjust-pickup; group chats (D27); restaurants whose orders use an
 --                 alias prefix (config/params.py _REST_REF_ALIAS_MAP).
 -- SEE ALSO      restaurant_admin/restaurant_order_decision.sql
+--               restaurant_admin/customer_contact_reveal.sql (facts.can_reveal_contact and the reveal itself)
 --               takeaway/job_takeaway_auto_collected.sql
 --               telegram/t_sent_messages.sql
 --               telegram/t_order_alerts.sql
@@ -644,9 +650,12 @@ REVOKE ALL ON FUNCTION public.t_receipt_status (text, text, integer) FROM PUBLIC
 --      {status, rest_ref, dispatch_id,
 --       facts:{order_number, order_type, rest_name, rest_code, pickup_at, pickup_initial, pickup_adjusted_by:{label,phone}|null,
 --              ready_at, ready_by:{label,phone}|null, rider:{id,name}|null, customer:{address, phone}|null,
---              customer_owner, customer_label, ordelo_rider_line, items:[{qty, name, line_total, mods[]}],
+--              customer_owner, can_reveal_contact, customer_label, ordelo_rider_line, items:[{qty, name, line_total, mods[]}],
 --              small_order_fee, total, notes, pay_at_restaurant, completed_at,
 --              accepted_by, accepted_at, accepted_auto, can_collect, rider_picked_up_at},
+--    can_reveal_contact (web customer contact): true when the storefront is explicitly 'ordelo', order_customer_contact() has a
+--    phone and order_contact_window() is eligible (restaurant_admin/customer_contact_reveal.sql). The Telegram receipt draws the
+--    Contact customer button from it; t_contact_reveal() re-checks everything, and the tapping admin, on every tap.
 --    can_collect (P5): takeaway that is pickup_confirmed and ready, so the receipt offers Collected. completed_at for a takeaway is
 --    the 'collected' customer event's time (web orders; NULL for a WhatsApp-origin order).
 --       destinations:[{tcid, tuid, phone, label, reply_to}]}      reply_to = message_id of the newest existing order-card copy in that chat
@@ -680,6 +689,7 @@ DECLARE
     v_ta_status text;
     v_can_collect boolean := FALSE;
     v_rider_picked_up_at timestamptz;
+    v_can_reveal boolean;
 BEGIN
     IF p_order_type = 'delivery' THEN
         SELECT
@@ -792,6 +802,12 @@ BEGIN
     WHERE
         oi.order_id = f.order_id;
 
+    -- Contact customer button (ADR 0026): an explicitly Ordelo storefront (the same test t_contact_reveal applies), a phone to reveal
+    -- and an open window. The admin is not checked here (this is per order); t_contact_reveal checks the tapper on every tap.
+    v_can_reveal := coalesce(f.storefront = 'ordelo'
+        AND (public.order_customer_contact (p_order_number::varchar) ->> 'result') = 'ok'
+        AND (public.order_contact_window (p_order_number::varchar) ->> 'eligible')::boolean, FALSE);
+
     RETURN jsonb_build_object('status', public.t_receipt_status (p_order_number, p_order_type, v_dispatch), 'rest_ref', v_rest_ref, 'dispatch_id', v_dispatch, 'facts', jsonb_build_object('order_number', p_order_number, 'order_type', p_order_type, 'rest_name', v_rest_name, 'rest_code', v_code, 'pickup_at', v_pickup, 'pickup_initial', v_initial, 'pickup_adjusted_by', CASE WHEN v_adj_by IS NULL THEN
                 NULL
             ELSE
@@ -804,7 +820,7 @@ BEGIN
                 jsonb_build_object('address', v_disclosure -> 'address', 'phone', v_disclosure -> 'phone')
             ELSE
                 NULL
-            END, 'customer_owner', v_disclosure -> 'customer_owner', 'customer_label', v_disclosure -> 'customer_label', 'ordelo_rider_line', v_disclosure -> 'ordelo_rider_line', 'items', v_items, 'small_order_fee', f.small_order_fee, 'total', f.total_price, 'notes', v_disclosure -> 'notes', 'pay_at_restaurant', (p_order_type = 'takeaway'
+            END, 'customer_owner', v_disclosure -> 'customer_owner', 'can_reveal_contact', v_can_reveal, 'customer_label', v_disclosure -> 'customer_label', 'ordelo_rider_line', v_disclosure -> 'ordelo_rider_line', 'items', v_items, 'small_order_fee', f.small_order_fee, 'total', f.total_price, 'notes', v_disclosure -> 'notes', 'pay_at_restaurant', (p_order_type = 'takeaway'
                 AND f.payment_status = 'pay_at_rest'), 'completed_at', v_completed, 'accepted_by', CASE WHEN v_acc_by IS NULL THEN
                 NULL
             ELSE

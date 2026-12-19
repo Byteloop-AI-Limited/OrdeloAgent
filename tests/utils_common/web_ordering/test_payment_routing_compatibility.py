@@ -29,6 +29,7 @@ def test_old_hash_recognises_same_input_but_rejects_changed_basket_and_address(o
     data.pop("whatsapp_updates", None)  # Nor this one (chat-started updates, 7 Dec 2026).
     data.pop("share_delivery_code", None)
     data.pop("preferences_revision", None)
+    data.pop("contact", None)  # Nor this one (customer contact, 19 Dec 2026).
     old_hash=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
     assert checkout.fingerprint_matches(old_hash,req,address)
     changed=req.model_copy(deep=True)

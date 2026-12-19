@@ -67,6 +67,7 @@ STEP_MARKS = {"done": "✓", "latest": "●", "todo": "○", "failed": ""}
 CONNECTOR = "┊"
 ORDER_DETAILS = "Order details"
 REFRESH_STATUS = "Refresh status"
+CONTACT_CUSTOMER = "👤 Contact customer"
 
 
 def status_kind(key: str) -> str:
@@ -141,6 +142,9 @@ class ReceiptFacts:
     customer_owner: str = "ordelo"
     customer_label: str | None = None
     ordelo_rider_line: bool = False
+    # ADR 0026: the database decided an Ordelo-owned order with a contact is inside the reveal window. The admin is NOT
+    # checked here (the snapshot is per order); t_contact_reveal checks the tapper on every tap. Defaults to False.
+    can_reveal_contact: bool = False
 
 
 @dataclass(frozen=True)
@@ -210,6 +214,7 @@ class ReceiptSnapshot:
             customer_owner=owner,
             customer_label=f.get("customer_label"),
             ordelo_rider_line=bool(f.get("ordelo_rider_line")),
+            can_reveal_contact=f.get("customer_owner") == "ordelo" and f.get("can_reveal_contact") is True,
         )
         return cls(
             status=data["status"] or "gone",
@@ -479,6 +484,8 @@ class Receipt:
                 (f"{fmt_uk_time(base + timedelta(minutes=m))} (+{m})", OrderAction(o=f.order_number, t=t, a="adj", m=m))
                 for m in ADJUST_STEPS
             ])
+        if f.can_reveal_contact:  # ADR 0026: also after handover, until the database closes the window
+            rows.append([(CONTACT_CUSTOMER, OrderAction(o=f.order_number, t=t, a="cc"))])
         return rows
 
     def _refresh_action(self) -> OrderAction | None:
@@ -710,7 +717,7 @@ class Receipt:
             if rider is not None:
                 blocks.append(rider)
             blocks += self._rich_order(shown)
-        blocks += self._rich_actions()  # nothing after handover: _order_action_rows() offers no buttons then
+        blocks += self._rich_actions()  # after handover only Contact customer can remain (ADR 0026)
         return InputRichMessage(blocks=blocks)
 
     def view(self, viewer: Viewer) -> View:
@@ -736,6 +743,29 @@ def _note_rich(text: str) -> InputRichMessage:
 def gone_view() -> View:
     """What every copy turns into when the order no longer exists."""
     return View(GONE_TEXT, None, True, rich=_note_rich(GONE_TEXT))
+
+
+CONTACT_TOASTS: dict[str, tuple[str, bool]] = {
+    "not_authorised": (NOT_ADMIN, True),
+    "not_ordelo": ("Contact details are not available for this order.", True),
+    "no_receipt": ("Contact details are available once the receipt has been sent.", True),
+    "expired": ("Contact details are no longer available for this order.", True),
+    "no_contact": ("This order has no phone number on file.", True),
+    "not_found": (GONE_TEXT, False),
+}
+CONTACT_SENT = "Sent to you in a private message"
+CONTACT_OPEN_PRIVATE_CHAT = "Open a private chat with this bot, then tap again."
+
+
+def contact_message(name: str | None, phone: str, order_number: str) -> str:
+    """The private message that carries the revealed contact (HTML). Only the tapper's own chat ever receives it."""
+    who = f"👤 <b>{escape(name)}</b>\n" if name else ""
+    return f"{who}📞 +{escape(phone)}\nCustomer of order {escape(order_number)}"
+
+
+def contact_toast(result: str) -> tuple[str, bool]:
+    """(callback answer text, show_alert) for a refused reveal."""
+    return CONTACT_TOASTS.get(result, (GONE_TEXT, False))
 
 
 def receipt_toast(action: Literal["rdy", "adj", "col"], order_type: OrderType, out: ActionOutcome) -> tuple[str, bool]:

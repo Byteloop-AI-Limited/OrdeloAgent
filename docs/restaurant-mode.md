@@ -185,7 +185,7 @@ Rules:
 - `apply` asks before changing more than one thing (`--yes` skips the question).
 - An `unknown` actual value is never overwritten without `--force`.
 - Switching a service to test first checks that the test host is healthy.
-- Repeating an apply is a no-op (`unchanged`, no audit row).
+- Repeating a successful apply is a no-op (`unchanged`, no audit row). A committed change with failed cache resets can be retried without repeating the write.
 - Each change is applied and reported on its own; the exit code is non-zero if any failed.
 - Every attempted change writes one row to `ordelo_env_switch_log`.
 - For a restaurant, `same_mode` is reported as `unchanged`; `no_members`, `no_testers`, `no_regular_city` and `bad_riders` as failed
@@ -208,7 +208,17 @@ The projection queues cache resets with `pg_net` whenever it really changes `adm
 - `<REF>_APP_URL` + `/internal/cache/reset?scope=restaurant_master`, when that key exists (restaurant-agents apps).
 
 `ordelo_env` also calls those two and the frontend's `/api/reset-config-cache` (hours cache, 60 seconds) after a mode
-switch. All caches are per process. The resets go to the host the `ordelo_config` row names at that moment: while
+switch. Service URL changes also invoke the dependent resets after the URL update commits:
+
+| Changed configuration | Reset endpoints |
+| --- | --- |
+| `ORDELO_APP_URL` | Frontend `/api/reset-config-cache` |
+| `ORDELO_WA_APP_URL` | OrdeloAgent `/internal/cache/reset` |
+| `RESTAURANT_MENU_APP_URL` | Both endpoints |
+
+The backend reset includes the five-minute Ordelo customer API URL cache; the frontend reset includes the rider agent URL, flags and restaurant hours. A failed reset returns `reset_failed` with the individual HTTP outcomes; repeat the same apply to retry without writing the URL again.
+
+All caches are per process. The resets go to the host the `ordelo_config` row names at that moment: while
 `ORDELO_APP_URL` points at the local tunnel, production OrdeloAgent keeps its cache until it expires.
 
 ## 7. Order intake

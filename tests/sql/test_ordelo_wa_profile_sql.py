@@ -12,6 +12,7 @@ ADDRESS = {"flat": "2", "house_number": "1", "street": "Waring Drive", "town": "
            "postcode": POSTCODE, "instructions": "Ring twice", "latitude": 51.3, "longitude": 0.1}
 
 
+NC = {"has_contact": False, "contact": None}  # read always carries the contact keys
 NOT_VERIFIED = {"result": "not_verified", "proof": "code"}
 
 
@@ -66,7 +67,7 @@ def test_lifecycle_and_first_use_profile(db_tx):
     assert claim(db_tx)
     assert not claim(db_tx, sender=OTHER)           # one claimant per check
     assert verify(db_tx, "000000") == {"result": "wrong_code", "attempts_left": 4}
-    assert verify(db_tx) == {"result": "verified", "proof": "code", "version": 1, "has_address": False}
+    assert verify(db_tx) == {"result": "verified", "proof": "code", "version": 1, "has_address": False, **NC}
     assert db_tx.execute("SELECT town_slug, postcode FROM ordelo_wa_profile WHERE destination=%s",
                          (CHAT,)).fetchone() == ("orpington", POSTCODE)
     assert verify(db_tx) == {"result": "no_code"}    # a code is used once
@@ -124,27 +125,27 @@ def test_remember_read_replace_forget_with_versions(db_tx):
     saved = db_tx.execute("SELECT address FROM ordelo_wa_profile WHERE destination=%s", (CHAT,)).fetchone()[0]
     assert saved == {k: ADDRESS[k] for k in ("flat", "house_number", "street", "town", "postcode")}  # no instructions/pin
     assert fn(db_tx, "remember", THREAD, CUST, 1) == {"result": "stale", "version": 2}  # an old tab loses
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 2, "has_address": True,
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 2, "has_address": True, "has_contact": False, "contact": None,
                                                  "address": saved}
     assert fn(db_tx, "forget", THREAD, CUST, 1) == {"result": "stale", "version": 2}
     assert fn(db_tx, "forget", THREAD, CUST, 2) == {"result": "forgotten", "version": 3}
     assert db_tx.execute("SELECT address, postcode FROM ordelo_wa_profile WHERE destination=%s",
                          (CHAT,)).fetchone() == (None, POSTCODE)  # the pair survives an address forget
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 3, "has_address": False}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 3, "has_address": False, **NC}
 
 
 def test_prefill_only_for_the_same_full_postcode(db_tx):
     verified(db_tx)
     db_tx.execute("UPDATE ordelo_wa_profile SET address=%s::jsonb WHERE destination=%s",
                   ('{"street": "Elsewhere Road", "town": "Orpington", "postcode": "BR6 6AA"}', CHAT))
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 1, "has_address": True,
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 1, "has_address": True, "has_contact": False, "contact": None,
                                                "saved_postcode": "BR6 6AA"}
 
 
 @pytest.mark.parametrize("rest,via,checkout,offered", [
     ("STRK", True, "delivery", True), ("ELAS", True, "delivery", True),   # any restaurant: no switch
     ("STRK", False, "delivery", True),                                    # every delivery checkout (D7)
-    ("STRK", True, "collection", False), ("STRK", False, "collection", False)])
+    ("STRK", True, "collection", True), ("STRK", False, "collection", True)])  # collection too (contact only, ADR 0025 D11)
 def test_eligibility_without_a_switch(db, rest, via, checkout, offered):
     with db.transaction(force_rollback=True):
         db.execute("INSERT INTO ordelo_config(config_key,config_value) VALUES ('ORDELO_WA_PROFILE_MODE','off')")  # ignored
@@ -225,12 +226,12 @@ def test_claimed_link_reads_remembers_and_forgets_without_a_check(db_tx):
     """D6: a checkout that claimed the chat's link is proven for that chat; no profile row is needed first."""
     link(db_tx)
     assert fn(db_tx, "session", THREAD, CUST) == CHAT
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "has_address": False}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "has_address": False, **NC}
     db_tx.execute("UPDATE web_session_meta SET address=%s::jsonb WHERE thread_id=%s",
                   (__import__("json").dumps(ADDRESS), THREAD))
     assert fn(db_tx, "remember", THREAD, CUST, 1) == {"result": "saved", "version": 2}  # storefront default version
     saved = {k: ADDRESS[k] for k in ("flat", "house_number", "street", "town", "postcode")}
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "version": 2, "has_address": True,
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "version": 2, "has_address": True, "has_contact": False, "contact": None,
                                                "address": saved}
     assert fn(db_tx, "remember", THREAD, CUST, 2) == {"result": "saved", "version": 3}  # Replace
     assert fn(db_tx, "forget", THREAD, CUST, 3) == {"result": "forgotten", "version": 4}
@@ -243,7 +244,7 @@ def test_link_proof_keeps_the_postcode_rule(db_tx):
     db_tx.execute("""INSERT INTO ordelo_wa_profile(destination, address)
                      VALUES (%s, '{"street": "Elsewhere Road", "postcode": "BR6 6AA"}')""", (CHAT,))
     link(db_tx)
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "version": 1, "has_address": True,
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "version": 1, "has_address": True, "has_contact": False, "contact": None,
                                                "saved_postcode": "BR6 6AA"}
 
 
@@ -259,12 +260,12 @@ def test_link_proof_needs_an_unexpired_link_and_session(db_tx):
     assert fn(db_tx, "read", THREAD, CUST) == NOT_VERIFIED
 
 
-def test_link_on_collection_checkout_gives_nothing(db):
+def test_link_on_collection_checkout_proves_the_chat_for_the_contact(db):
     with db.transaction(force_rollback=True):
         session(db, mode="collection")
         link(db)
-        assert fn(db, "enabled", THREAD, CUST) is False
-        assert fn(db, "read", THREAD, CUST) == NOT_VERIFIED
+        assert fn(db, "enabled", THREAD, CUST) is True
+        assert fn(db, "read", THREAD, CUST) == {"result": "ok", "proof": "link", "has_address": False, **NC}
 
 
 def test_web_delivery_checkout_gets_the_code_option(db):
@@ -301,5 +302,5 @@ def test_link_mode_without_a_profile_row_forget_and_wrong_version_are_stale(db_t
 
 
 def test_read_after_a_verified_code_reports_proof_code(db_tx):
-    assert verified(db_tx) == {"result": "verified", "proof": "code", "version": 1, "has_address": False}
-    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 1, "has_address": False}
+    assert verified(db_tx) == {"result": "verified", "proof": "code", "version": 1, "has_address": False, **NC}
+    assert fn(db_tx, "read", THREAD, CUST) == {"result": "ok", "proof": "code", "version": 1, "has_address": False, **NC}

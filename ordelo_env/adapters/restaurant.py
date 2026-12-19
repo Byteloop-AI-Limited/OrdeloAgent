@@ -10,9 +10,9 @@ import asyncio
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from ..model import RESTAURANT_STATES, UNKNOWN, Restaurant, origin
-from . import TIMEOUT, Adapter, Change, HttpClient, Observation, Result
-from .ordelo_config_url import ConfigReader, service_db
+from ..model import RESTAURANT_STATES, UNKNOWN, Restaurant
+from . import Adapter, Change, HttpClient, Observation, Result
+from .ordelo_config_url import ConfigReader, reset_cache, service_db
 
 
 class ModeClient(Protocol):
@@ -90,28 +90,9 @@ class RestaurantAdapter(Adapter):
             if outcome.result != "ok":
                 return Result(outcome.result, detail)
         resets = [
-            await self._reset("ORDELO_APP_URL", "/internal/cache/reset", {"rest_ref": ref}),
-            await self._reset(f"{ref}_APP_URL", "/internal/cache/reset", {"scope": "restaurant_master"}, optional=True),
-            await self._reset("RESTAURANT_MENU_APP_URL", "/api/reset-config-cache", {}),
+            await reset_cache(self.config, self.http, "ORDELO_APP_URL", "/internal/cache/reset", {"rest_ref": ref}),
+            await reset_cache(self.config, self.http, f"{ref}_APP_URL", "/internal/cache/reset", {"scope": "restaurant_master"}, optional=True),
+            await reset_cache(self.config, self.http, "RESTAURANT_MENU_APP_URL", "/api/reset-config-cache", {}),
         ]
         detail["resets"] = resets
         return Result("reset_failed" if any(row["result"] == "failed" for row in resets) else "ok", detail)
-
-    async def _reset(
-        self, key: str, path: str, params: dict[str, str], *, optional: bool = False
-    ) -> dict[str, Any]:
-        detail: dict[str, Any] = {"key": key, "path": path, "params": params}
-        try:
-            url = await self.config.read_url(key)
-            if url is None and optional:
-                return {**detail, "result": "skipped", "reason": "not_configured"}
-            base = origin(url)
-            if not base:
-                return {**detail, "result": "failed", "reason": "missing_or_invalid_url"}
-            response = await self.http.post(base + path, params=params, timeout=TIMEOUT, follow_redirects=False)
-            return {
-                **detail, "host": base, "http_status": response.status_code,
-                "result": "ok" if 200 <= response.status_code < 300 else "failed",
-            }
-        except Exception as exc:
-            return {**detail, "result": "failed", "reason": type(exc).__name__}

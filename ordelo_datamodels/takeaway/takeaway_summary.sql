@@ -61,6 +61,7 @@
 --                 kitchen Collected on Telegram / WhatsApp) and its fallback takeaway/job_takeaway_auto_collected.sql (web, 2 h after ready_at).
 --               Webhook triggers swallow errors (RAISE WARNING); check debug_log when a prompt is missing.
 -- SEE ALSO      takeaway/init_takeaway.sql
+--               ordering/order_closed_at.sql (closed_at column and its stamping trigger)
 --               restaurant_admin/restaurant_order_decision.sql
 --               docs/takeaway_flow.md
 --               docs/pickup_time_logic.md

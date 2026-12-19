@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; amended by ADR 0026 (2026-12-18) for Ordelo customer contact
 ---
 
 # The storefront decides who sees customer details

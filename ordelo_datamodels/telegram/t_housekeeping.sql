@@ -25,6 +25,8 @@
 -- SEE ALSO      telegram/t_inbox.sql
 --               telegram/t_sent_messages.sql
 --               telegram/t_order_alerts.sql
+--               restaurant_admin/customer_contact_reveal.sql (its 'no_receipt' check reads closed receipt rows in t_sent_messages: the
+--                 30-day ledger purge here outlives the 24 h reveal window, so housekeeping never removes a receipt inside it)
 -- =============================================================================================
 
 -- ---------------------------------------------------------------------------------------------

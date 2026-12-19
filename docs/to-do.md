@@ -3,6 +3,33 @@
 Open items that are known but deliberately not fixed yet. Each entry says where it was found, why it matters and
 what "done" looks like. Remove an entry when it is done and say so in the commit message.
 
+## ELAS runs on the anon key (found 18 Dec 2026)
+
+- [x] **Redeploy ELAS with the service key.** Done 19 Dec 2026 (owner): `elai` `87ea3b8` (both Supabase clients use
+  `service_key`) was built, pushed and deployed to App Runner `elas-agg`. Checked by the owner the same morning: a WhatsApp
+  "Hi" to Elai Salisbury at 10:16 greeted the customer by name, so the `customer_master` read works. Still to confirm from
+  the service logs: no `permission denied` (42501) on the next ELAS order's `verify_if_payment_complete`. Minor: the
+  `headers` property in `elai/config/pg_setting.py` still sends `Authorization: Bearer` with the anon key, so PostgREST
+  runs those calls as anon; only `utils_common/db_utils/sbase_rest_ops.py` uses it, and only archived modules import that.
+- [ ] **LATER (owner, 19 Dec 2026: do not change `customer_master` permissions yet): full revoke from `anon`.** Live today
+  (stage 1 of the web customer contact change, `core/customer_master.sql`): RLS on, `authenticated` revoked, TRUNCATE,
+  REFERENCES and TRIGGER revoked from `anon`, and policy `customer_master_anon_non_web` limiting `anon` to
+  `cust_id !~ '^W'` rows, so web contact rows are hidden while WhatsApp rows stay readable and writable with the anon key.
+  The owner wants to keep this until it is known what else still reads the table with the anon key. Before the change:
+  list every anon-key client of `customer_master` (ELAS raw `headers` above, the paused `sfcs-agg`, any restaurant-frontend
+  or script use, the SECURITY INVOKER `init_delivery` / `init_takeaway` / `insert_delivery_detail` called as anon) and check
+  the PostgREST logs for anon requests on the table. Then: drop the policy, `REVOKE ALL ... FROM anon` in
+  `core/customer_master.sql`, revoke anon EXECUTE on those three functions, apply with a migration file and re-check with
+  `drift_check.py`. Note `t_housekeeping` is still unscheduled (see below): the reveal's `no_receipt` check relies on the
+  30-day ledger purge being longer than the 24 h window, which holds whether or not the purge runs.
+
+## Public-key access found during the web-contact run (19 Dec 2026)
+
+Read-only live check, 19 Dec 2026:
+- **`reset_customer_first_interaction(text, boolean)` is executable by `anon` and `authenticated`.** It is a local-testing helper (`notebooks/local-testing-using-db-updates/reset_customer_first_interaction.sql`) that deletes a phone's chat, profile and draft state when called with `true`. The anon key is public (storefront), so anyone could wipe a customer's Ordelo WhatsApp state. Revoked from `PUBLIC, anon, authenticated` on 19 Dec as part of the web-contact stage-1 apply (service role and `postgres` keep it); the notebook file now carries the REVOKE.
+- **`customer_master` gave `anon` and `authenticated` every table privilege, including TRUNCATE**, which RLS does not filter. Stage 1 (plan `plans/web-customer-contact/plan.md` §8.1) enables RLS with the anon fallback policy (`cust_id !~ '^W'`), revokes `authenticated`, and revokes TRUNCATE, REFERENCES and TRIGGER from `anon`. The full anon revoke waits for ELAS to move off the anon key (section above).
+- `init_delivery`, `init_takeaway` and `insert_delivery_detail` are SECURITY INVOKER and executable by `anon`. Under the fallback policy an anon caller only sees non-web customer rows, which is all ELAS uses. Revoke their anon execute with the full revoke.
+
 ## Ordelo WhatsApp database follow-ups (14 Dec 2026)
 
 - [ ] **Commit the live-applied SQL.** Live is ahead of the repository commit; re-applying the owner files from `de52c02` would revert the unpaid checkout and grace changes. Compare and commit the working definitions; see the [run report](releases/verify-test-order-local-setup-2026-12-14-ordelo-wa-unpaid-checkout.md).

@@ -24,7 +24,7 @@ def test_snapshot_swap_and_stale(db):
     did = val(db, 'SELECT dispatch_id FROM public.delivery_dispatch')
     snap = val(db, 'SELECT public.rider_offer_reminder_snapshot(%s)', (did,))
     assert snap['state'] == 'open' and snap['msg_ref'] == 'tg:101:1'
-    assert set(snap['offer']) == {'dispatch_id','order_number','rider_id','rider_payout','vehicle_type','distance','pickup_time','rest_name','rest_address','customer_name','customer_address'}
+    assert set(snap['offer']) == {'dispatch_id','order_number','rider_id','rider_payout','vehicle_type','distance','pickup_time','rest_name','rest_address','customer_name','customer_address','customer_postcode'}
     swap = val(db, 'SELECT public.rider_offer_reminder_sent(%s,%s,%s)', (did, 'tg:101:2', 'tg:101:1'))
     assert swap['result'] == 'swapped' and swap['previous_ref'] == 'tg:101:1'
     assert val(db, 'SELECT public.rider_offer_reminder_sent(%s,%s,%s)', (did, 'tg:101:3', 'tg:101:1'))['result'] == 'stale'

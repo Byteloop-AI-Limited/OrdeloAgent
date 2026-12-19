@@ -489,3 +489,102 @@ async def test_a_vanished_order_turns_a_rich_copy_into_a_rich_notice(env):
     del db.orders[("delivery", ORDER)]
     await receipts.refresh(DELIVERY)
     assert session.edits and all(text_of(e) == "This order is no longer available." and e.rich_message is not None for e in session.edits)
+
+
+# ---- Contact customer ('cc', ADR 0026): audited reveal into the tapper's PRIVATE chat only ------------------------------------
+
+
+class FakeReveal:
+    """Stands in for utils_common.order_management.customer_contact (the RPC contract is faked in tests/utils_common/)."""
+
+    def __init__(self):
+        self.result = "ok"
+        self.reveals: list[tuple[str, int, str]] = []
+        self.delivered: list[tuple[int, bool]] = []
+        self.fail = False
+        self._audit = 40
+
+    async def reveal_contact(self, bot_key, tg_user_id, order_number):
+        from utils_common.order_management.customer_contact import CustomerContact, RevealOutcome
+
+        if self.fail:
+            raise RuntimeError("db down")
+        self.reveals.append((bot_key, tg_user_id, order_number))
+        self._audit += 1
+        ok = self.result == "ok"
+        return RevealOutcome(self.result, self._audit, CustomerContact("Ada <Cust>", "447700900123", "checkout") if ok else None)
+
+    async def reveal_delivered(self, audit_id, delivered):
+        self.delivered.append((audit_id, delivered))
+
+
+@pytest.fixture
+def reveal(monkeypatch, env):
+    fake = FakeReveal()
+    monkeypatch.setattr("channels.telegram.rest_admin.receipts.customer_contact.reveal_contact", fake.reveal_contact)
+    monkeypatch.setattr("channels.telegram.rest_admin.receipts.customer_contact.reveal_delivered", fake.reveal_delivered)
+    env[1].ordelo_contact.add(ORDER)
+    return fake
+
+
+async def test_contact_button_is_drawn_from_the_snapshot_fact(env, reveal):
+    receipts, store, session, db, tap, _ = env
+    await receipts.send(DELIVERY, 10)
+    sent = [c for c in session.calls if isinstance(c, SendRichMessage) and c.chat_id == 111]
+    assert "ord:ELAS-CEKT-22:d:cc:0" in button_data_of(sent[0])
+
+
+async def test_tap_sends_name_and_phone_privately_records_delivery_and_leaves_the_receipt_alone(env, reveal):
+    receipts, store, session, db, tap, _ = env
+    await receipts.send(DELIVERY, 10)
+    before_edits, before_sends = len(session.edits), len(all_sends(session))
+    await tap(f"ord:{ORDER}:d:cc:0", 111, chat_id=-500)                      # tapped in the shared kitchen chat
+    assert reveal.reveals == [("rest_admin", 111, ORDER)] and reveal.delivered == [(41, True)]
+    private = [c for c in session.sends if "+447700900123" in (c.text or "")]
+    assert len(private) == 1 and private[0].chat_id == 111                    # the tapper's own chat, never the group
+    assert "<b>Ada &lt;Cust&gt;</b>" in private[0].text and private[0].parse_mode == "HTML"
+    assert session.answers[-1] == ("Sent to you in a private message", False)
+    assert len(session.edits) == before_edits and len(all_sends(session)) == before_sends + 1   # no redraw, no other send
+
+
+async def test_blocked_private_chat_is_recorded_not_delivered_and_never_falls_back_to_the_shared_chat(env, reveal):
+    receipts, store, session, db, tap, _ = env
+    await receipts.send(DELIVERY, 10)
+    from aiogram.exceptions import TelegramForbiddenError
+    session.fail = lambda m: TelegramForbiddenError(method=m, message="bot was blocked by the user") if isinstance(m, SendMessage) else None
+    await tap(f"ord:{ORDER}:d:cc:0", 111, chat_id=-500)
+    assert reveal.delivered == [(41, False)]
+    assert session.answers[-1] == ("Open a private chat with this bot, then tap again.", True)
+    assert [c.chat_id for c in session.calls if isinstance(c, SendMessage)] == [111]   # only the failed private attempt
+
+
+@pytest.mark.parametrize("result,toast,alert", [
+    ("not_authorised", "You're not an admin for this restaurant any more.", True),
+    ("not_ordelo", "Contact details are not available for this order.", True),
+    ("no_receipt", "Contact details are available once the receipt has been sent.", True),
+    ("expired", "Contact details are no longer available for this order.", True),
+    ("no_contact", "This order has no phone number on file.", True),
+    ("not_found", "This order is no longer available.", False),
+])
+async def test_every_refusal_is_a_short_toast_and_sends_nothing(env, reveal, result, toast, alert):
+    receipts, store, session, db, tap, _ = env
+    reveal.result = result
+    await tap(f"ord:{ORDER}:d:cc:0", 111)
+    assert session.answers == [(toast, alert)]
+    assert session.sends == [] and session.edits == [] and reveal.delivered == []
+
+
+async def test_database_failure_answers_trouble_and_sends_nothing(env, reveal):
+    receipts, store, session, db, tap, _ = env
+    reveal.fail = True
+    await tap(f"ord:{ORDER}:d:cc:0", 111)
+    assert session.answers[-1][1] is True and session.sends == [] and reveal.delivered == []
+
+
+async def test_a_redelivered_update_reveals_once_but_a_second_deliberate_tap_is_a_new_reveal(env, reveal):
+    receipts, store, session, db, tap, replay = env
+    await replay(f"ord:{ORDER}:d:cc:0", 111, 700)
+    await replay(f"ord:{ORDER}:d:cc:0", 111, 700)                             # Telegram re-delivers the same update
+    assert len(reveal.reveals) == 1
+    await replay(f"ord:{ORDER}:d:cc:0", 111, 701)                             # the admin taps again on purpose
+    assert len(reveal.reveals) == 2 and [d for d in reveal.delivered] == [(41, True), (42, True)]

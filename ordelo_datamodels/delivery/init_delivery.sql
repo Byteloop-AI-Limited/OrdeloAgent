@@ -2,7 +2,8 @@
 -- ordelo_datamodels/delivery/init_delivery.sql
 -- Create the delivery_summary row for a paid delivery order (step 1 of the delivery journey).
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    matches the live database (2026-12-19): the W-id placeholder change was applied to live on 2026-12-19 00:45 GMT
+--               (migrations/2026-12-web-customer-contact.sql step 1) and compared with the live body; the other objects were compared on 2026-10-16.
 -- OBJECTS       fn     init_delivery(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_lon double precision, rest_lat double precision, rest_address text, town character varying, customer_id character varying, customer_name text, customer_lon double precision, customer_lat double precision, customer_address text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, cust_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, rider_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone, redispatch_dtts timestamp with time zone)
 --                   Create the delivery_summary row for an order and return it.
 -- REQUIRES      none
@@ -37,7 +38,11 @@
 -- TESTS         tests/regressions/test_p7_msg_handler.py
 --               tests/test_sql_returning_star.py
 --               tests/utils_common/web_ordering/test_web_contract.py
--- GOTCHAS       Older notes said init_delivery 'eagerly calls process_delivery()'. It does not: the 5-second process_delivery cron job
+--               tests/sql/test_customer_contact_sql.py (a web key never puts cust_name in the summary)
+-- GOTCHAS       A web customer key (W-id, 'W' + 11 upper-case letters/digits, as utils_common/order_management/customer_keys.py)
+--                 gets the key itself as customer_name, never customer_master.cust_name: delivery_summary is anon-readable
+--                 (ADR 0025, plan D15). The regex is inline because there is no SQL is_web_customer_key().
+--               Older notes said init_delivery 'eagerly calls process_delivery()'. It does not: the 5-second process_delivery cron job
 --                 picks the order up.
 --               RETURNING lists the columns: a RETURNING * breaks with SQLSTATE 42804 as soon as the table gains a column.
 -- SEE ALSO      delivery/delivery_summary.sql
@@ -51,6 +56,8 @@
 --   Reads the restaurant (restaurant_master; p_rest_ref, else the order-number prefix) and the customer (customer_master),
 --   generates the restaurant/customer confirmation codes from ordelo_config CONFIRMATION_CODE_SALT (they add up to it),
 --   and asks resolve_initial_restaurant_acceptance() whether to auto-accept. RAISEs if the restaurant, customer or salt is missing.
+--   For a web customer key (W-id) the summary's customer_name is the key itself, not customer_master.cust_name: the summary is
+--   anon-readable and the checkout contact stays in the protected customer row (ADR 0025, plan D15).
 --   Called by /payment-hooks/payment-complete (payment_hooks.py) and the WhatsApp /test utility.
 --   Data: reads customer_master, ordelo_config, restaurant_master; writes delivery_summary; calls resolve_initial_restaurant_acceptance().
 -- ---------------------------------------------------------------------------------------------
@@ -148,6 +155,11 @@ BEGIN
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Customer details not found for cust_id: %', p_cust_id;
+    END IF;
+    -- A web customer key (W-id, ADR 0025) carries the checkout contact in customer_master, which is protected. The summary
+    -- is readable with the anon key, so it keeps the W-id placeholder, never the real name. Direct WhatsApp keeps the name.
+    IF p_cust_id ~ '^W[A-Z0-9]{11}$' THEN
+        v_customer_name := p_cust_id;
     END IF;
     -- Fetch salt from config
     SELECT

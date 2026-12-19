@@ -79,6 +79,8 @@ def start_db(monkeypatch):
             return {"thread_id": next(threads)}
         if "ordelo_wa_entry_claim" in sql:
             return {"claimed": True}  # D5: the SQL lets every checkout with a live link claim
+        if "ordelo_wa_entry_prefill" in sql:
+            return {"result": {"result": "ok", "phone": "447700900123"}}  # D10 phone prefill
         raise AssertionError(sql)
 
     async def query(sql, params=()):

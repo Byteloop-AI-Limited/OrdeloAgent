@@ -180,7 +180,7 @@ lives alongside conversations but is not one: no agent ever runs on it.
 
 ### Customer contact
 
-Web checkout does not collect a customer messaging destination. Delivery address data is stored separately from messaging contact.
+Web checkout collects a mandatory name and phone for every order ([ADR 0025](docs/adr/0025-web-checkout-captures-customer-contact-and-the-w-id-stays-the-key.md)). It is contact data for the order's restaurant and rider, not a customer key or a messaging destination. Restaurants see it for Ordelo-storefront orders only through an audited contact reveal ([ADR 0026](docs/adr/0026-restaurants-see-ordelo-customer-contact-only-by-an-audited-reveal.md)). Until implemented, web orders carry no contact.
 
 ### Capture point
 

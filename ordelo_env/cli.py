@@ -63,7 +63,7 @@ def build_runtime(env: Environments, http: HttpClient, actor: str) -> Runtime:
     for name, service in env.services.items():
         match service.kind:
             case "ordelo_config_url":
-                adapters[name] = ConfigUrlAdapter(service, config)
+                adapters[name] = ConfigUrlAdapter(service, config, http)
             case "waba_webhook":
                 adapters[name] = WabaAdapter(service, WabaClient(service.settings))
             case "telegram_webhook":
@@ -130,11 +130,11 @@ async def _plan(names: list[str], target: str, runtime: Runtime, *, force: bool)
         observed = await adapter.observe()
         retry = audit_failed = False
         try:
-            # A reset failure records a committed mode; an intervening refused
-            # RPC does not supersede it. Retry only if the actual mode still matches.
-            last = await runtime.audit.latest(kind, name, committed_only=(kind == "restaurant"))
+            # Retry a failed reset only while the committed routing or mode still matches.
+            resets_supported = isinstance(adapter, (RestaurantAdapter, ConfigUrlAdapter))
+            last = await runtime.audit.latest(kind, name, committed_only=resets_supported)
             retry = bool(
-                kind == "restaurant" and observed.actual == target and last
+                resets_supported and observed.actual == target and last
                 and last["to_value"] == target and last["result"] == "reset_failed"
             )
         except Exception:

@@ -114,7 +114,12 @@ async def test_wa_place_contact_location_request_and_reaction(wa):
     await m.send_contact(ContactCard("ELAS-CEKT-22", "447700900777"))
     contact = wa.send_contact.await_args.kwargs["contact"]
     assert contact.name.formatted_name == "ELAS-CEKT-22" and contact.phones[0].wa_id == "447700900777"
+    assert contact.phones[0].phone == "+447700900777"                      # the number to dial; wa_id stays for a WhatsApp number
     assert contact.phones[0].type == "MOBILE"
+    # A web-checkout phone is just a number: the WhatsApp contact object carries no wa_id.
+    await m.send_contact(ContactCard("Ada · ELAS-1", "447700900123", phone_source="checkout"))
+    web = wa.send_contact.await_args.kwargs["contact"].phones[0]
+    assert web.phone == "+447700900123" and web.wa_id is None and web.type == "MOBILE"
     await m.mark("wamid.CODE", ok=False)
     wa.send_reaction.assert_awaited_once_with(to=PHONE, emoji="❌", message_id="wamid.CODE")
 
@@ -221,7 +226,7 @@ async def test_tg_location_request_uses_the_one_tap_button(tg):
 async def test_tg_contact_and_reactions(tg):
     m, session = tg
     await m.send_contact(ContactCard("ELAS-1", "447700900777"))
-    assert isinstance(session.calls[-1], SendContact) and session.calls[-1].phone_number == "447700900777"
+    assert isinstance(session.calls[-1], SendContact) and session.calls[-1].phone_number == "+447700900777"
     await m.mark(tg_ref(111, 5), ok=True)
     await m.mark(tg_ref(111, 6), ok=False)
     await m.mark("wamid.X", ok=True)  # not ours: ignored

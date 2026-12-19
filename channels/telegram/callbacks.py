@@ -31,14 +31,15 @@ class OrderAction(CallbackData, prefix="ord"):
 
     o: order number; t: 'd' delivery / 't' takeaway; a: 'acc' accept, 'dec' decline, 'pk' pickup
     time (order cards); 'rdy' food ready, 'adj' move pickup later, 'col' takeaway collected, 'st' tap on the status badge
-    (kitchen receipts; 'st' changes nothing: it only redraws the receipt's copies from the database).
+    (kitchen receipts; 'st' changes nothing: it only redraws the receipt's copies from the database), 'cc' Contact customer
+    (kitchen receipts of Ordelo orders: an audited reveal of name and phone, sent privately to the tapper; changes nothing).
     m: minutes after the order time for 'pk'; +minutes over the ORIGINAL pickup (10 or 20) for 'adj'; 0 otherwise.
     Carries no authority: the database re-checks who tapped and the order's current state on every tap.
     """
 
     o: str
     t: Literal["d", "t"]
-    a: Literal["acc", "dec", "pk", "rdy", "adj", "col", "st"]
+    a: Literal["acc", "dec", "pk", "rdy", "adj", "col", "st", "cc"]
     m: int = 0
 
 

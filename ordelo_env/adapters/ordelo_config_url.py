@@ -9,8 +9,8 @@ import asyncio
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from ..model import Service
-from . import Observation, UrlAdapter
+from ..model import Service, origin
+from . import TIMEOUT, Change, HttpClient, Observation, Result, UrlAdapter
 
 
 def service_db() -> Any:
@@ -53,11 +53,42 @@ class ConfigClient:
         return await asyncio.to_thread(replace)
 
 
+async def reset_cache(
+    config: ConfigReader, http: HttpClient, key: str, path: str,
+    params: dict[str, str], *, optional: bool = False,
+) -> dict[str, Any]:
+    detail: dict[str, Any] = {"key": key, "path": path, "params": params}
+    try:
+        url = await config.read_url(key)
+        if url is None and optional:
+            return {**detail, "result": "skipped", "reason": "not_configured"}
+        base = origin(url)
+        if not base:
+            return {**detail, "result": "failed", "reason": "missing_or_invalid_url"}
+        response = await http.post(base + path, params=params, timeout=TIMEOUT, follow_redirects=False)
+        return {
+            **detail, "host": base, "http_status": response.status_code,
+            "result": "ok" if 200 <= response.status_code < 300 else "failed",
+        }
+    except Exception as exc:
+        return {**detail, "result": "failed", "reason": type(exc).__name__}
+
+
+_BACKEND_RESET = ("ORDELO_APP_URL", "/internal/cache/reset")
+_FRONTEND_RESET = ("RESTAURANT_MENU_APP_URL", "/api/reset-config-cache")
+_RESET_TARGETS = {
+    "ORDELO_APP_URL": (_FRONTEND_RESET,),
+    "ORDELO_WA_APP_URL": (_BACKEND_RESET,),
+    "RESTAURANT_MENU_APP_URL": (_BACKEND_RESET, _FRONTEND_RESET),
+}
+
+
 class ConfigUrlAdapter(UrlAdapter):
-    def __init__(self, service: Service, client: ConfigStore):
+    def __init__(self, service: Service, client: ConfigStore, http: HttpClient):
         super().__init__(service.values, service.health_path)
         self.key = service.settings["config_key"]
         self.client = client
+        self.http = http
 
     async def read_url(self) -> str | None:
         return await self.client.read_url(self.key)
@@ -67,3 +98,33 @@ class ConfigUrlAdapter(UrlAdapter):
             # --force may overwrite an unrecognized value, not a missing/unreadable row.
             return False
         return await self.client.replace_url(self.key, current.raw, url)
+
+    async def plan(
+        self, target: str, *, current: Observation | None = None, retry_reset: bool = False,
+    ) -> list[Change]:
+        if retry_reset:
+            return [Change("retry_cache_resets", self.values[target])]
+        changes = await super().plan(target, current=current)
+        if changes and self.key in _RESET_TARGETS:
+            changes.append(Change("reset_caches"))
+        return changes
+
+    async def apply(
+        self, target: str, *, current: Observation | None = None,
+        actor: str = "ordelo-env", retry_reset: bool = False,
+    ) -> Result:
+        if retry_reset:
+            if await self.read_actual() != target:
+                return Result("write_rejected")
+            detail: dict[str, Any] = {"retry": True}
+        else:
+            outcome = await super().apply(target, current=current, actor=actor)
+            if outcome.result != "ok" or self.key not in _RESET_TARGETS:
+                return outcome
+            detail = {}
+        resets = [
+            await reset_cache(self.client, self.http, key, path, {})
+            for key, path in _RESET_TARGETS[self.key]
+        ]
+        detail["resets"] = resets
+        return Result("reset_failed" if any(row["result"] == "failed" for row in resets) else "ok", detail)

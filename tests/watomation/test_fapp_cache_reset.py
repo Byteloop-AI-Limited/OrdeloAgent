@@ -17,6 +17,8 @@ def test_operational_cache_reset_uses_shared_path_and_keeps_legacy_path(
         "dGVzdA==",  # base64 for the inert value "test"
     )
 
+    from fastapi.testclient import TestClient
+    from utils_common.ordelo_wa import app_url
     from watomation.fapp_ordelo_agent import app
 
     post_paths = {
@@ -27,3 +29,9 @@ def test_operational_cache_reset_uses_shared_path_and_keeps_legacy_path(
 
     assert "/internal/cache/reset" in post_paths
     assert "/restaurant-base-url-cache/reset" in post_paths
+
+    monkeypatch.setattr(app_url, "_CACHE", ("https://peer.example", float("inf")))
+    response = TestClient(app).post("/internal/cache/reset")
+    assert response.status_code == 200
+    assert response.json()["removed_entries"]["ordelo_wa_app_url"] == 1
+    assert app_url._CACHE is None
