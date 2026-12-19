@@ -2,7 +2,8 @@
 -- ordelo_datamodels/delivery/init_delivery.sql
 -- Create the delivery_summary row for a paid delivery order (step 1 of the delivery journey).
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-10-16): every object below was compared with the live catalogue.
+-- LIVE CHECK    matches the live database (2026-12-19): the W-id placeholder change was applied to live on 2026-12-19 00:45 GMT
+--               (migrations/2026-12-web-customer-contact.sql step 1) and compared with the live body; the other objects were compared on 2026-10-16.
 -- OBJECTS       fn     init_delivery(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_lon double precision, rest_lat double precision, rest_address text, town character varying, customer_id character varying, customer_name text, customer_lon double precision, customer_lat double precision, customer_address text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, cust_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, rider_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone, redispatch_dtts timestamp with time zone)
 --                   Create the delivery_summary row for an order and return it.
 -- REQUIRES      none

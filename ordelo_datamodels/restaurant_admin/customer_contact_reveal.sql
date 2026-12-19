@@ -2,8 +2,8 @@
 -- ordelo_datamodels/restaurant_admin/customer_contact_reveal.sql
 -- The audited Contact customer reveal: who may see an Ordelo customer's name and phone, until when, and the record of every attempt.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live (written 2026-12-19, plans/web-customer-contact/plan.md §3.1; ADR 0026); the owner applies this file in
---               stage 1, then runs scripts/datamodels/drift_check.py.
+-- LIVE CHECK    matches the live database (2026-12-19): new file, applied to live on 2026-12-19 00:45 GMT
+--               (migrations/2026-12-web-customer-contact.sql part D, stage 1 of plans/web-customer-contact/plan.md; ADR 0026) and compared with the live catalogue.
 -- OBJECTS       table  customer_contact_reveal
 --                   Audit of every Contact customer tap, refused or not (metadata only, never the contact itself).
 --               fn     order_contact_window(p_order_number varchar) -> jsonb

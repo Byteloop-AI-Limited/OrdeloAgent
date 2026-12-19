@@ -2,8 +2,8 @@
 -- ordelo_datamodels/ordering/customer_contact.sql
 -- The one reader of an order's customer contact (name and phone), and the rider's assignment-checked lookup.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live (written 2026-12-19, plans/web-customer-contact/plan.md §2.1 and §3.1); the owner applies this file in
---               stage 1 (after core/customer_master.sql), then runs scripts/datamodels/drift_check.py.
+-- LIVE CHECK    matches the live database (2026-12-19): new file, applied to live on 2026-12-19 00:45 GMT
+--               (migrations/2026-12-web-customer-contact.sql part C, stage 1 of plans/web-customer-contact/plan.md) and compared with the live catalogue.
 -- OBJECTS       fn     customer_display_name(p_name text, p_key text) -> text
 --                   Internal helper: the name when it is a real name, else NULL.
 --               fn     order_customer_contact(p_order_number varchar) -> jsonb

@@ -2,8 +2,9 @@
 -- ordelo_datamodels/core/customer_master.sql
 -- One row per customer: id (phone or web W-key), name, checkout contact phone and delivery address with coordinates.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live for cust_phone, the CHECK, RLS and the anon policy (written 2026-12-19, plans/web-customer-contact/plan.md
---               §3.1 and §5.1; the owner applies this file in stage 1, then runs scripts/datamodels/drift_check.py).
+-- LIVE CHECK    matches the live database (2026-12-19): cust_phone, its CHECK, RLS, the grants and policy customer_master_anon_non_web
+--               and the comments were applied to live on 2026-12-19 00:45 GMT (migrations/2026-12-web-customer-contact.sql part B, stage 1 of
+--               plans/web-customer-contact/plan.md) and compared with the live catalogue afterwards.
 --               The columns and primary key below matched the live database on 2026-10-16.
 -- OBJECTS       table  customer_master
 --                   Customer identity, checkout contact phone and address. cust_id is a phone number (WhatsApp) or a W-key (web; one per order).
@@ -129,7 +130,7 @@ CREATE POLICY customer_master_anon_non_web ON public.customer_master
 
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
--- shows them. Applied to live only with owner approval (plan Gate 2); until then they exist only in this file.
+-- shows them. Applied to live with the rest of this file on 2026-12-19 (stage 1 of plans/web-customer-contact/plan.md).
 -- ---------------------------------------------------------------------------------------------
 COMMENT ON TABLE public.customer_master IS 'Customer identity, checkout contact phone and address. cust_id is the customer key (a WhatsApp number or a web W-id, one per order); cust_phone is the checkout contact phone.';
 

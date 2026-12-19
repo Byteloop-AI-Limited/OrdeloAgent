@@ -2,8 +2,8 @@
 -- ordelo_datamodels/ordering/order_closed_at.sql
 -- When an order ended: one closed_at per fulfilment summary, stamped by the database for every writer.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live (written 2026-12-18, plans/web-customer-contact/plan.md §5.2); the owner applies this file in
---               stage 1 of that plan, then runs scripts/datamodels/drift_check.py.
+-- LIVE CHECK    matches the live database (2026-12-19): new file, applied to live on 2026-12-19 00:45 GMT
+--               (migrations/2026-12-web-customer-contact.sql part A, stage 1 of plans/web-customer-contact/plan.md) and compared with the live catalogue.
 -- OBJECTS       alter  delivery_summary ADD COLUMN closed_at
 --               alter  takeaway_summary ADD COLUMN closed_at
 --               fn     order_summary_stamp_closed_at() -> trigger

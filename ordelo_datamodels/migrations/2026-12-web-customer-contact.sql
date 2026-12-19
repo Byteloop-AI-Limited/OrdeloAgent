@@ -1,19 +1,611 @@
 -- MIGRATION (history; do not edit the statements below)
--- Applied to live: 2026-12-19 00:45 GMT, one transaction after the whole files below (prepared 2026-12-19 for stage 1 of plans/web-customer-contact/plan.md; the owner applies it after the whole files
---   order_closed_at.sql, customer_master.sql, customer_contact.sql, customer_contact_reveal.sql and restaurant_customer_disclosure.sql, then runs drift_check.py).
--- Current definitions now live in: delivery/init_delivery.sql
--- takeaway/init_takeaway.sql
--- restaurant_admin/restaurant_ready_adjust_notices.sql
--- dispatch/delivery_dispatch.sql
--- dispatch/rider_offer_alert.sql
--- ordering/ordelo_wa_entry.sql
--- ordering/ordelo_wa_profile.sql
--- Purpose: Apply ONLY the changed objects of those owner files to live, so none of them has to be re-applied as a whole. Re-applying
---   dispatch/delivery_dispatch.sql whole would enable RLS and revoke anon on delivery_dispatch, and the Ordelo WhatsApp owner files are behind live
---   (docs/to-do.md "Commit the live-applied SQL"). Every statement is CREATE OR REPLACE / ADD COLUMN IF NOT EXISTS / DROP IF EXISTS, so it is safe to
---   re-run. It is compatible with the code deployed today: no signature that deployed code calls changes except remember/forget, whose new
---   trailing parameters have defaults.
+-- Applied to live: 2026-12-19 00:45 GMT, in ONE transaction, exactly the statements in parts A to F below in this order (stage 1 of
+--   plans/web-customer-contact/plan.md). They were run from the feature files as committed at 038a65e7 (whole files for parts A to E and
+--   F, then the targeted statements 1 to 5); later commits changed only comments in those files. This file was rewritten on 2026-12-19,
+--   at the owner's request, from "the targeted statements only" into the full record of that transaction, and each object was then
+--   compared with the live catalogue (function definitions, grants, RLS, policies, constraints, triggers, comments).
+-- Current definitions now live in: ordering/order_closed_at.sql (part A)
+--   core/customer_master.sql (part B)
+--   ordering/customer_contact.sql (part C)
+--   restaurant_admin/customer_contact_reveal.sql (part D)
+--   restaurant_admin/restaurant_customer_disclosure.sql (part E)
+--   delivery/init_delivery.sql, takeaway/init_takeaway.sql (1)
+--   restaurant_admin/restaurant_ready_adjust_notices.sql (2)
+--   dispatch/delivery_dispatch.sql, dispatch/rider_offer_alert.sql (3)
+--   ordering/ordelo_wa_entry.sql (4)
+--   ordering/ordelo_wa_profile.sql (5)
+--   notebooks/local-testing-using-db-updates/reset_customer_first_interaction.sql (part F)
+-- Purpose: Stage 1 of the web customer contact change (ADR 0025, ADR 0026): customer_master.cust_phone with the stage-1 RLS fallback, the
+--   order closed_at stamp, the contact projection and the audited Contact customer reveal, postcode-only Ordelo customer labels, the W-id
+--   placeholder in init_*, the receipt's can_reveal_contact, customer_postcode in rider offers, the checkout phone prefill, the saved
+--   contact, and the operator-only reset helper. It is compatible with the code deployed on 2026-12-19: no signature that deployed code
+--   calls changes except remember/forget, whose new trailing parameters have defaults.
+-- Left out on purpose: statements of the whole files that changed nothing on live (CREATE TABLE IF NOT EXISTS customer_master, the
+--   unchanged restaurant_owns_customer() and outward_postcode() with their comments and grants); the reset file's preview call (default
+--   p_apply_reset = false, so it changed nothing).
+-- Re-running: every statement is CREATE OR REPLACE / IF NOT EXISTS / DROP ... IF EXISTS / a guarded DO block, so it is safe to re-run. Do
+--   not re-apply dispatch/delivery_dispatch.sql or the Ordelo WhatsApp owner files as a whole instead of parts 3 to 5 (see 3 and
+--   docs/to-do.md "Commit the live-applied SQL").
+-- Grants not written here: Supabase's default privileges grant EXECUTE on every new public function to anon, authenticated and
+--   service_role, so after the REVOKEs below service_role still holds EXECUTE on order_summary_stamp_closed_at() and
+--   reset_customer_first_interaction(). CREATE OR REPLACE keeps the existing grants of t_receipt_snapshot() (service_role) and of
+--   init_delivery(), init_takeaway() and delivery_dispatch_whook_statement() (PUBLIC, anon, authenticated, service_role).
+-- Checked 2026-12-19: this file applied twice to a throwaway Postgres built by tests/sql/conftest.py (with those default privileges),
+--   then every object it touches (pg_get_functiondef, EXECUTE grants, comments, columns, constraints, RLS, policies, triggers,
+--   indexes, table grants) matched the live catalogue, read in a READ ONLY transaction; only the 4-argument remember/forget exist live.
 -- The feature files above are the current truth; this file only records the one-off change.
+
+-- ---------------------------------------------------------------------------------------------
+-- A. ordering/order_closed_at.sql (new; whole file): delivery_summary.closed_at and takeaway_summary.closed_at, stamped by a
+--    BEFORE trigger when the status becomes terminal. Existing orders keep NULL (no backfill).
+-- ---------------------------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------------------------
+-- alter delivery_summary / takeaway_summary ADD COLUMN closed_at
+--   When the order's summary status became terminal; NULL while open or when the time is unknown (history).
+-- ---------------------------------------------------------------------------------------------
+ALTER TABLE public.delivery_summary
+    ADD COLUMN IF NOT EXISTS closed_at timestamp with time zone; -- set by trigger_delivery_summary_closed_at
+
+ALTER TABLE public.takeaway_summary
+    ADD COLUMN IF NOT EXISTS closed_at timestamp with time zone; -- set by trigger_takeaway_summary_closed_at
+
+COMMENT ON COLUMN public.delivery_summary.closed_at IS 'When status became terminal (completed, timedout, declined); NULL while open or unknown. Stamped by order_summary_stamp_closed_at().';
+
+COMMENT ON COLUMN public.takeaway_summary.closed_at IS 'When status became terminal (completed, declined); NULL while open or unknown. Stamped by order_summary_stamp_closed_at().';
+
+-- ---------------------------------------------------------------------------------------------
+-- function order_summary_stamp_closed_at() -> trigger
+--   BEFORE INSERT OR UPDATE OF status on either summary. Terminal statuses: completed, timedout, declined.
+--   Entering a terminal status (or moving between two) stamps now(); staying in the same one keeps the stamp, even NULL;
+--   leaving the terminal set clears it. Data: sets NEW.closed_at only.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.order_summary_stamp_closed_at ()
+    RETURNS TRIGGER
+    LANGUAGE plpgsql
+    SET search_path = public
+    AS $$
+BEGIN
+    IF NEW.status IN ('completed', 'timedout', 'declined') THEN
+        IF TG_OP = 'UPDATE' AND OLD.status IS NOT DISTINCT FROM NEW.status THEN
+            NEW.closed_at := OLD.closed_at; -- a re-write never moves the stamp, and never invents one for history
+        ELSE
+            NEW.closed_at := now();
+        END IF;
+    ELSE
+        NEW.closed_at := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.order_summary_stamp_closed_at () FROM PUBLIC, anon, authenticated;
+
+COMMENT ON FUNCTION public.order_summary_stamp_closed_at () IS 'Trigger: stamp summary closed_at when status enters completed/timedout/declined; clear it when status leaves them.';
+
+-- ---------------------------------------------------------------------------------------------
+-- trigger trigger_delivery_summary_closed_at / trigger_takeaway_summary_closed_at
+--   BEFORE INSERT OR UPDATE OF status FOR EACH ROW -> order_summary_stamp_closed_at().
+-- ---------------------------------------------------------------------------------------------
+DROP TRIGGER IF EXISTS trigger_delivery_summary_closed_at ON public.delivery_summary;
+
+CREATE TRIGGER trigger_delivery_summary_closed_at
+    BEFORE INSERT OR UPDATE OF status ON public.delivery_summary
+    FOR EACH ROW
+    EXECUTE FUNCTION public.order_summary_stamp_closed_at ();
+
+DROP TRIGGER IF EXISTS trigger_takeaway_summary_closed_at ON public.takeaway_summary;
+
+CREATE TRIGGER trigger_takeaway_summary_closed_at
+    BEFORE INSERT OR UPDATE OF status ON public.takeaway_summary
+    FOR EACH ROW
+    EXECUTE FUNCTION public.order_summary_stamp_closed_at ();
+
+-- ---------------------------------------------------------------------------------------------
+-- B. core/customer_master.sql (whole file; only these statements changed live): cust_phone, its CHECK, RLS on with the stage-1
+--    fallback policy for anon (non-web rows only; ELAS still uses the anon key), authenticated revoked, the comments.
+-- ---------------------------------------------------------------------------------------------
+
+-- The checkout contact phone: digits-only E.164 (no '+'), set by web checkout only. NULL for every existing row.
+ALTER TABLE public.customer_master
+    ADD COLUMN IF NOT EXISTS cust_phone text;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT
+            1
+        FROM
+            pg_constraint
+        WHERE
+            conrelid = 'public.customer_master'::regclass
+            AND conname = 'customer_master_cust_phone_check') THEN
+        ALTER TABLE public.customer_master
+            ADD CONSTRAINT customer_master_cust_phone_check CHECK (cust_phone ~ '^[1-9][0-9]{6,14}$');
+    END IF;
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- Access (stage-1 fallback, plans/web-customer-contact/plan.md §5.1 and §8.1)
+--   RLS on. authenticated gets nothing. anon keeps its table grants but one policy limits it to non-web rows.
+--   Explicit grants make the intended anon rights independent of Supabase's default privileges.
+-- ---------------------------------------------------------------------------------------------
+ALTER TABLE public.customer_master ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.customer_master FROM PUBLIC, authenticated;
+
+REVOKE TRUNCATE, REFERENCES, TRIGGER ON public.customer_master FROM anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_master TO anon;
+
+DROP POLICY IF EXISTS customer_master_anon_non_web ON public.customer_master;
+
+CREATE POLICY customer_master_anon_non_web ON public.customer_master
+    FOR ALL TO anon
+        USING (cust_id !~ '^W')
+        WITH CHECK (cust_id !~ '^W');
+
+-- ---------------------------------------------------------------------------------------------
+-- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
+-- shows them. Applied to live with the rest of this file on 2026-12-19 (stage 1 of plans/web-customer-contact/plan.md).
+-- ---------------------------------------------------------------------------------------------
+COMMENT ON TABLE public.customer_master IS 'Customer identity, checkout contact phone and address. cust_id is the customer key (a WhatsApp number or a web W-id, one per order); cust_phone is the checkout contact phone.';
+
+COMMENT ON COLUMN public.customer_master.cust_phone IS 'Checkout contact phone, digits-only E.164 (no +). Set by web checkout only; never copied from a WhatsApp wa_id. Read through order_customer_contact().';
+
+COMMENT ON POLICY customer_master_anon_non_web ON public.customer_master IS 'Stage-1 fallback: anon reaches only non-web rows (cust_id not starting with W) until ELAS uses the service key.';
+
+-- ---------------------------------------------------------------------------------------------
+-- C. ordering/customer_contact.sql (new; whole file): customer_display_name, order_customer_contact, rider_customer_contact.
+-- ---------------------------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------------------------
+-- function customer_display_name(p_name text, p_key text) -> text
+--   The trimmed name, or NULL when the name is blank, equals the customer key, or looks like a phone number
+--   (digits and spaces, 7 or more, optional leading '+'). Pure; reads and writes no tables.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.customer_display_name (p_name text, p_key text)
+    RETURNS text
+    LANGUAGE sql
+    IMMUTABLE
+    AS $$
+    SELECT
+        CASE WHEN nullif(btrim(p_name), '') IS NULL
+            OR btrim(p_name) = btrim(coalesce(p_key, ''))
+            OR btrim(p_name) ~ '^\+?[0-9 ]{7,}$' THEN
+            NULL
+        ELSE
+            btrim(p_name)
+        END
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- function order_customer_contact(p_order_number varchar) -> jsonb
+--   {result, name, phone, phone_source}
+--     'ok'          a phone exists: phone (digits-only E.164), phone_source 'checkout' | 'whatsapp_number', name (may be NULL)
+--     'no_contact'  the order exists but no phone is known (name-only legacy row, BSUID-shaped key, W-id without cust_phone)
+--     'not_found'   no such order
+--   name, phone and phone_source are JSON null unless result is 'ok'.
+--   Joins food_order.recipient to customer_master. Reads food_order, customer_master; writes nothing.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.order_customer_contact (p_order_number varchar)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_key text;
+    v_channel text;
+    v_name text;
+    v_cust_phone text;
+    v_phone text;
+    v_source text;
+BEGIN
+    SELECT
+        f.recipient,
+        f.origin_channel,
+        cm.cust_name,
+        cm.cust_phone INTO v_key,
+        v_channel,
+        v_name,
+        v_cust_phone
+    FROM
+        public.food_order f
+        LEFT JOIN public.customer_master cm ON cm.cust_id = f.recipient
+    WHERE
+        f.order_number = p_order_number;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found', 'name', NULL, 'phone', NULL, 'phone_source', NULL);
+    END IF;
+
+    IF v_cust_phone IS NOT NULL THEN
+        v_phone := v_cust_phone;
+        v_source := 'checkout';
+    ELSIF v_channel = 'whatsapp' AND v_key ~ '^[1-9][0-9]{6,14}$' THEN
+        -- TRANSITIONAL RULE (see header): a WhatsApp customer's digit key is their number. Remove when cust_phone is filled for them.
+        v_phone := v_key;
+        v_source := 'whatsapp_number';
+    END IF;
+
+    IF v_phone IS NULL THEN
+        RETURN jsonb_build_object('result', 'no_contact', 'name', NULL, 'phone', NULL, 'phone_source', NULL);
+    END IF;
+    RETURN jsonb_build_object('result', 'ok', 'name', public.customer_display_name (v_name, v_key), 'phone', v_phone, 'phone_source', v_source);
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- function rider_customer_contact(p_dispatch_id bigint, p_rider_id text) -> jsonb
+--   For the rider's Contact Customer button. {result, order_number, name, phone, phone_source}
+--     'ok'            this rider holds the dispatch (status assigned or pickedup) and order_customer_contact() is ok
+--     'not_assigned'  the dispatch exists but belongs to another rider, or is not assigned / pickedup (losing, missed, declined,
+--                     completed...): nothing is released
+--     'no_contact'    assigned, but the order has no phone (order_number is returned, the rest is null)
+--     'not_found'     no such dispatch (never existed, or deleted by a cancel before pickup), or its order is gone
+--   Reads delivery_dispatch; calls order_customer_contact(); writes nothing.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.rider_customer_contact (p_dispatch_id bigint, p_rider_id text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_order text;
+    v_rider text;
+    v_status text;
+    v_contact jsonb;
+BEGIN
+    SELECT
+        d.order_number,
+        d.rider_id,
+        d.status INTO v_order,
+        v_rider,
+        v_status
+    FROM
+        public.delivery_dispatch d
+    WHERE
+        d.dispatch_id = p_dispatch_id;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found', 'order_number', NULL, 'name', NULL, 'phone', NULL, 'phone_source', NULL);
+    END IF;
+    IF p_rider_id IS NULL OR v_rider IS DISTINCT FROM p_rider_id OR v_status NOT IN ('assigned', 'pickedup') THEN
+        RETURN jsonb_build_object('result', 'not_assigned', 'order_number', NULL, 'name', NULL, 'phone', NULL, 'phone_source', NULL);
+    END IF;
+
+    v_contact := public.order_customer_contact (v_order::varchar);
+    RETURN jsonb_build_object(
+        'result', v_contact ->> 'result',
+        'order_number', v_order,
+        'name', v_contact -> 'name',
+        'phone', v_contact -> 'phone',
+        'phone_source', v_contact -> 'phone_source');
+END
+$$;
+
+COMMENT ON FUNCTION public.customer_display_name (text, text) IS 'Internal: the trimmed name, or NULL when it is blank, equals the key or looks like a phone number.';
+
+COMMENT ON FUNCTION public.order_customer_contact (varchar) IS 'The order''s customer contact {result ok|no_contact|not_found, name, phone, phone_source checkout|whatsapp_number}; ok requires a phone. Service role only.';
+
+COMMENT ON FUNCTION public.rider_customer_contact (bigint, text) IS 'The customer contact for the rider holding that dispatch (assigned or pickedup): {result ok|not_assigned|no_contact|not_found, order_number, name, phone, phone_source}. Service role only.';
+
+REVOKE ALL ON FUNCTION public.customer_display_name (text, text) FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.order_customer_contact (varchar) FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.rider_customer_contact (bigint, text) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.customer_display_name (text, text) TO service_role;
+
+GRANT EXECUTE ON FUNCTION public.order_customer_contact (varchar) TO service_role;
+
+GRANT EXECUTE ON FUNCTION public.rider_customer_contact (bigint, text) TO service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- D. restaurant_admin/customer_contact_reveal.sql (new; whole file): the customer_contact_reveal audit table, order_contact_window,
+--    t_contact_reveal and t_contact_reveal_delivered.
+-- ---------------------------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------------------------
+-- table customer_contact_reveal
+--   One row per Contact customer tap. Never holds the contact itself.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.customer_contact_reveal (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    order_number text, -- as asked (may not exist when result = not_found)
+    rest_ref text, -- the order's restaurant
+    bot_key text, -- the Telegram bot that took the tap
+    tg_user_id bigint, -- the person who tapped (never the chat)
+    admin_phone text, -- the roster phone t_order_admin_phone() matched; NULL when not authorised
+    result text NOT NULL CHECK (result IN ('ok', 'not_authorised', 'not_ordelo', 'no_receipt', 'expired', 'no_contact', 'not_found')),
+    delivered boolean, -- NULL until t_contact_reveal_delivered(); only for result = ok
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS customer_contact_reveal_order ON public.customer_contact_reveal (order_number, created_at);
+
+ALTER TABLE public.customer_contact_reveal ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.customer_contact_reveal FROM PUBLIC, anon, authenticated;
+
+COMMENT ON TABLE public.customer_contact_reveal IS 'Audit of every Contact customer tap (ADR 0026): who, which order, the result and whether the private message was delivered. Never holds the contact.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function order_contact_window(p_order_number varchar) -> jsonb
+--   {eligible boolean, closes_at timestamptz|null, reason text}. reason:
+--     'closed'         terminal status, inside 24 h of closed_at (closes_at = closed_at + 24 h)
+--     'closed_expired' terminal status, past closed_at + 24 h
+--     'closed_unknown' terminal status with NULL closed_at (not eligible)
+--     'open'           not terminal and younger than 48 h (closes_at = order_dtts + 48 h)
+--     'open_too_old'   not terminal and 48 h or older
+--     'open_unknown_age' not terminal and order_dtts is NULL (not eligible)
+--     'not_found'      no summary row for the order
+--   Terminal statuses are completed, timedout and declined (ordering/order_closed_at.sql).
+--   Reads delivery_summary, takeaway_summary, food_order; writes nothing.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.order_contact_window (p_order_number varchar)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_status text;
+    v_closed_at timestamptz;
+    v_ordered_at timestamptz;
+    v_closes timestamptz;
+BEGIN
+    SELECT
+        coalesce(ds.status, ts.status),
+        coalesce(ds.closed_at, ts.closed_at),
+        f.order_dtts INTO v_status,
+        v_closed_at,
+        v_ordered_at
+    FROM (
+        SELECT
+            p_order_number::text AS order_number) q
+    LEFT JOIN public.delivery_summary ds ON ds.order_number = q.order_number
+    LEFT JOIN public.takeaway_summary ts ON ts.order_number = q.order_number
+    LEFT JOIN public.food_order f ON f.order_number = q.order_number;
+    IF v_status IS NULL THEN
+        RETURN jsonb_build_object('eligible', FALSE, 'closes_at', NULL, 'reason', 'not_found');
+    END IF;
+
+    IF v_status IN ('completed', 'timedout', 'declined') THEN
+        IF v_closed_at IS NULL THEN
+            RETURN jsonb_build_object('eligible', FALSE, 'closes_at', NULL, 'reason', 'closed_unknown');
+        END IF;
+        v_closes := v_closed_at + interval '24 hours';
+        RETURN jsonb_build_object('eligible', now() <= v_closes, 'closes_at', v_closes, 'reason', CASE WHEN now() <= v_closes THEN 'closed' ELSE 'closed_expired' END);
+    END IF;
+
+    IF v_ordered_at IS NULL THEN
+        RETURN jsonb_build_object('eligible', FALSE, 'closes_at', NULL, 'reason', 'open_unknown_age');
+    END IF;
+    v_closes := v_ordered_at + interval '48 hours';
+    RETURN jsonb_build_object('eligible', now() < v_closes, 'closes_at', v_closes, 'reason', CASE WHEN now() < v_closes THEN 'open' ELSE 'open_too_old' END);
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_contact_reveal(p_bot_key text, p_tg_user_id bigint, p_order_number text) -> jsonb
+--   {result, audit_id, name, phone, phone_source}
+--     result ok | not_authorised | not_ordelo | no_receipt | expired | no_contact | not_found (checks in the order of the header)
+--     audit_id      the customer_contact_reveal row written for THIS call (always set)
+--     name, phone, phone_source  only when result is 'ok' (phone digits-only E.164, no '+'); JSON null otherwise
+--   Reads food_order, delivery_summary, takeaway_summary, t_sent_messages; calls t_order_admin_phone(),
+--   order_contact_window(), order_customer_contact(); writes customer_contact_reveal (one row, every path).
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_contact_reveal (p_bot_key text, p_tg_user_id bigint, p_order_number text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_found boolean;
+    v_storefront text;
+    v_rest_ref text;
+    v_admin text;
+    v_result text;
+    v_contact jsonb;
+    v_audit bigint;
+BEGIN
+    SELECT
+        TRUE,
+        f.storefront,
+        coalesce(ds.rest_ref, ts.rest_ref, split_part(f.order_number, '-', 1)) INTO v_found,
+        v_storefront,
+        v_rest_ref
+    FROM
+        public.food_order f
+        LEFT JOIN public.delivery_summary ds ON ds.order_number = f.order_number
+        LEFT JOIN public.takeaway_summary ts ON ts.order_number = f.order_number
+    WHERE
+        f.order_number = p_order_number;
+
+    IF NOT coalesce(v_found, FALSE) THEN
+        v_result := 'not_found';
+    ELSE
+        v_admin := public.t_order_admin_phone (p_bot_key, p_tg_user_id, v_rest_ref);
+        IF v_admin IS NULL THEN
+            v_result := 'not_authorised';
+        ELSIF v_storefront IS DISTINCT FROM 'ordelo' THEN
+            v_result := 'not_ordelo';
+        ELSIF NOT EXISTS (
+            SELECT
+                1
+            FROM
+                public.t_sent_messages m
+            WHERE
+                m.subject_type = 'order'
+                AND m.subject_ref = p_order_number
+                AND m.kind = 'receipt') THEN
+            v_result := 'no_receipt';
+        ELSIF NOT coalesce((public.order_contact_window (p_order_number::varchar) ->> 'eligible')::boolean, FALSE) THEN
+            v_result := 'expired';
+        ELSE
+            v_contact := public.order_customer_contact (p_order_number::varchar);
+            v_result := CASE WHEN v_contact ->> 'result' = 'ok' THEN
+                'ok'
+            ELSE
+                'no_contact'
+            END;
+        END IF;
+    END IF;
+
+    -- Same transaction as the return below: if this INSERT fails, the function raises and nothing is released.
+    INSERT INTO public.customer_contact_reveal (order_number, rest_ref, bot_key, tg_user_id, admin_phone, result)
+        VALUES (p_order_number, v_rest_ref, p_bot_key, p_tg_user_id, v_admin, v_result)
+    RETURNING
+        id INTO v_audit;
+
+    RETURN jsonb_build_object('result', v_result, 'audit_id', v_audit, 'name', CASE WHEN v_result = 'ok' THEN
+            v_contact -> 'name'
+        END, 'phone', CASE WHEN v_result = 'ok' THEN
+            v_contact -> 'phone'
+        END, 'phone_source', CASE WHEN v_result = 'ok' THEN
+            v_contact -> 'phone_source'
+        END);
+END
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- function t_contact_reveal_delivered(p_audit_id bigint, p_delivered boolean) -> jsonb
+--   Record the outcome of the private message that carried the contact. {result ok | not_found}
+--     'ok'         the audit row is a result-'ok' row; delivered / delivered_at are set (first outcome wins, a repeat changes nothing)
+--     'not_found'  no such row, or the row is a refusal (a refusal released nothing, so has no delivery to record)
+--   Writes customer_contact_reveal (delivered, delivered_at) only.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.t_contact_reveal_delivered (p_audit_id bigint, p_delivered boolean)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+BEGIN
+    IF p_delivered IS NULL OR NOT EXISTS (
+        SELECT
+            1
+        FROM
+            public.customer_contact_reveal
+        WHERE
+            id = p_audit_id
+            AND result = 'ok') THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    UPDATE
+        public.customer_contact_reveal
+    SET
+        delivered = p_delivered,
+        delivered_at = now()
+    WHERE
+        id = p_audit_id
+        AND result = 'ok'
+        AND delivered IS NULL;
+    RETURN jsonb_build_object('result', 'ok');
+END
+$$;
+
+COMMENT ON FUNCTION public.order_contact_window (varchar) IS 'Whether the customer contact may still be revealed for the order: {eligible, closes_at, reason}. 24 h after closed_at, or 48 h after the order while still open.';
+
+COMMENT ON FUNCTION public.t_contact_reveal (text, bigint, text) IS 'Contact customer reveal: authorise the tapping admin, check storefront, sent receipt and window, write the audit row, then release name and phone. Service role only.';
+
+COMMENT ON FUNCTION public.t_contact_reveal_delivered (bigint, boolean) IS 'Record whether the private message carrying a revealed contact was delivered (result-ok audit rows only).';
+
+REVOKE ALL ON FUNCTION public.order_contact_window (varchar) FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.t_contact_reveal (text, bigint, text) FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.t_contact_reveal_delivered (bigint, boolean) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.order_contact_window (varchar) TO service_role;
+
+GRANT EXECUTE ON FUNCTION public.t_contact_reveal (text, bigint, text) TO service_role;
+
+GRANT EXECUTE ON FUNCTION public.t_contact_reveal_delivered (bigint, boolean) TO service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- E. restaurant_admin/restaurant_customer_disclosure.sql (whole file; only this function changed live): the Ordelo customer_label
+--    is the outward delivery postcode only (no name, no W-id).
+-- ---------------------------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.restaurant_customer_disclosure (p_order_number varchar)
+    RETURNS jsonb
+    LANGUAGE sql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+    WITH facts AS (
+        SELECT
+            f.order_number,
+            public.restaurant_owns_customer (f.storefront) AS restaurant_owned,
+            ds.order_number IS NOT NULL AS is_delivery,
+            f.notes,
+            f.kitchen_note,
+            cm.postcode,
+            ds.customer_name AS delivery_name,
+            ds.customer_address,
+            ds.customer_id AS delivery_phone,
+            ts.customer_name AS takeaway_name
+        FROM
+            public.food_order f
+            LEFT JOIN public.customer_master cm ON cm.cust_id = f.recipient
+            LEFT JOIN public.delivery_summary ds ON ds.order_number = f.order_number
+            LEFT JOIN public.takeaway_summary ts ON ts.order_number = f.order_number
+        WHERE
+            f.order_number = p_order_number
+    ),
+    projected AS (
+        SELECT
+            *,
+            CASE WHEN is_delivery THEN
+                public.outward_postcode (postcode)
+            END AS outward
+        FROM
+            facts
+    )
+    SELECT
+        coalesce((
+                SELECT
+                    jsonb_build_object(
+                        'customer_owner', CASE WHEN restaurant_owned THEN 'restaurant' ELSE 'ordelo' END,
+                        'customer_label', CASE WHEN restaurant_owned THEN
+                            CASE WHEN is_delivery THEN delivery_name ELSE takeaway_name END
+                        ELSE
+                            outward
+                        END,
+                        'outward_postcode', CASE WHEN restaurant_owned THEN NULL ELSE outward END,
+                        'address', CASE WHEN restaurant_owned AND is_delivery THEN customer_address ELSE NULL END,
+                        'phone', CASE WHEN restaurant_owned AND is_delivery THEN delivery_phone ELSE NULL END,
+                        'location_url_allowed', restaurant_owned,
+                        'notes', CASE WHEN restaurant_owned THEN notes ELSE kitchen_note END,
+                        'ordelo_rider_line', NOT restaurant_owned AND is_delivery)
+                FROM
+                    projected),
+            jsonb_build_object(
+                'customer_owner', 'ordelo',
+                'customer_label', NULL,
+                'outward_postcode', NULL,
+                'address', NULL,
+                'phone', NULL,
+                'location_url_allowed', FALSE,
+                'notes', NULL,
+                'ordelo_rider_line', FALSE))
+$$;
+
+COMMENT ON FUNCTION public.restaurant_customer_disclosure (varchar) IS 'Return restaurant-safe customer fields according to storefront ownership.';
+
+REVOKE ALL ON FUNCTION public.restaurant_customer_disclosure (varchar) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.restaurant_customer_disclosure (varchar) TO service_role;
 
 -- ---------------------------------------------------------------------------------------------
 -- 1. init_delivery / init_takeaway: a web key (W-id) keeps the key as customer_name (delivery/init_delivery.sql, takeaway/init_takeaway.sql).
@@ -776,3 +1368,181 @@ REVOKE ALL ON FUNCTION public.ordelo_wa_profile_remember(text, text, integer, js
 
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_profile_remember(text, text, integer, jsonb), public.ordelo_wa_profile_forget(text, text, integer, text)
     TO service_role;
+
+-- ---------------------------------------------------------------------------------------------
+-- F. notebooks/local-testing-using-db-updates/reset_customer_first_interaction.sql (whole file, run last): the operator reset helper
+--    re-created and revoked from PUBLIC, anon and authenticated (the anon key is public; docs/to-do.md, 19 Dec 2026).
+-- ---------------------------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.reset_customer_first_interaction(
+    p_target_phone text,
+    p_apply_reset boolean DEFAULT false
+)
+RETURNS TABLE (
+    table_name text,
+    affected_rows bigint,
+    action text
+)
+LANGUAGE plpgsql
+AS $reset_customer$
+DECLARE
+    chat_threads text[];
+    checkout_threads text[];
+    draft_threads text[];
+    linked_orders text[];
+    active_orders bigint;
+    removed bigint;
+    row_scope record;
+BEGIN
+    IF p_target_phone IS NULL OR p_target_phone !~ '^[1-9][0-9]{6,14}$' THEN
+        RAISE EXCEPTION 'Use an international digits-only customer phone';
+    END IF;
+
+    IF p_apply_reset THEN
+        PERFORM set_config('lock_timeout', '5s', true);
+        PERFORM pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || p_target_phone, 0));
+    END IF;
+
+    chat_threads := ARRAY(
+        SELECT t.thread_id
+        FROM public.thread t
+        WHERE t.agent = 'ORDELO_WA' AND t.recipient = p_target_phone
+    );
+
+    checkout_threads := ARRAY(
+        SELECT x.thread_id
+        FROM public.ordelo_wa_entry_checkout x
+        JOIN public.ordelo_wa_entry e USING (token_hash)
+        WHERE e.destination = p_target_phone
+        UNION
+        SELECT e.claimed_thread_id
+        FROM public.ordelo_wa_entry e
+        WHERE e.destination = p_target_phone AND e.claimed_thread_id IS NOT NULL
+        UNION
+        SELECT c.thread_id
+        FROM public.ordelo_wa_profile_check c
+        WHERE c.destination = p_target_phone AND c.verified_at IS NOT NULL
+    );
+
+    -- Use only web threads with an exact link to this number. Committed orders
+    -- retain their checkout thread and order request. The editable session is reset.
+    draft_threads := ARRAY(
+        SELECT t.thread_id
+        FROM public.thread t
+        WHERE t.agent = 'WEB' AND t.thread_id = ANY(checkout_threads)
+    );
+
+    linked_orders := ARRAY(
+        SELECT f.order_number
+        FROM public.food_order f
+        WHERE f.recipient = p_target_phone OR f.thread_id = ANY(chat_threads || draft_threads)
+        UNION
+        SELECT s.order_number FROM public.ordelo_wa_subscription s WHERE s.destination = p_target_phone
+        UNION
+        SELECT r.order_number FROM public.web_order_request r WHERE r.thread_id = ANY(draft_threads)
+    );
+
+    -- Active orders do NOT block the reset. They are only reported, so the
+    -- preview can warn. Order, payment and dispatch rows are retained either way.
+    SELECT count(*) INTO active_orders
+    FROM public.food_order f
+    WHERE f.order_number = ANY(linked_orders)
+      AND (
+          EXISTS (SELECT 1 FROM public.delivery_inflight i WHERE i.order_number = f.order_number)
+          OR (
+              f.order_dtts >= now() - interval '48 hours'
+              AND COALESCE(public.order_progress(f.order_number, now())->>'display_status', '') NOT IN
+                  ('delivered', 'collected', 'cancelled', 'payment_not_completed')
+          )
+      );
+
+    IF NOT p_apply_reset THEN
+        RETURN QUERY
+        SELECT 'ORDELO_WA threads'::text, cardinality(chat_threads)::bigint, 'would delete'::text
+        UNION ALL
+        SELECT 'linked web threads', cardinality(draft_threads)::bigint, 'would delete'
+        UNION ALL
+        SELECT 'linked orders retained', cardinality(linked_orders)::bigint, 'retained'
+        UNION ALL
+        SELECT 'WARNING active orders: ' || COALESCE(
+                   (SELECT string_agg(f.order_number, ', ' ORDER BY f.order_number)
+                    FROM public.food_order f
+                    WHERE f.order_number = ANY(linked_orders)
+                      AND (
+                          EXISTS (SELECT 1 FROM public.delivery_inflight i WHERE i.order_number = f.order_number)
+                          OR (
+                              f.order_dtts >= now() - interval '48 hours'
+                              AND COALESCE(public.order_progress(f.order_number, now())->>'display_status', '') NOT IN
+                                  ('delivered', 'collected', 'cancelled', 'payment_not_completed')
+                          )
+                      )), 'none'),
+               active_orders, 'apply will still proceed'
+        UNION ALL
+        SELECT 'preview only, nothing changed', 0::bigint, 'no-op';
+        RETURN;
+    END IF;
+
+    -- Exact-key relations, in dependency order. Keep the list explicit.
+    FOR row_scope IN
+        SELECT * FROM (VALUES
+            ('ordelo_wa_profile_check', 'destination = $1 OR (destination IS NULL AND thread_id = ANY($3))'),
+            ('ordelo_wa_profile', 'destination = $1'),
+            ('ordelo_wa_hold_interaction', 'sender_phone = $1'),
+            ('ordelo_wa_marketing_consent', 'sender = $1'),
+            ('ordelo_wa_support_case', 'destination = $1'),
+            ('ordelo_wa_subscription', 'destination = $1'),
+            ('ordelo_wa_entry', 'destination = $1'),
+            ('checkpoint_writes', 'thread_id = ANY($2)'),
+            ('checkpoint_blobs', 'thread_id = ANY($2)'),
+            ('checkpoints', 'thread_id = ANY($2)'),
+            ('web_session_meta', 'thread_id = ANY($3)'),
+            ('cust_rest_map', 'cust_id = $1'),
+            ('customer_master', 'cust_id = $1')
+        ) AS scopes(table_name, predicate)
+    LOOP
+        EXECUTE format('DELETE FROM public.%I WHERE %s', row_scope.table_name, row_scope.predicate)
+            USING p_target_phone, chat_threads, draft_threads;
+        GET DIAGNOSTICS removed = ROW_COUNT;
+        table_name := row_scope.table_name;
+        affected_rows := removed;
+        action := 'deleted';
+        RETURN NEXT;
+    END LOOP;
+
+    IF to_regclass('public.ordelo_wa_shopping_claim') IS NOT NULL THEN
+        -- Retired claim table is still present on some databases. Its challenge
+        -- and browser-scope children cascade with the exact destination's claims.
+        EXECUTE 'DELETE FROM public.ordelo_wa_shopping_claim WHERE destination = $1'
+            USING p_target_phone;
+        GET DIAGNOSTICS removed = ROW_COUNT;
+        table_name := 'ordelo_wa_shopping_claim';
+        affected_rows := removed;
+        action := 'deleted (legacy table)';
+        RETURN NEXT;
+    END IF;
+
+    DELETE FROM public.thread t
+    WHERE t.thread_id = ANY(chat_threads || draft_threads)
+      AND NOT EXISTS (SELECT 1 FROM public.food_order f WHERE f.thread_id = t.thread_id)
+      AND NOT EXISTS (SELECT 1 FROM public.web_order_request r WHERE r.thread_id = t.thread_id)
+      AND NOT EXISTS (SELECT 1 FROM public.web_session_meta w WHERE w.thread_id = t.thread_id);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    table_name := 'thread (unreferenced)';
+    affected_rows := removed;
+    action := 'deleted';
+    RETURN NEXT;
+
+    -- Retain IDs used by historical orders, while removing the chat identity
+    -- and preventing the allocator from resuming those threads.
+    UPDATE public.thread
+    SET recipient = NULL, is_active = false, retain_thread = false
+    WHERE thread_id = ANY(chat_threads) AND recipient = p_target_phone;
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    table_name := 'thread (retained and detached)';
+    affected_rows := removed;
+    action := 'updated';
+    RETURN NEXT;
+END;
+$reset_customer$;
+
+REVOKE ALL ON FUNCTION public.reset_customer_first_interaction(text, boolean) FROM PUBLIC, anon, authenticated;

@@ -3092,8 +3092,8 @@
    },
    "cron": [],
    "folder": "core",
-   "header_lines": 68,
-   "lines": 139,
+   "header_lines": 69,
+   "lines": 140,
    "objects": [
     {
      "description": "Customer identity, checkout contact phone and address. cust_id is a phone number (WhatsApp) or a W-key (web; one per order).",
@@ -3139,7 +3139,7 @@
     "HOW IT FITS": "init_delivery() and init_takeaway() read the customer's name and address from here to build the order summary.\n  WhatsApp customers are keyed by phone; web checkout creates a fresh 'W...' key per order\n  (utils_common/web_ordering/web_checkout.py) so each order keeps the address it was placed with.\n  cust_rest_map links a customer to the restaurants they consented to.\n  Web checkout also stores the customer's contact here (ADR 0025): the name in cust_name and the phone, as digits-only\n  E.164, in cust_phone. The W-id stays the key. Readers of the contact use ordering/customer_contact.sql\n  (order_customer_contact), never this table directly.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "Upserted by the customer address flows (watomation/routers/customer_hooks.py, WhatsApp flows) and by web checkout.\ncust_phone is written only by web checkout. Retention of the per-order contact is decided separately\n(plans/web-customer-contact/plan.md §5.3).",
-    "LIVE CHECK": "applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live for cust_phone, the CHECK, RLS and the anon policy (written 2026-12-19, plans/web-customer-contact/plan.md\n§3.1 and §5.1; the owner applies this file in stage 1, then runs scripts/datamodels/drift_check.py).\nThe columns and primary key below matched the live database on 2026-10-16.",
+    "LIVE CHECK": "matches the live database (2026-12-19): cust_phone, its CHECK, RLS, the grants and policy customer_master_anon_non_web\nand the comments were applied to live on 2026-12-19 00:45 GMT (migrations/2026-12-web-customer-contact.sql part B, stage 1 of\nplans/web-customer-contact/plan.md) and compared with the live catalogue afterwards.\nThe columns and primary key below matched the live database on 2026-10-16.",
     "OBJECTS": "table  customer_master\n    Customer identity, checkout contact phone and address. cust_id is a phone number (WhatsApp) or a W-key (web; one per order).\nalter  customer_master ADD COLUMN cust_phone (+ CHECK customer_master_cust_phone_check)\nalter  customer_master ENABLE ROW LEVEL SECURITY (+ policy customer_master_anon_non_web FOR ALL TO anon)\n    Stage-1 fallback: the anon key reaches only rows whose cust_id does not start with 'W'.",
     "PYTHON MODEL": "ordelo_datamodels/customer_master_pymodel.py CustomerMaster",
     "REQUIRES": "none",
@@ -4477,8 +4477,8 @@
    },
    "cron": [],
    "folder": "delivery",
-   "header_lines": 50,
-   "lines": 223,
+   "header_lines": 51,
+   "lines": 224,
    "objects": [
     {
      "description": "Create the delivery_summary row for an order and return it.",
@@ -4512,7 +4512,7 @@
     "HOW IT FITS": "Delivery order journey (statuses in delivery_summary.status unless noted):\n  1 create   /payment-hooks/payment-complete -> init_delivery() inserts the summary:\n             'restaurant_unconfirmed', or 'unassigned' with a pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_restaurant_updates -> POST /delivery-hooks/restaurant-confirmation-request -> admins asked\n             (WhatsApp buttons; Telegram cards via job_t_order_alerts). restaurant_order_decide() records accept /\n             decline ('declined' is terminal); restaurant_order_set_pickup() sets pickup_time and 'unassigned'.\n             process_restaurant_confirmation() (cron 10 s) marks unanswered orders 'restaurant_timedout'; Python then\n             sets a default pickup time and 'unassigned'.\n  3 options  process_delivery() (cron 5 s) adds delivery_detail rows, one vehicle type at a time by delivery_option rank,\n             and marks the summary 'timedout' when every vehicle type timed out (trigger -> /delivery-hooks/delivery-timedout).\n  4 offers   job_create_dispatch() (cron 5 s) inserts delivery_dispatch offers for available riders\n             (trigger -> /delivery-hooks/delivery-dispatch -> WhatsApp offer to each rider).\n  5 assign   a rider taps Accept (dispatch 'accepted'); job_assign_dispatch() (cron 5 s) gives the order to the first\n             acceptance: dispatch/detail/summary 'assigned' + delivery_inflight row\n             (trigger -> /delivery-hooks/delivery-inflight-graph-init starts the rider agent; other riders told they missed it).\n  6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,\n             dispatch_complete_func() marks everything 'completed' and removes the inflight row.\n  Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "Creates the order in 'restaurant_unconfirmed', or in 'unassigned' with pickup_time and rest_confirmation_method\n'configured_auto' when resolve_initial_restaurant_acceptance() says the restaurant auto-accepts.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "matches the live database (2026-12-19): the W-id placeholder change was applied to live on 2026-12-19 00:45 GMT\n(migrations/2026-12-web-customer-contact.sql step 1) and compared with the live body; the other objects were compared on 2026-10-16.",
     "OBJECTS": "fn     init_delivery(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_lon double precision, rest_lat double precision, rest_address text, town character varying, customer_id character varying, customer_name text, customer_lon double precision, customer_lat double precision, customer_address text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, cust_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, rider_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone, redispatch_dtts timestamp with time zone)\n    Create the delivery_summary row for an order and return it.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -5821,24 +5821,28 @@
    "cron": [],
    "folder": "migrations",
    "header_lines": 0,
-   "lines": 779,
+   "lines": 1549,
    "migration": {
-    "applied": "2026-12-19 00:45 GMT, one transaction after the whole files below (prepared 2026-12-19 for stage 1 of plans/web-customer-contact/plan.md; the owner applies it after the whole files order_closed_at.sql, customer_master.sql, customer_contact.sql, customer_contact_reveal.sql and restaurant_customer_disclosure.sql, then runs drift_check.py).",
+    "applied": "2026-12-19 00:45 GMT, in ONE transaction, exactly the statements in parts A to F below in this order (stage 1 of plans/web-customer-contact/plan.md). They were run from the feature files as committed at 038a65e7 (whole files for parts A to E and F, then the targeted statements 1 to 5); later commits changed only comments in those files. This file was rewritten on 2026-12-19, at the owner's request, from \"the targeted statements only\" into the full record of that transaction, and each object was then compared with the live catalogue (function definitions, grants, RLS, policies, constraints, triggers, comments).",
     "current": [
-     "delivery/init_delivery.sql",
-     "takeaway/init_takeaway.sql",
-     "restaurant_admin/restaurant_ready_adjust_notices.sql",
-     "dispatch/delivery_dispatch.sql",
-     "dispatch/rider_offer_alert.sql",
-     "ordering/ordelo_wa_entry.sql",
-     "ordering/ordelo_wa_profile.sql"
+     "ordering/order_closed_at.sql (part A)",
+     "core/customer_master.sql (part B)",
+     "ordering/customer_contact.sql (part C)",
+     "restaurant_admin/customer_contact_reveal.sql (part D)",
+     "restaurant_admin/restaurant_customer_disclosure.sql (part E)",
+     "delivery/init_delivery.sql, takeaway/init_takeaway.sql (1)",
+     "restaurant_admin/restaurant_ready_adjust_notices.sql (2)",
+     "dispatch/delivery_dispatch.sql, dispatch/rider_offer_alert.sql (3)",
+     "ordering/ordelo_wa_entry.sql (4)",
+     "ordering/ordelo_wa_profile.sql (5)",
+     "notebooks/local-testing-using-db-updates/reset_customer_first_interaction.sql (part F)"
     ],
-    "purpose": "Apply ONLY the changed objects of those owner files to live, so none of them has to be re-applied as a whole. Re-applying dispatch/delivery_dispatch.sql whole would enable RLS and revoke anon on delivery_dispatch, and the Ordelo WhatsApp owner files are behind live (docs/to-do.md \"Commit the live-applied SQL\"). Every statement is CREATE OR REPLACE / ADD COLUMN IF NOT EXISTS / DROP IF EXISTS, so it is safe to re-run. It is compatible with the code deployed today: no signature that deployed code calls changes except remember/forget, whose new trailing parameters have defaults."
+    "purpose": "Stage 1 of the web customer contact change (ADR 0025, ADR 0026): customer_master.cust_phone with the stage-1 RLS fallback, the order closed_at stamp, the contact projection and the audited Contact customer reveal, postcode-only Ordelo customer labels, the W-id placeholder in init_*, the receipt's can_reveal_contact, customer_postcode in rider offers, the checkout phone prefill, the saved contact, and the operator-only reset helper. It is compatible with the code deployed on 2026-12-19: no signature that deployed code calls changes except remember/forget, whose new trailing parameters have defaults. Left out on purpose: statements of the whole files that changed nothing on live (CREATE TABLE IF NOT EXISTS customer_master, the unchanged restaurant_owns_customer() and outward_postcode() with their comments and grants); the reset file's preview call (default p_apply_reset = false, so it changed nothing). Re-running: every statement is CREATE OR REPLACE / IF NOT EXISTS / DROP ... IF EXISTS / a guarded DO block, so it is safe to re-run. Do not re-apply dispatch/delivery_dispatch.sql or the Ordelo WhatsApp owner files as a whole instead of parts 3 to 5 (see 3 and docs/to-do.md \"Commit the live-applied SQL\"). Grants not written here: Supabase's default privileges grant EXECUTE on every new public function to anon, authenticated and service_role, so after the REVOKEs below service_role still holds EXECUTE on order_summary_stamp_closed_at() and reset_customer_first_interaction(). CREATE OR REPLACE keeps the existing grants of t_receipt_snapshot() (service_role) and of init_delivery(), init_takeaway() and delivery_dispatch_whook_statement() (PUBLIC, anon, authenticated, service_role). Checked 2026-12-19: this file applied twice to a throwaway Postgres built by tests/sql/conftest.py (with those default privileges), then every object it touches (pg_get_functiondef, EXECUTE grants, comments, columns, constraints, RLS, policies, triggers, indexes, table grants) matched the live catalogue, read in a READ ONLY transaction; only the 4-argument remember/forget exist live."
    },
    "objects": [],
    "path": "migrations/2026-12-web-customer-contact.sql",
    "role": "migration",
-   "title": "Apply ONLY the changed objects of those owner files to live, so none of them has to be re-applied as a whole. Re-applying dispatch/delivery_dispatch.sql whole would enable RLS and revoke anon on delivery_dispatch, and the Ordelo WhatsApp owner files are behind live (docs/to-do.md \"Commit the live-applied SQL\"). Every statement is CREATE OR REPLACE / ADD COLUMN IF NOT EXISTS / DROP IF EXISTS, so it is safe to re-run. It is compatible with the code deployed today: no signature that deployed code calls changes except remember/forget, whose new trailing parameters have defaults."
+   "title": "Stage 1 of the web customer contact change (ADR 0025, ADR 0026): customer_master.cust_phone with the stage-1 RLS fallback, the order closed_at stamp, the contact projection and the audited Contact customer reveal, postcode-only Ordelo customer labels, the W-id placeholder in init_*, the receipt's can_reveal_contact, customer_postcode in rider offers, the checkout phone prefill, the saved contact, and the operator-only reset helper. It is compatible with the code deployed on 2026-12-19: no signature that deployed code calls changes except remember/forget, whose new trailing parameters have defaults. Left out on purpose: statements of the whole files that changed nothing on live (CREATE TABLE IF NOT EXISTS customer_master, the unchanged restaurant_owns_customer() and outward_postcode() with their comments and grants); the reset file's preview call (default p_apply_reset = false, so it changed nothing). Re-running: every statement is CREATE OR REPLACE / IF NOT EXISTS / DROP ... IF EXISTS / a guarded DO block, so it is safe to re-run. Do not re-apply dispatch/delivery_dispatch.sql or the Ordelo WhatsApp owner files as a whole instead of parts 3 to 5 (see 3 and docs/to-do.md \"Commit the live-applied SQL\"). Grants not written here: Supabase's default privileges grant EXECUTE on every new public function to anon, authenticated and service_role, so after the REVOKEs below service_role still holds EXECUTE on order_summary_stamp_closed_at() and reset_customer_first_interaction(). CREATE OR REPLACE keeps the existing grants of t_receipt_snapshot() (service_role) and of init_delivery(), init_takeaway() and delivery_dispatch_whook_statement() (PUBLIC, anon, authenticated, service_role). Checked 2026-12-19: this file applied twice to a throwaway Postgres built by tests/sql/conftest.py (with those default privileges), then every object it touches (pg_get_functiondef, EXECUTE grants, comments, columns, constraints, RLS, policies, triggers, indexes, table grants) matched the live catalogue, read in a READ ONLY transaction; only the 4-argument remember/forget exist live."
   },
   {
    "cron": [],
@@ -7568,7 +7572,7 @@
     "HOW IT FITS": "Customer contact module (plan §2.1, ADR 0025). The WhatsApp customer key (customer_master.cust_id, food_order.recipient)\nis OPAQUE: Meta business-scoped user IDs mean it may stop being a phone number. So code never infers \"can I call\nthis customer\" from the key's shape (isdigit, W-id, name = key). It asks order_customer_contact(), which names\nwhere a phone came from:\n  'checkout'         customer_master.cust_phone, typed at web checkout (digits-only E.164);\n  'whatsapp_number'  TRANSITIONAL RULE, only when food_order.origin_channel = 'whatsapp' and the key is a plausible\n                     E.164 digit string (^[1-9][0-9]{6,14}$). Delete this one rule when WhatsApp writers store a\n                     Meta-supplied phone in cust_phone.\nA BSUID-shaped key, or a W-id key on a WhatsApp-origin order, yields no phone. 'ok' REQUIRES a phone: a name-only\nlegacy row is 'no_contact', because both callers exist to place a call.\nActor checks stay at each caller's own seam, not here: t_contact_reveal() (restaurant_admin/customer_contact_reveal.sql)\nchecks the sent receipt, the current admin, the storefront and the window; rider_customer_contact() below checks\nthat this rider holds the live assignment for that dispatch, so a queued request after a reassignment is refused.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE, REVOKE and GRANT.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "Stateless: every call is a live read of customer_master, food_order and delivery_dispatch.",
-    "LIVE CHECK": "applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live (written 2026-12-19, plans/web-customer-contact/plan.md §2.1 and §3.1); the owner applies this file in\nstage 1 (after core/customer_master.sql), then runs scripts/datamodels/drift_check.py.",
+    "LIVE CHECK": "matches the live database (2026-12-19): new file, applied to live on 2026-12-19 00:45 GMT\n(migrations/2026-12-web-customer-contact.sql part C, stage 1 of plans/web-customer-contact/plan.md) and compared with the live catalogue.",
     "OBJECTS": "fn     customer_display_name(p_name text, p_key text) -> text\n    Internal helper: the name when it is a real name, else NULL.\nfn     order_customer_contact(p_order_number varchar) -> jsonb\n    The order's customer contact: {result ok|no_contact|not_found, name, phone, phone_source checkout|whatsapp_number}.\nfn     rider_customer_contact(p_dispatch_id bigint, p_rider_id text) -> jsonb\n    The contact for the rider who holds that dispatch: {result ok|not_assigned|no_contact|not_found, order_number, name, phone, phone_source}.",
     "PYTHON MODEL": "utils_common/order_management/customer_contact.py CustomerContact (frozen dataclass: name, phone, phone_source)",
     "REQUIRES": "core/customer_master.sql (cust_phone)\nrestaurant-agents: food_order (recipient, origin_channel)\ndispatch/delivery_dispatch.sql",
@@ -8583,7 +8587,7 @@
     "HOW IT FITS": "An order ends when its summary status becomes terminal: 'completed' (delivered or collected), 'timedout'\n(delivery: no rider found) or 'declined' (restaurant declined, or nobody answered). Every order-level\ncancellation reaches one of these: the payment-release queue (web_payment_release) is filled only after\n'declined' or 'timedout' (delivery_hooks.py, takeaway_hooks.py), and the late-payment reject\n(utils_common/web_ordering/lifecycle.py: reject_late) happens before any summary exists. Those statuses are\nwritten from SQL (dispatch_complete_func, process_delivery, restaurant_order_decision, the takeaway\ncollected functions) and from Python REST updates, so the time is stamped here, in one place, rather than by\neach writer. Readers take coalesce(delivery_summary.closed_at, takeaway_summary.closed_at).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: ADD COLUMN IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "closed_at is NULL while the order is open. It is set to now() when the status enters a terminal value,\nkept while the status stays the same (a re-write of 'timedout' does not move it, and an order that ended\nbefore this file was applied stays NULL even if a writer repeats its status), re-stamped if the status\nmoves to a different terminal value, and cleared if the status ever leaves the terminal set. Orders that\nended before this file was applied keep NULL: a reader must treat \"terminal status, NULL closed_at\" as\n\"ended at an unknown time\", never as open.",
-    "LIVE CHECK": "applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live (written 2026-12-18, plans/web-customer-contact/plan.md §5.2); the owner applies this file in\nstage 1 of that plan, then runs scripts/datamodels/drift_check.py.",
+    "LIVE CHECK": "matches the live database (2026-12-19): new file, applied to live on 2026-12-19 00:45 GMT\n(migrations/2026-12-web-customer-contact.sql part A, stage 1 of plans/web-customer-contact/plan.md) and compared with the live catalogue.",
     "OBJECTS": "alter  delivery_summary ADD COLUMN closed_at\nalter  takeaway_summary ADD COLUMN closed_at\nfn     order_summary_stamp_closed_at() -> trigger\n    BEFORE INSERT OR UPDATE OF status: closed_at = when the status entered a terminal value, NULL otherwise.\ntrg    trigger_delivery_summary_closed_at on delivery_summary -> order_summary_stamp_closed_at()\ntrg    trigger_takeaway_summary_closed_at on takeaway_summary -> order_summary_stamp_closed_at()",
     "PYTHON MODEL": "none",
     "REQUIRES": "delivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql",
@@ -10409,7 +10413,7 @@
     "HOW IT FITS": "ADR 0026. The Telegram kitchen receipt for an Ordelo-storefront order has a Contact customer button. A tap calls\nt_contact_reveal(); on 'ok' Python sends name and +phone as a PRIVATE message to the tapping admin and then calls\nt_contact_reveal_delivered(). The decision lives here, once, so a stale button is still refused:\n  checks, in this order (the first failing one is the result):\n    not_found      no such order\n    not_authorised t_order_admin_phone(bot, tuid, rest_ref) is NULL: the tapper is not a CURRENT admin of the restaurant\n    not_ordelo     the order's storefront is not explicitly 'ordelo' (direct, NULL and unknown are refused)\n    no_receipt     no t_sent_messages row with kind 'receipt' for the order (the kitchen never got one)\n    expired        order_contact_window() says not eligible\n    no_contact     order_customer_contact() has no phone\n    ok             name, phone, phone_source are returned\nThe audit row is inserted on EVERY path, in the same transaction that returns the contact: if the insert fails,\nnothing is released. Whether the private message arrived is recorded afterwards, separately.\nWINDOW (order_contact_window): the terminal time is coalesce(delivery_summary.closed_at, takeaway_summary.closed_at)\n(ordering/order_closed_at.sql). A closed order (completed, timedout, declined) is eligible while\nnow() <= closed_at + 24 h; a closed order with NULL closed_at is NOT eligible (ended at an unknown time). An open\norder is eligible only while now() < food_order.order_dtts + 48 h, so an order stuck open cannot be revealed forever.\nA rider withdrawing while the order continues never changes the summary status, so it does not start the clock.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "customer_contact_reveal rows are appended by t_contact_reveal(); delivered / delivered_at are filled once by\nt_contact_reveal_delivered() for an 'ok' row. Rows are never updated otherwise. Retention of the audit (proposal 12\nmonths) is not implemented here (plan §5.3).",
-    "LIVE CHECK": "applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live (written 2026-12-19, plans/web-customer-contact/plan.md §3.1; ADR 0026); the owner applies this file in\nstage 1, then runs scripts/datamodels/drift_check.py.",
+    "LIVE CHECK": "matches the live database (2026-12-19): new file, applied to live on 2026-12-19 00:45 GMT\n(migrations/2026-12-web-customer-contact.sql part D, stage 1 of plans/web-customer-contact/plan.md; ADR 0026) and compared with the live catalogue.",
     "OBJECTS": "table  customer_contact_reveal\n    Audit of every Contact customer tap, refused or not (metadata only, never the contact itself).\nfn     order_contact_window(p_order_number varchar) -> jsonb\n    Whether the contact may still be revealed for the order: {eligible, closes_at, reason}.\nfn     t_contact_reveal(p_bot_key text, p_tg_user_id bigint, p_order_number text) -> jsonb\n    The reveal: authorise, check receipt and window, write the audit row, then release the contact.\nfn     t_contact_reveal_delivered(p_audit_id bigint, p_delivered boolean) -> jsonb\n    Record whether the private Telegram message carrying the contact was delivered.",
     "PYTHON MODEL": "utils_common/order_management/customer_contact.py RevealOutcome",
     "REQUIRES": "ordering/customer_contact.sql (order_customer_contact)\nordering/order_closed_at.sql (closed_at on both summaries)\nrestaurant_admin/restaurant_order_decision.sql (t_order_admin_phone)\ntelegram/t_sent_messages.sql (kind 'receipt' rows)\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\nrestaurant-agents: food_order (storefront, order_dtts)",
@@ -10868,8 +10872,8 @@
    "called_by": {},
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 46,
-   "lines": 178,
+   "header_lines": 48,
+   "lines": 180,
    "objects": [
     {
      "description": "True only for a direct storefront.",
@@ -10921,7 +10925,7 @@
     "HOW IT FITS": "ADR 0022: only a direct storefront owns the customer. The order's recipient joins the customer\nsnapshot; delivery_summary supplies the existing direct-delivery address, phone and name.\nOrdelo orders expose only the delivery outward postcode (as customer_label and outward_postcode) and the kitchen\nnote: no name, no W-id (ADR 0026). The customer's contact is released only by the audited reveal\n(restaurant_admin/customer_contact_reveal.sql).",
     "HOW TO RUN": "Apply the REQUIRES objects first, then run this whole file in the Supabase SQL editor.\nSafe to rerun: CREATE OR REPLACE, REVOKE and GRANT.",
     "LIFECYCLE": "Missing orders and unknown or NULL storefronts fail closed as Ordelo-owned.",
-    "LIVE CHECK": "matches the live database (2026-12-11): all three functions applied and compared with the live bodies.\nThe overnight delivery-notes stopgap was ended the same morning (Ordelo orders: kitchen note only; the rider\njob card shows the delivery instructions, ordelo/rider_messaging/job_card.py rider_note).",
+    "LIVE CHECK": "matches the live database (2026-12-19): restaurant_customer_disclosure() (postcode-only Ordelo label, ADR 0026) applied\nto live on 2026-12-19 00:45 GMT (migrations/2026-12-web-customer-contact.sql part E) and compared with the live body.\n2026-12-11: all three functions applied and compared with the live bodies.\nThe overnight delivery-notes stopgap was ended the same morning (Ordelo orders: kitchen note only; the rider\njob card shows the delivery instructions, ordelo/rider_messaging/job_card.py rider_note).",
     "OBJECTS": "fn     restaurant_owns_customer(p_storefront text) -> boolean\n    True only for a direct storefront.\nfn     outward_postcode(p_postcode text) -> text\n    Return the normalized outward postcode or NULL.\nfn     restaurant_customer_disclosure(p_order_number varchar) -> jsonb\n    Return the restaurant-safe customer fields for one order; missing orders fail closed.",
     "PYTHON MODEL": "utils_common/order_management/customer_disclosure.py CustomerDisclosure",
     "REQUIRES": "ordering/food_order_additions.sql (food_order.kitchen_note)\nrestaurant-agents: food_order\ncore/customer_master.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql",
@@ -12626,8 +12630,8 @@
    },
    "cron": [],
    "folder": "takeaway",
-   "header_lines": 35,
-   "lines": 170,
+   "header_lines": 36,
+   "lines": 171,
    "objects": [
     {
      "description": "Create the takeaway_summary row for an order and return it.",
@@ -12661,7 +12665,7 @@
     "HOW IT FITS": "Takeaway (collection) order journey (takeaway_summary.status):\n  1 create   /takeaway-hooks/init-takeaway-order -> init_takeaway(): 'restaurant_unconfirmed', or 'pickup_confirmed' with a\n             pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_takeaway_restaurant_updates -> POST /takeaway-hooks/restaurant-confirmation-request -> admins asked.\n             restaurant_order_decide() / restaurant_order_set_pickup() record the decision and pickup time\n             ('pickup_confirmed'); process_restaurant_confirmation() (cron 10 s) times out unanswered orders.\n  3 notify   pickup_time first set (or set at insert) -> trigger_takeaway_pickup_time_set / _insert ->\n             POST /takeaway-hooks/pickup-time-updated -> customer told when to collect.\n  4 ready    restaurant_order_ready() (WhatsApp or Telegram Ready) sets ready_at / ready_by; customer told.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "'restaurant_unconfirmed', or 'pickup_confirmed' + pickup_time + 'configured_auto' when the restaurant auto-accepts.",
-    "LIVE CHECK": "matches the live database (2026-10-16): every object below was compared with the live catalogue.",
+    "LIVE CHECK": "matches the live database (2026-12-19): the W-id placeholder change was applied to live on 2026-12-19 00:45 GMT\n(migrations/2026-12-web-customer-contact.sql step 1) and compared with the live body; the other objects were compared on 2026-10-16.",
     "OBJECTS": "fn     init_takeaway(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_address text, town character varying, customer_id character varying, customer_name text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone)\n    Create the takeaway_summary row for an order and return it.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -15206,7 +15210,7 @@
    "file": "core/customer_master.sql",
    "folder": "core",
    "kind": "table",
-   "line": 74,
+   "line": 75,
    "role": "definition",
    "signature": "customer_master"
   },
@@ -16020,7 +16024,7 @@
    "file": "delivery/init_delivery.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 65,
+   "line": 66,
    "role": "definition",
    "signature": "init_delivery(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_lon double precision, rest_lat double precision, rest_address text, town character varying, customer_id character varying, customer_name text, customer_lon double precision, customer_lat double precision, customer_address text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, cust_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, rider_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone, redispatch_dtts timestamp with time zone)"
   },
@@ -16050,7 +16054,7 @@
    "file": "takeaway/init_takeaway.sql",
    "folder": "takeaway",
    "kind": "function",
-   "line": 46,
+   "line": 47,
    "role": "definition",
    "signature": "init_takeaway(p_cust_id character varying, p_order_number character varying, p_rest_ref character varying) -> TABLE(order_number character varying, rest_id character varying, rest_name text, rest_address text, town character varying, customer_id character varying, customer_name text, restaurant_confirmation_status character varying, restaurant_update_dtts timestamp with time zone, restaurant_admin character varying, status character varying, rest_confirmation_code integer, rest_prep_time_minutes integer, rest_confirmation_method character varying, restaurant_msg_id character varying, customer_msg_id character varying, pickup_time timestamp with time zone, pickup_date date, rest_ref character varying, dt date, dtts timestamp with time zone)"
   },
@@ -17808,7 +17812,7 @@
    "file": "restaurant_admin/restaurant_customer_disclosure.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 67,
+   "line": 69,
    "role": "definition",
    "signature": "outward_postcode(p_postcode text) -> text"
   },
@@ -18436,7 +18440,7 @@
    "file": "restaurant_admin/restaurant_customer_disclosure.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 96,
+   "line": 98,
    "role": "definition",
    "signature": "restaurant_customer_disclosure(p_order_number varchar) -> jsonb"
   },
@@ -18837,7 +18841,7 @@
    "file": "restaurant_admin/restaurant_customer_disclosure.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 52,
+   "line": 54,
    "role": "definition",
    "signature": "restaurant_owns_customer(p_storefront text) -> boolean"
   },
@@ -21347,5 +21351,5 @@
   }
  },
  "source": "ordelo_datamodels/**/*.sql (except _archive/); built by scripts/datamodels/build_guide.py",
- "stamp": "Checked against the live database on 2026-12-11"
+ "stamp": "Checked against the live database on 2026-12-19"
 }

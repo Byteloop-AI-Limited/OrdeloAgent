@@ -2,7 +2,9 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_customer_disclosure.sql
 -- Restaurant-facing customer disclosure, determined by the order's storefront.
 -- =============================================================================================
--- LIVE CHECK    matches the live database (2026-12-11): all three functions applied and compared with the live bodies.
+-- LIVE CHECK    matches the live database (2026-12-19): restaurant_customer_disclosure() (postcode-only Ordelo label, ADR 0026) applied
+--               to live on 2026-12-19 00:45 GMT (migrations/2026-12-web-customer-contact.sql part E) and compared with the live body.
+--               2026-12-11: all three functions applied and compared with the live bodies.
 --               The overnight delivery-notes stopgap was ended the same morning (Ordelo orders: kitchen note only; the rider
 --               job card shows the delivery instructions, ordelo/rider_messaging/job_card.py rider_note).
 -- OBJECTS       fn     restaurant_owns_customer(p_storefront text) -> boolean
