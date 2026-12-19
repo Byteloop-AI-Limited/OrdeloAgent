@@ -81,7 +81,7 @@ Restaurant-base/dashboard URL lookups can cache for an hour; inspect current
 `config/params.py` for reset routes. Resetting a helper in a separate Python
 process does not clear the running server's memory. Restart affected local
 processes or use their documented reset endpoint, and account for production
-consumer expiry/restarts. Check restored routing before stopping local servers.
+consumer expiry/restarts. Check restored routing before stopping local servers. Before restoring routing to prod after a code change, run the deployed-code gate (`verify-test-order-local-setup/scripts/deploy_probe.py check <markers>`, that skill's section 8): every prod host must already run the contracts the others send.
 
 Record database restoration, frontend env restoration, Meta restoration, each
 Stripe account restoration and remaining test jobs separately. A successful SQL

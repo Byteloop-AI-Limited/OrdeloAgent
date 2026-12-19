@@ -8,7 +8,7 @@ OrdeloAgent is an AI-powered on-demand food delivery orchestration system. It us
 
 ## Commands
 
-Follow the [local testing runbook](docs/local-testing-runbook.md) to start the local services and prepare the Python shell (venv, `PYTHONPATH`, `envLoad`). Use `python -m ordelo_env` to inspect, plan and apply service routing (`test` / `prod`) and restaurant mode (`live` / `test` / `closed`). How restaurant mode, admins, hours and city are applied: [docs/restaurant-mode.md](docs/restaurant-mode.md) (interactive: [docs/restaurant-mode-playground.html](docs/restaurant-mode-playground.html)).
+Follow the [local testing runbook](docs/local-testing-runbook.md) to start the local services and prepare the Python shell (venv, `PYTHONPATH`, `envLoad`). Use `python -m ordelo_env` to inspect, plan and apply service routing (`test` / `prod`) and restaurant mode (`live` / `test` / `closed`). Before switching a service back to `prod` after a code change, check that the prod hosts already run that code with `.claude/skills/verify-test-order-local-setup/scripts/deploy_probe.py` (the deployed-code gate in that skill, section 8). How restaurant mode, admins, hours and city are applied: [docs/restaurant-mode.md](docs/restaurant-mode.md) (interactive: [docs/restaurant-mode-playground.html](docs/restaurant-mode-playground.html)).
 
 To verify a change live by placing TEST3100 orders and acting in Telegram, use the project [verify-test-order-local-setup skill](.claude/skills/verify-test-order-local-setup/SKILL.md).
 

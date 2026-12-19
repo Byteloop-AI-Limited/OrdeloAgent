@@ -54,7 +54,7 @@ Check the database and local logs first. Agent Chrome runs in background tabs an
 | 127.0.0.1:3101 | rest-agent-test.ordelo.app | /identity identifies ORDELO_WA |
 | 127.0.0.1:3000 | restaurant-test.ordelo.app | /api/web/catalogue returns expected towns and restaurants in live mode |
 
-Use bounded requests on both loopback HTTP and remote HTTPS, no redirects. Require 200 and matching application content, not just a socket, DNS, or Cloudflare response. Check a feature-specific probe too. Record time, host and outcome without customer data or secrets. A production route, wrong checkout, hold bypass or failed probe blocks the affected live claim. Continue offline and isolated checks. Never switch routing or restart shared services implicitly.
+Use bounded requests on both loopback HTTP and remote HTTPS, no redirects. Require 200 and matching application content, not just a socket, DNS, or Cloudflare response. Check a feature-specific probe too: `python $SK/deploy_probe.py check --env test <markers>` (markers below, section 8) proves the local servers reloaded with the change. Record time, host and outcome without customer data or secrets. A production route, wrong checkout, hold bypass or failed probe blocks the affected live claim. Continue offline and isolated checks. Never switch routing or restart shared services implicitly.
 
 ```zsh
 cd /Users/basavaraj/bloop/OrdeloAgent && source .venv/bin/activate && export PYTHONPATH="$PWD" && envLoad
@@ -208,6 +208,23 @@ Limits of simulated payment:
 
 Before finishing, restore any grants you revoked, stop any `ordelo_wa_subscription` created for the run, and confirm no order from this run awaits a decision or has an inflight rider job (a successful collection ends at `pickup_confirmed` with `ready_at` set). Verify any temporary schedule, basket and setting changes were restored and report the final job state. Stop your watcher and close only the run’s storefront and tracking tabs with `ac web close "$TAB" --origin "$ORIGIN"`. Keep both Telegram tabs and WhatsApp Web open. Clear the storefront preview cookie and set the restaurant back to its earlier mode (`python -m ordelo_env apply --to closed STRK --yes`). A chat-started order's subscription stays open after delivery: stop it with `ordelo_wa_stop_order(order, reason)` (service role), never a delete helper. Write the report to `docs/releases/verify-test-order-local-setup-<date>.md`. Leave shared routing for the owner to restore unless they asked you to.
 
+### Deployed-code gate (before routing goes back to prod)
+
+Routing back to prod (`ordelo_env apply --to prod local_loop` / `ordelo_stack`) is safe only when each prod host runs code that matches what the other prod hosts send. Deploys are separate: the storefront auto-deploys from `dev`, the backend does not. Before any `--to prod`, and in the report, run the probe with one marker per new contract (a field, route or page text that only the new code has):
+
+```zsh
+python $SK/deploy_probe.py check \
+  api:ordelo_api:OrderInput.contact \
+  api:ordelo_api:ProfileRequest.scope \
+  "web:restaurant_frontend:/checkout:Your contact details"
+```
+
+It reads `/openapi.json` (FastAPI: schema property or path) and the Next.js page plus its `/_next/static/chunks/*.js` (text), on the test and prod host of each `ordelo_env` service, and prints `present` / `missing` per host. Exit 0: deployed everywhere; 1: missing somewhere; 2: a host could not be probed (unknown, not deployed).
+
+- A sender that is new on prod (prod storefront `present`) while its receiver is old (prod backend `missing`) breaks prod as soon as routing switches: request models use `extra="forbid"`, so the old backend refuses the new field (422 on every web order). Do not switch; tell the owner which service to deploy first, then probe again.
+- Both `missing` on prod is safe only if the change is backward compatible both ways; say so in the report.
+- The markers only prove those fields and texts, not the exact build. Pick markers that exist only in the new code, and record the probe output with its time.
+
 ## When something goes wrong
 
 | Symptom | Action |
@@ -221,4 +238,5 @@ Before finishing, restore any grants you revoked, stop any `ordelo_wa_subscripti
 | `ac tg send`: "Telegram composer already contains a draft" | `live_helpers.py tg-draft` shows it (digits masked). A stray in the test rider/kitchen account can be cleared with `--clear`; record it. Ask first if it looks like the owner's text. |
 | WhatsApp draft already exists | Leave the draft in place, verify the chat and ask the owner to clear it if appropriate. |
 | Missing WhatsApp quote ID | Record the check as unverified and use the visible quote text for diagnosis. |
+| Owner asks to switch routing back to prod | Run the deployed-code gate (section 8) first. Any prod `missing` for a contract the other prod hosts already use: stop and name the service to deploy. |
 | `drift_check.py` fails locally | It needs `ORDELO_LIVE_DB_URI` and the `vector` extension in local Postgres. Compare live definitions in a rolled-back transaction and say so. |
