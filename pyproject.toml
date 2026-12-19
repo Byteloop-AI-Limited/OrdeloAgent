@@ -28,6 +28,8 @@ dependencies = [
     "pydantic>=2.11.7",
     "pydantic-settings>=2.10.1",
     "pydantic-core",
+    # Customer contact phone validation (web checkout, ADR 0025)
+    "phonenumbers==9.0.45",
     # Utilities
     "jinja2",
     "python-dotenv",
