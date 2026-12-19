@@ -6,6 +6,8 @@
 --                 contact, ordelo_wa_profile_enabled for both modes, remember(.., p_contact) and forget(.., p_scope) (the old 3-argument
 --                 signatures are DROPPED and replaced by the 4-argument ones with a trailing default), read's contact/has_contact keys.
 --                 Deployed callers (3 arguments, by name) keep working: the new parameters have defaults.
+--                 Apply through migrations/2026-12-web-customer-contact.sql (only the changed objects), not this whole file:
+--                 the Ordelo WhatsApp owner files are behind live (docs/to-do.md "Commit the live-applied SQL").
 --               New in S1a. Applied to live 7 Dec 2026 ~11:13 UTC with owner approval (12-month profile retention confirmed).
 --               Control switches removed (owner, 7 Dec 2026): applied to live ~11:26 UTC (only the *_enabled function changed).
 --               Every delivery checkout + claimed-link proof + "proof" field (ADR 0031): applied live

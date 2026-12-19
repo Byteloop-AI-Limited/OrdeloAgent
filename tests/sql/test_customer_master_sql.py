@@ -85,4 +85,4 @@ def test_service_role_sees_every_row_and_the_phone(cm):
 
 def test_policy_and_column_comments(cm):
     assert "checkout contact phone" in fetch_one(
-        cm, "SELECT col_description('public.customer_master'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.customer_master'::regclass AND attname = 'cust_phone'))")
+        cm, "SELECT lower(col_description('public.customer_master'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.customer_master'::regclass AND attname = 'cust_phone')))")

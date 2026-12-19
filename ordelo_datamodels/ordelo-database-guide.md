@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**184 SQL files · 466 objects** 345 functions · 89 tables · 23 triggers · 9 views · 28 cron jobs
+**185 SQL files · 466 objects** 345 functions · 89 tables · 23 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -28,7 +28,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
 | [`test_support/`](test_support/) | Test support | 12 | 4 | Helpers and harness scripts for resetting and replaying orders. Not part of production flows. |
 | [`_orphans/`](_orphans/) | Orphan candidates | 10 | 25 | Live objects with no caller found in OrdeloAgent, restaurant-frontend or restaurant-agents. Captured exactly as live; keep or drop is an owner decision (docs/to-do.md). |
-| [`migrations/`](migrations/) | Migrations (history) | 37 | 0 | Frozen one-off change scripts. Their statements are history; the current definition of every object is in its capability folder. |
+| [`migrations/`](migrations/) | Migrations (history) | 38 | 0 | Frozen one-off change scripts. Their statements are history; the current definition of every object is in its capability folder. |
 
 ## Flows
 
@@ -747,6 +747,7 @@ Admin dashboard reads and platform helpers.
 |---|---|---|
 | [`migrations/2026-12-day1-dispatch-times.sql`](migrations/2026-12-day1-dispatch-times.sql) | 17 Dec 2026 (conductor, owner-authorised; live body compared first; drift_check clean for these objects). | dispatch/delivery_dispatch.sql and restaurant_admin/restaurant_ready_adjust_notices.sql. |
 | [`migrations/2026-12-day1-final-progress.sql`](migrations/2026-12-day1-final-progress.sql) | 17 Dec 2026 (conductor, owner-authorised; dry run with rollback on live first; one handover_claim overload; drift_check clean for these objects). | notifications/ordelo_wa_progress.sql and ordering/ordelo_wa_entry.sql. |
+| [`migrations/2026-12-web-customer-contact.sql`](migrations/2026-12-web-customer-contact.sql) | NOT YET applied (prepared 2026-12-19 for stage 1 of plans/web-customer-contact/plan.md; the owner applies it after the whole files order_closed_at.sql, customer_master.sql, customer_contact.sql, customer_contact_reveal.sql and restaurant_customer_disclosure.sql, then runs drift_check.py). | delivery/init_delivery.sql, takeaway/init_takeaway.sql, restaurant_admin/restaurant_ready_adjust_notices.sql, dispatch/delivery_dispatch.sql, dispatch/rider_offer_alert.sql, ordering/ordelo_wa_entry.sql, ordering/ordelo_wa_profile.sql |
 | [`migrations/add_order_cutoff_minutes.sql`](migrations/add_order_cutoff_minutes.sql) | Applied: every object it creates exists live (checked 2026-10-16). | core/restaurant_master.sql |
 | [`migrations/add_restaurant_confirmation_fields.sql`](migrations/add_restaurant_confirmation_fields.sql) | Columns and constraint applied; its trigger trigger_restaurant_confirmation_request and function restaurant_confirmation_whook() were later replaced (trigger_restaurant_updates / restaurant_updates_whook()). | _orphans/delivery.sql, delivery/delivery_summary.sql |
 | [`migrations/add_stale_thread_dispatch_index.sql`](migrations/add_stale_thread_dispatch_index.sql) | NOT applied: idx_thread_active_rest_ref_last_access does not exist live (docs/to-do.md). | restaurant-agents (thread) |

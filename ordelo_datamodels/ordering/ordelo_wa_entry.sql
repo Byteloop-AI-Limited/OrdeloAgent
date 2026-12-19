@@ -3,7 +3,9 @@
 -- Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the orders it leads to back to the chat.
 -- =============================================================================================
 -- LIVE CHECK    ordelo_wa_entry_prefill (web customer contact, D10; written 2026-12-19) is NEW and not yet on live: a new function
---                 only, nothing existing changes, so the file may be applied before the code that calls it.
+--                 only, nothing existing changes, so it may be applied before the code that calls it. Apply it through
+--                 migrations/2026-12-web-customer-contact.sql, not this whole file (the Ordelo WhatsApp owner files are behind live:
+--                 docs/to-do.md "Commit the live-applied SQL").
 --               New 7 Dec 2026 (owner: chat-started orders get updates by default, no "Get updates" step).
 --                 Original entry flow live since 7 Dec 2026; the ADR-0029 chat thread column: SQL applied live
 --                 7 Dec 2026 22:4x UTC (ADR-0029 cutover). Every-checkout claims (ordelo_wa_entry_checkout) and

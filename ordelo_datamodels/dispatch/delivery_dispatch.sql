@@ -5,6 +5,8 @@
 -- LIVE CHECK    2026-12-19 (NOT yet on live): delivery_dispatch_whook_statement() adds customer_postcode to every bulk_dispatch item
 --               (web customer contact, ADR 0025 D14; customer_name stays). Re-applying this file re-creates the statement trigger; Python
 --               ignores the extra key until ordelo/rider_messaging/offers.py reads it, so SQL and Python may deploy in either order.
+--               DO NOT apply this whole file to live: its section 342-346 enables RLS and revokes anon on delivery_dispatch (still
+--               "proposed"). Apply the one function through migrations/2026-12-web-customer-contact.sql.
 --               2026-12-17: pickup/delivery columns and stamp trigger pending targeted migration; no backfill.
 --               Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).
 --                 thread_id, delivery_dispatch_thread_id_idx and trigger_delivery_dispatch_stamp_channel (migrations/rider_telegram_r2_r4.sql,
