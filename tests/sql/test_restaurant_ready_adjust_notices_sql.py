@@ -460,7 +460,7 @@ def test_snapshot_disclosure(db, storefront, kind, kitchen_note):
     f = fetch_one(db, "SELECT public.t_receipt_snapshot(%s, %s, %s, NULL)", (BOT, number, kind))["facts"]
     direct = storefront == "direct"
     assert f["customer_owner"] == ("restaurant" if direct else "ordelo")
-    assert f["customer_label"] == ("Alice" if direct else "W7K2ABCDEFGH · BR6" if kind == "delivery" else "W7K2ABCDEFGH")
+    assert f["customer_label"] == ("Alice" if direct else "BR6" if kind == "delivery" else None)
     assert f["ordelo_rider_line"] is (not direct and kind == "delivery")
     assert f["notes"] == ("Kitchen and secret delivery instructions" if direct else kitchen_note)  # Ordelo: kitchen note only
     if kind == "delivery":

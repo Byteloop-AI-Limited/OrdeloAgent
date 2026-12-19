@@ -65,7 +65,7 @@ def touch(db, role, cookie, ua=UA):
     return q(db, "SELECT public.admin_dashboard_touch(%s, %s, %s)", role, cookie, ua)
 
 
-@pytest.mark.parametrize("storefront,expected", [("direct", "Alice"), ("ordelo", "W7K2ABCDEFGH · BR6"), (None, "W7K2ABCDEFGH · BR6")])
+@pytest.mark.parametrize("storefront,expected", [("direct", "Alice"), ("ordelo", "BR6"), (None, "BR6")])
 @pytest.mark.parametrize("kind", ["delivery", "takeaway"])
 def test_orders_view_customer_disclosure(db, storefront, expected, kind):
     db.execute("BEGIN")
@@ -75,7 +75,7 @@ def test_orders_view_customer_disclosure(db, storefront, expected, kind):
         table = "delivery_summary" if kind == "delivery" else "takeaway_summary"
         db.execute(f"INSERT INTO public.{table} (order_number, customer_name, customer_id) VALUES ('ADA1-VIEW', 'Alice', '447700900099')")
         label = q(db, "SELECT customer_name FROM public.v_admin_orders WHERE order_number = 'ADA1-VIEW'")
-        assert label == (expected if kind == "delivery" or storefront == "direct" else "W7K2ABCDEFGH")
+        assert label == (expected if kind == "delivery" or storefront == "direct" else None)  # Ordelo collection: no customer line
     finally:
         db.execute("ROLLBACK")
 

@@ -25,6 +25,8 @@ MIGRATION = (DATAMODELS / "migrations" / "rider_telegram_r2_r4.sql").read_text()
 
 # The live shape before R1 (the R1 migration test uses the same), plus an offer and a rider thread opened before R2.
 PRE_R1 = """
+-- The offer webhook statement LEFT JOINs customer_master for customer_postcode (web customer contact, ADR 0025 D14).
+CREATE TABLE public.customer_master (cust_id varchar(12) PRIMARY KEY, postcode text);
 CREATE TABLE public.ordelo_config (config_key text PRIMARY KEY, config_value text, description text);
 CREATE TABLE public.rider_master (
     id serial NOT NULL,

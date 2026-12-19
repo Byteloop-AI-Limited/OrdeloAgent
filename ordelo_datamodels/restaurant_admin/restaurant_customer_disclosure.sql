@@ -21,7 +21,9 @@
 -- SIDE EFFECTS  None when applied; calls read order, customer and summary data.
 -- HOW IT FITS   ADR 0022: only a direct storefront owns the customer. The order's recipient joins the customer
 --               snapshot; delivery_summary supplies the existing direct-delivery address, phone and name.
---               Ordelo orders expose only a non-phone identifier, delivery outward postcode and kitchen note.
+--               Ordelo orders expose only the delivery outward postcode (as customer_label and outward_postcode) and the kitchen
+--               note: no name, no W-id (ADR 0026). The customer's contact is released only by the audited reveal
+--               (restaurant_admin/customer_contact_reveal.sql).
 -- LIFECYCLE     Missing orders and unknown or NULL storefronts fail closed as Ordelo-owned.
 -- CALLED BY     t_receipt_snapshot (restaurant_admin/restaurant_ready_adjust_notices.sql)
 --               v_admin_orders (admin_dashboard/v_admin_orders.sql)
@@ -34,8 +36,12 @@
 -- SECURITY      SECURITY DEFINER disclosure with fixed search_path; all functions are executable only by service_role.
 -- TESTS         tests/sql/test_restaurant_customer_disclosure_sql.py
 -- GOTCHAS       W-id customer_master rows are per checkout order. Kitchen notes are not scrubbed for personal data.
+--               Before the web customer contact change the Ordelo label was 'name-or-W-id · outward'. Callers that print
+--               customer_label now get 'BR6' or nothing for Ordelo orders (kitchen receipts, /manage 'Customer' column).
 --               Apply the column before creating this SQL function and before deploying callers.
--- SEE ALSO      ADR 0022 (storefront decides who sees customer details; pending integration)
+-- SEE ALSO      restaurant_admin/customer_contact_reveal.sql (the audited reveal of name and phone)
+--               ADR 0026 (restaurants see Ordelo customer contact only by an audited reveal)
+--               ADR 0022(storefront decides who sees customer details; pending integration)
 --               ordering/create_food_order_with_items.sql
 -- =============================================================================================
 
@@ -84,6 +90,8 @@ $$;
 --   Return customer_owner, customer_label, outward_postcode, address, phone,
 --   location_url_allowed, notes and ordelo_rider_line. Missing orders return an empty,
 --   Ordelo-owned disclosure. Reads food_order, customer_master and both summary tables.
+--   Ordelo-owned: customer_label is the outward delivery postcode ONLY (no name, no W-id; ADR 0026, plan D6); an Ordelo
+--   collection has no outward postcode, so its label is NULL (no customer line). Direct orders are unchanged.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.restaurant_customer_disclosure (p_order_number varchar)
     RETURNS jsonb
@@ -99,7 +107,6 @@ CREATE OR REPLACE FUNCTION public.restaurant_customer_disclosure (p_order_number
             ds.order_number IS NOT NULL AS is_delivery,
             f.notes,
             f.kitchen_note,
-            cm.cust_name,
             cm.postcode,
             ds.customer_name AS delivery_name,
             ds.customer_address,
@@ -118,13 +125,7 @@ CREATE OR REPLACE FUNCTION public.restaurant_customer_disclosure (p_order_number
             *,
             CASE WHEN is_delivery THEN
                 public.outward_postcode (postcode)
-            END AS outward,
-            CASE WHEN nullif(trim(cust_name), '') IS NULL
-                OR trim(cust_name) ~ '^\+?[0-9 ]{7,}$' THEN
-                NULL
-            ELSE
-                trim(cust_name)
-            END AS identifier
+            END AS outward
         FROM
             facts
     )
@@ -136,7 +137,7 @@ CREATE OR REPLACE FUNCTION public.restaurant_customer_disclosure (p_order_number
                         'customer_label', CASE WHEN restaurant_owned THEN
                             CASE WHEN is_delivery THEN delivery_name ELSE takeaway_name END
                         ELSE
-                            nullif(concat_ws(' · ', identifier, outward), '')
+                            outward
                         END,
                         'outward_postcode', CASE WHEN restaurant_owned THEN NULL ELSE outward END,
                         'address', CASE WHEN restaurant_owned AND is_delivery THEN customer_address ELSE NULL END,
