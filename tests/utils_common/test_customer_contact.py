@@ -115,8 +115,16 @@ async def test_unexpected_payload_raises(contact_db, raw):
 
 async def test_ok_without_a_phone_raises(contact_db):
     contact_db.raw = {"result": "ok", "audit_id": 1, "name": "A", "phone": None, "phone_source": "checkout"}
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError) as exc:
         await cc.reveal_contact("rest_admin", 1, "X")
+    assert "Ada" not in str(exc.value)
+
+
+async def test_errors_never_carry_the_name_or_phone(contact_db):
+    contact_db.raw = {"result": "surprise", "name": "Ada Secret", "phone": "447700900123"}
+    with pytest.raises(RuntimeError) as exc:
+        await cc.reveal_contact("rest_admin", 1, "X")
+    assert "Secret" not in str(exc.value) and "4477" not in str(exc.value)
 
 
 async def test_database_errors_propagate(contact_db):

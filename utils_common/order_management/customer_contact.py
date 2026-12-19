@@ -73,14 +73,16 @@ async def _rpc(name: str, args: dict) -> Any:
 
 def _checked(data: Any, allowed: frozenset[str], rpc: str) -> dict:
     if not isinstance(data, dict) or data.get("result") not in allowed:
-        raise RuntimeError(f"unexpected {rpc} RPC response: {data!r}")
+        # Never put the payload in the message: it can hold a name and phone, and errors reach the logs.
+        got = data.get("result") if isinstance(data, dict) else type(data).__name__
+        raise RuntimeError(f"unexpected {rpc} RPC response (result={got!r})")
     return data
 
 
 def _contact(data: dict) -> CustomerContact:
     phone = data.get("phone")
     if not phone:
-        raise RuntimeError(f"contact RPC said ok without a phone: {data!r}")
+        raise RuntimeError("contact RPC said ok without a phone")
     return CustomerContact(data.get("name") or None, str(phone), data.get("phone_source") or "whatsapp_number")
 
 
