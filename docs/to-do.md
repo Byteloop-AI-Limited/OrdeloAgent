@@ -15,6 +15,13 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
   the image, or deploy `restaurant-agents/apps/elas` to Fly and cut over) and its logs show no 42501. The old sfcs repo got
   the same change; it is not deployed anywhere (`sfcs-agg` paused, live SFCS is the restaurant-agents Fly app).
 
+## Public-key access found during the web-contact run (19 Dec 2026)
+
+Read-only live check, 19 Dec 2026:
+- **`reset_customer_first_interaction(text, boolean)` is executable by `anon` and `authenticated`.** It is a local-testing helper (`notebooks/local-testing-using-db-updates/reset_customer_first_interaction.sql`) that deletes a phone's chat, profile and draft state when called with `true`. The anon key is public (storefront), so anyone could wipe a customer's Ordelo WhatsApp state. Revoked from `PUBLIC, anon, authenticated` on 19 Dec as part of the web-contact stage-1 apply (service role and `postgres` keep it); the notebook file now carries the REVOKE.
+- **`customer_master` gave `anon` and `authenticated` every table privilege, including TRUNCATE**, which RLS does not filter. Stage 1 (plan `plans/web-customer-contact/plan.md` §8.1) enables RLS with the anon fallback policy (`cust_id !~ '^W'`), revokes `authenticated`, and revokes TRUNCATE, REFERENCES and TRIGGER from `anon`. The full anon revoke waits for ELAS to move off the anon key (section above).
+- `init_delivery`, `init_takeaway` and `insert_delivery_detail` are SECURITY INVOKER and executable by `anon`. Under the fallback policy an anon caller only sees non-web customer rows, which is all ELAS uses. Revoke their anon execute with the full revoke.
+
 ## Ordelo WhatsApp database follow-ups (14 Dec 2026)
 
 - [ ] **Commit the live-applied SQL.** Live is ahead of the repository commit; re-applying the owner files from `de52c02` would revert the unpaid checkout and grace changes. Compare and commit the working definitions; see the [run report](releases/verify-test-order-local-setup-2026-12-14-ordelo-wa-unpaid-checkout.md).

@@ -205,3 +205,6 @@ SELECT * FROM public.reset_customer_first_interaction('447448440754');
 
 -- Optional follow-up inspection:
 -- SELECT * FROM public.ordelo_wa_profile WHERE destination = '447448440754';
+
+-- Operator-only: the anon key is public, so never leave this callable by it (docs/to-do.md, 19 Dec 2026).
+REVOKE ALL ON FUNCTION public.reset_customer_first_interaction(text, boolean) FROM PUBLIC, anon, authenticated;
