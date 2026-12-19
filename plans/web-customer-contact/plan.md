@@ -6,7 +6,7 @@ Prepared 18 December 2026 on branch `feature/web-guest-checkin` in OrdeloAgent, 
 
 **Revised 18 Dec 2026** after an adversarial design review (source snapshot `19ec4ad`). The review approved ADRs 0025 and 0026 and found five changes to the plan. All five were checked against the code and accepted; §7 lists what changed.
 
-The decisions are recorded in [ADR 0025](../../docs/adr/0025-web-checkout-captures-customer-contact-and-the-w-id-stays-the-key.md) and [ADR 0026](../../docs/adr/0026-restaurants-see-ordelo-customer-contact-only-by-an-audited-reveal.md). The terms **Customer contact** and **Contact reveal** are defined in [GLOSSARY.md](../../GLOSSARY.md). The receipt history is in [customer-information-on-receipt-history.md](../../docs/customer-information-on-receipt-history.md).
+The decisions are recorded in [ADR 0025](../../docs/adr/0025-web-checkout-captures-customer-contact-and-the-w-id-stays-the-key.md) and [ADR 0026](../../docs/adr/0026-restaurants-see-ordelo-customer-contact-only-by-an-audited-reveal.md). The terms **Customer contact** and **Contact reveal** are defined in [GLOSSARY.md](../../GLOSSARY.md). The receipt history (ADR 0022, then this change) is summarised in ADR 0026.
 
 ## 1. Decisions (owner, 18 Dec 2026)
 
