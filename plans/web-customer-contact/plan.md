@@ -251,6 +251,7 @@ Name and phone are deleted together. There is no draft contact, so abandoned che
 | 3. Receipt and lifecycle in the reveal | Roster + nullable `completed_at` | Sent receipt + per-tap admin + Ordelo + shared window rule over completion/cancel/decline; audit before release; delivery outcome recorded separately; no shared-chat fallback |
 | 4. Offer vs contact card | SQL removes `customer_name` first; tool reads by order; `wa_id = phone` | Dual-shape renderer first; postcode + street; `rider_customer_contact` checks the assignment; `wa_id` only for a WhatsApp number |
 | 5. Collection saved details | Mode check only | Proofs in both modes; collection never NULLs the delivery postcode; contact-only remember; scoped Forget; prefill from an unexpired claim |
+| Implementation (19 Dec) | — | Open owner decisions: (1) the chat-number prefill rides in the signed HttpOnly `ordelo_co` cookie (not the submitted contact); (2) saved details replace the chat-number prefill unless the customer typed. See the verification report |
 | Alignment | §2.1 and §3.1 listed different projection fields; disclosure and WA claim were to call the name helper | One field list; helper internal to the projection; disclosure and WA claim unchanged |
 
 ## 8. Local verification loop (added 19 Dec 2026)

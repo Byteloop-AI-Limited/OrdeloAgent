@@ -69,3 +69,20 @@ Saved-details **delivery** fill of the contact uses the same `ordelo_wa_profile_
 ### Still to do
 
 - **L12 (24 h expiry):** after 2026-12-20 01:08:24 GMT, tap Contact customer on STRK-PWYG-20 (and after 01:14:19 on STRK-FPVG-21): expect `expired` and the "no longer available" toast. The exact boundary (just before / at / after 24 h) and the 48 h open-order backstop are proved in the isolated SQL tests (`tests/sql/test_customer_contact_reveal_sql.py`).
+
+### Additional checks (after the advisor review)
+
+| Check | Result |
+|---|---|
+| WhatsApp kitchen receipt (STRK's WhatsApp admin copy, read-only in `ByteLoop Ai`) | "Order #STRK-PWYG-20 (Kitchen) … Customer: BR6 / Delivered by Ordelo rider": no name, no W-id, no reveal (D8). No message in the last 40 contains the customer name |
+| `/manage` Customer column (`v_admin_orders.customer_name`, from `restaurant_customer_disclosure`) | STRK-PWYG-20 `BR6`, STRK-AYBD-22 `BR6`, STRK-FPVG-21 NULL (collection), ELAS-CQTU-22 `Nikhil` (direct, unchanged) |
+| Resume after a cancelled payment: order **STRK-SVVG-26** created to review, then `/checkout?order=STRK-SVVG-26&resume=1` in the same tab | Review shows "Contact Lohit Resume · +44 •••• ••0754" from the backend quote; **Edit** shows name, phone and address filled. Left unpaid (expires). STRK was in `test` mode 01:30:40–01:32:11Z for this check |
+| Views over `customer_master` | none (live catalogue), so no view silently loses W rows under the anon policy |
+| `drift_check` line `job_rider_offer_alerts: body differs` | pre-existing: the file at the base commit `3d07c85` already differs from live (rider_offer_escalation_secs); not touched by this change |
+
+### Open owner decisions found in review
+
+1. **Phone in the checkout cookie.** The frontend carries `prefill_phone` (the verified chat number, digits) in the signed, HttpOnly `ordelo_co` cookie for up to 2 hours, because nothing else carries it from `/web/checkout-sessions` to the checkout page. Plan §7 removed cookie copies of the *submitted* contact; this is the chat number the backend already knows. Alternative: the checkout page asks the backend for it on each render.
+2. **Prefill order on a chat-started checkout with saved details.** Saved details fill the phone unless the customer has typed in the field, so a saved phone replaces the chat-number prefill. Keep (the customer chose to save it), or let the chat number win.
+
+Restored at the end: STRK `live` (01:32:11Z); the chat-started order's subscription stopped (`ordelo_wa_stop_order`, result `stopped`); preview cookie cleared; storefront tabs closed. Unpaid drafts left to expire: STRK-BKCD-24, STRK-HHYG-25, STRK-SVVG-26.
