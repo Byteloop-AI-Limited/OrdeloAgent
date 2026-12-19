@@ -1,6 +1,6 @@
 ---
 name: database-operations
-description: Query and operate on the Ordelo Supabase/Postgres database — select, insert, update, delete rows, call RPC/stored procedures, and switch between test/prod configurations. Use this skill whenever the user asks to change, query, or inspect any database table (especially rider_master, ordelo_config, restaurant_master, customer_master, delivery_summary, delivery_dispatch, or cust_rest_map), check table data, look up records by ID/order_number/rider_id/cust_id, run SQL queries, switch between test/prod environments, update admin phones, toggle rider shifts, change app URLs, update the WABA webhook, or create/list/revoke Telegram invites (t_invites). Even if the user doesn't explicitly say "database" or "Supabase", if they mention table names, column values, rest_ref, rider_id, cust_id, config_key, prod/test mode, deployment, WABA webhook, or Telegram invite links — this skill applies. ALWAYS use this for database work, not pyrun. Use the anon client first and the service-role key only after a permission error. NEVER run a delete without explicit user approval.
+description: Query and operate on the Ordelo Supabase/Postgres database — select, insert, update, delete rows, call RPC/stored procedures, and switch between test/prod configurations. Use this skill whenever the user asks to change, query, or inspect any database table (especially rider_master, ordelo_config, restaurant_master, customer_master, delivery_summary, delivery_dispatch, or cust_rest_map), check table data, look up records by ID/order_number/rider_id/cust_id, run SQL queries, switch between test/prod environments, update admin phones, toggle rider shifts, change app URLs, update the WABA webhook, or create/list/revoke Telegram invites (t_invites), or list recent agent threads and read a thread's messages. Even if the user doesn't explicitly say "database" or "Supabase", if they mention table names, column values, rest_ref, rider_id, cust_id, config_key, prod/test mode, deployment, WABA webhook, or Telegram invite links — this skill applies. ALWAYS use this for database work, not pyrun. Use the anon client first and the service-role key only after a permission error. NEVER run a delete without explicit user approval.
 ---
 
 # Database Operations
@@ -384,6 +384,8 @@ PYTHONPATH=$(git rev-parse --show-toplevel) python3 \
   .claude/skills/database-operations/references/rider_payout.py \
   --start 2026-03-27
 ```
+
+**Agent threads** (read-only): to list recent threads (rider, order, open/closed) run `scripts/recent_threads.py`; once the owner picks one, `scripts/thread_messages.py <thread_id>` prints its messages and tool calls. Options, how to read thread ids and the privacy rules: [references/threads.md](references/threads.md).
 
 ## Repo Pointers
 
