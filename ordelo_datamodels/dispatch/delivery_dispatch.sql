@@ -2,7 +2,10 @@
 -- ordelo_datamodels/dispatch/delivery_dispatch.sql
 -- One row per job offer sent to a rider, with the rider's answer, payout and payment state.
 -- =============================================================================================
--- LIVE CHECK    2026-12-17: pickup/delivery columns and stamp trigger pending targeted migration; no backfill.
+-- LIVE CHECK    2026-12-19 (NOT yet on live): delivery_dispatch_whook_statement() adds customer_postcode to every bulk_dispatch item
+--               (web customer contact, ADR 0025 D14; customer_name stays). Re-applying this file re-creates the statement trigger; Python
+--               ignores the extra key until ordelo/rider_messaging/offers.py reads it, so SQL and Python may deploy in either order.
+--               2026-12-17: pickup/delivery columns and stamp trigger pending targeted migration; no backfill.
 --               Existing definitions retained; new dashboard access restrictions/revocation are not applied (2026-10-26).
 --                 thread_id, delivery_dispatch_thread_id_idx and trigger_delivery_dispatch_stamp_channel (migrations/rider_telegram_r2_r4.sql,
 --                 applied by the owner on 2026-10-22; a rider job was tested live on Telegram and WhatsApp the same day).
@@ -21,6 +24,7 @@
 --               trg    trigger_delivery_dispatch_whook on delivery_dispatch -> delivery_dispatch_whook_statement()
 --                   AFTER INSERT ... FOR EACH STATEMENT with REFERENCING NEW TABLE new_rows: one webhook per batch of offers.
 -- REQUIRES      core/rider_master.sql (channel column)
+--               core/customer_master.sql (postcode, read for customer_postcode in the offer payload)
 -- HOW TO RUN    Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  Applying the file re-creates the statement trigger. Each INSERT statement then POSTs once to /delivery-hooks/delivery-dispatch.
@@ -118,7 +122,9 @@
 -- function delivery_dispatch_whook_statement() -> trigger
 --   Statement trigger function: POST every offer inserted by one statement to /delivery-hooks/delivery-dispatch.
 --   Joins the inserted rows (new_rows) with delivery_detail and delivery_summary into one {"bulk_dispatch": [...]} payload.
---   Data: reads delivery_detail, delivery_summary, ordelo_config.
+--   Each item also carries customer_postcode (customer_master.postcode of the summary's customer_id; JSON null when unknown),
+--   added beside customer_name, which stays in the payload (web customer contact, ADR 0025 D14).
+--   Data: reads delivery_detail, delivery_summary, customer_master, ordelo_config.
 --   HTTP: POST /delivery-hooks/delivery-dispatch -> watomation/routers/delivery_hooks.py::delivery_dispatch_hook
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.delivery_dispatch_whook_statement ()
@@ -154,12 +160,15 @@ BEGIN
             summ.customer_name,
             summ.customer_lon,
             summ.customer_lat,
-            summ.customer_address
+            summ.customer_address,
+            -- Full delivery postcode for the offer (ADR 0025 D14); customer_name stays until every renderer uses the postcode.
+            cm.postcode AS customer_postcode
         FROM
             new_rows nr
             JOIN delivery_detail det ON nr.order_number = det.order_number
                 AND det.vehicle_type = nr.vehicle_type
-            JOIN delivery_summary summ ON summ.order_number = nr.order_number) t;
+            JOIN delivery_summary summ ON summ.order_number = nr.order_number
+            LEFT JOIN customer_master cm ON cm.cust_id = summ.customer_id) t;
     -- Send single HTTP POST for all new rows
     SELECT
         config_value INTO app_url

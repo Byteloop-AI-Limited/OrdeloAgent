@@ -2,7 +2,9 @@
 -- ordelo_datamodels/ordering/ordelo_wa_entry.sql
 -- Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the orders it leads to back to the chat.
 -- =============================================================================================
--- LIVE CHECK    New 7 Dec 2026 (owner: chat-started orders get updates by default, no "Get updates" step).
+-- LIVE CHECK    ordelo_wa_entry_prefill (web customer contact, D10; written 2026-12-19) is NEW and not yet on live: a new function
+--                 only, nothing existing changes, so the file may be applied before the code that calls it.
+--               New 7 Dec 2026 (owner: chat-started orders get updates by default, no "Get updates" step).
 --                 Original entry flow live since 7 Dec 2026; the ADR-0029 chat thread column: SQL applied live
 --                 7 Dec 2026 22:4x UTC (ADR-0029 cutover). Every-checkout claims (ordelo_wa_entry_checkout) and
 --                 ordelo_wa_entry_destination (ADR-0030): applied live 8 Dec 2026 ~16:22 UTC with owner approval
@@ -19,6 +21,8 @@
 --                                                                          the claiming chat to the new order.
 --               fn     ordelo_wa_entry_destination(text) -> text          peer: the chat a link belongs to (expired
 --                                                                          rows included) for the in-progress block.
+--               fn     ordelo_wa_entry_prefill(text) -> jsonb             backend: the chat number this checkout thread
+--                                                                          claimed (unexpired only), for the phone prefill.
 --               fn     ordelo_wa_progress_linked(text) -> boolean         backend: the order already has a chat.
 --               fn     ordelo_wa_entry_purge() -> integer                 pg_cron 'job_ordelo_wa_entry_purge' (hourly).
 -- REQUIRES      notifications/ordelo_wa_progress.sql (subscription, progress_state, progress_enabled, stop_order),
@@ -50,6 +54,8 @@
 --                 OrdeloAgent utils_common/web_ordering/web_checkout.py: start() -> _claim_entry() ->
 --                 ordelo_wa_entry_claim; create() -> ordelo_wa_checkout_preferences -> ordelo_wa_entry_subscribe;
 --                 pending_quote() reads ordelo_wa_checkout_preference.
+--                 OrdeloAgent utils_common/web_ordering/web_checkout.py: start() -> ordelo_wa_entry_prefill (the phone
+--                 field of a chat-started checkout is prefilled with the verified chat number, ADR 0025 D10).
 --                 watomation/routers/web_hooks.py view() -> utils_common/ordelo_wa/progress.py linked() ->
 --                 ordelo_wa_progress_linked. ordering/ordelo_wa_profile.sql ordelo_wa_profile_session reads
 --                 ordelo_wa_entry_checkout.
@@ -355,6 +361,36 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.ordelo_wa_entry_destination (text) IS 'Peer: chat destination of a shopping link token hash (expired rows included); NULL when unknown.';
+
+-- Backend, when a checkout starts (D10, ADR 0025): the chat number to prefill into the checkout's phone field.
+-- {result:'ok', phone:'<digits>'} only when THIS checkout thread successfully claimed an entry (ordelo_wa_entry_checkout)
+-- and that entry has not expired; otherwise {result:'none', phone:null}. This is NOT ordelo_wa_entry_destination, which
+-- deliberately returns expired entries for the in-progress block. The phone is only a prefill: the customer can edit it,
+-- and editing never changes the chat that gets order updates. Reads only; never raises.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_entry_prefill (p_thread_id text)
+    RETURNS jsonb
+    LANGUAGE sql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+    SELECT
+        coalesce((
+            SELECT
+                jsonb_build_object('result', 'ok', 'phone', e.destination)
+            FROM
+                ordelo_wa_entry_checkout c
+                JOIN ordelo_wa_entry e ON e.token_hash = c.token_hash
+            WHERE
+                c.thread_id = p_thread_id
+                AND e.expires_at > now()), jsonb_build_object('result', 'none', 'phone', NULL))
+$$;
+
+COMMENT ON FUNCTION public.ordelo_wa_entry_prefill (text) IS 'Backend: the chat number a checkout thread claimed through an unexpired shopping link, for the checkout phone prefill; {result none} otherwise.';
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_entry_prefill (text) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_entry_prefill (text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.ordelo_wa_progress_linked (p_order_number text)
     RETURNS boolean

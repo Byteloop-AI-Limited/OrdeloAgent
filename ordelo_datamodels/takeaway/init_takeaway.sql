@@ -24,8 +24,13 @@
 -- PYTHON MODEL  none
 -- SECURITY      init_takeaway(): executable by PUBLIC (default)
 -- TESTS         tests/test_sql_returning_star.py
+--               tests/sql/test_customer_contact_sql.py (a web key never puts cust_name in the summary)
 -- GOTCHAS       RETURNING lists the columns: never RETURNING * (SQLSTATE 42804 once the table gains a column).
+--               A web customer key (W-id, 'W' + 11 upper-case letters/digits, as utils_common/order_management/customer_keys.py)
+--               gets the key itself as customer_name, never customer_master.cust_name: takeaway_summary is anon-readable
+--               (ADR 0025, plan D15). The regex is inline because there is no SQL is_web_customer_key().
 -- SEE ALSO      takeaway/takeaway_summary.sql
+--               ordering/customer_contact.sql (the one reader of the real checkout contact)
 --               restaurant_admin/resolve_initial_restaurant_acceptance.sql
 -- =============================================================================================
 
@@ -103,7 +108,8 @@ BEGIN
     WHERE
         cm.cust_id = p_cust_id;
 
-    IF NOT FOUND OR v_customer_name IS NULL THEN
+    -- A web customer key (W-id, ADR 0025): the summary is anon-readable, so it keeps the placeholder, never cust_name.
+    IF NOT FOUND OR v_customer_name IS NULL OR p_cust_id ~ '^W[A-Z0-9]{11}$' THEN
         v_customer_name := p_cust_id;
     END IF;
 

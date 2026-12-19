@@ -110,7 +110,7 @@ def test_non_direct_delivery_is_restricted(disclosure_db, storefront):
     insert_order(disclosure_db, storefront=storefront)
     assert disclosure(disclosure_db) == {
         "customer_owner": "ordelo",
-        "customer_label": "W-123 · BR6",
+        "customer_label": "BR6",
         "outward_postcode": "BR6",
         "address": None,
         "phone": None,
@@ -136,12 +136,12 @@ def test_missing_order_fails_closed(disclosure_db):
 @pytest.mark.parametrize(
     "name,postcode,label",
     [
-        ("W-123", "BR6 0TW", "W-123 · BR6"),
-        ("Alice", "br60tw", "Alice · BR6"),
+        ("W-123", "BR6 0TW", "BR6"),
+        ("Alice", "br60tw", "BR6"),
         ("+44 7700 900001", "BR6 0TW", "BR6"),
         ("447700900001", "", None),
         (None, None, None),
-        ("Alice", None, "Alice"),
+        ("Alice", None, None),
     ],
 )
 def test_ordelo_identifiers(disclosure_db, name, postcode, label):
@@ -153,7 +153,7 @@ def test_ordelo_identifiers(disclosure_db, name, postcode, label):
 def test_takeaway_has_no_postcode_or_rider_line(disclosure_db, kitchen_note):
     insert_order(disclosure_db, action="takeaway", kitchen_note=kitchen_note)
     got = disclosure(disclosure_db)
-    assert got["customer_label"] == "W-123"
+    assert got["customer_label"] is None  # an Ordelo collection has no customer line
     assert got["outward_postcode"] is None
     assert got["ordelo_rider_line"] is False
     assert got["notes"] == kitchen_note
