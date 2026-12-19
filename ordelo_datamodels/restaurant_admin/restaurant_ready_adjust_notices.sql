@@ -2,7 +2,7 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
 -- Kitchen actions shared by WhatsApp and Telegram (Ready, +10 / +20 pickup, takeaway Collected), Telegram kitchen receipts and plain notices.
 -- =============================================================================================
--- LIVE CHECK    2026-12-19 (NOT yet on live): t_receipt_snapshot() gained facts.can_reveal_contact (web customer contact, ADR 0026). It calls
+-- LIVE CHECK    2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): t_receipt_snapshot() gained facts.can_reveal_contact (web customer contact, ADR 0026). It calls
 --               order_customer_contact() and order_contact_window(), so apply ordering/customer_contact.sql and
 --               restaurant_admin/customer_contact_reveal.sql first. Python defaults the key to False, so Python may deploy first.
 --               2026-12-17: dispatch pickup/completion timestamps and snapshot projection pending targeted migration;

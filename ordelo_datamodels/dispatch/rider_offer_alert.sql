@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/rider_offer_alert.sql
 -- Telegram rider offer reminders and the unanswered-order escalation.
 -- =============================================================================================
--- LIVE CHECK    2026-12-19 (NOT yet on live): rider_offer_reminder_snapshot() adds customer_postcode to its offer object, beside
+-- LIVE CHECK    2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): rider_offer_reminder_snapshot() adds customer_postcode to its offer object, beside
 --               customer_name (web customer contact, ADR 0025 D14). CREATE OR REPLACE with the same signature: no overload; apply
 --               only the function, the rest of the file is unchanged.
 --               Applied to live 2026-10-27: migrations rider_offer_alerts.sql (r1), rider_offer_alerts_r2.sql (r2) and rider_offer_alerts_r3.sql (r3), owner-confirmed.

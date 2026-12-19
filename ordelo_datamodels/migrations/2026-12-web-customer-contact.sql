@@ -1,5 +1,5 @@
 -- MIGRATION (history; do not edit the statements below)
--- Applied to live: NOT YET applied (prepared 2026-12-19 for stage 1 of plans/web-customer-contact/plan.md; the owner applies it after the whole files
+-- Applied to live: 2026-12-19 00:45 GMT, one transaction after the whole files below (prepared 2026-12-19 for stage 1 of plans/web-customer-contact/plan.md; the owner applies it after the whole files
 --   order_closed_at.sql, customer_master.sql, customer_contact.sql, customer_contact_reveal.sql and restaurant_customer_disclosure.sql, then runs drift_check.py).
 -- Current definitions now live in: delivery/init_delivery.sql
 -- takeaway/init_takeaway.sql

@@ -2,7 +2,7 @@
 -- ordelo_datamodels/ordering/ordelo_wa_profile.sql
 -- Ordelo WhatsApp saved details (S1a): a chat's remembered delivery address, released to a checkout after a code check or a claimed chat link.
 -- =============================================================================================
--- LIVE CHECK    Saved contact + collection (web customer contact, ADR 0025 D11; written 2026-12-19) is NOT yet on live: column
+-- LIVE CHECK    Saved contact + collection (web customer contact, ADR 0025 D11; written 2026-12-19) is live since 2026-12-19 00:45 GMT (migrations/2026-12-web-customer-contact.sql): column
 --                 contact, ordelo_wa_profile_enabled for both modes, remember(.., p_contact) and forget(.., p_scope) (the old 3-argument
 --                 signatures are DROPPED and replaced by the 4-argument ones with a trailing default), read's contact/has_contact keys.
 --                 Deployed callers (3 arguments, by name) keep working: the new parameters have defaults.

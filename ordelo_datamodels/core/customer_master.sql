@@ -2,7 +2,7 @@
 -- ordelo_datamodels/core/customer_master.sql
 -- One row per customer: id (phone or web W-key), name, checkout contact phone and delivery address with coordinates.
 -- =============================================================================================
--- LIVE CHECK    not yet on live for cust_phone, the CHECK, RLS and the anon policy (written 2026-12-19, plans/web-customer-contact/plan.md
+-- LIVE CHECK    applied to live 2026-12-19 00:45 GMT and checked (was: not yet on live for cust_phone, the CHECK, RLS and the anon policy (written 2026-12-19, plans/web-customer-contact/plan.md
 --               §3.1 and §5.1; the owner applies this file in stage 1, then runs scripts/datamodels/drift_check.py).
 --               The columns and primary key below matched the live database on 2026-10-16.
 -- OBJECTS       table  customer_master

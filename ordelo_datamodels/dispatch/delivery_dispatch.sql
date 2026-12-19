@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/delivery_dispatch.sql
 -- One row per job offer sent to a rider, with the rider's answer, payout and payment state.
 -- =============================================================================================
--- LIVE CHECK    2026-12-19 (NOT yet on live): delivery_dispatch_whook_statement() adds customer_postcode to every bulk_dispatch item
+-- LIVE CHECK    2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): delivery_dispatch_whook_statement() adds customer_postcode to every bulk_dispatch item
 --               (web customer contact, ADR 0025 D14; customer_name stays). Re-applying this file re-creates the statement trigger; Python
 --               ignores the extra key until ordelo/rider_messaging/offers.py reads it, so SQL and Python may deploy in either order.
 --               DO NOT apply this whole file to live: its section 342-346 enables RLS and revokes anon on delivery_dispatch (still
