@@ -4328,8 +4328,8 @@
    },
    "cron": [],
    "folder": "delivery",
-   "header_lines": 126,
-   "lines": 525,
+   "header_lines": 127,
+   "lines": 526,
    "objects": [
     {
      "description": "The delivery order as fulfilment sees it, one row per order_number (prefix = rest_ref).",
@@ -4404,12 +4404,13 @@
     "PYTHON MODEL": "ordelo_datamodels/delivery_pymodels.py DeliverySummary",
     "REQUIRES": "none",
     "SECURITY": "Server-only grants and RLS below are proposed; live anonymous grants verified open 2026-10-26.\nrestaurant_updates_whook(): executable by PUBLIC (default)\ndelivery_summary_timedout_whook(): executable by PUBLIC (default)\nrider_pickup_alert_reschedule(): executable by PUBLIC (default)",
-    "SEE ALSO": "delivery/init_delivery.sql\ndelivery/process_delivery.sql\nrestaurant_admin/restaurant_order_decision.sql\nrestaurant_admin/restaurant_ready_adjust_notices.sql\ndispatch/rider_pickup_alert.sql\ndocs/delivery_process.md",
+    "SEE ALSO": "delivery/init_delivery.sql\nordering/order_closed_at.sql (closed_at column and its stamping trigger)\ndelivery/process_delivery.sql\nrestaurant_admin/restaurant_order_decision.sql\nrestaurant_admin/restaurant_ready_adjust_notices.sql\ndispatch/rider_pickup_alert.sql\ndocs/delivery_process.md",
     "SIDE EFFECTS": "Applying the file re-creates three triggers. Each trigger POSTs to OrdeloAgent (see below) when it fires.",
     "TESTS": "tests/ordelo/agents/test_rider_agent.py\ntests/ordelo/test_agent_app_handlers.py\ntests/ordelo_datamodels/test_delivery_pymodels.py\ntests/regressions/test_p5_regressions.py\ntests/sql/test_order_cards_sql.py\ntests/sql/test_order_taps_sql.py\ntests/sql/test_order_test_script_sql.py\ntests/sql/test_restaurant_decision_sql.py\ntests/sql/test_restaurant_notices_script_sql.py\ntests/sql/test_restaurant_ready_adjust_notices_sql.py\ntests/test_sql_returning_star.py\ntests/utils_common/test_restaurant_notifier.py\ntests/utils_common/web_ordering/test_web_contract.py\ntests/watomation/routers/test_delivery_hooks.py\ntests/watomation/routers/test_location_hooks.py\ntests/watomation/test_customer_notification_contracts.py\ntests/watomation/test_on_callback_wa_handler.py\ntests/watomation/test_on_message_wa_handler.py"
    },
    "see_also": [
     "delivery/init_delivery.sql",
+    "ordering/order_closed_at.sql (closed_at column and its stamping trigger)",
     "delivery/process_delivery.sql",
     "restaurant_admin/restaurant_order_decision.sql",
     "restaurant_admin/restaurant_ready_adjust_notices.sql",
@@ -8339,6 +8340,109 @@
    ],
    "tests": [],
    "title": "Hashed secrets behind order-tracking links (page tokens), with detail level and expiry."
+  },
+  {
+   "called_by": {
+    "closed_at": [
+     {
+      "text": "yet; the Contact customer reveal window reads it (plans/web-customer-contact/plan.md §3.1)",
+      "via": "none"
+     }
+    ],
+    "order_summary_stamp_closed_at": [
+     {
+      "text": "trigger_delivery_summary_closed_at on delivery_summary",
+      "via": "trigger"
+     },
+     {
+      "text": "trigger_takeaway_summary_closed_at on takeaway_summary",
+      "via": "trigger"
+     }
+    ]
+   },
+   "cron": [],
+   "folder": "ordering",
+   "header_lines": 54,
+   "lines": 116,
+   "objects": [
+    {
+     "description": "",
+     "kind": "alter",
+     "name": "delivery_summary",
+     "signature": "delivery_summary ADD COLUMN closed_at"
+    },
+    {
+     "description": "",
+     "kind": "alter",
+     "name": "takeaway_summary",
+     "signature": "takeaway_summary ADD COLUMN closed_at"
+    },
+    {
+     "description": "BEFORE INSERT OR UPDATE OF status: closed_at = when the status entered a terminal value, NULL otherwise.",
+     "kind": "function",
+     "name": "order_summary_stamp_closed_at",
+     "signature": "order_summary_stamp_closed_at() -> trigger"
+    },
+    {
+     "description": "",
+     "kind": "trigger",
+     "name": "trigger_delivery_summary_closed_at",
+     "signature": "trigger_delivery_summary_closed_at on delivery_summary -> order_summary_stamp_closed_at()"
+    },
+    {
+     "description": "",
+     "kind": "trigger",
+     "name": "trigger_takeaway_summary_closed_at",
+     "signature": "trigger_takeaway_summary_closed_at on takeaway_summary -> order_summary_stamp_closed_at()"
+    }
+   ],
+   "path": "ordering/order_closed_at.sql",
+   "path_line": "ordelo_datamodels/ordering/order_closed_at.sql",
+   "requires": [
+    "delivery/delivery_summary.sql",
+    "takeaway/takeaway_summary.sql"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "order_summary_stamp_closed_at:\n  trigger   trigger_delivery_summary_closed_at on delivery_summary\n  trigger   trigger_takeaway_summary_closed_at on takeaway_summary\nclosed_at:\n  none yet; the Contact customer reveal window reads it (plans/web-customer-contact/plan.md §3.1)",
+    "GOTCHAS": "process_delivery() sets 'timedout' inside a cron transaction that can roll back (delivery/delivery_hook_claim.sql);\nthe stamp rolls back with it and is set again on the tick that commits, so closed_at is the committed time.\nThe trigger fires only when status is in the UPDATE's SET list (UPDATE OF status), which every status writer\ndoes; writing closed_at directly is not prevented, so do not.\nWhy a separate file: agents.md rule 1 puts a table's workflow columns and triggers in its own file, but the\nSQL tests use stand-in summary tables (tests/sql/minimal_schema.sql) and cannot load delivery_summary.sql or\ntakeaway_summary.sql (their triggers post webhooks). Keeping this rule in one file lets the tests apply the\nreal definition; both table files point here in SEE ALSO.",
+    "HOW IT FITS": "An order ends when its summary status becomes terminal: 'completed' (delivered or collected), 'timedout'\n(delivery: no rider found) or 'declined' (restaurant declined, or nobody answered). Every order-level\ncancellation reaches one of these: the payment-release queue (web_payment_release) is filled only after\n'declined' or 'timedout' (delivery_hooks.py, takeaway_hooks.py), and the late-payment reject\n(utils_common/web_ordering/lifecycle.py: reject_late) happens before any summary exists. Those statuses are\nwritten from SQL (dispatch_complete_func, process_delivery, restaurant_order_decision, the takeaway\ncollected functions) and from Python REST updates, so the time is stamped here, in one place, rather than by\neach writer. Readers take coalesce(delivery_summary.closed_at, takeaway_summary.closed_at).",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: ADD COLUMN IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
+    "LIFECYCLE": "closed_at is NULL while the order is open. It is set to now() when the status enters a terminal value,\nkept while the status stays the same (a re-write of 'timedout' does not move it, and an order that ended\nbefore this file was applied stays NULL even if a writer repeats its status), re-stamped if the status\nmoves to a different terminal value, and cleared if the status ever leaves the terminal set. Orders that\nended before this file was applied keep NULL: a reader must treat \"terminal status, NULL closed_at\" as\n\"ended at an unknown time\", never as open.",
+    "LIVE CHECK": "not yet on live (written 2026-12-18, plans/web-customer-contact/plan.md §5.2); the owner applies this file in\nstage 1 of that plan, then runs scripts/datamodels/drift_check.py.",
+    "OBJECTS": "alter  delivery_summary ADD COLUMN closed_at\nalter  takeaway_summary ADD COLUMN closed_at\nfn     order_summary_stamp_closed_at() -> trigger\n    BEFORE INSERT OR UPDATE OF status: closed_at = when the status entered a terminal value, NULL otherwise.\ntrg    trigger_delivery_summary_closed_at on delivery_summary -> order_summary_stamp_closed_at()\ntrg    trigger_takeaway_summary_closed_at on takeaway_summary -> order_summary_stamp_closed_at()",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "delivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql",
+    "SECURITY": "Column grants follow each table. order_summary_stamp_closed_at(): trigger function, not callable as an RPC\n(EXECUTE revoked from PUBLIC/anon/authenticated).",
+    "SEE ALSO": "delivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\nnotifications/order_progress.sql (the customer-facing 'cancelled' state uses the same terminal statuses)\ndocs/adr/0026-restaurants-see-ordelo-customer-contact-only-by-an-audited-reveal.md",
+    "SIDE EFFECTS": "Adds a nullable column to each summary (no rewrite, no backfill). From then on every status write passes\nthrough the trigger, which only sets NEW.closed_at; it writes no other table and sends nothing.",
+    "TESTS": "tests/sql/test_order_closed_at_sql.py"
+   },
+   "see_also": [
+    "delivery/delivery_summary.sql",
+    "takeaway/takeaway_summary.sql",
+    "notifications/order_progress.sql (the customer-facing 'cancelled' state uses the same terminal statuses)",
+    "docs/adr/0026-restaurants-see-ordelo-customer-contact-only-by-an-audited-reveal.md"
+   ],
+   "tests": [
+    "tests/sql/test_order_closed_at_sql.py"
+   ],
+   "title": "When an order ended: one closed_at per fulfilment summary, stamped by the database for every writer."
   },
   {
    "called_by": {
@@ -12420,8 +12524,8 @@
    },
    "cron": [],
    "folder": "takeaway",
-   "header_lines": 67,
-   "lines": 389,
+   "header_lines": 68,
+   "lines": 390,
    "objects": [
     {
      "description": "The takeaway order as the restaurant sees it: customer, restaurant decision, pickup time and Ready state.",
@@ -12490,12 +12594,13 @@
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
     "SECURITY": "takeaway_summary: RLS OFF; Supabase default grants (anon and authenticated can read and write)\ntakeaway_restaurant_updates_whook(): executable by PUBLIC (default)\ntakeaway_pickup_time_whook(): executable by PUBLIC (default)",
-    "SEE ALSO": "takeaway/init_takeaway.sql\nrestaurant_admin/restaurant_order_decision.sql\ndocs/takeaway_flow.md\ndocs/pickup_time_logic.md",
+    "SEE ALSO": "takeaway/init_takeaway.sql\nordering/order_closed_at.sql (closed_at column and its stamping trigger)\nrestaurant_admin/restaurant_order_decision.sql\ndocs/takeaway_flow.md\ndocs/pickup_time_logic.md",
     "SIDE EFFECTS": "Applying the file re-creates three triggers; each POSTs to OrdeloAgent when it fires.",
     "TESTS": "tests/ordelo_datamodels/test_auto_accept_sql.py\ntests/regressions/test_p7_takeaway.py\ntests/sql/test_restaurant_notices_script_sql.py\ntests/sql/test_restaurant_ready_adjust_notices_sql.py\ntests/test_sql_returning_star.py\ntests/utils_common/web_ordering/test_web_contract.py\ntests/watomation/routers/test_takeaway_hooks.py"
    },
    "see_also": [
     "takeaway/init_takeaway.sql",
+    "ordering/order_closed_at.sql (closed_at column and its stamping trigger)",
     "restaurant_admin/restaurant_order_decision.sql",
     "docs/takeaway_flow.md",
     "docs/pickup_time_logic.md"
@@ -15198,7 +15303,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "table",
-   "line": 134,
+   "line": 135,
    "role": "definition",
    "signature": "delivery_summary"
   },
@@ -15213,7 +15318,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 388,
+   "line": 389,
    "role": "definition",
    "signature": "delivery_summary_timedout_whook() -> trigger"
   },
@@ -17314,6 +17419,25 @@
    "role": "definition",
    "signature": "order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),"
   },
+  "order_summary_stamp_closed_at": {
+   "called_by": [
+    {
+     "text": "trigger_delivery_summary_closed_at on delivery_summary",
+     "via": "trigger"
+    },
+    {
+     "text": "trigger_takeaway_summary_closed_at on takeaway_summary",
+     "via": "trigger"
+    }
+   ],
+   "description": "BEFORE INSERT OR UPDATE OF status: closed_at = when the status entered a terminal value, NULL otherwise.",
+   "file": "ordering/order_closed_at.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 76,
+   "role": "definition",
+   "signature": "order_summary_stamp_closed_at() -> trigger"
+  },
   "outward_postcode": {
    "called_by": [],
    "description": "Return the normalized outward postcode or NULL.",
@@ -18464,7 +18588,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 233,
+   "line": 234,
    "role": "definition",
    "signature": "restaurant_updates_whook() -> trigger"
   },
@@ -18812,7 +18936,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "function",
-   "line": 455,
+   "line": 456,
    "role": "definition",
    "signature": "rider_pickup_alert_reschedule() -> trigger"
   },
@@ -20248,7 +20372,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "function",
-   "line": 258,
+   "line": 259,
    "role": "definition",
    "signature": "takeaway_pickup_time_whook() -> trigger"
   },
@@ -20263,7 +20387,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "function",
-   "line": 114,
+   "line": 115,
    "role": "definition",
    "signature": "takeaway_restaurant_updates_whook() -> trigger"
   },
@@ -20298,7 +20422,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "table",
-   "line": 73,
+   "line": 74,
    "role": "definition",
    "signature": "takeaway_summary"
   },
@@ -20372,13 +20496,23 @@
    "role": "definition",
    "signature": "trigger_delivery_inflight_whook on delivery_inflight -> delivery_inflight_whook()"
   },
+  "trigger_delivery_summary_closed_at": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/order_closed_at.sql",
+   "folder": "ordering",
+   "kind": "trigger",
+   "line": 105,
+   "role": "definition",
+   "signature": "trigger_delivery_summary_closed_at on delivery_summary -> order_summary_stamp_closed_at()"
+  },
   "trigger_delivery_summary_timedout": {
    "called_by": [],
    "description": "AFTER UPDATE when status changes to 'timedout'.",
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "trigger",
-   "line": 218,
+   "line": 219,
    "role": "definition",
    "signature": "trigger_delivery_summary_timedout on delivery_summary -> delivery_summary_timedout_whook()"
   },
@@ -20398,7 +20532,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "trigger",
-   "line": 480,
+   "line": 481,
    "role": "definition",
    "signature": "trigger_pickup_time_reschedule on delivery_summary -> rider_pickup_alert_reschedule()"
   },
@@ -20408,7 +20542,7 @@
    "file": "delivery/delivery_summary.sql",
    "folder": "delivery",
    "kind": "trigger",
-   "line": 206,
+   "line": 207,
    "role": "definition",
    "signature": "trigger_restaurant_updates on delivery_summary -> restaurant_updates_whook()"
   },
@@ -20438,7 +20572,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "trigger",
-   "line": 366,
+   "line": 367,
    "role": "definition",
    "signature": "trigger_takeaway_pickup_time_insert on takeaway_summary -> takeaway_pickup_time_whook()"
   },
@@ -20448,7 +20582,7 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "trigger",
-   "line": 352,
+   "line": 353,
    "role": "definition",
    "signature": "trigger_takeaway_pickup_time_set on takeaway_summary -> takeaway_pickup_time_whook()"
   },
@@ -20458,9 +20592,19 @@
    "file": "takeaway/takeaway_summary.sql",
    "folder": "takeaway",
    "kind": "trigger",
-   "line": 246,
+   "line": 247,
    "role": "definition",
    "signature": "trigger_takeaway_restaurant_updates on takeaway_summary -> takeaway_restaurant_updates_whook()"
+  },
+  "trigger_takeaway_summary_closed_at": {
+   "called_by": [],
+   "description": "",
+   "file": "ordering/order_closed_at.sql",
+   "folder": "ordering",
+   "kind": "trigger",
+   "line": 112,
+   "role": "definition",
+   "signature": "trigger_takeaway_summary_closed_at on takeaway_summary -> order_summary_stamp_closed_at()"
   },
   "v_admin_order_items": {
    "called_by": [

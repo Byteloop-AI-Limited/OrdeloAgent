@@ -100,6 +100,8 @@ MIGRATION_FILES = [
     "t_order_alerts.sql",
     # Restaurant demo guard (plans/telegram-restaurant-demo-plan.md section 6): reads t_order_card_status, so after t_order_alerts.sql.
     "t_admin_awaiting_order.sql",
+    # Order close time (plans/web-customer-contact §5.2): a trigger on both summary stand-ins.
+    "order_closed_at.sql",
     "customer_master.sql",
     "restaurant_customer_disclosure.sql",
     "restaurant_ready_adjust_notices.sql",

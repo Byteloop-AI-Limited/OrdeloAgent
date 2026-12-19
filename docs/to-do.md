@@ -3,6 +3,18 @@
 Open items that are known but deliberately not fixed yet. Each entry says where it was found, why it matters and
 what "done" looks like. Remove an entry when it is done and say so in the commit message.
 
+## ELAS runs on the anon key (found 18 Dec 2026)
+
+- [ ] **Redeploy ELAS with the service key, or move it to Fly.** Live ELAS is the App Runner service `elas-agg` (eu-west-2,
+  image `byteloop/elai-agent:latest`, pushed 5 Dec 2026, auto-deploy on), built from the `elai` repo. Its Supabase client
+  uses `sbase_ordelo_rest_key`, which is the anon key. Live `food_order` already denies anon, and the service logs
+  `permission denied for table food_order` once on every ELAS order (20 Nov, 8 Dec, 11 Dec, 18 Dec 2026), so one step of
+  each ELAS order fails today: the agent tool `verify_if_payment_complete` (`elai/rest_agent/agents/delivery.py:389`). `customer_master` is about to be restricted too (plans/web-customer-contact §5.1), which
+  would break ELAS customer reads. A fix is prepared and uncommitted in `elai/config/pg_setting.py` (both clients use
+  `service_key`, as `restaurant-agents` has since `bd24ec1`). Done when ELAS runs with the service key (rebuild and push
+  the image, or deploy `restaurant-agents/apps/elas` to Fly and cut over) and its logs show no 42501. The old sfcs repo got
+  the same change; it is not deployed anywhere (`sfcs-agg` paused, live SFCS is the restaurant-agents Fly app).
+
 ## Ordelo WhatsApp database follow-ups (14 Dec 2026)
 
 - [ ] **Commit the live-applied SQL.** Live is ahead of the repository commit; re-applying the owner files from `de52c02` would revert the unpaid checkout and grace changes. Compare and commit the working definitions; see the [run report](releases/verify-test-order-local-setup-2026-12-14-ordelo-wa-unpaid-checkout.md).

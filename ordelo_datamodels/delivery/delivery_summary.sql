@@ -118,6 +118,7 @@
 --               init_delivery() lists the RETURNING columns explicitly: never use RETURNING * there (tests/test_sql_returning_star.py).
 --               rest_confirmation_code + cust_confirmation_code always add up to the CONFIRMATION_CODE_SALT number (init_delivery).
 -- SEE ALSO      delivery/init_delivery.sql
+--               ordering/order_closed_at.sql (closed_at column and its stamping trigger)
 --               delivery/process_delivery.sql
 --               restaurant_admin/restaurant_order_decision.sql
 --               restaurant_admin/restaurant_ready_adjust_notices.sql
