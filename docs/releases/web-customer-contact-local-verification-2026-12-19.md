@@ -57,3 +57,15 @@ Note: the first scripted Collected click hit a receipt that was being redrawn af
 
 The L9b–d checkout left one unpaid draft, **STRK-BKCD-24** (`requires_payment`); it was left unpaid and expires on its own.
 Saved-details **delivery** fill of the contact uses the same `ordelo_wa_profile_read` branch with the address; it is covered by the isolated SQL tests (`test_ordelo_wa_profile_contact_sql.py`) and the frontend tests, not repeated live.
+
+### Regressions and refusals
+
+| # | What was done | Result |
+|---|---|---|
+| L11a | **Deployed** storefront `https://restaurant.ordelo.app` (no contact fields; it posts to the local backend while `ORDELO_APP_URL` is the test host), STRK Collection `TEST3100 × 2`, Continue to review | Local log `POST /web/orders HTTP/1.1" 201`. Order **STRK-HHYG-25** created without `contact`: `customer_master.cust_name = WWCOC4SLWXWL` (W-id, as before), `cust_phone = NULL`. Left unpaid (expires). So the old request shape keeps working with `WEB_CONTACT_REQUIRED` off |
+| L11b | Direct-storefront and direct WhatsApp paths | Offline: `tests/goldens/whatsapp-checkout.golden.test.tsx` green; direct receipt label unchanged live (ELAS-CQTU-22 snapshot label `Nikhil`, `can_reveal_contact = false`) |
+| L11c | Reveal on a completed order from before the change (STRK-GTEB-28, `closed_at` NULL) | `expired` (audit id 7): "ended at an unknown time" is refused |
+
+### Still to do
+
+- **L12 (24 h expiry):** after 2026-12-20 01:08:24 GMT, tap Contact customer on STRK-PWYG-20 (and after 01:14:19 on STRK-FPVG-21): expect `expired` and the "no longer available" toast. The exact boundary (just before / at / after 24 h) and the 48 h open-order backstop are proved in the isolated SQL tests (`tests/sql/test_customer_contact_reveal_sql.py`).
