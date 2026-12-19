@@ -34,6 +34,7 @@ class FakeReceiptStore:
         self.completed: set[str] = set()           # orders whose summary status is 'completed'
         self.declined: set[str] = set()
         self.fail_snapshot = False
+        self.ordelo_contact: set[str] = set()      # orders drawn as Ordelo-owned with a revealable contact (facts.can_reveal_contact)
         self._next_id = 1
 
     # ---- the status key (mirrors t_receipt_status)
@@ -70,7 +71,9 @@ class FakeReceiptStore:
             "ready_at": o["ready_at"], "ready_by": label(o["ready_by"]), "rider_picked_up_at": picked_up_at,
             "rider": {"id": "RIDER01", "name": "Sam"} if delivery else None,
             "customer": {"address": "1 Test Street, Orpington", "phone": "447448440754"} if delivery else None,
-            "customer_owner": "restaurant", "customer_label": "Customer", "ordelo_rider_line": False,
+            "customer_owner": "ordelo" if order.order_number in self.ordelo_contact else "restaurant",
+            "customer_label": "BR6" if order.order_number in self.ordelo_contact else "Customer", "ordelo_rider_line": False,
+            "can_reveal_contact": order.order_number in self.ordelo_contact,  # mirrors t_receipt_snapshot facts.can_reveal_contact
             "items": [{"qty": 2, "name": "Chicken Shawarma", "line_total": 17.0, "mods": ["extra garlic sauce"]},
                       {"qty": 1, "name": "Fries", "line_total": 3.5, "mods": []}],
             "small_order_fee": 1.0, "total": 21.5, "notes": "Please ring the bell twice",

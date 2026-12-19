@@ -21,7 +21,6 @@ from channels.telegram import ops_alerts
 from pydantic import ValidationError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from tests.fixtures.fake_supabase import FakeSupabaseResponse
 from utils_common.web_ordering import (
     availability,
     order_access,
@@ -297,16 +296,13 @@ async def test_status_only_grant_cannot_resume_quote(monkeypatch):
     lookup.assert_not_awaited()
 
 
-async def test_web_rider_contact_never_sends_invalid_card(
-    patch_supabase_client, fake_async_wa
-):
-    patch_supabase_client.register(
-        table="delivery_summary",
-        verb="select",
-        response=FakeSupabaseResponse(data=[{"customer_id": "W7K2M9QX4TPA"}]),
+async def test_web_rider_contact_with_no_phone_never_sends_a_card(monkeypatch, patch_supabase_client, fake_async_wa):
+    monkeypatch.setattr(
+        rider_agent.customer_contact, "rider_customer_contact",
+        AsyncMock(return_value=rider_agent.customer_contact.RiderContactOutcome("no_contact", "ELAS-ABCD-1")),
     )
     result = await rider_agent.send_customer_contact(
-        {"order_number": "ELAS-ABCD-1"},
+        {"order_number": "ELAS-ABCD-1", "dispatch_id": 10},
         "tool-1",
         _runtime(client=patch_supabase_client, wa=fake_async_wa),
     )
@@ -315,16 +311,12 @@ async def test_web_rider_contact_never_sends_invalid_card(
     assert result.update["messages"][-1].content.startswith("/dontRespond")
 
 
-async def test_whatsapp_rider_contact_still_sends_card(
-    patch_supabase_client, fake_async_wa
-):
-    patch_supabase_client.register(
-        table="delivery_summary",
-        verb="select",
-        response=FakeSupabaseResponse(data=[{"customer_id": "447400000000"}]),
-    )
+async def test_whatsapp_rider_contact_still_sends_card(monkeypatch, patch_supabase_client, fake_async_wa):
+    cc = rider_agent.customer_contact
+    contact = cc.CustomerContact(None, "447400000000", "whatsapp_number")
+    monkeypatch.setattr(cc, "rider_customer_contact", AsyncMock(return_value=cc.RiderContactOutcome("ok", "ELAS-ABCD-1", contact)))
     await rider_agent.send_customer_contact(
-        {"order_number": "ELAS-ABCD-1"},
+        {"order_number": "ELAS-ABCD-1", "dispatch_id": 10},
         "tool-1",
         _runtime(client=patch_supabase_client, wa=fake_async_wa),
     )
