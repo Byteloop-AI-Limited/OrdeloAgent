@@ -29,6 +29,7 @@ The separate proposal has phases 0–7. The accepted plan has releases R0–R5 a
 | Checkout `cust_id` | Synthetic W key in session metadata; used to match the checkout | A customer's phone or the per-order recipient |
 | Order `recipient` | A **fresh** W key and `customer_master` row per order, preserving its address | The checkout W key; creating another order generates another recipient |
 | `order_id` / `order_number` | Internal payment correlation / public operational reference | Proof of permission to view an order |
+| Customer contact | Name and phone typed in the Details step, stored on the order's W row (`customer_master.cust_name`, `cust_phone` as digits-only E.164; ADR 0025) | The customer key: a W-id is never a phone, and the contact phone never becomes a key or merges customers |
 | Access token | Random reusable secret; only SHA-256 hash stored; expires 30 days after order creation | A login, customer phone, single-use WhatsApp challenge, or the order number |
 
 A W key is `W` plus 11 base32 characters and fits the old 12-character customer key. The WEB thread is a compatibility record in the real thread table. This differs from the proposal's preferred independent checkout UUID with no conversation row. The fresh order W row isolates a paid order from later address edits in the same browser checkout.
@@ -49,7 +50,7 @@ Reads: `restaurant_master`, `ordelo_config`; external geocoding/pricing. Source:
 
 ### 2. Create or resume the checkout
 
-`POST /web/checkout-sessions` requires a proxy-supplied 64-character visitor hash. The router counts attempts in `web_rate_limit` and allows 20 per identity/hour. `web_checkout.start` checks restaurant/town/availability, calls `create_thread('WEB', NULL)`, generates a checkout W key and writes `web_session_meta` with a two-hour expiry.
+`POST /web/checkout-sessions` requires a proxy-supplied 64-character visitor hash. The router counts attempts in `web_rate_limit` and allows 20 per identity/hour. `web_checkout.start` checks restaurant/town/availability, calls `create_thread('WEB', NULL)`, generates a checkout W key and writes `web_session_meta` with a two-hour expiry. For a chat-started checkout (`?via=wa` link claimed through `ordelo_wa_entry_prefill`) it also returns `prefill_phone`, the chat number, which the storefront offers in the phone field; editing it never changes the chat that gets updates.
 
 These thread and metadata writes are separate transactions. `session` validates thread + checkout customer key + expiry; it does not require `thread.is_active=true`. Resume also rechecks availability, and refuses with `409 payment_already_processed` once any order of the checkout has left `requires_payment`: the storefront then starts a new checkout, so the same basket ordered again becomes a new order. While its orders are unpaid the checkout is reused, so a retry reaches the same order. Payment status decides, not `thread.is_active`. There is no one-order-per-thread constraint; up to ten distinct order requests may be created from a checkout.
 
@@ -57,7 +58,7 @@ Writes: `thread`, `web_session_meta`, `web_rate_limit`. Source: [web_hooks.py](.
 
 ### 3. Capture the complete delivery address
 
-Delivery requires premises, street, town and postcode, with bounded optional instructions. The backend geocodes the full entered address and checks its postcode **sector** against the typed postcode; a different unit postcode within the sector is accepted. It stores normalized text, display address and coordinates in `web_session_meta.address`. Collection requires no address. No customer name or phone is requested.
+Delivery requires premises, street, town and postcode, with bounded optional instructions. The backend geocodes the full entered address and checks its postcode **sector** against the typed postcode; a different unit postcode within the sector is accepted. It stores normalized text, display address and coordinates in `web_session_meta.address`. Collection requires no address. The same Details step asks every order, delivery and collection, for a **name and phone** (`OrderInput.contact`, validated by [contact.py](../utils_common/web_ordering/contact.py): any valid number, UK default, no OTP), with a notice that the restaurant and the assigned rider may contact the customer about this order. The backend requires it only when `WEB_CONTACT_REQUIRED` is on (off until the storefront that sends it is deployed); without a contact the order is still created with the W-id as name and no phone. Saved details can hold the contact as well as the address, and collection gets a contact-only path (ADR 0025 D11).
 
 This is an editable draft until copied during order creation. Frontend coordinates never decide delivery fees. Source: `web_checkout.address`, `availability.geocode`.
 
@@ -97,7 +98,7 @@ Sources: [payment_hooks.py](../watomation/routers/payment_hooks.py), [record_pay
 
 The inflight hook starts the rider graph and requests manual capture through the existing payment service. Admin/rider WhatsApp messages are operational workflows; web customer events must not be routed into a restaurant-agents customer app. Rider restaurant code verification marks pickup; customer code verification completes delivery via `dispatch_complete_func`. Customer progress is persisted through the notifier.
 
-No rider found triggers cancellation handling; failed web cancellation queues `web_payment_release`. A web W ID is never a callable customer phone. The rider contact tool explains that no number is stored and uses the operational fallback.
+No rider found triggers cancellation handling; failed web cancellation queues `web_payment_release`. A web W ID is never a callable customer phone. The rider's Contact Customer tool reads `rider_customer_contact(dispatch_id, rider_id)` ([customer_contact.sql](../ordelo_datamodels/ordering/customer_contact.sql)): only the currently assigned rider gets the checkout name and phone, and an order without a contact keeps the operational fallback. Rider offers, which reach several riders, show the delivery postcode and street, never the name. Restaurant admins see an Ordelo customer only as the outward postcode; the Telegram receipt's **Contact customer** button reveals name and phone privately to the tapping admin, audited in `customer_contact_reveal`, until 24 h after the order ends (ADR 0026).
 
 Restaurant decline and timeout are mode-specific shared handlers. Do not infer that every delivery decline uses collection's cancellation path. Existing restaurant timeout behavior can auto-accept; the proposal's default cancel/release-on-timeout policy was not adopted wholesale.
 
@@ -150,7 +151,7 @@ R3 enables RLS and revokes anon/authenticated access to these six tables. Server
 |---|---|---|
 | `food_order` | PK `order_number`; UNIQUE `order_id`; references/correlation include `recipient`, `thread_id` | Authoritative order header, action, amounts, origin/storefront/payment mode/status; web RPC writes, callbacks and fulfilment read |
 | `order_item` | `order_id` → `food_order.order_id` (checked-in DDL declares no item PK) | Persisted names/SKU/quantity/unit prices/modifier strings; inserted atomically with order; receipts/view/audit read |
-| `customer_master` | PK `cust_id` | Legacy phone-keyed customer storage reused with per-order W rows for immutable delivery address; init_delivery reads it |
+| `customer_master` | PK `cust_id` | Legacy phone-keyed customer storage reused with per-order W rows for immutable delivery address and the checkout contact (`cust_name`, `cust_phone`); init_delivery reads it. RLS on: the anon key sees no W rows (stage-1 fallback until ELAS leaves the anon key) |
 | `thread` | PK `thread_id` | WEB compatibility identity and expiry/activity; also real customer/rider threads outside web. No web LangGraph checkpoint is created by checkout |
 | `daily_seq_last_value` + `daily_seq` sequence | Per-day sequence allocation via `get_next_daily_seq` | Shared order-number suffix allocation; not a guest identity or permission |
 | `payment_event` | PK `id`; UNIQUE `provider_event_id`; FK `order_id` | Authorisation inbox plus late cancel intents/reconciliation alerts. Schema permits further financial kinds, but current capture/release success is published through customer events/jobs; not a full payment_attempt model |
@@ -224,7 +225,7 @@ The proposal asks how to build a stronger public-ordering foundation. The later 
 | §5, §10: payment_attempt | Explicit attempts with amount/currency/provider binding and lifecycle | Not present as a table: existing FoodOrder/payment wire + `payment_event` + request quote + release jobs |
 | §5, §10: payment_event_inbox | Verified provider/account inbox, signature validation and durable receipt | Partial analogue: `payment_event` unique event IDs + conditional transition; ingress unsigned (D23), no provider/account binding enforcement here |
 | §5, §10: order_event/order_effect | Versioned transitions and universal durable effects/reconciliation | Partial: customer event/outbox + financial cancellation jobs; init/capture hooks still use background tasks/shared handlers, not a universal effect engine |
-| §6: access and recovery | Browser access session and verified email/SMS recovery | Page grants implemented; no verified-contact recovery. No contact collected; preserve the secret link |
+| §6: access and recovery | Browser access session and verified email/SMS recovery | Page grants implemented; no verified-contact recovery. A checkout contact is collected for fulfilment (ADR 0025) but is not a login or recovery route; preserve the secret link |
 | §6, §12: independent notifications | Email plus optional WhatsApp subscription | Browser page/polling implemented; subscription schema supports channels but no email/SMS send in this path |
 | §9: acceptance policy | Snapshot merchant capacity/policy; default timeout cancellation unless agreed auto-accept | Shared configured acceptance and existing timeout handlers retained; not the proposed full policy/capacity reservation model |
 | §10: payment redirect/refunds | Per-checkout return routes, verified refunds and reconciliation | Existing payment-service contract retained (ADR-0004); web return redirect deferred (D26); release retries do not implement refunds |

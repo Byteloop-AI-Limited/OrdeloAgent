@@ -342,9 +342,10 @@ storefront keeps the entry cookie after a checkout.
 [ordelo_wa_profile.sql](../ordelo_datamodels/ordering/ordelo_wa_profile.sql)):
 
 - A delivery checkout that claimed a link is proven for that link's chat. It gets the saved address with no code, plus Remember, Replace and Forget. `/web/profile/status` returns `"proof": "link"`.
-- Every other delivery checkout gets the code option (`ORDELO-ME-`, `"proof": "code"`). The code releases the saved address only. It does not subscribe the chat or move Sales credit.
-- Collection checkouts get neither.
-- The postcode-match rule applies in both cases.
+- Every other delivery checkout gets the code option (`ORDELO-ME-`, `"proof": "code"`). The code releases the saved details only. It does not subscribe the chat or move Sales credit.
+- Saved details also hold the customer contact (name and phone, column `contact`; web customer contact, ADR 0025 D11, live 19 Dec 2026). Remember saves the contact with the address; Forget takes a scope (`address`, the default, `contact` or `all`) and clears only what it names.
+- Collection checkouts get the same link or code proof but a **contact-only** path: they fill and save the name and phone and never touch the saved address.
+- The postcode-match rule applies to the saved address.
 
 **Database: live since 8 Dec 2026 ~16:22 UTC** (owner approval, one transaction each, in this order):
 `ordering/ordelo_wa_entry.sql`, `ordering/ordelo_wa_profile.sql`, `notifications/ordelo_wa_receipt.sql`
