@@ -107,10 +107,16 @@ class Place:
 
 @dataclass(frozen=True)
 class ContactCard:
-    """A phone contact to hand to the rider (the customer, for a WhatsApp-origin order)."""
+    """A phone contact to hand to the rider: the customer of the order the rider is assigned to.
+
+    phone is E.164 digits, no '+'; adapters add it for dialling. phone_source says where the phone came from
+    (ordelo_datamodels/ordering/customer_contact.sql): only a 'whatsapp_number' is also a WhatsApp id, so only then may a
+    WhatsApp adapter attach a wa_id. A 'checkout' phone (web order) is a plain number. The default keeps older callers as before.
+    """
 
     name: str
     phone: str  # digits only
+    phone_source: str = "whatsapp_number"
 
 
 @dataclass(frozen=True)

@@ -147,7 +147,7 @@ async def test_delivery_receipt_customer_disclosure(owner, patch_async_wa_client
         calls.append(order_number)
         return SimpleNamespace(
             customer_owner=owner,
-            customer_label="W-123 · BR6" if owner == "ordelo" else None,
+            customer_label="BR6" if owner == "ordelo" else None,  # ADR 0026: the outward postcode only
             location_url_allowed=owner == "restaurant",
             notes="Kitchen note; leave at secret door" if owner == "restaurant" else "Kitchen note",
         )
@@ -195,7 +195,8 @@ Delivery Details:
         assert "1 Secret Street" not in text
         assert "447400000000" not in text
         assert "live-location-map" not in text
-        assert "🏠 Customer: W-123 · BR6" in text
+        assert "🏠 Customer: BR6" in text
+        assert "W-123" not in text and "Zed Secret" not in text  # no W-id, no customer name
         assert "🛵 Delivered by Ordelo rider" in text
         assert "_Kitchen note_" in text
         assert "leave at secret door" not in text
@@ -217,7 +218,7 @@ async def test_takeaway_receipt_callback_disclosure(owner, patch_async_wa_client
         calls.append(order_number)
         return SimpleNamespace(
             customer_owner=owner,
-            customer_label="W-123" if owner == "ordelo" else None,
+            customer_label="BR6" if owner == "ordelo" else None,  # ADR 0026: the outward postcode only
             notes="Kitchen note; secret delivery note" if owner == "restaurant" else "Kitchen note",
         )
 
@@ -252,7 +253,8 @@ Takeaway Details:
         assert "_Kitchen note; secret delivery note_" in sent["text"]
     else:
         assert "recipient" not in callback
-        assert "🏠 Customer: W-123" in sent["text"]
+        assert "🏠 Customer: BR6" in sent["text"]
+        assert "W-123" not in sent["text"] and "Zed Secret" not in sent["text"]
         assert "_Kitchen note_" in sent["text"]
         assert "secret delivery note" not in sent["text"]
 

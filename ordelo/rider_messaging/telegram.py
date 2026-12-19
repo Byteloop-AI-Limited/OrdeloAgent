@@ -113,7 +113,7 @@ class TelegramRiderMessenger:
         return tg_ref(self.tcid, sent.message_id)
 
     async def send_contact(self, contact: ContactCard) -> MsgRef:
-        sent = await self.bot.send_contact(self.tcid, phone_number=contact.phone, first_name=contact.name)
+        sent = await self.bot.send_contact(self.tcid, phone_number=f"+{contact.phone}", first_name=contact.name)
         return tg_ref(self.tcid, sent.message_id)
 
     async def mark(self, ref: MsgRef, ok: bool) -> None:

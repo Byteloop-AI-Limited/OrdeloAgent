@@ -86,6 +86,7 @@ from config import (
 )
 from config.params import get_wa_logger
 from utils_common.notify import restaurant_notifier
+from utils_common.order_management import customer_contact
 from utils_common.notify.restaurant_notifier import DeliveryCompleted
 from utils_common.tz_utils import fmt_uk_time, to_utc_aware
 from ordelo.agent_app_handlers import (
@@ -692,17 +693,16 @@ async def send_customer_contact(
             }
         )
 
-    delivery_summary: dict = (
-        ctx.client_ordelo.table("delivery_summary")
-        .select("customer_id")
-        .eq("order_number", order_number)
-        .execute()
-        .data[0]
-    )
-    customer_id = delivery_summary["customer_id"]
-    if not str(customer_id).isdigit():
+    # The database decides: this rider must hold the live assignment for this dispatch, and the order must have a phone
+    # whose origin it can name (ADR 0025). A web order's phone is a plain number; a WhatsApp customer's is also a wa_id.
+    try:
+        outcome = await customer_contact.rider_customer_contact(state.get("dispatch_id"), ctx.recipient)
+    except Exception:
+        logger.exception(f"send_customer_contact: lookup failed for {order_number} dispatch={state.get('dispatch_id')}")
+        outcome = None
+    if outcome is None or outcome.result != "ok" or outcome.contact is None:
         await ctx.messenger.say(
-            "No customer phone number is on file for this web order. "
+            "No customer phone number is on file for this order. "
             "Follow the delivery instructions. If you cannot find the customer, contact operations for help."
         )
         return Command(update={"messages": [
@@ -710,7 +710,9 @@ async def send_customer_contact(
             AIMessage("/dontRespond: No customer number on file."),
         ]})
 
-    await ctx.messenger.send_contact(ContactCard(name=order_number, phone=customer_id))
+    contact = outcome.contact
+    label = f"{contact.name} · {order_number}" if contact.name else order_number
+    await ctx.messenger.send_contact(ContactCard(name=label, phone=contact.phone, phone_source=contact.phone_source))
 
     return Command(
         update={

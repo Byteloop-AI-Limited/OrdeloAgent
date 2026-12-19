@@ -105,7 +105,7 @@ async def test_takeaway_payload_notes_use_restaurant_disclosure(
 
     async def disclose(order_number):
         calls.append(order_number)
-        return SimpleNamespace(customer_owner=owner, notes=disclosed_notes)
+        return SimpleNamespace(customer_owner=owner, notes=disclosed_notes, customer_label="BR6")
 
     monkeypatch.setattr(payment, "restaurant_customer_disclosure", disclose)
     route = respx.post(order.payment_uri).mock(
@@ -119,6 +119,7 @@ async def test_takeaway_payload_notes_use_restaurant_disclosure(
 
     payload = json.loads(route.calls[0].request.content)
     assert payload["notes"] == disclosed_notes
+    assert "Zed Secret" not in json.dumps(payload) and "W-123" not in json.dumps(payload)  # no customer name or W-id
     assert payload["printonlyjob"] is (mode == "print_only")
     assert calls == [order.order_number]
     assert order.notes == "No onions; leave at the blue door"
