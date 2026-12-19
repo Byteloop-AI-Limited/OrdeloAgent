@@ -35,3 +35,11 @@ Evidence labels: **live local** (the local stack on the shared production databa
 | L6 | Rider sends pickup and drop-off codes; kitchen taps Contact customer on the completed receipt | "The delivery is now completed"; receipt redrawn `done` with **Contact customer** still drawn | — | `delivery_summary.status = completed`, `closed_at = 01:08:24`; `order_contact_window` → eligible, closes `2026-12-20 01:08:24`; reveal id 2 `ok`, delivered |
 
 Expected noise: `Payment capture failed` (500) for the simulated payment.
+
+### Order STRK-FPVG-21 (web collection)
+
+| # | What was done | Screen / chat | Log | Database |
+|---|---|---|---|---|
+| L7 | New checkout session, Collection, `TEST3100 × 2`. Continue with empty contact, then `+44 7448 440754`. Simulate payment. Kitchen Accept, pickup 1:16 AM, Contact customer, Ready, Collected | Contact required (same messages); collection notice omits the rider clause. Review "Contact Lohit · +44 •••• ••0754". Receipt has **no customer line** and a **Contact customer** button. Private message "👤 Lohit / 📞 +44…0754 / Customer of order STRK-FPVG-21" | `tap rdy … ok`, `tap col on STRK-FPVG-21 … outcome='ok'`, `contact reveal … result='ok' audit_id=3` | `customer_master(W7UFOTV7C5DI)` name + phone; `takeaway_summary.customer_name = W7UFOTV7C5DI`; disclosure label NULL; anon 0 rows; reveal id 3 `ok`, delivered. After Collected: `status = completed`, `closed_at = 01:14:19`, window closes `2026-12-20 01:14:19` |
+
+Note: the first scripted Collected click hit a receipt that was being redrawn after Ready and did nothing (no `tap col` log line); the retry worked. Harness timing, not a product fault.
