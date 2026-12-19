@@ -5,20 +5,20 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**182 SQL files · 458 objects** 338 functions · 88 tables · 23 triggers · 9 views · 28 cron jobs
+**184 SQL files · 466 objects** 345 functions · 89 tables · 23 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
-| [`core/`](core/) | Core master data | 9 | 20 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
-| [`ordering/`](ordering/) | Ordering and web checkout | 21 | 66 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
+| [`core/`](core/) | Core master data | 9 | 22 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
+| [`ordering/`](ordering/) | Ordering and web checkout | 22 | 71 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
 | [`payment/`](payment/) | Payment | 3 | 3 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 9 | 58 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 13 | 28 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 16 | 99 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 17 | 103 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
@@ -167,7 +167,9 @@ Admin dashboard reads and platform helpers.
 | File | Object | Kind | What it does |
 |---|---|---|---|
 | [`cust_rest_map.sql`](core/cust_rest_map.sql) | `cust_rest_map` | table | Customer-to-restaurant link with consent flag and time. |
-| [`customer_master.sql`](core/customer_master.sql) | `customer_master` | table | Customer identity and address. cust_id is a phone number (WhatsApp) or a W-key (web; one per order). |
+| [`customer_master.sql`](core/customer_master.sql) | `customer_master` | table | Customer identity, checkout contact phone and address. cust_id is a phone number (WhatsApp) or a W-key (web; one per order). |
+| [`customer_master.sql`](core/customer_master.sql) | `customer_master` | additions |  |
+| [`customer_master.sql`](core/customer_master.sql) | `customer_master` | additions | Stage-1 fallback: the anon key reaches only rows whose cust_id does not start with 'W'. |
 | [`debug_log.sql`](core/debug_log.sql) | `debug_log` | table | Trigger diagnostics: trigger name, order number, message and optional payload. |
 | [`menus.sql`](core/menus.sql) | `crms_menu` | table | Creams Cafe (Orpington) menu. |
 | [`menus.sql`](core/menus.sql) | `elas_menu` | table | ELAS menu. |
@@ -192,6 +194,9 @@ Admin dashboard reads and platform helpers.
 | File | Object | Kind | What it does |
 |---|---|---|---|
 | [`create_food_order_with_items.sql`](ordering/create_food_order_with_items.sql) | `create_food_order_with_items` | function | Insert one food_order row and its order_item rows in one transaction and return {order, item_count}. |
+| [`customer_contact.sql`](ordering/customer_contact.sql) | `customer_display_name` | function | Internal helper: the name when it is a real name, else NULL. |
+| [`customer_contact.sql`](ordering/customer_contact.sql) | `order_customer_contact` | function | The order's customer contact: {result ok\|no_contact\|not_found, name, phone, phone_source checkout\|whatsapp_number}. |
+| [`customer_contact.sql`](ordering/customer_contact.sql) | `rider_customer_contact` | function | The contact for the rider who holds that dispatch: {result ok\|not_assigned\|no_contact\|not_found, order_number, name, phone, phone_source}. |
 | [`food_order_additions.sql`](ordering/food_order_additions.sql) | `food_order` | additions | columns     origin_channel, storefront, idempotency_key, payment_mode, kitchen_note constraints food_order_origin_channel_chk, food_order_storefront_chk, food_order_payment_mode_chk indexes     food_order_idempotency_key_uq |
 | [`food_order_additions.sql`](ordering/food_order_additions.sql) | `order_item` | additions | indexes     idx_order_item_order_id |
 | [`food_order_additions.sql`](ordering/food_order_additions.sql) | `forbid_food_order_origin_change` | function | Trigger function: RAISE if an UPDATE changes food_order.origin_channel or storefront. |
@@ -212,6 +217,7 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_entry_claim` | function |  |
 | [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_entry_subscribe` | function | the claiming chat to the new order. |
 | [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_entry_destination` | function | rows included) for the in-progress block. |
+| [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_entry_prefill` | function | claimed (unexpired only), for the phone prefill. |
 | [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_progress_linked` | function |  |
 | [`ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) | `ordelo_wa_entry_purge` | function |  |
 | [`ordelo_wa_hint.sql`](ordering/ordelo_wa_hint.sql) | `ordelo_wa_hint` | table |  |
@@ -221,7 +227,8 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_hold_interaction.sql`](ordering/ordelo_wa_hold_interaction.sql) | `ordelo_wa_hold_interaction` | table | One sender per hold campaign. The first usable profile name is optional. |
 | [`ordelo_wa_hold_interaction.sql`](ordering/ordelo_wa_hold_interaction.sql) | `ordelo_wa_hold_interaction_record` | function | Save a public sender or fill their missing display name. |
 | [`ordelo_wa_order.sql`](ordering/ordelo_wa_order.sql) | `ordelo_wa_order` | table | Sales credit (count and item gross) instead of the restaurant. |
-| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile` | table | optional remembered address, version, last_used_at. |
+| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile` | table | optional remembered address, optional remembered contact, version, last_used_at. |
+| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile` | additions |  |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_check` | table | claiming chat, code hash, failures, verified_at. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_enabled` | function |  |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_check_start` | function |  |
@@ -230,9 +237,9 @@ Admin dashboard reads and platform helpers.
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_locked` | function |  |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_session` | function |  |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_proof` | function |  |
-| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_read` | function | with "proof": "code" \| "link". |
+| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_read` | function | with "proof": "code" \| "link", "contact", "has_contact". |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_town` | function |  |
-| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_remember` | function |  |
+| [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_remember` | function | and/or the contact, from the checkout draft and form. |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_forget` | function |  |
 | [`ordelo_wa_profile.sql`](ordering/ordelo_wa_profile.sql) | `ordelo_wa_profile_purge` | function |  |
 | [`order_access_grant.sql`](ordering/order_access_grant.sql) | `order_access_grant` | table | Hash-only secret for an order-tracking link; verified on every page view (utils_common/web_ordering/order_access.py). |
@@ -416,6 +423,10 @@ Admin dashboard reads and platform helpers.
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_set_channels` | function | Change where an admin's messages go. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_unlink_telegram` | function | Clear the Telegram link; the admin goes back to WhatsApp only. |
 | [`admin_roster.sql`](restaurant_admin/admin_roster.sql) | `admin_roster_status` | function | One restaurant's admin list with link and channel state, for the sys-admin page. |
+| [`customer_contact_reveal.sql`](restaurant_admin/customer_contact_reveal.sql) | `customer_contact_reveal` | table | Audit of every Contact customer tap, refused or not (metadata only, never the contact itself). |
+| [`customer_contact_reveal.sql`](restaurant_admin/customer_contact_reveal.sql) | `order_contact_window` | function | Whether the contact may still be revealed for the order: {eligible, closes_at, reason}. |
+| [`customer_contact_reveal.sql`](restaurant_admin/customer_contact_reveal.sql) | `t_contact_reveal` | function | The reveal: authorise, check receipt and window, write the audit row, then release the contact. |
+| [`customer_contact_reveal.sql`](restaurant_admin/customer_contact_reveal.sql) | `t_contact_reveal_delivered` | function | Record whether the private Telegram message carrying the contact was delivered. |
 | [`enquire_admin_availability.sql`](restaurant_admin/enquire_admin_availability.sql) | `enquire_admin_availability` | function | POST the admins of the given restaurants (all when NULL) to the admin-availability webhook; returns true on success. |
 | [`job_restaurant_confirmation_timeout.sql`](restaurant_admin/job_restaurant_confirmation_timeout.sql) | `job_restaurant_confirmation_timeout` | function | Time out unconfirmed delivery orders (optionally one restaurant) with a 25-minute default prep time; returns what changed. |
 | [`process_restaurant_confirmation.sql`](restaurant_admin/process_restaurant_confirmation.sql) | `process_restaurant_confirmation` | function | Mark overdue unanswered restaurant confirmations for delivery and takeaway: 'restaurant_timedout', or 'auto_decline' + status 'declined' where the restaurant declines on silence; returns the orders it changed. |

@@ -14,6 +14,12 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
   `service_key`, as `restaurant-agents` has since `bd24ec1`). Done when ELAS runs with the service key (rebuild and push
   the image, or deploy `restaurant-agents/apps/elas` to Fly and cut over) and its logs show no 42501. The old sfcs repo got
   the same change; it is not deployed anywhere (`sfcs-agg` paused, live SFCS is the restaurant-agents Fly app).
+- [ ] **Full revoke of `customer_master` from `anon`.** Stage 1 of the web customer contact change applies the fallback in
+  `core/customer_master.sql`: RLS on, `authenticated` revoked, and policy `customer_master_anon_non_web` limiting `anon` to
+  `cust_id !~ '^W'` rows, so ELAS keeps working on WhatsApp rows while web contact rows are hidden. Done when ELAS runs with
+  the service key (item above), then drop the policy and `REVOKE ALL ... FROM anon` in that file and re-check with
+  `drift_check.py`. Note `t_housekeeping` is still unscheduled (see below): the reveal's `no_receipt` check relies on the
+  30-day ledger purge being longer than the 24 h window, which holds whether or not the purge runs.
 
 ## Ordelo WhatsApp database follow-ups (14 Dec 2026)
 
