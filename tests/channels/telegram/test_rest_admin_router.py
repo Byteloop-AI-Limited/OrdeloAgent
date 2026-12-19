@@ -320,3 +320,13 @@ async def test_a_tester_of_a_live_restaurant_is_told_only_when_there_is_nothing_
     assert "In test mode" not in text and "/manage" not in text and ops_alerts == []
     await feed(bot, message_update("/whoami", update_id=6))
     assert "(ELAS) (tester, not in test now)" in session.sent_texts[-1]
+
+
+def test_every_order_action_pack_fits_the_callback_limit_including_the_longest_contact_customer_tap():
+    from channels.telegram.callbacks import OrderAction
+
+    longest = OrderAction(o="ELAS-CEKT-22".ljust(24, "X"), t="d", a="cc")
+    assert longest.pack() == "ord:ELAS-CEKT-22XXXXXXXXXXXX:d:cc:0"
+    for a in ("acc", "dec", "pk", "rdy", "adj", "col", "st", "cc"):
+        assert fits_callback_limit(OrderAction(o="ABCD-WXYZ-1234567890123", t="t", a=a, m=20))
+    assert OrderAction.unpack("ord:ELAS-CEKT-22:d:cc:0").a == "cc"

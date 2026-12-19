@@ -540,3 +540,50 @@ def test_status_kind():
 ])
 def test_toasts(action, order_type, out, expect):
     assert receipt_toast(action, order_type, out) == expect
+
+
+# ---- Contact customer (ADR 0026): the database decides, the renderer only draws ---------------------------------------------
+
+
+def test_can_reveal_contact_defaults_to_false_and_is_parsed_only_for_ordelo_orders():
+    assert snap().facts.can_reveal_contact is False
+    assert snap(customer_owner="ordelo", can_reveal_contact=True).facts.can_reveal_contact is True
+    assert snap(customer_owner="ordelo", can_reveal_contact="yes").facts.can_reveal_contact is False
+    assert snap(customer_owner="restaurant", can_reveal_contact=True).facts.can_reveal_contact is False  # direct: never
+    assert snap(customer_owner=None, can_reveal_contact=True).facts.can_reveal_contact is False  # unknown owner fails closed
+
+
+def test_contact_button_sits_between_the_kitchen_actions_and_refresh_in_html_and_rich():
+    v = view(customer_owner="ordelo", customer_label="BR6", can_reveal_contact=True)
+    assert [b.text for b in buttons(v)][-2:] == ["👤 Contact customer", "Refresh status"]
+    assert [b.callback_data.split(":")[3] for b in buttons(v)] == ["rdy", "adj", "adj", "cc", "st"]
+    assert "ord:ELAS-CEKT-22:d:cc:0" in [b["callback_data"] for b in top_level_buttons(v)]
+    for b in buttons(v):
+        assert len(b.callback_data.encode()) <= CALLBACK_DATA_MAX_BYTES
+
+
+def test_no_contact_button_when_the_snapshot_says_no():
+    v = view(customer_owner="ordelo", customer_label="BR6", can_reveal_contact=False)
+    assert "cc" not in [b.callback_data.split(":")[3] for b in buttons(v)]
+
+
+def test_contact_button_survives_handover_and_a_finished_order_inside_the_window():
+    picked = view("picked_up", customer_owner="ordelo", can_reveal_contact=True, **PICKED_UP_AT)
+    assert [b.callback_data.split(":")[3] for b in buttons(picked)] == ["cc", "st"]
+    done = view("done", customer_owner="ordelo", can_reveal_contact=True, **DONE_AT)
+    assert [b.callback_data.split(":")[3] for b in buttons(done)] == ["cc"] and done.terminal
+    assert [b["callback_data"].split(":")[3] for b in top_level_buttons(done)] == ["cc"]
+
+
+def test_takeaway_contact_button_uses_the_takeaway_type_and_has_no_customer_line():
+    v = view(order_type="takeaway", customer_owner="ordelo", customer_label=None, can_reveal_contact=True)
+    assert "ord:ELAS-CEKT-22:t:cc:0" in [b.callback_data for b in buttons(v)]
+    assert "🏠 Customer:" not in v.text
+
+
+def test_receipt_body_never_carries_the_contact_even_with_the_button():
+    v = view(customer_owner="ordelo", customer_label="BR6", can_reveal_contact=True,
+             customer={"address": "Secret Street", "phone": "447700900999", "name": "Zed Secret"})
+    for rendered in (v.text, rich_text(v.rich)):
+        assert "🏠 Customer: BR6" in rendered
+        assert "Secret" not in rendered and "447700900999" not in rendered

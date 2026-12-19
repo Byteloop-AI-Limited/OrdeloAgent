@@ -7,6 +7,8 @@ Ready / +10 / +20 buttons (and Collected on a ready takeaway), and keeping every
     . Sending and editing reuse order_cards/io.TelegramIO (error mapping, 10 s limits, retry-after)
     . The database is authoritative and checked before and after every send (D24); the ledger (t_sent_messages,
       kind 'receipt') only remembers where copies live. A new rider's receipt replaces the old one in each chat (D35).
+    . Contact customer ('cc', ADR 0026): reveal() asks t_contact_reveal (audited, per tap), sends name and +phone as a PRIVATE
+      message to the tapper only, records the delivery outcome, and never redraws the receipt or posts to the shared chat
     . A tap runs restaurant_actions.ready / adjust_pickup / collected (the same rule WhatsApp uses) and then redraws every copy;
       Refresh status ('st') redraws stale copies;
       a WhatsApp tap is caught by the 5-second job job_t_receipt_refresh() -> POST /telegram/rest-admin/order-alerts
@@ -21,17 +23,29 @@ import asyncio
 import time
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery
 from loguru import logger
 
-from utils_common.order_management import restaurant_actions
+from utils_common.order_management import customer_contact, restaurant_actions
 from utils_common.order_management.restaurant_actions import TelegramActor
 
 from ...callbacks import OrderAction
 from ...replies import answer_quietly
 from ..order_cards.io import TelegramIO
 from ..order_cards.model import TROUBLE, OrderRef, Viewer
-from .model import UP_TO_DATE, Receipt, ReceiptSnapshot, gone_view, receipt_toast, status_kind
+from .model import (
+    CONTACT_OPEN_PRIVATE_CHAT,
+    CONTACT_SENT,
+    UP_TO_DATE,
+    Receipt,
+    ReceiptSnapshot,
+    contact_message,
+    contact_toast,
+    gone_view,
+    receipt_toast,
+    status_kind,
+)
 from .store import ReceiptCopy, ReceiptStore
 
 __all__ = ["Receipts"]
@@ -49,6 +63,7 @@ class Receipts:
         self._store = store or ReceiptStore(bot_key)
         self._io = io or TelegramIO(bot)
         self._bot_key = bot_key
+        self._bot = bot
 
     async def send(self, order: OrderRef, dispatch_id: int | None = None) -> None:
         """Send the receipt to every destination (as a reply to the order card) and delete this chat's older receipt copies."""
@@ -149,6 +164,42 @@ class Receipts:
         # The toast and the redraw are independent: run them together so neither waits for the other.
         await asyncio.gather(answer_quietly(query, text, alert), self._refresh_quietly(order))
         logger.info(f"{tag}: answer + refresh done (total {_ms(t0)}ms)")
+
+    async def reveal(self, query: CallbackQuery, action: OrderAction) -> None:
+        """Handle a Contact customer tap: the database authorises and audits, the contact goes to the tapper's PRIVATE chat.
+
+        Never posts to the shared chat, never redraws the receipt, never raises to the user. The audit row exists before the
+        contact is released (t_contact_reveal); this method then records whether the private message was delivered.
+        """
+        order_number, tuid = action.o, query.from_user.id
+        tag = f"telegram[{self._bot_key}]: contact reveal on {order_number} by tuid={tuid}"
+        try:
+            out = await customer_contact.reveal_contact(self._bot_key, tuid, order_number)
+        except Exception:
+            logger.exception(f"{tag} failed")
+            await answer_quietly(query, TROUBLE, True)
+            return
+        logger.info(f"{tag}: result={out.result!r} audit_id={out.audit_id}")  # never log the name or phone
+        if out.result != "ok" or out.contact is None:
+            await answer_quietly(query, *contact_toast(out.result))
+            return
+        delivered = False
+        try:
+            await self._bot.send_message(
+                tuid, contact_message(out.contact.name, out.contact.phone, order_number), parse_mode="HTML"
+            )
+            delivered = True
+        except (TelegramAPIError, OSError) as e:  # blocked, never started the bot, network: no fallback to the shared chat
+            logger.warning(f"{tag}: private message not delivered ({type(e).__name__})")
+        if out.audit_id is not None:
+            try:
+                await customer_contact.reveal_delivered(out.audit_id, delivered)
+            except Exception:
+                logger.exception(f"{tag}: could not record the delivery outcome")
+        if delivered:
+            await answer_quietly(query, CONTACT_SENT, False)
+        else:
+            await answer_quietly(query, CONTACT_OPEN_PRIVATE_CHAT, True)
 
     async def _refresh_quietly(self, order: OrderRef) -> None:
         try:
