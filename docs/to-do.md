@@ -5,19 +5,21 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
 
 ## ELAS runs on the anon key (found 18 Dec 2026)
 
-- [ ] **Redeploy ELAS with the service key, or move it to Fly.** Live ELAS is the App Runner service `elas-agg` (eu-west-2,
-  image `byteloop/elai-agent:latest`, pushed 5 Dec 2026, auto-deploy on), built from the `elai` repo. Its Supabase client
-  uses `sbase_ordelo_rest_key`, which is the anon key. Live `food_order` already denies anon, and the service logs
-  `permission denied for table food_order` once on every ELAS order (20 Nov, 8 Dec, 11 Dec, 18 Dec 2026), so one step of
-  each ELAS order fails today: the agent tool `verify_if_payment_complete` (`elai/rest_agent/agents/delivery.py:389`). `customer_master` is about to be restricted too (plans/web-customer-contact §5.1), which
-  would break ELAS customer reads. A fix is prepared and uncommitted in `elai/config/pg_setting.py` (both clients use
-  `service_key`, as `restaurant-agents` has since `bd24ec1`). Done when ELAS runs with the service key (rebuild and push
-  the image, or deploy `restaurant-agents/apps/elas` to Fly and cut over) and its logs show no 42501. The old sfcs repo got
-  the same change; it is not deployed anywhere (`sfcs-agg` paused, live SFCS is the restaurant-agents Fly app).
-- [ ] **Full revoke of `customer_master` from `anon`.** Stage 1 of the web customer contact change applies the fallback in
-  `core/customer_master.sql`: RLS on, `authenticated` revoked, and policy `customer_master_anon_non_web` limiting `anon` to
-  `cust_id !~ '^W'` rows, so ELAS keeps working on WhatsApp rows while web contact rows are hidden. Done when ELAS runs with
-  the service key (item above), then drop the policy and `REVOKE ALL ... FROM anon` in that file and re-check with
+- [x] **Redeploy ELAS with the service key.** Done 19 Dec 2026 (owner): `elai` `87ea3b8` (both Supabase clients use
+  `service_key`) was built, pushed and deployed to App Runner `elas-agg`. Checked by the owner the same morning: a WhatsApp
+  "Hi" to Elai Salisbury at 10:16 greeted the customer by name, so the `customer_master` read works. Still to confirm from
+  the service logs: no `permission denied` (42501) on the next ELAS order's `verify_if_payment_complete`. Minor: the
+  `headers` property in `elai/config/pg_setting.py` still sends `Authorization: Bearer` with the anon key, so PostgREST
+  runs those calls as anon; only `utils_common/db_utils/sbase_rest_ops.py` uses it, and only archived modules import that.
+- [ ] **LATER (owner, 19 Dec 2026: do not change `customer_master` permissions yet): full revoke from `anon`.** Live today
+  (stage 1 of the web customer contact change, `core/customer_master.sql`): RLS on, `authenticated` revoked, TRUNCATE,
+  REFERENCES and TRIGGER revoked from `anon`, and policy `customer_master_anon_non_web` limiting `anon` to
+  `cust_id !~ '^W'` rows, so web contact rows are hidden while WhatsApp rows stay readable and writable with the anon key.
+  The owner wants to keep this until it is known what else still reads the table with the anon key. Before the change:
+  list every anon-key client of `customer_master` (ELAS raw `headers` above, the paused `sfcs-agg`, any restaurant-frontend
+  or script use, the SECURITY INVOKER `init_delivery` / `init_takeaway` / `insert_delivery_detail` called as anon) and check
+  the PostgREST logs for anon requests on the table. Then: drop the policy, `REVOKE ALL ... FROM anon` in
+  `core/customer_master.sql`, revoke anon EXECUTE on those three functions, apply with a migration file and re-check with
   `drift_check.py`. Note `t_housekeeping` is still unscheduled (see below): the reveal's `no_receipt` check relies on the
   30-day ledger purge being longer than the 24 h window, which holds whether or not the purge runs.
 
