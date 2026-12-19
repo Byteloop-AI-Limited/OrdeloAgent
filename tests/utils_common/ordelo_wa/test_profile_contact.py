@@ -1,10 +1,17 @@
 """Saved contact (ADR 0025 D11): /web/profile/status passes contact through, remember(contact), forget(scope)."""
 import pytest
 
-from tests.utils_common.ordelo_wa.test_profile import FakeSql, client, peer  # noqa: F401 (peer is a fixture)
+from unittest.mock import AsyncMock
+
+from tests.utils_common.ordelo_wa.test_profile import FakeSql, client
 from utils_common.ordelo_wa import profile
 
 THREAD = {"thread_id": "WEB-T1", "cust_id": "W1"}
+
+
+@pytest.fixture
+def peer(monkeypatch):
+    monkeypatch.setattr(profile, "peer_number", AsyncMock(return_value="447700900999"))
 
 
 def test_status_passes_has_contact_and_contact_through(monkeypatch, peer):
