@@ -2,9 +2,9 @@ select * from ordelo_config where config_key like '%_APP_URL';
 select * from ordelo_config where config_key like 'RESTAURANT_MENU%';
 select * from ordelo_config where config_key like '%TIMEOUT%';
 
-select * from ordelo_config where config_key like '%ORDELO%';
-select * from ordelo_config where config_key like '%rider%';
-select * from ordelo_config where config_key like '%ELAS%';
+select * from ordelo_config where config_key like '%ORDELO%APP%';
+select * from ordelo_config where config_key like '%MENU%';
+select * from ordelo_config where config_key like '%WA_APP%';
 select * from ordelo_config where config_key like '%SIMULATE%';
 select * from ordelo_config where config_key like '%MENU%';
 select * from ordelo_config where config_key like '%BNAT%';
@@ -30,7 +30,7 @@ select * from ordelo_wa_profile;
 -- Reset cache
 SELECT * FROM ordelo_post('ORDELO_APP_URL', '/internal/cache/reset');
 
-UPDATE ordelo_config SET config_value = 'false', updated_at = now() WHERE config_key = 'ENABLE_SIMULATE_PAYMENT';
+-- UPDATE ordelo_config SET config_value = 'false', updated_at = now() WHERE config_key = 'ENABLE_SIMULATE_PAYMENT';
 
 update ordelo_config set config_value = 'https://rider-agent.ordelo.app' where config_key = 'ORDELO_APP_URL';
 update ordelo_config set config_value = 'https://restaurant.ordelo.app' where config_key = 'RESTAURANT_MENU_APP_URL'; 
@@ -453,7 +453,7 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 -- Updating the alert inervals for rest admin tgram alerts
 update ordelo_config set config_value = '0,15,30,35' where config_key = 'STRK_TGRAM_ORDER_ALERT_OFFSETS_SECS';
 
-select * from ordelo_config where config_key like 'STRK%';
+select * from ordelo_config where config_key like 'CRDO%';
 
 INSERT INTO ordelo_config (config_key, config_value, description)
 VALUES ('ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES', '10', 'Idle minutes before an ORDELO_WA chat thread is closed by the stale-thread job (if no order or link keeps it open)') ON CONFLICT (config_key) DO

@@ -1,5 +1,5 @@
 select admins, * from restaurant_master where rest_ref='ELAS';
-select admins, * from restaurant_master where rest_ref='CHKS';
+select admins, * from restaurant_master where rest_ref='CRDO';
 select admins, * from restaurant_master where rest_ref='SFCS';
 select admins, * from restaurant_master where rest_ref='BNAT';
 select admins, * from restaurant_master where rest_ref='STRK';
@@ -14,7 +14,7 @@ select * from thread;
 ALTER TABLE restaurant_master ADD COLUMN collection_commission DOUBLE PRECISION NULL;
 update restaurant_master set collection_commission = 0.04 where rest_ref = 'SFCS';
 update restaurant_master set collection_commission = 0.05 where rest_ref = 'BNAT';
--- update restaurant_master set city='Orpington' where rest_ref='WREN';
+update restaurant_master set city='dummy' where rest_ref='CRDO';
 
 -- Test Setup - ELAS
 -- Direct roster UPDATEs are refused. Use the sys-admin editor or membership RPCs instead.

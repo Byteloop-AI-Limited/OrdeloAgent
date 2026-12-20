@@ -14,7 +14,7 @@ where rider_id in ('447448440754', '447929843965', '447446933210') order by chan
 
 select * from rider_master where 
 town='Orpington'  
--- and length(abs(tuid)::text) <= 1 
+and length(abs(tuid)::text) > 1 
 order by dtts desc, channel;
 
 -- trying onboarding flow

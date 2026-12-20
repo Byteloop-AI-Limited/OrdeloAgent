@@ -20,8 +20,9 @@ exclude_list = ['447919202938', '447448440754', '447446933210'];
 select * from delivery_inflight;
 select public.dispatch_complete_func('1522');
 select * from delivery_option where order_number like 'ELAS-DDJV-22%' order by id desc;
-select * from delivery_dispatch where order_number like 'ELAS-XBKV-20%' ;
-select * from delivery_summary where order_number like 'SFCS-%' order by dtts desc limit 1;
+select * from delivery_dispatch where order_number like 'CHAI-WNYB-33' ;
+
+select * from delivery_summary where order_number like 'CHAI-WNYB-33%%' order by dtts desc limit 1;
 select * from customer_master;
 select * from food_order where order_number like 'SFCS-%' order by order_dtts desc limit 1;
 select * from takeaway_summary where order_number like 'SFCS-%' order by dtts desc limit 1;
@@ -534,3 +535,6 @@ ORDER BY first_seen_at DESC, sender_phone;
 
 select * from ordelo_wa_marketing_consent ;
 delete from ordelo_wa_marketing_consent where sender='447448440754';
+
+
+select * from crdo_menu;
