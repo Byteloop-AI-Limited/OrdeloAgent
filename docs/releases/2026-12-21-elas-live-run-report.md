@@ -40,3 +40,9 @@ ELAS ran from a worktree on port 3101 with its WABA callback pointed at the loca
 
 ## Update: Failed Delivery has no switch
 At the owner's request `delivery_record_failed` no longer reads `DELIVERY_FAILED_ENABLED`. The change was applied to production on 21 Dec 2026 (one transaction, grants still locked to the owner only). The old config row is unused and can be deleted by the owner. The deployed (old) Fly apps do not yet handle the `failed` status, so a record made before they are deployed is only handled by the local ELAS app. How it works: `docs/delivery_process.md`, Phase 6b.
+
+## Update: deployed to Fly (21 Dec 2026)
+- Fly app `elas-agent` created (org `personal`, `lhr`), secrets added by the owner, deployed from restaurant-agents `f98b249` (v1). SFCS (v15), BNAT (v16) and the peer (v16) redeployed from the same commit. Health and `/identity` checked on all four; no real order was run on SFCS or BNAT.
+- `ELAS_APP_URL` and the Meta callback now point at `https://elas-agent.fly.dev`. ELAS restaurant mode is `test` (owner request) for the owner's production tests; CHKS is `live`.
+- Rollback: `elas_agent` and `elas_waba` `prod` back to `https://elas-agg.ordelo.app` (edit `config/environments.yaml`, `python -m ordelo_env apply --to prod elas_agent elas_waba --force --yes`), set ELAS back to `live`, then redeploy the old revisions if the new ones must go.
+- Open: the storefront (`restaurant-frontend`) is not deployed; open legacy threads were not closed (needs the owner's approval of the exact count); idle suspend row for `elas-agent` in `fly_config` is not added yet.

@@ -229,6 +229,8 @@ It reads `/openapi.json` (FastAPI: schema property or path) and the Next.js page
 
 For changes to the shared restaurant agent (`restaurant-agents`, `apps/elas`, also `apps/sfcs` and `apps/bnat`): address confirmation, order support, refunds, Failed Delivery. Design: restaurant-agents `plans/elas-move-and-delivery-support.md`.
 
+**Where ELAS runs now (21 Dec 2026).** ELAS is deployed as the Fly app `elas-agent` (`https://elas-agent.fly.dev`); `elas_agent` and `elas_waba` `prod` point there (`config/environments.yaml`), and legacy `elai` (`elas-agg.ordelo.app`) is the rollback. `ordelo_env ... --to prod` therefore restores the Fly app, not legacy. A local run still needs the two routes on `test`, then back to `prod`. On a deployed ELAS, test with `TEST3100` orders after `python -m ordelo_env apply --to test ELAS`, and put it back to `live` only when the owner says so.
+
 **What makes this run different**
 
 - **ELAS has one WhatsApp number, the live one.** While its callback is on `test`, every customer who writes to Elai or Wings and Things (CHKS) reaches the laptop, and the local app uses the live threads. The owner picks a quiet time and approves the switch, the test mode and each thread close, for that run.
