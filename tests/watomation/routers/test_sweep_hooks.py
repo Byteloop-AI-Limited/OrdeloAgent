@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from loguru import logger
 
 from channels.telegram.rider import invite_alerts
-from utils_common.notify import customer_notifier
+from utils_common.notify import customer_notifier, failed_delivery
 from utils_common.ordelo_wa import progress
 from utils_common.ordelo_wa import rider_location
 from utils_common.web_ordering import lifecycle, monitoring
@@ -100,9 +100,10 @@ def test_each_customer_route_schedules_only_its_own_sweep(client, monkeypatch, l
     monkeypatch.setattr(invite_alerts, "sweep_pending", _recorder(calls, "rider_invite_alerts"))
     monkeypatch.setattr(progress, "wake_pending", _recorder(calls, "ordelo_wa_progress", result=1))
     monkeypatch.setattr(rider_location, "wake_rider_locations", _recorder(calls, "ordelo_wa_rider_location", result=1))
+    monkeypatch.setattr(failed_delivery, "reconcile_failed_deliveries", _recorder(calls, "failed_delivery_reconcile", result={"pending": 0}))
     r = client.post(path, json=body) if body is not None else client.post(path)
     assert r.status_code == 200 and r.json() == {"status": "accepted"}
-    expected = [name, "ordelo_wa_progress", "ordelo_wa_rider_location"] if name == "customer_outbox_sweep" else [name]
+    expected = [name, "ordelo_wa_progress", "ordelo_wa_rider_location", "failed_delivery_reconcile"] if name == "customer_outbox_sweep" else [name]
     assert calls == expected
     assert any(f"sweep[{name}]: done result=2" in line for line in logs)
 
@@ -115,10 +116,11 @@ def test_one_failing_customer_sweep_does_not_affect_the_others(client, monkeypat
         monkeypatch.setattr(m, a, _recorder(calls, n, result=0, error=err))
     monkeypatch.setattr(progress, "wake_pending", _recorder(calls, "ordelo_wa_progress", result=1))
     monkeypatch.setattr(rider_location, "wake_rider_locations", _recorder(calls, "ordelo_wa_rider_location", result=1))
+    monkeypatch.setattr(failed_delivery, "reconcile_failed_deliveries", _recorder(calls, "failed_delivery_reconcile", result={"pending": 0}))
     for path, *_ in CUSTOMER_ROUTES:
         r = client.post(path)
         assert r.status_code == 200 and r.json() == {"status": "accepted"}
-    assert calls == ["customer_outbox_sweep", "ordelo_wa_progress", "ordelo_wa_rider_location", "web_lifecycle_sweep", "web_price_audit"]
+    assert calls == ["customer_outbox_sweep", "ordelo_wa_progress", "ordelo_wa_rider_location", "failed_delivery_reconcile", "web_lifecycle_sweep", "web_price_audit"]
     text = "\n".join(logs)
     for *_, n in CUSTOMER_ROUTES:
         if n == failing:

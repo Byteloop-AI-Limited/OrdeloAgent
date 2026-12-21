@@ -121,9 +121,14 @@ def test_delivered_uses_now_and_has_no_buttons():
     assert view.text.startswith("*✅ Delivered 7:05 PM*") and view.rows == ()
 
 
+def test_failed_is_terminal_and_has_no_buttons():
+    view = job_card_view(details(dispatch_status="failed"))
+    assert view.phase == "failed" and view.text.startswith("*⚠️ Delivery not completed*") and view.rows == ()
+
+
 @pytest.mark.parametrize("status, phase", [
-    ("assigned", "assigned"), ("pickedup", "picked_up"), ("completed", "delivered"), ("declined", "cancelled"),
-    ("unassigned", "assigned"),
+    ("assigned", "assigned"), ("pickedup", "picked_up"), ("completed", "delivered"), ("failed", "failed"),
+    ("declined", "cancelled"), ("unassigned", "assigned"),
 ])
 def test_phase_of_each_dispatch_status(status, phase):
     assert phase_of(details(dispatch_status=status)) == phase

@@ -74,6 +74,7 @@ WEBHOOK_PATHS = {
     "rider-rest-enter": "rider-event-hooks/{rest_ref}/on-restaurant-enter",
     "rider-cust-enter": "rider-event-hooks/{rest_ref}/on-customer-enter",
     "delivery-timedout": "rider-event-hooks/{rest_ref}/delivery-timedout",
+    "delivery-failed": "rider-event-hooks/{rest_ref}/delivery-failed",
     "order-payment-complete": "order-event-hooks/{rest_ref}/payment-complete",
     "order-pickup-time-updated": "order-event-hooks/{rest_ref}/takeaway-pickup-time-updated",
     "order-takeaway-ready": "order-event-hooks/{rest_ref}/takeaway-ready",

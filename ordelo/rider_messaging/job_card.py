@@ -6,7 +6,7 @@ and call job_card_view(); adapters (ordelo/rider_messaging/{telegram,whatsapp,fa
 
 Text is written once in WhatsApp style (*bold*); the Telegram adapter converts it to HTML.
 Phases (plans/telegram-rider-cancel-job-card-plan.md section 3.3): assigned, confirm, picked_up, cancelled, reason_given,
-delivered. The assigned text is byte-identical to the delivery instructions sent before this module existed.
+delivered, failed. The assigned text is byte-identical to the delivery instructions sent before this module existed.
 
 Customer notes for the rider: rider_note() keeps food_order.notes minus the leading kitchen note (web checkout writes
 notes = kitchen_note, then "Delivery instructions: ...", then the map-pin note). The note shows on the assigned, confirm and
@@ -42,7 +42,7 @@ from .models import (
     GOT_IT_TITLE,
 )
 
-JobCardPhase = Literal["assigned", "confirm", "picked_up", "cancelled", "reason_given", "delivered"]
+JobCardPhase = Literal["assigned", "confirm", "picked_up", "cancelled", "reason_given", "delivered", "failed"]
 JobCardAction = Literal["pk", "dr", "cc", "cx", "cy", "cn", "rr", "ri"]  # cy/cn = confirm yes/no, rr = reason, ri = got it (value = revision)
 
 NOT_GIVEN_PREFIX = "not given"
@@ -128,6 +128,8 @@ def phase_of(d: JobCardDetails) -> JobCardPhase:
         return "picked_up"
     if status == "completed":
         return "delivered"
+    if status == "failed":
+        return "failed"
     if status == "declined":
         return "reason_given" if has_real_reason(d.reason_for_decline) else "cancelled"
     return "assigned"
@@ -216,6 +218,8 @@ def job_card_view(
     elif phase == "delivered":
         at = _clock(now or datetime.now(timezone.utc))
         text = f"*✅ Delivered {at}*\n\n{_details_block(d)}"
+    elif phase == "failed":
+        text = f"*⚠️ Delivery not completed*\n\n{_details_block(d)}"
     else:  # pragma: no cover - Literal guards callers
         raise ValueError(f"unknown job card phase {phase!r}")
 

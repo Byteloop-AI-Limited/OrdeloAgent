@@ -161,12 +161,12 @@ async def rider_request_location(wa: WhatsApp, msg: Message):
         logger.warning(f"Location request for dispatch {dispatch_id} refused: sender is not the payload recipient / dispatch rider")
         await wa.send_message(to=msg.sender, text=NOT_ASSIGNED_TEXT)
         return
-    if dispatch.status == "completed":
+    if dispatch.status in ("completed", "failed"):
         await wa.send_message(
             to=msg.sender,
             text="This job is expired.",
         )
-        logger.info("Dispatch is complete, skipping location request")
+        logger.info(f"Dispatch is {dispatch.status}, skipping location request")
         return
     thread = await rider_threads.for_dispatch(int(dispatch_id))
     if thread is None or thread.rider_id != msg.sender or not thread.inflight:  # missing field = not inflight (fail closed)
@@ -190,7 +190,7 @@ async def rider_cancel_confirm(wa: WhatsApp, msg: Message):
     data = json.loads(msg.data)
     dispatch_id = int(data["dispatch_id"])
     thread = await rider_threads.for_dispatch(dispatch_id)
-    if thread is None or thread.rider_id != msg.sender or not thread.is_active or thread.dispatch_status == "completed":
+    if thread is None or thread.rider_id != msg.sender or not thread.is_active or thread.dispatch_status in ("completed", "failed"):
         await wa.send_message(to=msg.sender, text="This job is expired.")
         return
     if not thread.inflight:  # missing field = not inflight (fail closed)
