@@ -16,8 +16,8 @@ import sys
 from contextlib import contextmanager
 
 AGENT = "ELAS"  # CHKS chats live on the ELAS app and carry the same agent
-DELIVERY_FINAL = ("completed", "timedout", "failed", "cancelled", "cancelled_by_restaurant")
-TAKEAWAY_FINAL = ("pickup_confirmed", "cancelled", "cancelled_by_restaurant", "timedout")
+DELIVERY_FINAL = ("completed", "timedout", "declined", "failed", "cancelled", "cancelled_by_restaurant")
+TAKEAWAY_FINAL = ("pickup_confirmed", "declined", "cancelled", "cancelled_by_restaurant", "timedout")
 UNPAID_CHECKOUT_MINUTES = 60
 
 # Orders older than the window are abandoned rows (the oldest are from February 2026): counted, never blocking.

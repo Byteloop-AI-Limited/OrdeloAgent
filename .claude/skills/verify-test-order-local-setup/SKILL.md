@@ -239,19 +239,21 @@ For changes to the shared restaurant agent (`restaurant-agents`, `apps/elas`, al
 **Start**
 
 1. Record the baseline: `python -m ordelo_env status elas_agent elas_waba ordelo_wa_api ordelo_agg_waba bnat_agent ELAS CHKS`.
-2. No ELAS or CHKS order may be in progress: no unpaid checkout, waiting takeaway, active dispatch or open payment release. `python $SK/elas_run.py open-work` lists the ones from the last 24 hours (order numbers and statuses only) and exits 1 if there are any; older open rows are abandoned and only counted.
+2. No ELAS or CHKS order may be in progress: no recent unpaid checkout, waiting takeaway or active delivery. `python $SK/elas_run.py open-work` lists the ones from the last 24 hours (order numbers and statuses only) and exits 1 if there are any; older open rows are abandoned and only counted.
 3. `python -m ordelo_env apply --to test ELAS --yes`, then the same for `CHKS`. Real orders for both brands stop on every channel, web included, until the mode is restored. Customers can still chat.
 4. Start the app and check it:
 
    ```zsh
-   cd <restaurant-agents checkout> && scripts/run-agent.sh --app elas        # 127.0.0.1:3101, --reload
+   cd <restaurant-agents checkout or worktree with the code under test>; git rev-parse --short HEAD   # record it
+   set -a; . ~/bloop/restaurant-agents/.env; set +a
+   uv run --package elas-agent uvicorn elas_agent.main:app --host 127.0.0.1 --port 3101
    curl -s http://127.0.0.1:3101/identity; curl -s https://elas-agg-test.ordelo.app/identity   # both ELAS
    ```
 
 5. Close the open ELAS threads: the new graph cannot safely load threads written by the legacy app. `python $SK/elas_run.py threads` prints the exact count and the thread IDs (phone numbers masked); the owner approves that count; `python $SK/elas_run.py close-threads --expect N` closes them and refuses if the count changed. Do it just before step 6 and list again right after: a message in between opens a new legacy thread.
 6. `python -m ordelo_env plan --to test elas_agent elas_waba`, then `apply ... --yes`, and read back with `status`. Send one message in the chat and expect the 3101 log line; then prove a hook by the first order.
 
-Do not save code during a turn: `--reload` restarts the app and drops the running reply.
+`scripts/run-agent.sh --app elas` runs the checkout it sits in, needs a `.env` there and uses `--reload`: a file saved during a turn restarts the app and drops the reply. The commands above avoid both.
 
 **Drive it.** The chat is in WhatsApp Web (`ac wa ... 'CHAT'`; check the exact title first), kitchen and rider in Telegram as in sections 4 and 5. Basket: only `TEST3100`. Pay with `/paid3100` in the chat (it pays the sender's latest unpaid order, and only when that order belongs to the running app and holds `TEST3100`). Evidence per scenario: chat, `python $SK/db_evidence.py order $O`, and the thread (`scripts/thread_messages.py` in the database-operations skill). Keep phone numbers and codes out of reports.
 
