@@ -25,7 +25,11 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
 
 ## ELAS delivery ELAS-BCFR-20: confirmation code not checked (found 20 Dec 2026)
 
-- [ ] **The rider agent must check a confirmation code whenever the rider sends one.** Rider thread
+The fixes are on the branch `feature/elas-move-delivery-support` (plan: restaurant-agents
+`plans/elas-move-and-delivery-support.md`). They are not live until the SQL is applied and both services run the new code.
+
+- [ ] **The rider agent must check a confirmation code whenever the rider sends one.** Implemented on the branch: a bare
+  one- to three-digit reply reaches the verify tool in code (D15). Tick it after the live check. Original finding: rider thread
   `ORDELO-dispatch-1691`: the rider sent `60`, the correct restaurant code, five times. The agent asked for the code
   again or told the rider to double-check it, without calling `verify_restaurant_confirmation_code`. It called the tool
   only after the rider wrote that the restaurant had confirmed the code. The model (`gpt-4.1-mini`) decides whether to
@@ -34,6 +38,19 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
   Done when: a two-digit reply on an unverified job reaches the verify tool without depending on the model (as the
   cancel taps already do in `agent_node`, `ordelo/agents/rider_agent.py`), for both the restaurant and customer codes,
   with a test that has pickup reminders in the history.
+
+- [ ] **Check the payment capture state before releasing a payment.** The no-rider path now does. The restaurant decline
+  paths (`_handle_restaurant_decline`, delivery and takeaway) and `web_ordering/lifecycle.release` still release without
+  reading `payment_capture_state`, so an order that was already charged could be told its hold was released. Done when
+  all three check it, as `handle_no_rider_found` does.
+- [ ] **The payment service has no idempotency key and no status lookup.** A capture whose answer was lost stays
+  `requested` and alerts Overwatch, and a person must look in Stripe. Done when the payment service offers either one.
+- [ ] **`dispatch_complete_func` is executable by PUBLIC.** Its answer changed on the branch, its grants did not. Restrict
+  it to `service_role` once every caller is confirmed to use that role.
+- [ ] **Unknown callback on the SFCS WhatsApp account (found 21 Dec 2026).** `EmbeddedSignupApp` is a second subscribed app
+  and its callback for this account is a host that is in none of our repositories. The owner must say whose it is; if
+  nobody's, remove the subscription and review who has access to the WhatsApp account.
+- Decided, no work planned here: refunds stay manual and are never promised (D11); codes 77 and 44 stay (D18).
 
 ## Public-key access found during the web-contact run (19 Dec 2026)
 
@@ -422,7 +439,7 @@ not fixed live.
 - [ ] **A stale WhatsApp offer Decline starts the cancel flow.** `ordelo/dispatch_actions.py` (the Decline branch, about
   lines 97-105) treats a Decline on an old offer as a cancellation of the current assignment. Done when a Decline on an
   offer that is no longer open only answers "this offer has closed".
-- [ ] **A failed delivery payment capture leaves no record.** `capture_delivery_payment`
+- [ ] **A failed delivery payment capture leaves no record.** Implemented on `feature/elas-move-delivery-support` (`record_payment_capture`); tick it when live. `capture_delivery_payment`
   (`watomation/routers/delivery_hooks.py`, about lines 217-257) logs and returns: no `payment_event`, no status change, no
   alert. Local simulated orders stay "authorised" after pickup because of this (not because of the W-id gate), and a
   non-storefront order with a phone-number recipient would never show as captured. Done when a failed capture writes a
@@ -481,7 +498,7 @@ not fixed live.
 
 ## Day-one delivery findings (17 Dec 2026)
 
-- [ ] **Universal verification backdoors remain:** the restaurant and customer bypass codes 77 and 44 are accepted for every order (D12). Remove or replace them with an authorised recovery process.
+- [ ] **Universal verification backdoors remain:** the restaurant and customer bypass codes 77 and 44 are accepted for every order (D12). The owner decided on 21 Dec 2026 to keep them for now (ELAS plan, D18). Remove or replace them with an authorised recovery process.
 - [ ] **Wrong confirmation attempts have no limit.** A two-digit code can be guessed in at most 100 attempts (D12); add rate limiting or lockout.
 - [ ] **Customer event payload stores confirmation codes in plain text.** `order_customer_event` `rider_assigned` payloads (`webhook_type=rider-inflight`) contain both codes; remove or protect them.
 - [ ] **`cleanup_delivery_order` is executable by PUBLIC.** Restrict execution to authorised roles.

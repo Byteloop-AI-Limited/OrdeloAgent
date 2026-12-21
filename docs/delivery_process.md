@@ -74,6 +74,7 @@ remain enabled.
 | `assigned` | Rider has been assigned |
 | `timedout` | All dispatch attempts failed |
 | `completed` | Delivery successfully completed |
+| `failed` | Failed Delivery: ended after pickup without reaching the customer, recorded by operations |
 
 ### restaurant_confirmation_status Values
 
@@ -95,6 +96,7 @@ remain enabled.
 | `vehicle_type_timedout` | Current vehicle type exhausted, trying next |
 | `assigned` | Rider assigned to this delivery |
 | `completed` | Delivery completed |
+| `failed` | Failed Delivery |
 
 ### delivery_dispatch Status Values
 
@@ -108,6 +110,7 @@ remain enabled.
 | `assigned` | Rider is assigned and active |
 | `pickedup` | Food pickup confirmed (restaurant code verified) |
 | `completed` | Delivery completed |
+| `failed` | Failed Delivery |
 
 ---
 
@@ -563,6 +566,25 @@ any prompt unless `LEGACY_OWNTRACKS_PROMPTS_ENABLED` is explicitly true.
 3. Update `delivery_summary.status = 'completed'`
 4. Delete from `delivery_inflight`
 
+It answers `completed`, `already_completed`, `already_failed` or `not_active`, and changes nothing for the last three,
+so a late customer code cannot complete a Failed Delivery.
+
+### Phase 6b: Failed Delivery (`delivery_record_failed`)
+
+**File:** `ordelo_datamodels/dispatch/delivery_failure.sql`
+
+Operations record a delivery that ended after pickup without reaching the customer (first reason: `refused_by_customer`).
+It is neither a cancellation nor a refund; refunds stay manual. Nothing records it automatically.
+
+1. `python -m ordelo_ops failed-delivery ORDER --dispatch-id N --operator NAME` previews; `--apply` records. It answers
+   `disabled` until `ordelo_config` `DELIVERY_FAILED_ENABLED` is `true`.
+2. One transaction sets the dispatch, detail and summary to `failed`, removes the inflight row and writes one
+   `delivery_failure` row.
+3. The customer outbox sweep runs `reconcile_failed_deliveries()` (`utils_common/notify/failed_delivery.py`). It calls the
+   restaurant app's `/rider-event-hooks/{ref}/delivery-failed` until the app answers `not_retained`, tells the rider once,
+   and closes that dispatch's thread.
+4. A step that stays stuck alerts Overwatch once.
+
 ---
 
 ## Triggers and Webhooks
@@ -843,6 +865,7 @@ flowchart TD
 | `job_create_dispatch.sql` | Creates dispatch records, `get_available_riders()` helper |
 | `job_assign_dispatch.sql` | Assigns accepted dispatches, `assign_accepted_dispatch()` helper |
 | `dispatch_complete_func.sql` | Marks delivery as completed |
+| `delivery_failure.sql` | Records a Failed Delivery and tracks its customer and rider follow-up |
 | `dispatch_cancel_before_pickup.sql` | Cancels assigned dispatch before pickup, reverts order to `unassigned` for re-dispatch |
 | `process_restaurant_confirmation.sql` | Times out unconfirmed restaurant orders |
 | `enquire_shift_availability.sql` | Scheduled rider shift availability enquiry (DB → webhook → WhatsApp template) |

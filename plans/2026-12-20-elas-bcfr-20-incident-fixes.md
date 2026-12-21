@@ -1,6 +1,7 @@
 # ELAS-BCFR-20 incident: fix plan (20 Dec 2026)
 
-Status: proposed, nothing implemented. Owner decisions needed are marked **DECISION**.
+Status: superseded on 21 Dec 2026 by restaurant-agents `plans/elas-move-and-delivery-support.md`, which has the owner's
+decisions. Kept for the incident evidence.
 
 ## What happened
 
