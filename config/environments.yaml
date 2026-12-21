@@ -20,8 +20,8 @@ services:
     kind: ordelo_config_url
     config_key: ELAS_APP_URL
     test: https://elas-agg-test.ordelo.app
-    # ELAS_APP_URL moved to the new Fly app on 21 Dec 2026 (owner decision, ELAS stays staged: the WhatsApp callback
-    # `elas_waba` is still on legacy elai, https://elas-agg.ordelo.app). To roll back set prod to that host and apply.
+    # ELAS_APP_URL moved to the new Fly app on 21 Dec 2026 (owner decision). The WhatsApp callback `elas_waba`
+    # followed the same day. To roll back set prod to https://elas-agg.ordelo.app and apply both.
     prod: https://elas-agent.fly.dev
     # Legacy elai has no /healthz and its /details answered 500 on 21 Dec 2026; both apps serve /docs.
     health_path: /docs
@@ -72,7 +72,8 @@ services:
     phone_id_setting: elas_waa_phone_id
     verify_token_setting: elas_waa_verify_token
     test: https://elas-agg-test.ordelo.app/
-    prod: https://elas-agg.ordelo.app/
+    # The Meta callback was moved to the new Fly app by the owner on 21 Dec 2026 (legacy elai: https://elas-agg.ordelo.app/).
+    prod: https://elas-agent.fly.dev/
     health_path: /docs
   telegram_rider:
     kind: telegram_webhook
