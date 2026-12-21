@@ -295,7 +295,7 @@ async def test_apply_all_never_reads_or_switches_restaurant(s):
     assert code == 0
     assert {row["name"] for row in out["changes"]} == set(s.env.services)
     assert not s.mode.reads and not s.mode.calls
-    assert len(s.http.posts) == 4
+    assert len(s.http.posts) == 7  # + the menu-URL cache resets of ELAS, SFCS and BNAT
     assert all(row["target_kind"] == "service" for row in s.audit.rows)
 
 
@@ -385,6 +385,10 @@ async def test_audit_unavailable_fails_closed_and_append_failure_is_reported(s):
     ("restaurant_frontend", "RESTAURANT_MENU_APP_URL", [
         "https://rider-agent.ordelo.app/internal/cache/reset",
         "https://restaurant-test.ordelo.app/api/reset-config-cache",
+        # the restaurant apps cache the menu host for an hour (RESTAURANT_MENU only)
+        "https://elas-agent.fly.dev/internal/cache/reset",
+        "https://sfcs-agent.fly.dev/internal/cache/reset",
+        "https://bnat-agent.fly.dev/internal/cache/reset",
     ]),
 ])
 async def test_url_switch_resets_dependent_services_after_write(s, name, key, expected_urls):

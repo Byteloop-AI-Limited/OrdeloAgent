@@ -76,10 +76,16 @@ async def reset_cache(
 
 _BACKEND_RESET = ("ORDELO_APP_URL", "/internal/cache/reset")
 _FRONTEND_RESET = ("RESTAURANT_MENU_APP_URL", "/api/reset-config-cache")
+# The restaurant apps (ELAS, SFCS, BNAT) cache RESTAURANT_MENU_APP_URL for an hour; without this reset they keep sending the old
+# menu host after the stack switch (found 21 Dec 2026). Legacy apps have no such route and report a failed reset.
+_MENU_PARAMS = {"scope": "operational_config", "app_ref": "RESTAURANT_MENU"}
+_RESTAURANT_APP_MENU_RESETS = tuple(
+    (key, "/internal/cache/reset", _MENU_PARAMS, True) for key in ("ELAS_APP_URL", "SFCS_APP_URL", "BNAT_APP_URL")
+)
 _RESET_TARGETS = {
     "ORDELO_APP_URL": (_FRONTEND_RESET,),
     "ORDELO_WA_APP_URL": (_BACKEND_RESET,),
-    "RESTAURANT_MENU_APP_URL": (_BACKEND_RESET, _FRONTEND_RESET),
+    "RESTAURANT_MENU_APP_URL": (_BACKEND_RESET, _FRONTEND_RESET, *_RESTAURANT_APP_MENU_RESETS),
 }
 
 
@@ -123,8 +129,11 @@ class ConfigUrlAdapter(UrlAdapter):
                 return outcome
             detail = {}
         resets = [
-            await reset_cache(self.client, self.http, key, path, {})
-            for key, path in _RESET_TARGETS[self.key]
+            await reset_cache(
+                self.client, self.http, target[0], target[1], target[2] if len(target) > 2 else {},
+                optional=len(target) > 3 and target[3],
+            )
+            for target in _RESET_TARGETS[self.key]
         ]
         detail["resets"] = resets
         return Result("reset_failed" if any(row["result"] == "failed" for row in resets) else "ok", detail)
