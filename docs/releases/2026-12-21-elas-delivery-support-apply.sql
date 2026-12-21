@@ -194,15 +194,6 @@ BEGIN
         RETURN jsonb_build_object('result', 'already_completed');
     ELSIF v_dispatch.status <> 'pickedup' THEN
         RETURN jsonb_build_object('result', 'not_picked_up');
-    ELSIF NOT EXISTS (
-        SELECT
-            1
-        FROM
-            public.ordelo_config c
-        WHERE
-            c.config_key = 'DELIVERY_FAILED_ENABLED'
-            AND lower(btrim(c.config_value)) = 'true') THEN
-        RETURN jsonb_build_object('result', 'disabled');
     END IF;
     UPDATE
         public.delivery_dispatch
@@ -255,7 +246,7 @@ BEGIN
     RETURN jsonb_build_object('result', 'recorded', 'event_key', v_key);
 END;
 $$;
-COMMENT ON FUNCTION public.delivery_record_failed (text, bigint, text, text) IS 'Operators only: record a collected order as a Failed Delivery. result: recorded | already_failed | already_completed | not_picked_up | invalid | disabled.';
+COMMENT ON FUNCTION public.delivery_record_failed (text, bigint, text, text) IS 'Operators only: record a collected order as a Failed Delivery. result: recorded | already_failed | already_completed | not_picked_up | invalid.';
 CREATE OR REPLACE FUNCTION public.delivery_failure_row (p_failure public.delivery_failure)
     RETURNS jsonb
     LANGUAGE sql

@@ -7,7 +7,7 @@
 --                          One row per failed order: who recorded it and why, plus the progress of the four follow-up steps
 --                          (customer released, customer told, rider thread closed, rider told) and the alerts already raised.
 --               fn     delivery_record_failed(p_order_number text, p_dispatch_id bigint, p_reason text, p_operator text) -> jsonb
---                          result: recorded | already_failed | already_completed | not_picked_up | invalid | disabled. Operators only.
+--                          result: recorded | already_failed | already_completed | not_picked_up | invalid. Operators only.
 --               fn     delivery_failure_row(p_failure delivery_failure) -> jsonb
 --                          internal: the row as the RPCs return it (never the operator).
 --               fn     delivery_failure_get(p_order_number text) -> jsonb
@@ -27,8 +27,7 @@
 --               notifications/order_customer_event.sql.
 -- HOW TO RUN    Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.
 --               Apply migrations/2026-12-delivery-failed-status.sql first (the installed CHECKs reject 'failed').
---               Recording stays off until ordelo_config DELIVERY_FAILED_ENABLED is 'true': set it only when every reader of
---               the new status is deployed (both apps, the order page, the Ordelo chat).
+--               Recording is always available to operators (no switch; the ordelo_config row DELIVERY_FAILED_ENABLED is no longer read).
 -- SIDE EFFECTS  delivery_record_failed, in one transaction: dispatch, detail and summary become 'failed'; the inflight row is
 --               deleted; pending rider_pickup_alert rows become 'superseded'; one order_customer_event 'delivery_failed' and
 --               one delivery_failure row are written. No payment, refund, payout or HTTP call. No cron job of its own.
@@ -101,7 +100,6 @@ REVOKE ALL ON public.delivery_failure FROM PUBLIC, anon, authenticated;
 --           already_failed     recorded before: {event_key} of the first record; nothing written
 --           already_completed  the delivery completed first; nothing written
 --           not_picked_up      the dispatch is not 'pickedup'; nothing written (before pickup, use the cancel path)
---           disabled           ordelo_config DELIVERY_FAILED_ENABLED is not 'true'; nothing written
 --           recorded           {event_key}
 --   Locks the dispatch row first, as dispatch_complete_func() does, so a competing completion waits and then sees 'failed'.
 --   Data: writes delivery_dispatch, delivery_detail, delivery_summary, delivery_inflight, rider_pickup_alert,
@@ -140,15 +138,6 @@ BEGIN
         RETURN jsonb_build_object('result', 'already_completed');
     ELSIF v_dispatch.status <> 'pickedup' THEN
         RETURN jsonb_build_object('result', 'not_picked_up');
-    ELSIF NOT EXISTS (
-        SELECT
-            1
-        FROM
-            public.ordelo_config c
-        WHERE
-            c.config_key = 'DELIVERY_FAILED_ENABLED'
-            AND lower(btrim(c.config_value)) = 'true') THEN
-        RETURN jsonb_build_object('result', 'disabled');
     END IF;
     UPDATE
         public.delivery_dispatch
@@ -202,7 +191,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION public.delivery_record_failed (text, bigint, text, text) IS 'Operators only: record a collected order as a Failed Delivery. result: recorded | already_failed | already_completed | not_picked_up | invalid | disabled.';
+COMMENT ON FUNCTION public.delivery_record_failed (text, bigint, text, text) IS 'Operators only: record a collected order as a Failed Delivery. result: recorded | already_failed | already_completed | not_picked_up | invalid.';
 
 -- ---------------------------------------------------------------------------------------------
 -- function delivery_failure_row(p_failure delivery_failure) -> jsonb
@@ -520,6 +509,3 @@ GRANT EXECUTE ON FUNCTION public.delivery_failure_get (text), public.delivery_fa
 -- =============================================================================================
 -- EXAMPLES AND OPERATOR SQL (commented out: applying this file never runs them; copy what you need)
 -- =============================================================================================
--- Switch recording on (only when every reader is deployed) or off again:
--- INSERT INTO ordelo_config (config_key, config_value, description) VALUES ('DELIVERY_FAILED_ENABLED', 'true', 'Operators may record a Failed Delivery (dispatch/delivery_failure.sql)')
---   ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;

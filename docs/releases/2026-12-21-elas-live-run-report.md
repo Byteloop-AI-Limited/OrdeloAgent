@@ -2,7 +2,7 @@
 
 Branches `feature/elas-move-delivery-support` (OrdeloAgent, restaurant-agents, restaurant-frontend). Nothing was pushed or deployed: the Fly apps, the peer and `restaurant.ordelo.app` still run the old code. The SQL was applied to production (11:26 GMT, owner-approved) and is backward compatible.
 
-ELAS ran from a worktree on port 3101 with its WABA callback pointed at the local tunnel; ELAS ran in test mode during the run. Afterwards `elas_agent` and `elas_waba` are back on `prod`, ELAS is `live`, `DELIVERY_FAILED_ENABLED` is `false`, and the legacy app answered a message. SFCS and BNAT were not touched.
+ELAS ran from a worktree on port 3101 with its WABA callback pointed at the local tunnel; ELAS ran in test mode during the run. Afterwards `elas_agent` and `elas_waba` are back on `prod`, ELAS is `live`, the Failed Delivery switch was later removed (see below), and the legacy app answered a message. SFCS and BNAT were not touched.
 
 | Scenario | Result |
 |---|---|
@@ -37,3 +37,6 @@ ELAS ran from a worktree on port 3101 with its WABA callback pointed at the loca
 - The new-thread seed message and the refund rule live in the shared `restaurant-agent-runtime` package, so SFCS and BNAT pick up the seed change on their next deploy; they were not exercised live.
 - `tests/legacy_contract` fails at collection and in `test_single_restaurant_flow.py` on the parent commit too (pre-existing).
 - CHKS `drift` is only a displayed comparison in `ordelo_env status`; nothing acts on it.
+
+## Update: Failed Delivery has no switch
+At the owner's request `delivery_record_failed` no longer reads `DELIVERY_FAILED_ENABLED`. The change was applied to production on 21 Dec 2026 (one transaction, grants still locked to the owner only). The old config row is unused and can be deleted by the owner. The deployed (old) Fly apps do not yet handle the `failed` status, so a record made before they are deployed is only handled by the local ELAS app. How it works: `docs/delivery_process.md`, Phase 6b.

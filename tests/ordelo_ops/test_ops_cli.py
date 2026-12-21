@@ -78,7 +78,6 @@ def test_preview_not_found_exits_nonzero(capsys):
     ("already_completed", 1, 0),
     ("not_picked_up", 1, 0),
     ("invalid", 1, 0),
-    ("disabled", 1, 0),
 ])
 def test_apply_handles_each_rpc_result(capsys, result, expected_code, expected_reconcile):
     payload = {"result": result}

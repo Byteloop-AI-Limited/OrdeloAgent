@@ -272,12 +272,12 @@ For changes to the shared restaurant agent (`restaurant-agents`, `apps/elas`, al
 | S10 | Wings and Things selection; Elai dine-in | Unchanged; support tools accept the CHKS order |
 | S11 | SFCS and BNAT smoke, one order each (S3 + S6) | Same behaviour. One app at a time on 3101, with that app's own routes; restore before the next |
 
-**Failed Delivery (S9).** After pickup: `python -m ordelo_ops failed-delivery ORDER --dispatch-id N --operator NAME` previews, `--apply` records it. It answers `disabled` until `ordelo_config` `DELIVERY_FAILED_ENABLED` is `true`; turn it on only once every reader is deployed (both apps, storefront, peer). Expect: dispatch, detail and summary `failed`; no inflight row or pending reminder; the rider thread closed; the customer released and told once; the order page says the delivery was not completed and never mentions a refund. In `delivery_failure`: `customer_released_at` and `rider_closed_at` set within about two minutes, both notices `sent`.
+**Failed Delivery (S9).** After pickup: `python -m ordelo_ops failed-delivery ORDER --dispatch-id N --operator NAME` previews, `--apply` records it. There is no on/off switch. Expect: dispatch, detail and summary `failed`; no inflight row or pending reminder; the rider thread closed; the customer released and told once; the order page says the delivery was not completed and never mentions a refund. In `delivery_failure`: `customer_released_at` and `rider_closed_at` set within about two minutes, both notices `sent`.
 
 **Finish, on every exit including a failed run**
 
 1. Finish or cancel each test order; list and close the threads the new app opened (same approval).
-2. `python -m ordelo_env apply --to prod elas_agent elas_waba --yes`; restore ELAS and CHKS to their recorded modes; set `DELIVERY_FAILED_ENABLED` back if the run changed it.
+2. `python -m ordelo_env apply --to prod elas_agent elas_waba --yes`; restore ELAS and CHKS to their recorded modes.
 3. `status` must equal the baseline. Send one message and confirm that the legacy app answers.
 4. Stop the ELAS app. The peer's side (S6 and S9 wording on `ORDELO_WA`) needs its own short run on 3101 afterwards, with its two routes on `test` and then back.
 

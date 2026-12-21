@@ -576,14 +576,33 @@ so a late customer code cannot complete a Failed Delivery.
 Operations record a delivery that ended after pickup without reaching the customer (first reason: `refused_by_customer`).
 It is neither a cancellation nor a refund; refunds stay manual. Nothing records it automatically.
 
-1. `python -m ordelo_ops failed-delivery ORDER --dispatch-id N --operator NAME` previews; `--apply` records. It answers
-   `disabled` until `ordelo_config` `DELIVERY_FAILED_ENABLED` is `true`.
-2. One transaction sets the dispatch, detail and summary to `failed`, removes the inflight row and writes one
-   `delivery_failure` row.
-3. The customer outbox sweep runs `reconcile_failed_deliveries()` (`utils_common/notify/failed_delivery.py`). It calls the
-   restaurant app's `/rider-event-hooks/{ref}/delivery-failed` until the app answers `not_retained`, tells the rider once,
-   and closes that dispatch's thread.
-4. A step that stays stuck alerts Overwatch once.
+**When to use it.** The rider has collected the food (dispatch status `pickedup`) and cannot hand it over, for example the customer
+refuses it, and the rider has told operations. Before pickup use the cancel path; after completion nothing can be recorded.
+
+**Command** (from the repo root with the venv and `.env` loaded, see `docs/local-testing-runbook.md`):
+
+```bash
+python -m ordelo_ops failed-delivery ORDER_NUMBER --dispatch-id N --operator YOUR_NAME           # read-only preview
+python -m ordelo_ops failed-delivery ORDER_NUMBER --dispatch-id N --operator YOUR_NAME --apply   # record it
+```
+
+`--reason` defaults to `refused_by_customer`, the only reason so far. There is no on/off switch (the old `DELIVERY_FAILED_ENABLED`
+config row is no longer read). Results: `recorded` and `already_failed` (a repeat; exit 0), or `already_completed`,
+`not_picked_up`, `invalid` (nothing written; exit 1). `--apply` also runs `reconcile_failed_deliveries()` once.
+
+**What happens, in order**
+
+1. One transaction sets the dispatch, detail and summary to `failed`, removes the inflight row, supersedes the pending rider
+   pickup alerts, writes one `delivery_failure` row and one `delivery_failed` customer event. No payment, refund or payout.
+2. The customer outbox sweep (and `--apply`) runs `reconcile_failed_deliveries()` (`utils_common/notify/failed_delivery.py`).
+   It calls the restaurant app's `/rider-event-hooks/{ref}/delivery-failed` until the app answers `not_retained`.
+3. The customer is released and told once: the restaurant agent writes the message (a web order's page also shows the delivery
+   was not completed). A card hold, if any, is released; a refund stays manual and is not promised.
+4. The rider is told once, in the agent's own words, that operations recorded the delivery as not delivered and the job is
+   closed (for a `refused_by_customer` record, that the customer refused it); the rider's thread for that dispatch is closed.
+   A later customer confirmation code is answered with "No active job".
+5. A step that stays stuck alerts Overwatch once. A support case about the order shows the stage as failed and the label
+   "Customer refused the delivery".
 
 ---
 

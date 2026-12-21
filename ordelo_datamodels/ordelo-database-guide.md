@@ -375,7 +375,7 @@ Admin dashboard reads and platform helpers.
 | [`delivery_dispatch.sql`](dispatch/delivery_dispatch.sql) | `trigger_delivery_dispatch_stamp_channel` | trigger | BEFORE INSERT FOR EACH ROW: the offer keeps the channel it was made on until the job ends. |
 | [`delivery_dispatch.sql`](dispatch/delivery_dispatch.sql) | `trigger_delivery_dispatch_whook` | trigger | AFTER INSERT ... FOR EACH STATEMENT with REFERENCING NEW TABLE new_rows: one webhook per batch of offers. |
 | [`delivery_failure.sql`](dispatch/delivery_failure.sql) | `delivery_failure` | table | One row per failed order: who recorded it and why, plus the progress of the four follow-up steps (customer released, customer told, rider thread closed, rider told) and the alerts already raised. |
-| [`delivery_failure.sql`](dispatch/delivery_failure.sql) | `delivery_record_failed` | function | result: recorded \| already_failed \| already_completed \| not_picked_up \| invalid \| disabled. Operators only. |
+| [`delivery_failure.sql`](dispatch/delivery_failure.sql) | `delivery_record_failed` | function | result: recorded \| already_failed \| already_completed \| not_picked_up \| invalid. Operators only. |
 | [`delivery_failure.sql`](dispatch/delivery_failure.sql) | `delivery_failure_row` | function | internal: the row as the RPCs return it (never the operator). |
 | [`delivery_failure.sql`](dispatch/delivery_failure.sql) | `delivery_failure_get` | function | result: found \| not_found |
 | [`delivery_failure.sql`](dispatch/delivery_failure.sql) | `delivery_failure_pending` | function | array of rows with unfinished steps, each with the delivery summary, rider and rider thread. |

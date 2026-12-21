@@ -128,15 +128,13 @@ def test_only_a_collected_order_can_fail(db, status):
     assert state(db, did)[0] == status and rpc(db, "get", ORDER) == {"result": "not_found"}
 
 
-@pytest.mark.parametrize("value", [None, "false", "", "1"])
-def test_recording_is_off_unless_the_switch_is_true(db, value):
+@pytest.mark.parametrize("value", [None, "false", "true"])
+def test_recording_needs_no_switch(db, value):
+    """The old DELIVERY_FAILED_ENABLED row is ignored: a collected order records whatever it holds."""
     db.execute("DELETE FROM ordelo_config WHERE config_key = 'DELIVERY_FAILED_ENABLED'")
     if value is not None:
         enable(db, value)
     did = job(db)
-    assert record(db, did) == {"result": "disabled"}
-    assert state(db, did) == UNTOUCHED
-    enable(db)
     assert record(db, did)["result"] == "recorded"
 
 
