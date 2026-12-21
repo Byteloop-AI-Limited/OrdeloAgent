@@ -63,13 +63,13 @@ ALTER TABLE public.delivery_summary
 ALTER TABLE public.takeaway_summary
     ADD COLUMN IF NOT EXISTS closed_at timestamp with time zone; -- set by trigger_takeaway_summary_closed_at
 
-COMMENT ON COLUMN public.delivery_summary.closed_at IS 'When status became terminal (completed, timedout, declined); NULL while open or unknown. Stamped by order_summary_stamp_closed_at().';
+COMMENT ON COLUMN public.delivery_summary.closed_at IS 'When status became terminal (completed, timedout, declined, failed); NULL while open or unknown. Stamped by order_summary_stamp_closed_at().';
 
 COMMENT ON COLUMN public.takeaway_summary.closed_at IS 'When status became terminal (completed, declined); NULL while open or unknown. Stamped by order_summary_stamp_closed_at().';
 
 -- ---------------------------------------------------------------------------------------------
 -- function order_summary_stamp_closed_at() -> trigger
---   BEFORE INSERT OR UPDATE OF status on either summary. Terminal statuses: completed, timedout, declined.
+--   BEFORE INSERT OR UPDATE OF status on either summary. Terminal statuses: completed, timedout, declined, failed.
 --   Entering a terminal status (or moving between two) stamps now(); staying in the same one keeps the stamp, even NULL;
 --   leaving the terminal set clears it. Data: sets NEW.closed_at only.
 -- ---------------------------------------------------------------------------------------------
@@ -79,7 +79,7 @@ CREATE OR REPLACE FUNCTION public.order_summary_stamp_closed_at ()
     SET search_path = public
     AS $$
 BEGIN
-    IF NEW.status IN ('completed', 'timedout', 'declined') THEN
+    IF NEW.status IN ('completed', 'timedout', 'declined', 'failed') THEN
         IF TG_OP = 'UPDATE' AND OLD.status IS NOT DISTINCT FROM NEW.status THEN
             NEW.closed_at := OLD.closed_at; -- a re-write never moves the stamp, and never invents one for history
         ELSE
@@ -94,7 +94,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.order_summary_stamp_closed_at () FROM PUBLIC, anon, authenticated;
 
-COMMENT ON FUNCTION public.order_summary_stamp_closed_at () IS 'Trigger: stamp summary closed_at when status enters completed/timedout/declined; clear it when status leaves them.';
+COMMENT ON FUNCTION public.order_summary_stamp_closed_at () IS 'Trigger: stamp summary closed_at when status enters completed/timedout/declined/failed; clear it when status leaves them.';
 
 -- ---------------------------------------------------------------------------------------------
 -- trigger trigger_delivery_summary_closed_at / trigger_takeaway_summary_closed_at

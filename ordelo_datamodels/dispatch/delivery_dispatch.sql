@@ -61,7 +61,7 @@
 -- LIFECYCLE     channel: set once at INSERT. channel_msg_ref: set after the offer, moved on each Telegram reminder.
 --               thread_id: set once when the dispatch is assigned and its rider thread opens; kept after completion (audit).
 --               delivery_dispatch.status (one row per offer of an order to one rider):
---                 unassigned (offer sent) -> accepted (rider tapped Accept) -> assigned (won the order) -> pickedup -> completed
+--                 unassigned (offer sent) -> accepted (rider tapped Accept) -> assigned (won the order) -> pickedup -> completed | failed
 --                 unassigned -> declined (rider said no, or cancelled before pickup) | missed (another rider won) | timedout
 --               paid_status: unpaid -> paid (sys-admin marks payouts paid; paid_dtts set).
 -- CALLED BY     delivery_dispatch_whook_statement:
@@ -230,8 +230,14 @@ CREATE TABLE IF NOT EXISTS public.delivery_dispatch (
     CONSTRAINT delivery_dispatch_pkey PRIMARY KEY (dispatch_id),
     CONSTRAINT delivery_dispatch_channel_check CHECK ((channel = ANY (ARRAY['whatsapp'::text, 'telegram'::text]))),
     CONSTRAINT delivery_dispatch_paid_status_check CHECK (((paid_status)::text = ANY ((ARRAY['unpaid'::character varying, 'paid'::character varying])::text[]))),
-    CONSTRAINT delivery_dispatch_status_check CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'timedout'::character varying, 'declined'::character varying, 'accepted'::character varying, 'missed'::character varying, 'assigned'::character varying, 'pickedup'::character varying, 'completed'::character varying])::text[])))
+    CONSTRAINT delivery_dispatch_status_check CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'timedout'::character varying, 'declined'::character varying, 'accepted'::character varying, 'missed'::character varying, 'assigned'::character varying, 'pickedup'::character varying, 'completed'::character varying, 'failed'::character varying])::text[])))
 );
+
+-- 'failed' (Failed Delivery, dispatch/delivery_failure.sql) joined later: CREATE TABLE IF NOT EXISTS never changes an
+-- installed CHECK, so it is replaced here. Only ever widened, so every existing row stays valid.
+ALTER TABLE public.delivery_dispatch DROP CONSTRAINT IF EXISTS delivery_dispatch_status_check;
+
+ALTER TABLE public.delivery_dispatch ADD CONSTRAINT delivery_dispatch_status_check CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'timedout'::character varying, 'declined'::character varying, 'accepted'::character varying, 'missed'::character varying, 'assigned'::character varying, 'pickedup'::character varying, 'completed'::character varying, 'failed'::character varying])::text[])));
 
 ALTER TABLE public.delivery_dispatch ADD COLUMN IF NOT EXISTS picked_up_at timestamptz;
 ALTER TABLE public.delivery_dispatch ADD COLUMN IF NOT EXISTS delivered_at timestamptz;

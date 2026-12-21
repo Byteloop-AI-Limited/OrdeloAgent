@@ -146,8 +146,8 @@ def test_stage0_wipes_only_strk_test_rows_in_every_table(db):
                    "VALUES (%s, '1', 'bike', 'dummy', 1, 1, 'unassigned')", (no,))
         did = fetch_one(db, "INSERT INTO public.delivery_dispatch (order_number, rider_id, status) VALUES (%s, 'RIDER01', 'assigned') RETURNING dispatch_id", (no,))
         db.execute("INSERT INTO public.delivery_inflight (dispatch_id, order_number, rider_id) VALUES (%s, %s, 'RIDER01')", (did, no))
-        db.execute("INSERT INTO public.rider_pickup_alert (dispatch_id, phase, audience, offset_minutes, order_number, rider_id) "
-                   "VALUES (%s, 'awaiting_pickup', 'rider', -10, %s, 'RIDER01')", (did, no))
+        db.execute("INSERT INTO public.rider_pickup_alert (dispatch_id, phase, audience, offset_minutes, order_number, rider_id, due_dtts) "
+                   "VALUES (%s, 'awaiting_pickup', 'rider', -10, %s, 'RIDER01', now())", (did, no))
         eid = fetch_one(db, "INSERT INTO public.order_customer_event (order_number, event_key, event_type) VALUES (%s, 'k', 't') RETURNING id", (no,))
         sid = fetch_one(db, "INSERT INTO public.order_notification_subscription (order_number, channel) VALUES (%s, 'web_page') RETURNING id", (no,))
         db.execute("INSERT INTO public.notification_outbox (event_id, subscription_id) VALUES (%s, %s)", (eid, sid))

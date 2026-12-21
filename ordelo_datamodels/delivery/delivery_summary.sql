@@ -48,6 +48,7 @@
 -- LIFECYCLE     status:  restaurant_unconfirmed -> unassigned -> assigned -> completed
 --                        restaurant_unconfirmed -> declined                      (restaurant declined; never dispatched)
 --                        unassigned -> timedout                                   (no rider for any vehicle type in time)
+--                        assigned -> failed                                       (collected, not delivered: dispatch/delivery_failure.sql)
 --                        restaurant_unconfirmed -> declined                      (also on auto_decline: nobody answered, restaurant declines on silence)
 --               restaurant_confirmation_status:  restaurant_unconfirmed -> restaurant_accept | restaurant_decline | restaurant_timedout
 --                        | auto_decline (timeout, decline-on-silence restaurants) | auto_accept (configured) ; restaurant_accept -> restaurant_pickuptime_adjusted (+10 / +20)
@@ -56,7 +57,7 @@
 -- CALLED BY     delivery_summary:
 --                 sql       assign_accepted_dispatch(), cleanup_delivery_order(), delivery_dispatch_whook_statement()
 --                           delivery_inflight_whook(), dispatch_cancel_before_pickup(), dispatch_complete_func()
---                           get_rider_payout_report(), handle_restaurant_confirmation(), init_delivery()
+--                           delivery_record_failed(), delivery_failure_pending(), get_rider_payout_report(), handle_restaurant_confirmation(), init_delivery()
 --                           job_payment_init_reconciler(), job_restaurant_confirmation_timeout()
 --                           job_rider_pickup_alerts(), job_t_order_alerts(), overwatch_view(), process_delivery()
 --                           process_restaurant_confirmation(), restaurant_order_adjust_pickup()
@@ -187,8 +188,14 @@ CREATE TABLE IF NOT EXISTS public.delivery_summary (
     CONSTRAINT delivery_summary_pkey PRIMARY KEY (order_number),
     CONSTRAINT delivery_summary_rest_confirmation_method_check CHECK (((rest_confirmation_method IS NULL) OR ((rest_confirmation_method)::text = ANY ((ARRAY['manual'::character varying, 'timeout'::character varying, 'configured_auto'::character varying])::text[])))),
     CONSTRAINT delivery_summary_restaurant_confirmation_status_check CHECK (((restaurant_confirmation_status)::text = ANY ((ARRAY['restaurant_unconfirmed'::character varying, 'restaurant_accept'::character varying, 'restaurant_decline'::character varying, 'restaurant_timedout'::character varying, 'auto_accept'::character varying, 'auto_decline'::character varying, 'restaurant_pickuptime_adjusted'::character varying])::text[]))),
-    CONSTRAINT delivery_summary_status_check CHECK (((status)::text = ANY ((ARRAY['restaurant_unconfirmed'::character varying, 'unassigned'::character varying, 'timedout'::character varying, 'assigned'::character varying, 'completed'::character varying, 'declined'::character varying])::text[])))
+    CONSTRAINT delivery_summary_status_check CHECK (((status)::text = ANY ((ARRAY['restaurant_unconfirmed'::character varying, 'unassigned'::character varying, 'timedout'::character varying, 'assigned'::character varying, 'completed'::character varying, 'declined'::character varying, 'failed'::character varying])::text[])))
 );
+
+-- 'failed' (Failed Delivery, dispatch/delivery_failure.sql) joined later: CREATE TABLE IF NOT EXISTS never changes an
+-- installed CHECK, so it is replaced here. Only ever widened, so every existing row stays valid.
+ALTER TABLE public.delivery_summary DROP CONSTRAINT IF EXISTS delivery_summary_status_check;
+
+ALTER TABLE public.delivery_summary ADD CONSTRAINT delivery_summary_status_check CHECK (((status)::text = ANY ((ARRAY['restaurant_unconfirmed'::character varying, 'unassigned'::character varying, 'timedout'::character varying, 'assigned'::character varying, 'completed'::character varying, 'declined'::character varying, 'failed'::character varying])::text[])));
 
 -- Admin dashboard: London-local day, for WHERE rest_ref = $1 AND sort_day_local BETWEEN $2 AND $3.
 CREATE INDEX IF NOT EXISTS idx_delivery_summary_admin_day_local ON public.delivery_summary USING btree (rest_ref, (((COALESCE(pickup_time, dtts) AT TIME ZONE 'Europe/London'::text))::date));

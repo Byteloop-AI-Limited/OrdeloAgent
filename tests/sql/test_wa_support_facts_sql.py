@@ -66,8 +66,8 @@ def test_payment_state_authorised_and_captured(bound):
     assert status(bound)["payment_state"] == "captured"
 
 
-@pytest.mark.parametrize("captured,state", [(False, "released"), (True, "refunded")])
-def test_payment_state_released_and_refunded(bound, captured, state):
+@pytest.mark.parametrize("captured,state", [(False, "released"), (True, "refund_pending")])
+def test_payment_state_released_or_charged(bound, captured, state):
     paid(bound)
     delivery(bound, status="declined", restaurant_confirmation_status="restaurant_decline")
     if captured:

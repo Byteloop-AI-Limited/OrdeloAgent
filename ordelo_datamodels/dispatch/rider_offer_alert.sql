@@ -106,7 +106,7 @@ CREATE OR REPLACE FUNCTION public.rider_offer_order_open (p_order_number text)
                 public.delivery_dispatch d
             WHERE
                 d.order_number = p_order_number
-                AND d.status IN ('accepted', 'assigned', 'pickedup', 'completed'))
+                AND d.status IN ('accepted', 'assigned', 'pickedup', 'completed', 'failed'))
         AND NOT EXISTS (
             SELECT
                 1
@@ -179,6 +179,7 @@ BEGIN
             WHEN 'assigned' THEN 'assigned'
             WHEN 'pickedup' THEN 'assigned'
             WHEN 'completed' THEN 'assigned'
+            WHEN 'failed' THEN 'assigned'
             ELSE 'gone'
         END);
     END IF;
@@ -198,7 +199,7 @@ BEGIN
             FROM
                 public.delivery_inflight i
             WHERE
-                i.order_number = v_order) OR v_summary IN ('assigned', 'completed') THEN
+                i.order_number = v_order) OR v_summary IN ('assigned', 'completed', 'failed') THEN
             RETURN jsonb_build_object('state', 'closed', 'reason', 'taken');
         ELSIF v_summary = 'timedout' THEN
             RETURN jsonb_build_object('state', 'closed', 'reason', 'expired');

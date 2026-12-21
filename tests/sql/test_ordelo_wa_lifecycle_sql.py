@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.sql.test_ordelo_wa_sql import CHAT, ORDER, bind, call, order  # noqa: F401  (fixture)
+from tests.sql.test_ordelo_wa_sql import CHAT, INVITE, ORDER, PAGE, bind, call, order  # noqa: F401  (fixture)
 
 
 def state(db):
@@ -138,14 +138,26 @@ def test_cancellation_reason_and_payment_outcome(order, setup, reason):  # noqa:
     assert send(order)["payment"] == "released"
 
 
-def test_captured_then_cancelled_is_refund_pending_until_refunded(order):  # noqa: F811
+def test_captured_then_cancelled_stays_refund_pending(order):  # noqa: F811
     bind(order)
     paid(order)
     order.execute("INSERT INTO delivery_summary(order_number, status) VALUES (%s, 'declined')", (ORDER,))
     event(order, "payment_captured")
     assert send(order)["payment"] == "refund_pending"
     event(order, "payment_released", '{"payment_cancelled": true}')
-    assert send(order)["payment"] == "refunded"  # captured money has no hold to release
+    assert send(order) is None  # nothing new: a refund is made by hand and never read from release evidence
+
+
+def test_failed_delivery_is_sent_once_and_ends_the_chat_for_that_order(order):  # noqa: F811
+    bind(order)
+    paid(order)
+    order.execute("INSERT INTO delivery_summary(order_number, status, restaurant_confirmation_status) "
+                  "VALUES (%s, 'failed', 'restaurant_accept')", (ORDER,))
+    assert send(order) == {"state": "failed", "collection": False}
+    assert order.execute("SELECT final_milestone->>'state' FROM ordelo_wa_subscription WHERE order_number=%s", (ORDER,)).fetchone()[0] == "failed"
+    order.execute("UPDATE delivery_summary SET status='completed' WHERE order_number=%s", (ORDER,))
+    assert send(order) is None  # frozen
+    assert not call(order, "issue_invitation", ORDER, PAGE, INVITE)  # no new link for a finished order
 
 
 def test_rejection_events_cancel_a_paid_order_without_a_terminal_summary(order):  # noqa: F811

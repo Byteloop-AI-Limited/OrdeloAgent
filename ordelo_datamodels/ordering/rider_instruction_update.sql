@@ -2,13 +2,18 @@
 -- ordelo_datamodels/ordering/rider_instruction_update.sql
 -- Customer delivery-instruction updates (from the Ordelo WhatsApp chat) and the rider's optional acknowledgement.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (plans/ordelo-wa-support-release, phase 4). Not applied to live yet.
+-- LIVE CHECK    New 2026-12 (plans/ordelo-wa-support-release, phase 4). The restaurant-app part and the Failed Delivery late rule
+--               (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0) are not applied to live yet.
 -- OBJECTS       table  rider_instruction_update
 --                          One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time,
 --                          applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket.
 --               index  rider_instruction_update_ticket_uq
 --                          UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once.
+--               fn     rider_instruction_store(p_order_number text, p_text text) -> jsonb
+--                          internal: save a revision for an authorised order and queue the POST.
 --               fn     rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb
+--                          result: saved | invalid | no_access | not_delivery | too_late | unclear
+--               fn     restaurant_rider_instruction_save(p_brands text[], p_recipient text, p_order_number text, p_text text) -> jsonb
 --                          result: saved | invalid | no_access | not_delivery | too_late | unclear
 --               fn     rider_instruction_claim(p_ticket uuid) -> jsonb
 --                          result: claimed | not_found. One-time.
@@ -20,7 +25,8 @@
 --                          result: acknowledged | duplicate | stale | not_found
 -- REQUIRES      notifications/ordelo_wa_progress.sql (ordelo_wa_subscription), core/ordelo_config.sql, food_order
 --               (action, kitchen_note, notes; owned by restaurant-agents), ordering/web_order_request.sql (address snapshot),
---               delivery_summary, delivery_dispatch, delivery_inflight, notifications/order_customer_event.sql (all read by
+--               delivery_summary, delivery_dispatch, delivery_inflight, notifications/order_customer_event.sql,
+--               ordering/restaurant_order_owned.sql (all read by
 --               plpgsql, resolved at run time), extension pg_net (net.http_post).
 -- HOW TO RUN    Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.
 --               Apply before the peer code and the OrdeloAgent route and Telegram handler that call it.
@@ -28,7 +34,8 @@
 --               (header X-Ordelo-Instructions: <ticket uuid>, body '{}'); pg_net sends it after the transaction commits, so
 --               the ticket is always visible to the claim. apply writes food_order.notes. No other table is changed; no
 --               column is added to food_order, delivery_dispatch or ordelo_wa_subscription. No cron job, no purge yet.
--- HOW IT FITS   Peer tool update_delivery_instructions -> rider_instruction_save (service role, direct RPC) -> POST ->
+-- HOW IT FITS   Peer tool update_delivery_instructions -> rider_instruction_save, or a restaurant app's tool ->
+--                 restaurant_rider_instruction_save (service role, direct RPC) -> rider_instruction_store -> POST ->
 --                 OrdeloAgent /customer-support/rider-instructions answers 204 -> background task:
 --                 rider_instruction_claim(ticket) -> Python rebuilds the notes (utils_common/web_ordering/delivery_notes.py,
 --                 kitchen_note + instruction + pin note, from the claim's kitchen_note and address) ->
@@ -43,6 +50,7 @@
 -- LIFECYCLE     revision: saved -> applied -> notified -> acknowledged (each stamp is optional and set at most once; a
 --               revision superseded by a newer one can no longer be applied or acknowledged).
 -- CALLED BY     rider_instruction_save: restaurant-agents peer support_tools.py (update_delivery_instructions), directly over RPC.
+--               restaurant_rider_instruction_save: restaurant-agents restaurant_agent_runtime/rest_agent/order_support/, directly over RPC.
 --               rider_instruction_claim, rider_instruction_apply: utils_common/ordelo_wa/instructions.py (OrdeloAgent),
 --                 from watomation/routers/customer_support_hooks.py process_instruction_ticket.
 --               rider_instruction_mark_notified: ordelo/rider_instructions.py notify_rider (the only writer; the
@@ -52,13 +60,14 @@
 -- PYTHON MODEL  utils_common/ordelo_wa/instructions.py (claim, apply, mark_notified wrappers; save is the peer's);
 --               ordelo/rider_instructions.py (mark_notified, acknowledge, publish_acknowledged, notify_rider).
 -- SECURITY      RLS on, no policies; table and functions revoked from PUBLIC, anon, authenticated; EXECUTE to service_role.
+--               rider_instruction_store is for the owner only.
 --               Functions are SECURITY DEFINER with a pinned search_path. The POST carries no text, phone or address.
--- TESTS         tests/sql/test_rider_instruction_update_sql.py
+-- TESTS         tests/sql/test_rider_instruction_update_sql.py, tests/sql/test_restaurant_support_sql.py
 -- GOTCHAS       dispatch_id has no foreign key on purpose: it survives deletion of the dispatch row (a cancelled pre-pickup
 --                 dispatch is deleted and reopened). Acknowledge compares it with the notified dispatch, so an old button
 --                 pressed after the order moved to another rider is 'stale' (A -> B -> A included).
 --               The text is stored trimmed and cut to 300 characters; it is customer text, send it as plain text only.
---               apply re-checks the late rule (completed dispatch, finished delivery_summary, late customer event) and
+--               apply re-checks the late rule (completed or failed dispatch, finished delivery_summary, late customer event) and
 --                 answers too_late, so a delayed background run cannot change the notes after delivery. Updates are
 --                 allowed after pickup, while the rider is on the way (owner decision, 14 Dec 2026).
 --               No retry if the pg_net POST is lost: the customer can send the instruction again (a new revision).
@@ -99,52 +108,36 @@ ALTER TABLE public.rider_instruction_update ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rider_instruction_update FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------
--- function rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb
---   Save a new revision of the customer's delivery instructions and queue the one-time POST.
---   result  invalid      empty sender, order or text (after trimming); nothing written
---           no_access    p_sender has no active subscription to the order (stopped_at IS NULL, expires_at > now()), or the
---                        order does not exist; nothing written
+-- function rider_instruction_store(p_order_number text, p_text text) -> jsonb
+--   Internal: save a new revision for an order the caller has already been checked against, and queue the one-time POST.
+--   p_text is trimmed, not empty and at most 300 characters.
+--   result  no_access    the order does not exist; nothing written
 --           not_delivery food_order.action is not 'delivery'
---           too_late     delivered, completed, cancelled/declined/timed out (delivery_summary status, a completed
---                        dispatch, or an order_customer_event delivered /
+--           too_late     delivered, completed, failed, cancelled/declined/timed out (delivery_summary status, a completed or
+--                        failed dispatch, or an order_customer_event delivered / delivery_failed /
 --                        restaurant_declined / no_rider_found / payment_released)
---           unclear      legacy order: origin_channel <> 'web' AND food_order.kitchen_note IS NULL AND notes <> ''
+--           unclear      legacy order: origin_channel <> 'web' AND food_order.kitchen_note IS NULL AND notes <> '', and no
+--                        revision was applied before
 --           saved        {revision, rider_assigned}; rider_assigned is true when a delivery_inflight row exists
 --   Concurrency: the food_order row is locked FOR UPDATE, so concurrent saves on one order get consecutive revisions.
---   Writes rider_instruction_update; queues one pg_net POST (sent after commit). Reads subscription, food_order,
+--   Writes rider_instruction_update; queues one pg_net POST (sent after commit). Reads food_order,
 --   delivery_summary, delivery_dispatch, delivery_inflight, order_customer_event.
 -- ---------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.rider_instruction_save (p_sender text, p_order_number text, p_text text)
+CREATE OR REPLACE FUNCTION public.rider_instruction_store (p_order_number text, p_text text)
     RETURNS jsonb
     LANGUAGE plpgsql
     SECURITY DEFINER
     SET search_path = public
     AS $$
 DECLARE
-    v_sender text := nullif(btrim(p_sender), '');
-    v_order text := nullif(btrim(p_order_number), '');
-    v_text text := left(nullif(btrim(p_text, E' \t\r\n'), ''), 300);
+    v_order text := p_order_number;
+    v_text text := p_text;
     v_food public.food_order;
     v_inflight bigint;
     v_revision integer;
     v_ticket uuid := gen_random_uuid ();
     v_base text;
 BEGIN
-    IF v_sender IS NULL OR v_order IS NULL OR v_text IS NULL THEN
-        RETURN jsonb_build_object('result', 'invalid');
-    END IF;
-    IF NOT EXISTS (
-        SELECT
-            1
-        FROM
-            public.ordelo_wa_subscription s
-        WHERE
-            s.destination = v_sender
-            AND s.order_number = v_order
-            AND s.stopped_at IS NULL
-            AND s.expires_at > now()) THEN
-        RETURN jsonb_build_object('result', 'no_access');
-    END IF;
     SELECT
         * INTO v_food
     FROM
@@ -165,7 +158,7 @@ BEGIN
             public.delivery_summary d
         WHERE
             d.order_number = v_order
-            AND d.status IN ('completed', 'declined', 'timedout', 'cancelled'))
+            AND d.status IN ('completed', 'declined', 'timedout', 'cancelled', 'failed'))
         OR EXISTS (
             SELECT
                 1
@@ -173,7 +166,7 @@ BEGIN
                 public.delivery_dispatch dd
             WHERE
                 dd.order_number = v_order
-                AND dd.status = 'completed')
+                AND dd.status IN ('completed', 'failed'))
         OR EXISTS (
             SELECT
                 1
@@ -181,15 +174,22 @@ BEGIN
                 public.order_customer_event e
             WHERE
                 e.order_number = v_order
-                AND e.event_type IN ('delivered', 'restaurant_declined', 'no_rider_found', 'payment_released')
+                AND e.event_type IN ('delivered', 'delivery_failed', 'restaurant_declined', 'no_rider_found', 'payment_released')
                 AND NOT e.is_estimate) THEN
         RETURN jsonb_build_object('result', 'too_late');
     END IF;
     -- A web order's notes are always rebuilt from kitchen_note + instruction + pin line, so its NULL kitchen_note
     -- just means no kitchen note (its notes may already hold a pin line or an earlier revision). Only a non-web
-    -- order's free-text notes cannot be split.
+    -- order's free-text notes cannot be split, unless an applied revision wrote them (then they hold only that text).
     IF v_food.origin_channel IS DISTINCT FROM 'web' AND v_food.kitchen_note IS NULL AND v_food.notes IS NOT NULL
-        AND v_food.notes <> '' THEN
+        AND v_food.notes <> '' AND NOT EXISTS (
+            SELECT
+                1
+            FROM
+                public.rider_instruction_update u
+            WHERE
+                u.order_number = v_order
+                AND u.applied_at IS NOT NULL) THEN
         RETURN jsonb_build_object('result', 'unclear');
     END IF;
     SELECT
@@ -222,13 +222,83 @@ BEGIN
     EXCEPTION
         WHEN OTHERS THEN
             -- keep the revision: the customer can send the instruction again
-            RAISE WARNING 'rider_instruction_save: post failed for order %: %', v_order, SQLERRM;
+            RAISE WARNING 'rider_instruction_store: post failed for order %: %', v_order, SQLERRM;
     END;
     RETURN jsonb_build_object('result', 'saved', 'revision', v_revision, 'rider_assigned', v_inflight IS NOT NULL);
 END;
 $$;
 
+COMMENT ON FUNCTION public.rider_instruction_store (text, text) IS 'Internal: save a delivery-instruction revision for an authorised order and queue the POST. result: saved | no_access | not_delivery | too_late | unclear.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb
+--   The Ordelo chat's instruction update.
+--   result  invalid      empty sender, order or text (after trimming); nothing written
+--           no_access    p_sender has no active subscription to the order (stopped_at IS NULL, expires_at > now()), or the
+--                        order does not exist; nothing written
+--           saved | not_delivery | too_late | unclear   see rider_instruction_store
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.rider_instruction_save (p_sender text, p_order_number text, p_text text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_sender text := nullif(btrim(p_sender), '');
+    v_order text := nullif(btrim(p_order_number), '');
+    v_text text := left(nullif(btrim(p_text, E' \t\r\n'), ''), 300);
+BEGIN
+    IF v_sender IS NULL OR v_order IS NULL OR v_text IS NULL THEN
+        RETURN jsonb_build_object('result', 'invalid');
+    END IF;
+    IF NOT EXISTS (
+        SELECT
+            1
+        FROM
+            public.ordelo_wa_subscription s
+        WHERE
+            s.destination = v_sender
+            AND s.order_number = v_order
+            AND s.stopped_at IS NULL
+            AND s.expires_at > now()) THEN
+        RETURN jsonb_build_object('result', 'no_access');
+    END IF;
+    RETURN public.rider_instruction_store (v_order, v_text);
+END;
+$$;
+
 COMMENT ON FUNCTION public.rider_instruction_save (text, text, text) IS 'Save a customer delivery-instruction revision and queue the rider-instructions POST. result: saved | invalid | no_access | not_delivery | too_late | unclear.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function restaurant_rider_instruction_save(p_brands text[], p_recipient text, p_order_number text, p_text text) -> jsonb
+--   A restaurant app's instruction update for one of its own WhatsApp orders. p_brands: the brands the app answers for.
+--   result  invalid      empty recipient or text (after trimming); nothing written
+--           no_access    no order given, or not this customer's order (restaurant_order_owned); nothing written
+--           saved | not_delivery | too_late | unclear   see rider_instruction_store
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.restaurant_rider_instruction_save (p_brands text[], p_recipient text, p_order_number text, p_text text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_recipient text := nullif(btrim(p_recipient), '');
+    v_order text := nullif(btrim(p_order_number), '');
+    v_text text := left(nullif(btrim(p_text, E' \t\r\n'), ''), 300);
+BEGIN
+    IF v_recipient IS NULL OR v_text IS NULL THEN
+        RETURN jsonb_build_object('result', 'invalid');
+    END IF;
+    IF NOT public.restaurant_order_owned (p_brands, v_recipient, v_order) THEN
+        RETURN jsonb_build_object('result', 'no_access');
+    END IF;
+    RETURN public.rider_instruction_store (v_order, v_text);
+END;
+$$;
+
+COMMENT ON FUNCTION public.restaurant_rider_instruction_save (text[], text, text, text) IS 'A restaurant app saves a delivery-instruction revision for its own WhatsApp order. result: saved | invalid | no_access | not_delivery | too_late | unclear.';
 
 -- ---------------------------------------------------------------------------------------------
 -- function rider_instruction_claim(p_ticket uuid) -> jsonb
@@ -344,7 +414,7 @@ BEGIN
             public.delivery_summary d
         WHERE
             d.order_number = p_order_number
-            AND d.status IN ('completed', 'declined', 'timedout', 'cancelled'))
+            AND d.status IN ('completed', 'declined', 'timedout', 'cancelled', 'failed'))
         OR EXISTS (
             SELECT
                 1
@@ -352,7 +422,7 @@ BEGIN
                 public.delivery_dispatch dd
             WHERE
                 dd.order_number = p_order_number
-                AND dd.status = 'completed')
+                AND dd.status IN ('completed', 'failed'))
         OR EXISTS (
             SELECT
                 1
@@ -360,7 +430,7 @@ BEGIN
                 public.order_customer_event e
             WHERE
                 e.order_number = p_order_number
-                AND e.event_type IN ('delivered', 'restaurant_declined', 'no_rider_found', 'payment_released')
+                AND e.event_type IN ('delivered', 'delivery_failed', 'restaurant_declined', 'no_rider_found', 'payment_released')
                 AND NOT e.is_estimate) THEN
         RETURN jsonb_build_object('result', 'too_late');
     END IF;
@@ -476,6 +546,8 @@ $$;
 
 COMMENT ON FUNCTION public.rider_instruction_acknowledge (text, integer, bigint) IS 'Record the rider acknowledgement of the latest notified revision. result: acknowledged | duplicate | stale | not_found.';
 
-REVOKE ALL ON FUNCTION public.rider_instruction_save (text, text, text), public.rider_instruction_claim (uuid), public.rider_instruction_apply (text, integer, text, text), public.rider_instruction_mark_notified (text, integer, bigint), public.rider_instruction_acknowledge (text, integer, bigint) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rider_instruction_store (text, text) FROM PUBLIC, anon, authenticated, service_role;
 
-GRANT EXECUTE ON FUNCTION public.rider_instruction_save (text, text, text), public.rider_instruction_claim (uuid), public.rider_instruction_apply (text, integer, text, text), public.rider_instruction_mark_notified (text, integer, bigint), public.rider_instruction_acknowledge (text, integer, bigint) TO service_role;
+REVOKE ALL ON FUNCTION public.rider_instruction_save (text, text, text), public.restaurant_rider_instruction_save (text[], text, text, text), public.rider_instruction_claim (uuid), public.rider_instruction_apply (text, integer, text, text), public.rider_instruction_mark_notified (text, integer, bigint), public.rider_instruction_acknowledge (text, integer, bigint) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.rider_instruction_save (text, text, text), public.restaurant_rider_instruction_save (text[], text, text, text), public.rider_instruction_claim (uuid), public.rider_instruction_apply (text, integer, text, text), public.rider_instruction_mark_notified (text, integer, bigint), public.rider_instruction_acknowledge (text, integer, bigint) TO service_role;

@@ -140,7 +140,7 @@ BEGIN
         RETURN jsonb_build_object('eligible', FALSE, 'closes_at', NULL, 'reason', 'not_found');
     END IF;
 
-    IF v_status IN ('completed', 'timedout', 'declined') THEN
+    IF v_status IN ('completed', 'timedout', 'declined', 'failed') THEN
         IF v_closed_at IS NULL THEN
             RETURN jsonb_build_object('eligible', FALSE, 'closes_at', NULL, 'reason', 'closed_unknown');
         END IF;

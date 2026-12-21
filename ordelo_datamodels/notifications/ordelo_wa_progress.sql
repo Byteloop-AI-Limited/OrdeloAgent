@@ -78,7 +78,8 @@
 --               milestones: awaiting_payment -> waiting_for_restaurant -> accepted -> preparing (collection) |
 --                 looking_for_rider -> rider_assigned (per dispatch) -> on_its_way -> delivered; ready_for_collection ->
 --                 collected; cancelled (reason no_rider | not_answered | restaurant_declined; payment release_pending |
---                 refund_pending | released | refunded, paid orders only). An unpaid draft stays silent.
+--                 refund_pending | released, paid orders only; a binding frozen before 2026-12 may still hold refunded);
+--                 failed (collected, never delivered: dispatch/delivery_failure.sql). An unpaid draft stays silent.
 --               order event: pending -> superseded | dropped | attempted -> accepted | unconfirmed; purged after 90 days.
 --               rich check: started -> claimed (code sent) -> verified (details stored, summary sent once) | expired | locked
 --                 (5 wrong codes); 5 checks a day per chat; purged after 1 day. Details: deleted with the chat number (30 days).
@@ -357,7 +358,7 @@ BEGIN
             order_number = p_order_number
             AND stopped_at IS NULL
             AND expires_at > now())
-        OR (ordelo_wa_progress_state (p_order_number) ->> 'state') IN ('cancelled', 'delivered', 'collected') THEN
+        OR (ordelo_wa_progress_state (p_order_number) ->> 'state') IN ('cancelled', 'delivered', 'collected', 'failed') THEN
         RETURN FALSE;
 END IF;
 
@@ -408,7 +409,7 @@ BEGIN
         order_number = target
     FOR UPDATE;
     SNAPSHOT := ordelo_wa_progress_state (target);
-    IF SNAPSHOT ->> 'state' IN ('cancelled', 'delivered', 'collected') THEN
+    IF SNAPSHOT ->> 'state' IN ('cancelled', 'delivered', 'collected', 'failed') THEN
         RETURN NULL;
     END IF;
     UPDATE
@@ -500,9 +501,7 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_effective_milestone (p_subscription_
     SELECT CASE
         WHEN s.final_milestone IS NULL THEN fresh.milestone
         WHEN s.final_milestone->>'state' = 'cancelled'
-          AND ((s.final_milestone->>'payment' = 'release_pending' AND fresh.milestone->>'payment' = 'released')
-            OR (s.final_milestone->>'payment' = 'refund_pending' AND fresh.milestone->>'payment' = 'refunded')
-            OR (s.final_milestone->>'payment' = 'released' AND fresh.milestone->>'payment' = 'refunded'))
+          AND s.final_milestone->>'payment' = 'release_pending' AND fresh.milestone->>'payment' IN ('released', 'refund_pending')
           THEN jsonb_set(s.final_milestone, '{payment}', fresh.milestone->'payment')
         ELSE s.final_milestone END
     FROM ordelo_wa_subscription s
@@ -598,7 +597,7 @@ BEGIN
             AND outcome = 'attempted'
             AND attempted_at < now() - interval '5 minutes';
         SNAPSHOT := ordelo_wa_effective_milestone (binding.id);
-        IF SNAPSHOT->>'state' IN ('delivered', 'collected', 'cancelled') THEN
+        IF SNAPSHOT->>'state' IN ('delivered', 'collected', 'cancelled', 'failed') THEN
             UPDATE ordelo_wa_subscription SET final_milestone = SNAPSHOT WHERE id = binding.id;
         END IF;
         SELECT
@@ -786,7 +785,7 @@ BEGIN
     UPDATE
         ordelo_wa_subscription
     SET
-        final_milestone = CASE WHEN SNAPSHOT->>'state' IN ('delivered', 'collected', 'cancelled') THEN SNAPSHOT ELSE final_milestone END,
+        final_milestone = CASE WHEN SNAPSHOT->>'state' IN ('delivered', 'collected', 'cancelled', 'failed') THEN SNAPSHOT ELSE final_milestone END,
         staged_state = SNAPSHOT,
         sent_state = CASE WHEN due THEN
             SNAPSHOT
