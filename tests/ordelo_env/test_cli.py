@@ -187,7 +187,7 @@ async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     assert rows["STRK"]["mode_since"] == "db-mode-time"
     assert rows["ordelo-backend"]["actual"] == rows["ordelo-backend"]["health"] == "unknown"
     assert all(kwargs["timeout"] == 5 for _, kwargs in s.http.gets)
-    assert "https://elas-agg.ordelo.app/healthz" in [url for url, _ in s.http.gets]
+    assert "https://elas-agg.ordelo.app/docs" in [url for url, _ in s.http.gets]
     assert "https://restaurant.ordelo.app/restaurant/elas" in [url for url, _ in s.http.gets]
     assert all(hook.reads == 1 for hook in s.hooks.values())
     assert len(s.audit.rows) == 1
