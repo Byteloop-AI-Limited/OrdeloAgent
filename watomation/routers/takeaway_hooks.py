@@ -22,6 +22,7 @@ Takeaway webhook handlers for restaurant confirmation and pickup time events.
     . restaurant_confirmation_flow - Webhook endpoint for restaurant confirmation events
     . _post_pickup_time_event - POSTs pickup-time-updated event to restaurant webhook service
     . pickup_time_updated_hook - Webhook endpoint for pickup_time set events
+    . capture_takeaway_payment - Records capture_requested/result in the payment ledger (key 'takeaway') around the capture call and lookup retries; skips provider for TEST3100 orders; pay_at_rest writes nothing
     . init_takeaway_order - Direct entrypoint for pay-at-restaurant takeaway orders
     . Routes customer notifications through the R1b notifier (always on since R3.1)
 
@@ -66,14 +67,29 @@ from utils_common.waba_utils.wa_senders import (
     send_restaurant_order_confirmation,
     send_restaurant_pickup_time,
 )
-from watomation.routers.delivery_hooks import cancel_payment, notify_overwatch
+from watomation.routers.delivery_hooks import (
+    _PAYMENT_INTENT_LOOKUP_FAILURE,
+    _is_definite_capture_rejection,
+    _record_capture_failed,
+    _record_capture_succeeded,
+    cancel_payment,
+    notify_overwatch,
+)
+from utils_common.order_management.test_order_dispatch import order_has_test_item
+from utils_common.payment_ms.payment_events import (
+    CAPTURE_REQUESTED,
+    CAPTURE_STATE_SUCCEEDED,
+    DUPLICATE,
+    RECORDED,
+    payment_capture_state,
+    record_payment_capture,
+)
 from utils_common.payment_ms.payment import (
     generate_automatic_payment_url,
 )
 
 
 _CAPTURE_LOOKUP_RETRY_DELAYS_SECONDS = (2, 5)
-_PAYMENT_INTENT_LOOKUP_FAILURE = "failed to retrieve paymentintent from order number"
 
 
 async def get_payload(request: Request):
@@ -474,6 +490,63 @@ async def capture_takeaway_payment(order_number: str):
         )
         return None
 
+    async def _alert_ledger(msg: str) -> None:
+        await _notify_capture_reconciliation(order_number, msg)
+
+    try:
+        is_test_order = food_order.uses_test_payment and await order_has_test_item(order_number)
+    except Exception:
+        is_test_order = False
+    ledger_payload = {"test": True} if is_test_order else {}
+
+    operation_key = "takeaway"
+    try:
+        req = await record_payment_capture(
+            order_number, CAPTURE_REQUESTED, operation_key, ledger_payload
+        )
+    except Exception:
+        logger.exception(
+            f"Ledger RPC failed recording capture_requested for takeaway order {order_number}"
+        )
+        await _alert_ledger("ledger entry is missing (capture_requested failed)")
+    else:
+        if req.result == DUPLICATE:
+            try:
+                state = await payment_capture_state(order_number)
+            except Exception:
+                logger.exception(
+                    f"Failed to read payment_capture_state for takeaway order {order_number}"
+                )
+                await _alert_ledger(
+                    "capture outcome is unknown and must be checked at the provider"
+                )
+                return None
+            if state.result == CAPTURE_STATE_SUCCEEDED:
+                return None
+            await _alert_ledger(
+                "capture already requested; outcome must be checked at the provider"
+            )
+            return None
+        elif req.result != RECORDED:
+            logger.error(
+                f"Unexpected record_payment_capture result for takeaway order {order_number}: {req.result}"
+            )
+            await _alert_ledger(
+                f"ledger entry is missing (record_payment_capture returned {req.result})"
+            )
+
+    if is_test_order:
+        logger.info(f"Skipping payment capture for TEST3100 takeaway order {order_number}")
+        await _record_capture_succeeded(
+            order_number, operation_key, {"test": True}, _alert_ledger, record_fn=record_payment_capture
+        )
+        if is_web_customer_key(getattr(food_order, "recipient", "")):
+            await customer_notifier.publish(
+                order_number,
+                CustomerOrderEvent("payment_captured", "payment_captured", "web-payment-captured"),
+            )
+        return "skipped_test_order"
+
     # Configured auto-accept can set pickup_time immediately after Stripe
     # authorization. The payment-service webhook may still be persisting the
     # PaymentIntent, so only its explicit pre-capture lookup error is retried.
@@ -490,17 +563,20 @@ async def capture_takeaway_payment(order_number: str):
             try:
                 capture_payload = await food_order.gen_capture_payload()
                 capture_payload["restaurant_confirmation_code"] = "N/A"
-                logger.info(f"Capture payload: {capture_payload}")
                 res = await _client.post(
                     payment_uri,
                     json=capture_payload,
                     headers=ms_settings.stripe_headers,
                 )
                 res.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
+                await _record_capture_succeeded(
+                    order_number, operation_key, {}, _alert_ledger, record_fn=record_payment_capture
+                )
                 if is_web_customer_key(getattr(food_order, "recipient", "")):
                     await customer_notifier.publish(order_number, CustomerOrderEvent("payment_captured", "payment_captured", "web-payment-captured"))
                 return res.text
             except httpx.HTTPStatusError as error:
+                status_code = res.status_code if res is not None else 0
                 response_text = res.text if res is not None else ""
                 is_safe_lookup_retry = (
                     res is not None
@@ -515,6 +591,11 @@ async def capture_takeaway_payment(order_number: str):
                     )
                     await asyncio.sleep(retry_delay)
                     continue
+
+                if _is_definite_capture_rejection(status_code, response_text):
+                    await _record_capture_failed(
+                        order_number, operation_key, status_code, _alert_ledger, record_fn=record_payment_capture
+                    )
 
                 logger.error(
                     f"Payment capture failed for order {order_id}: {error}; "
