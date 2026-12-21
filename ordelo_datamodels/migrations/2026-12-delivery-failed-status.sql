@@ -1,5 +1,5 @@
 -- MIGRATION (history; do not edit the statements below)
--- Applied to live: not yet (needs the owner's approval; run it as one transaction).
+-- Applied to live: 21 Dec 2026 11:26 GMT (owner-approved, one transaction).
 -- Current definitions now live in: dispatch/delivery_dispatch.sql, delivery/delivery_detail.sql and delivery/delivery_summary.sql.
 -- Purpose: let the three installed status CHECKs accept 'failed' (Failed Delivery). Only widened: every existing row stays valid
 -- and the running code never writes the new value.

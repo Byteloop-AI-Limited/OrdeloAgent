@@ -5170,7 +5170,7 @@
     "HOW IT FITS": "Delivery order journey (statuses in delivery_summary.status unless noted):\n  1 create   /payment-hooks/payment-complete -> init_delivery() inserts the summary:\n             'restaurant_unconfirmed', or 'unassigned' with a pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_restaurant_updates -> POST /delivery-hooks/restaurant-confirmation-request -> admins asked\n             (WhatsApp buttons; Telegram cards via job_t_order_alerts). restaurant_order_decide() records accept /\n             decline ('declined' is terminal); restaurant_order_set_pickup() sets pickup_time and 'unassigned'.\n             process_restaurant_confirmation() (cron 10 s) marks unanswered orders 'restaurant_timedout'; Python then\n             sets a default pickup time and 'unassigned'.\n  3 options  process_delivery() (cron 5 s) adds delivery_detail rows, one vehicle type at a time by delivery_option rank,\n             and marks the summary 'timedout' when every vehicle type timed out (trigger -> /delivery-hooks/delivery-timedout).\n  4 offers   job_create_dispatch() (cron 5 s) inserts delivery_dispatch offers for available riders\n             (trigger -> /delivery-hooks/delivery-dispatch -> WhatsApp offer to each rider).\n  5 assign   a rider taps Accept (dispatch 'accepted'); job_assign_dispatch() (cron 5 s) gives the order to the first\n             acceptance: dispatch/detail/summary 'assigned' + delivery_inflight row\n             (trigger -> /delivery-hooks/delivery-inflight-graph-init starts the rider agent; other riders told they missed it).\n  6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,\n             dispatch_complete_func() marks everything 'completed' and removes the inflight row.\n  Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.\n  Called by the rider agent tool terminate_delivery_job after the customer's code is verified\n  (ordelo/agents/rider_agent.py), and by the WhatsApp /test utility.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "Changed 2026-12 (plans/elas-move-and-delivery-support.md in restaurant-agents, section 4.4): guarded, first outcome wins. Not applied yet.",
+    "LIVE CHECK": "Changed 2026-12 (plans/elas-move-and-delivery-support.md in restaurant-agents, section 4.4): guarded, first outcome wins. Applied 2026-12-21.",
     "OBJECTS": "fn     dispatch_complete_func(p_dispatch_id bigint) -> text\n    Complete the delivery for a dispatch_id, once: completed | already_completed | already_failed | not_active.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -5933,7 +5933,7 @@
    "header_lines": 0,
    "lines": 19,
    "migration": {
-    "applied": "not yet (needs the owner's approval; run it as one transaction).",
+    "applied": "21 Dec 2026 11:26 GMT (owner-approved, one transaction).",
     "current": [
      "dispatch/delivery_dispatch.sql, delivery/delivery_detail.sql and delivery/delivery_summary.sql."
     ],

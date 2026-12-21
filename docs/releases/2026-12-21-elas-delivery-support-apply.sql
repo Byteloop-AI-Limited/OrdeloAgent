@@ -1,4 +1,4 @@
--- Production apply script for the ELAS delivery-support release (21 Dec 2026). Applied: not yet.
+-- Production apply script for the ELAS delivery-support release (21 Dec 2026). Applied: 21 Dec 2026 11:26 GMT.
 -- Only the statements that differ from live (live = b70fe19c, compared 21 Dec 2026). Definitions live in ordelo_datamodels/.
 BEGIN;
 SET LOCAL lock_timeout = '3s';

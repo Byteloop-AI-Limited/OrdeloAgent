@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/dispatch_complete_func.sql
 -- Mark a delivery completed (dispatch, detail and summary) and remove the live-job row.
 -- =============================================================================================
--- LIVE CHECK    Changed 2026-12 (plans/elas-move-and-delivery-support.md in restaurant-agents, section 4.4): guarded, first outcome wins. Not applied yet.
+-- LIVE CHECK    Changed 2026-12 (plans/elas-move-and-delivery-support.md in restaurant-agents, section 4.4): guarded, first outcome wins. Applied 2026-12-21.
 -- OBJECTS       fn     dispatch_complete_func(p_dispatch_id bigint) -> text
 --                   Complete the delivery for a dispatch_id, once: completed | already_completed | already_failed | not_active.
 -- REQUIRES      none
