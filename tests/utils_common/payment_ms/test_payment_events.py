@@ -5,6 +5,8 @@ Key Functions:
   - test_parse_body_without_event_id_uses_order_key
   - test_parse_ignores_other_event_types_and_rejects_missing_order
   - test_record_payment_authorised_calls_rpc_and_maps_outcome
+  - test_record_payment_capture_uses_service_client_and_maps_results
+  - test_payment_capture_state_uses_service_client_and_maps_results
 """
 
 from __future__ import annotations
@@ -82,3 +84,49 @@ async def test_record_payment_authorised_calls_rpc_and_maps_outcome(patch_supaba
     outcome = await payment_events.record_payment_authorised(evt)
     assert not outcome.applied
     assert outcome.payment_status == "requires_capture"
+
+
+@pytest.mark.parametrize("result", ["recorded", "duplicate", "unknown_order", "invalid"])
+async def test_record_payment_capture_uses_service_client_and_maps_results(monkeypatch, patch_supabase_client, result: str) -> None:
+    monkeypatch.setattr(payment_events, "client_ordelo_service", patch_supabase_client)
+    patch_supabase_client.register_rpc("record_payment_capture", FakeSupabaseResponse(data={"result": result}))
+
+    outcome = await payment_events.record_payment_capture(
+        "ELAS-1", payment_events.CAPTURE_REQUESTED, "delivery", {"test": True}
+    )
+
+    assert outcome.result == result
+    assert outcome.recorded is (result == "recorded")
+    assert outcome.duplicate is (result == "duplicate")
+    call = patch_supabase_client.rpc_calls[-1]
+    assert call.payload["name"] == "record_payment_capture"
+    assert call.payload["args"] == {
+        "p_order_number": "ELAS-1",
+        "p_kind": "capture_requested",
+        "p_operation_key": "delivery",
+        "p_payload": {"test": True},
+    }
+
+
+@pytest.mark.parametrize(
+    "rpc_data, expected_result, expected_at",
+    [
+        ({"result": "none"}, "none", None),
+        ({"result": "requested", "requested_at": "2026-12-21T10:00:00+00:00"}, "requested", "2026-12-21T10:00:00+00:00"),
+        ({"result": "succeeded"}, "succeeded", None),
+        ({"result": "failed"}, "failed", None),
+    ],
+)
+async def test_payment_capture_state_uses_service_client_and_maps_results(
+    monkeypatch, patch_supabase_client, rpc_data: dict, expected_result: str, expected_at: str | None
+) -> None:
+    monkeypatch.setattr(payment_events, "client_ordelo_service", patch_supabase_client)
+    patch_supabase_client.register_rpc("payment_capture_state", FakeSupabaseResponse(data=rpc_data))
+
+    state = await payment_events.payment_capture_state("ELAS-1")
+
+    assert state.result == expected_result
+    assert state.requested_at == expected_at
+    call = patch_supabase_client.rpc_calls[-1]
+    assert call.payload["name"] == "payment_capture_state"
+    assert call.payload["args"] == {"p_order_number": "ELAS-1"}

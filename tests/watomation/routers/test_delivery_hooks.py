@@ -432,11 +432,13 @@ async def test_notify_food_ready_for_pickup_skips_when_progress_unknown(monkeypa
 
 
 class _NoRiderEnv:
-    """Fakes for handle_no_rider_found: the claim RPC (claim_delivery_hook contract), the customer event and offer close."""
+    """Fakes for handle_no_rider_found: the claim RPC (claim_delivery_hook contract), capture state, customer event and offer close."""
 
     def __init__(self) -> None:
         self.claims: set[tuple[str, str]] = set()
         self.claim_error: Exception | None = None
+        self.capture_state: str = "none"
+        self.capture_state_error: Exception | None = None
         self.customer_events: list[tuple[str, bool]] = []
         self.closed_offers: list[tuple] = []
 
@@ -450,6 +452,12 @@ class _NoRiderEnv:
         self.claims.add(key)
         return HookClaim("claimed")
 
+    async def get_capture_state(self, order_number):
+        from utils_common.payment_ms.payment_events import CaptureState
+        if self.capture_state_error is not None:
+            raise self.capture_state_error
+        return CaptureState(result=self.capture_state)
+
     async def post_delivery_timedout(self, delivery_summary, *, payment_cancelled):
         self.customer_events.append((delivery_summary["order_number"], payment_cancelled))
 
@@ -461,6 +469,7 @@ class _NoRiderEnv:
 def no_rider(monkeypatch) -> _NoRiderEnv:
     env = _NoRiderEnv()
     monkeypatch.setattr(delivery_hooks, "claim_delivery_hook", env.claim)
+    monkeypatch.setattr(delivery_hooks, "payment_capture_state", env.get_capture_state)
     monkeypatch.setattr(delivery_hooks, "post_delivery_timedout", env.post_delivery_timedout)
     monkeypatch.setattr(delivery_hooks.dispatch_actions, "close_open_offers", env.close_open_offers)
     return env
@@ -1577,3 +1586,345 @@ async def test_handle_restaurant_decline_survives_payment_cancel_exception(decli
     assert result["action"] == "declined"
     assert decline_fakes.released == [("ELAS-ABCD-1", "restaurant_declined")]
     assert decline_fakes.events[0][1].payload == {"payment_cancelled": False}
+
+
+# ---------------------------------------------------------------------------
+# OA-3: capture ledger (capture_delivery_payment & handle_no_rider_found)
+# ---------------------------------------------------------------------------
+
+import asyncio  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+
+class _FakeCaptureLedger:
+    """In-memory fake matching record_payment_capture / payment_capture_state semantics."""
+
+    def __init__(self) -> None:
+        self.keys: set[tuple[str, str, str]] = set()
+        self.events: list[tuple[str, str, str, dict]] = []
+        self.record_hook = None
+        self.state_override: str | None = None
+
+    async def record(self, order_number: str, kind: str, operation_key: str, payload: dict | None = None):
+        from utils_common.payment_ms.payment_events import CaptureRecordOutcome
+        p = payload if payload is not None else {}
+        if self.record_hook is not None:
+            res = self.record_hook(order_number, kind, operation_key, p)
+            if isinstance(res, CaptureRecordOutcome):
+                if res.recorded:
+                    self.keys.add((order_number, kind, operation_key))
+                    self.events.append((order_number, kind, operation_key, p))
+                return res
+        triple = (order_number, kind, operation_key)
+        if triple in self.keys:
+            return CaptureRecordOutcome("duplicate")
+        self.keys.add(triple)
+        self.events.append((order_number, kind, operation_key, p))
+        return CaptureRecordOutcome("recorded")
+
+    async def state(self, order_number: str):
+        from utils_common.payment_ms.payment_events import CaptureState
+        if self.state_override is not None:
+            return CaptureState(result=self.state_override)
+        relevant = [e for e in self.events if e[0] == order_number]
+        if any(e[1] == "capture_succeeded" for e in relevant):
+            return CaptureState(result="succeeded")
+        if not relevant:
+            return CaptureState(result="none")
+        last_kind = relevant[-1][1]
+        if last_kind == "capture_failed":
+            return CaptureState(result="failed")
+        return CaptureState(result="requested", requested_at="2026-12-21T10:00:00+00:00")
+
+
+def _make_capture_order(*, recipient: str = "447400000000", uses_test_payment: bool = False):
+    class _Order:
+        order_id = "ORD-1"
+        order_number = "ELAS-ORD-1"
+        payment_uri = "https://payment.example.com/threads/t1/orders/ORD-1/payment-url"
+        payment_status = "requires_capture"
+        rest_ref = "ELAS"
+
+        def __init__(self):
+            self.recipient = recipient
+            self.uses_test_payment = uses_test_payment
+
+        async def gen_capture_payload(self) -> dict:
+            return {"action": "delivery", "payment_mode": "capture", "restRef": "ELAS"}
+
+    return _Order()
+
+
+@pytest.fixture
+def capture_env(monkeypatch):
+    ledger = _FakeCaptureLedger()
+    alerts: list[str] = []
+    published: list[tuple[str, object]] = []
+
+    async def fake_alert(*, log_msg: str):
+        alerts.append(log_msg)
+
+    async def fake_publish(order_number, event):
+        published.append((order_number, event))
+
+    async def fake_has_test(order_number):
+        return False
+
+    monkeypatch.setattr(delivery_hooks, "record_payment_capture", ledger.record)
+    monkeypatch.setattr(delivery_hooks, "payment_capture_state", ledger.state)
+    monkeypatch.setattr(delivery_hooks, "notify_overwatch", fake_alert)
+    monkeypatch.setattr(delivery_hooks.customer_notifier, "publish", fake_publish)
+    monkeypatch.setattr(delivery_hooks, "order_has_test_item", fake_has_test)
+
+    return SimpleNamespace(ledger=ledger, alerts=alerts, published=published)
+
+
+@respx.mock
+async def test_capture_delivery_payment_records_request_and_success_whatsapp_no_publish(monkeypatch, capture_env) -> None:
+    order = _make_capture_order(recipient="447400000000")
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    route = respx.post(order.payment_uri).mock(return_value=httpx.Response(200, text="ok"))
+
+    result = await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101)
+
+    assert result == "ok"
+    assert len(route.calls) == 1
+    assert capture_env.ledger.events == [
+        ("ELAS-ORD-1", "capture_requested", "delivery", {}),
+        ("ELAS-ORD-1", "capture_succeeded", "delivery", {}),
+    ]
+    assert capture_env.alerts == []
+    assert capture_env.published == []
+
+
+@respx.mock
+async def test_capture_delivery_payment_web_order_publishes_payment_captured(monkeypatch, capture_env) -> None:
+    order = _make_capture_order(recipient="WABCDEFGHIJK")
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    respx.post(order.payment_uri).mock(return_value=httpx.Response(200, text="ok"))
+
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101) == "ok"
+    assert len(capture_env.published) == 1
+    order_number, event = capture_env.published[0]
+    assert order_number == "ELAS-ORD-1"
+    assert (event.event_type, event.event_key, event.webhook_type) == (
+        "payment_captured", "payment_captured", "web-payment-captured"
+    )
+
+
+@respx.mock
+async def test_capture_delivery_payment_duplicate_after_success_skips_provider(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    route = respx.post(order.payment_uri).mock(return_value=httpx.Response(200, text="ok"))
+
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101) == "ok"
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=102) is None
+    assert len(route.calls) == 1
+    assert capture_env.alerts == []
+
+
+@respx.mock
+async def test_capture_delivery_payment_simultaneous_acceptance_calls_provider_once(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    route = respx.post(order.payment_uri).mock(return_value=httpx.Response(200, text="ok"))
+
+    r1, r2 = await asyncio.gather(
+        delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101),
+        delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=102),
+    )
+
+    assert len(route.calls) == 1
+    assert sorted(x is not None for x in (r1, r2)) == [False, True]
+
+
+@respx.mock
+async def test_capture_delivery_payment_redispatch_after_failure_uses_retry_key(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    route = respx.post(order.payment_uri).mock(
+        side_effect=[
+            httpx.Response(400, json={"error": "declined"}),
+            httpx.Response(200, text="ok"),
+        ]
+    )
+
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101) is None
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=202) == "ok"
+    assert len(route.calls) == 2
+    assert capture_env.ledger.events == [
+        ("ELAS-ORD-1", "capture_requested", "delivery", {}),
+        ("ELAS-ORD-1", "capture_failed", "delivery", {"status_code": 400}),
+        ("ELAS-ORD-1", "capture_requested", "delivery:retry:202", {}),
+        ("ELAS-ORD-1", "capture_succeeded", "delivery:retry:202", {}),
+    ]
+
+
+@respx.mock
+async def test_capture_delivery_payment_redispatch_after_unknown_alerts_without_calling_provider(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    route = respx.post(order.payment_uri).mock(return_value=httpx.Response(502, text="bad gateway"))
+
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101) is None
+    assert capture_env.ledger.events == [("ELAS-ORD-1", "capture_requested", "delivery", {})]
+    assert len(capture_env.alerts) == 1 and "unknown" in capture_env.alerts[0]
+
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=202) is None
+    assert len(route.calls) == 1
+    assert len(capture_env.alerts) == 2 and "already requested" in capture_env.alerts[1]
+
+
+@respx.mock
+async def test_capture_delivery_payment_timeout_writes_no_result_and_alerts_once(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    respx.post(order.payment_uri).mock(side_effect=httpx.ReadTimeout("timed out"))
+
+    assert await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101) is None
+    assert capture_env.ledger.events == [("ELAS-ORD-1", "capture_requested", "delivery", {})]
+    assert len(capture_env.alerts) == 1 and "ReadTimeout" in capture_env.alerts[0]
+
+
+@respx.mock
+async def test_capture_delivery_payment_test_simulation_skips_provider_and_records_test_flag(monkeypatch, capture_env) -> None:
+    order = _make_capture_order(recipient="WABCDEFGHIJK", uses_test_payment=True)
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+
+    async def yes_test(_):
+        return True
+
+    monkeypatch.setattr(delivery_hooks, "order_has_test_item", yes_test)
+
+    result = await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101)
+
+    assert result == "skipped_test_order"
+    assert len(respx.calls) == 0
+    assert capture_env.ledger.events == [
+        ("ELAS-ORD-1", "capture_requested", "delivery", {"test": True}),
+        ("ELAS-ORD-1", "capture_succeeded", "delivery", {"test": True}),
+    ]
+    assert len(capture_env.published) == 1
+
+
+@respx.mock
+async def test_capture_delivery_payment_ledger_outage_still_captures_and_alerts(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+
+    def boom(*_a, **_k):
+        raise RuntimeError("ledger down")
+
+    capture_env.ledger.record_hook = boom
+    route = respx.post(order.payment_uri).mock(return_value=httpx.Response(200, text="ok"))
+
+    result = await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101)
+
+    assert result == "ok"
+    assert len(route.calls) == 1
+    assert any("missing" in a for a in capture_env.alerts)
+    assert any("not recorded" in a for a in capture_env.alerts)
+
+
+async def test_capture_payload_failure_records_nothing_so_a_redispatch_can_capture(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+
+    async def broken():
+        raise KeyError("amount")
+
+    recorded = []
+    capture_env.ledger.record_hook = lambda *a: recorded.append(a)
+    monkeypatch.setattr(order, "gen_capture_payload", broken, raising=False)
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+
+    with pytest.raises(KeyError):
+        await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101)
+
+    assert recorded == []
+
+
+@respx.mock
+async def test_capture_delivery_payment_success_record_retries_twice_then_alerts(monkeypatch, capture_env) -> None:
+    order = _make_capture_order()
+    monkeypatch.setattr(delivery_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    attempts = []
+
+    def fail_succeeded(order_number, kind, key, payload):
+        if kind == "capture_succeeded":
+            attempts.append(kind)
+            raise RuntimeError("db blip")
+        return None
+
+    capture_env.ledger.record_hook = fail_succeeded
+    respx.post(order.payment_uri).mock(return_value=httpx.Response(200, text="ok"))
+
+    result = await delivery_hooks.capture_delivery_payment(order.order_number, 55, dispatch_id=101)
+
+    assert result == "ok"
+    assert len(attempts) == 3
+    assert len(capture_env.alerts) == 1 and "succeeded at the provider" in capture_env.alerts[0]
+
+
+async def test_no_rider_found_when_already_charged_skips_cancel_and_queue_release(monkeypatch, no_rider) -> None:
+    no_rider.capture_state = "succeeded"
+    called = []
+
+    async def should_not_cancel(order_number):
+        called.append(("cancel", order_number))
+        return "cancelled"
+
+    async def should_not_queue(order_number, reason):
+        called.append(("queue", order_number))
+
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", should_not_cancel)
+    monkeypatch.setattr("utils_common.web_ordering.lifecycle.queue_release", should_not_queue)
+    monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: ["A1"]))
+    _capture_rest_admin_alerts(monkeypatch)
+    overwatch = _capture_overwatch(monkeypatch)
+
+    await _timedout(_summary_row(order_number="ELAS-CHARGED-1", customer_id="WABCDEFGHIJK"))
+
+    assert called == []
+    assert no_rider.customer_events == [("ELAS-CHARGED-1", False)]
+    assert "already charged" in overwatch[0] and "manual refund due" in overwatch[0]
+
+
+@pytest.mark.parametrize("state", ["requested", "error"])
+async def test_no_rider_found_when_capture_unknown_and_cancel_fails_tells_overwatch_to_check_provider(
+    monkeypatch, no_rider, state: str
+) -> None:
+    if state == "error":
+        no_rider.capture_state_error = RuntimeError("rpc down")
+    else:
+        no_rider.capture_state = "requested"
+
+    async def cancel_fails(order_number):
+        return None
+
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", cancel_fails)
+    monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: []))
+    _capture_rest_admin_alerts(monkeypatch)
+    overwatch = _capture_overwatch(monkeypatch)
+
+    await _timedout(_summary_row(order_number="ELAS-UNK-1"))
+
+    assert no_rider.customer_events == [("ELAS-UNK-1", False)]
+    assert "check payment state at the provider" in overwatch[0]
+
+
+async def test_no_rider_found_when_capture_failed_queues_release_as_before(monkeypatch, no_rider) -> None:
+    no_rider.capture_state = "failed"
+
+    async def cancel_fails(order_number):
+        return None
+
+    monkeypatch.setattr(delivery_hooks, "cancel_payment", cancel_fails)
+    monkeypatch.setattr(delivery_hooks.RestaurantMaster, "get_admins_for", classmethod(lambda cls, rest_ref: []))
+    _capture_rest_admin_alerts(monkeypatch)
+    overwatch = _capture_overwatch(monkeypatch)
+
+    await _timedout(_summary_row(order_number="ELAS-FAIL-1"))
+
+    assert no_rider.customer_events == [("ELAS-FAIL-1", False)]
+    assert "release queued" in overwatch[0]

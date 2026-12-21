@@ -23,6 +23,43 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
   `drift_check.py`. Note `t_housekeeping` is still unscheduled (see below): the reveal's `no_receipt` check relies on the
   30-day ledger purge being longer than the 24 h window, which holds whether or not the purge runs.
 
+## ELAS delivery ELAS-BCFR-20: confirmation code not checked (found 20 Dec 2026)
+
+The fixes are on the branch `feature/elas-move-delivery-support` (plan: restaurant-agents
+`plans/elas-move-and-delivery-support.md`). **Status 21 Dec 2026:** the SQL is applied to production (11:26 GMT; the Failed Delivery switch was removed later that day and applied the same way) and all four restaurant-agents apps run the branch on Fly (`elas-agent` v1, `sfcs-agent` v15, `bnat-agent` v16, `ordelo-wa-agent` v16). OrdeloAgent on port 3100 runs the branch from a laptop checkout; `restaurant.ordelo.app` still runs the old storefront. `ELAS_APP_URL` and the ELAS WhatsApp callback point at `elas-agent.fly.dev`. Live run report: `docs/releases/2026-12-21-elas-live-run-report.md`.
+
+- [x] **The rider agent must check a confirmation code whenever the rider sends one.** Done and checked live 21 Dec 2026 (ELAS-VJTW-22: a bare restaurant code, then 77 and 44, reached the verify tool; the payment capture was recorded): a bare
+  one- to three-digit reply reaches the verify tool in code (D15). Original finding: rider thread
+  `ORDELO-dispatch-1691`: the rider sent `60`, the correct restaurant code, five times. The agent asked for the code
+  again or told the rider to double-check it, without calling `verify_restaurant_confirmation_code`. It called the tool
+  only after the rider wrote that the restaurant had confirmed the code. The model (`gpt-4.1-mini`) decides whether to
+  call it: a replay with no tools executed called it 0 of 15 times on the real history. Pickup was recorded at 19:28
+  for a 19:09 pickup time, and the customer then refused the food as cold.
+  Done when: a two-digit reply on an unverified job reaches the verify tool without depending on the model (as the
+  cancel taps already do in `agent_node`, `ordelo/agents/rider_agent.py`), for both the restaurant and customer codes,
+  with a test that has pickup reminders in the history.
+
+- [ ] **Check the payment capture state before releasing a payment.** The no-rider path now does. The restaurant decline
+  paths (`_handle_restaurant_decline`, delivery and takeaway) and `web_ordering/lifecycle.release` still release without
+  reading `payment_capture_state`, so an order that was already charged could be told its hold was released. Done when
+  all three check it, as `handle_no_rider_found` does.
+- [ ] **The payment service has no idempotency key and no status lookup.** A capture whose answer was lost stays
+  `requested` and alerts Overwatch, and a person must look in Stripe. Done when the payment service offers either one.
+- [ ] **`dispatch_complete_func` is executable by PUBLIC.** Its answer changed on the branch, its grants did not. Restrict
+  it to `service_role` once every caller is confirmed to use that role.
+- [ ] **Unknown callback on the SFCS WhatsApp account (found 21 Dec 2026).** `EmbeddedSignupApp` is a second subscribed app
+  and its callback for this account is a host that is in none of our repositories. The owner must say whose it is; if
+  nobody's, remove the subscription and review who has access to the WhatsApp account.
+- [ ] **CHKS cannot enter test mode; its recorded expected mode reads `test`.** `chks_menu`'s id sequence (6) is behind the largest id (49), so the mode switch's menu step fails. My failed switches on 21 Dec 2026 left `expected = test` (shown as drift in `ordelo_env status`) and moved the sequence; CHKS itself is `live`. Done when the sequence is set past the largest id (owner declined this on 21 Dec 2026) and `apply --to live CHKS` records `live`.
+- [ ] **Two `next dev` servers (ports 3000 and 3001) share one `.next` folder** and overwrite each other's chunks (404s, "Verifying session…"). Give one of them its own `distDir`, or run only one.
+- [ ] **Old menu links stay valid.** Checkout opened from an earlier menu link works without a confirmed address (found 21 Dec 2026, S4). Done when the order page refuses a link whose address card was never confirmed or was replaced.
+- [ ] **Legacy ELAS `/details` returned 500 and the legacy app has no cache-reset route.** Moot after the cutover to `elas-agent`; delete the legacy app after the 48-hour watch.
+- [ ] **Abandoned non-final ELAS and CHKS orders:** 15 from Feb to Aug 2026 plus the unpaid test draft ELAS-VJTW-21. Decide whether to close them; nothing was deleted.
+- [ ] **Drift check, 21 Dec 2026** (local run without pgvector; ACL differences are PG17 noise): none of the 31 functions changed by this release differs from live. Older drift remains: `job_rider_offer_alerts` body differs (live vs file; not touched by this release), `restaurant_admin.is_tester` (added by `migrations/restaurant_mode_p1.sql`, in no table file), cron `job_t_order_alerts` and `job_fly_idle_suspend` unscheduled in files, `job_pause_sweep` schedule (live `*/5`), and the 11:00 vs 12:00 enquiry jobs. The 16 live objects with no file are the orphan S1 `ordelo_wa_*` objects already listed under the WhatsApp section (owner decision needed before any drop).
+- [ ] **Typed yes is judged by the model.** The address-confirmation guard is relaxed against plan line 76 on purpose (D6: "ok" is not a confirmation; a plain "yes" or "yes please" is). Revisit if a stray yes ever confirms an address.
+- [ ] **Not yet verified live:** S6b after a no-rider cancellation (wait for `ELAS_DELIVERY_TIMEOUT_TIME`, 10 min), the fixed customer notice on an order that has a support case, and S11 (SFCS and BNAT smoke, skipped by the owner).
+- Decided, no work planned here: refunds stay manual and are never promised (D11); codes 77 and 44 stay (D18).
+
 ## Public-key access found during the web-contact run (19 Dec 2026)
 
 Read-only live check, 19 Dec 2026:
@@ -410,7 +447,7 @@ not fixed live.
 - [ ] **A stale WhatsApp offer Decline starts the cancel flow.** `ordelo/dispatch_actions.py` (the Decline branch, about
   lines 97-105) treats a Decline on an old offer as a cancellation of the current assignment. Done when a Decline on an
   offer that is no longer open only answers "this offer has closed".
-- [ ] **A failed delivery payment capture leaves no record.** `capture_delivery_payment`
+- [ ] **A failed delivery payment capture leaves no record.** Implemented and live (`record_payment_capture`, applied 21 Dec 2026); the requested and succeeded records were seen on ELAS-VJTW-22, the failed path was not exercised. Tick it after a failed capture has been seen. `capture_delivery_payment`
   (`watomation/routers/delivery_hooks.py`, about lines 217-257) logs and returns: no `payment_event`, no status change, no
   alert. Local simulated orders stay "authorised" after pickup because of this (not because of the W-id gate), and a
   non-storefront order with a phone-number recipient would never show as captured. Done when a failed capture writes a
@@ -469,7 +506,7 @@ not fixed live.
 
 ## Day-one delivery findings (17 Dec 2026)
 
-- [ ] **Universal verification backdoors remain:** the restaurant and customer bypass codes 77 and 44 are accepted for every order (D12). Remove or replace them with an authorised recovery process.
+- [ ] **Universal verification backdoors remain:** the restaurant and customer bypass codes 77 and 44 are accepted for every order (D12). The owner decided on 21 Dec 2026 to keep them for now (ELAS plan, D18). Remove or replace them with an authorised recovery process.
 - [ ] **Wrong confirmation attempts have no limit.** A two-digit code can be guessed in at most 100 attempts (D12); add rate limiting or lockout.
 - [ ] **Customer event payload stores confirmation codes in plain text.** `order_customer_event` `rider_assigned` payloads (`webhook_type=rider-inflight`) contain both codes; remove or protect them.
 - [ ] **`cleanup_delivery_order` is executable by PUBLIC.** Restrict execution to authorised roles.

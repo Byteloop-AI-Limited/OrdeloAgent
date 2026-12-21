@@ -1,8 +1,9 @@
 -- =============================================================================================
 -- ordelo_datamodels/notifications/ordelo_wa_support_case.sql
--- Ordelo WhatsApp support: a customer's escalation to overwatch, one open case per order (or chat) and category.
+-- Customer support cases from WhatsApp (Ordelo chat and restaurant apps): one open case per order (or chat) and category.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (plans/ordelo-wa-support-release, phase 3). Not applied to live yet.
+-- LIVE CHECK    New 2026-12 (plans/ordelo-wa-support-release, phase 3). The restaurant-app part and 'refused_delivery' (restaurant-agents
+--               plans/elas-move-and-delivery-support.md, OA-0) are not applied to live yet.
 -- OBJECTS       table  ordelo_wa_support_case
 --                          One row per escalation: case_key, order_number (NULL for a chat with no order), destination,
 --                          category, summary, status open|closed, reminder clock, the one-time alert ticket, delivery counters.
@@ -10,7 +11,13 @@
 --                          UNIQUE (case_key) WHERE status = 'open': one open case per key; a closed case allows a new one.
 --               fn     ordelo_wa_support_recipients() -> TABLE(name text, tcid bigint)
 --                          internal: overwatch admins with a linked Telegram chat and the telegram channel, read fresh.
+--               fn     support_case_category_ok(p_category text) -> boolean
+--                          internal: the category list both raise RPCs accept.
+--               fn     support_case_open(p_order_number text, p_destination text, p_category text, p_summary text) -> jsonb
+--                          internal: insert or remind an authorised case and queue the alert.
 --               fn     ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text) -> jsonb
+--                          result: raised | reminded | recent | unavailable | no_access | invalid
+--               fn     restaurant_support_raise(p_brands text[], p_recipient text, p_order_number text, p_category text, p_summary text) -> jsonb
 --                          result: raised | reminded | recent | unavailable | no_access | invalid
 --               fn     ordelo_wa_support_claim(p_ticket uuid) -> jsonb
 --                          result: claimed (case + recipients) | not_found. One-time.
@@ -23,6 +30,7 @@
 -- REQUIRES      restaurant_admin/admin_roster.sql (restaurant_admin, is_overwatch), core/ordelo_config.sql,
 --               core/restaurant_master.sql, notifications/ordelo_wa_progress.sql (ordelo_wa_subscription),
 --               notifications/order_progress.sql (order_progress; plpgsql, resolved at run time),
+--               ordering/restaurant_order_owned.sql (plpgsql, resolved at run time),
 --               extension pg_net (net.http_post).
 -- HOW TO RUN    Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.
 --               Apply before the peer code and the OrdeloAgent route that call it.
@@ -30,7 +38,8 @@
 --               raise / reminder queue one pg_net POST to {ORDELO_APP_URL}/customer-support/overwatch-alert (header
 --               X-Ordelo-Support: <ticket>, empty JSON body); pg_net sends it after the transaction commits, so the ticket
 --               is always visible to the claim. ordelo_wa_support_purge() deletes rows; no cron job in this phase.
--- HOW IT FITS   Peer tool escalate_to_overwatch -> ordelo_wa_support_raise (service role, direct RPC) -> records or reminds
+-- HOW IT FITS   Peer tool escalate_to_overwatch -> ordelo_wa_support_raise, or a restaurant app's support tool ->
+--                 restaurant_support_raise (service role, direct RPC) -> support_case_open records or reminds
 --                 the case and queues the alert -> OrdeloAgent /customer-support/overwatch-alert answers 204 at once ->
 --                 background task ordelo_wa_support_claim(ticket) -> one Telegram message per recipient with the rest_admin
 --                 bot (@OrdeloRestaurantBot) -> ordelo_wa_support_record(case_id, ok, failed).
@@ -41,13 +50,14 @@
 -- LIFECYCLE     case: open -> closed (operator SQL via ordelo_wa_support_close); deleted by ordelo_wa_support_purge.
 --               A reminder is allowed when coalesce(last_reminder_at, raised_at) is 5 minutes old; sooner is 'recent'.
 -- CALLED BY     ordelo_wa_support_raise: restaurant-agents peer support_tools.py (escalate_to_overwatch), directly over RPC.
+--               restaurant_support_raise: restaurant-agents restaurant_agent_runtime/rest_agent/order_support/, directly over RPC.
 --               ordelo_wa_support_claim, ordelo_wa_support_record: utils_common/ordelo_wa/support.py (OrdeloAgent).
 --               ordelo_wa_support_close, ordelo_wa_support_purge: operator SQL; no Python caller yet.
 -- PYTHON MODEL  utils_common/ordelo_wa/support.py (claim and record wrappers; raise is the peer's).
 -- SECURITY      RLS on, no policies; table and functions revoked from PUBLIC, anon, authenticated; EXECUTE to service_role.
---               ordelo_wa_support_recipients is for the owner only. The alert carries no phone number, link, address,
+--               ordelo_wa_support_recipients, support_case_category_ok and support_case_open are for the owner only. The alert carries no phone number, link, address,
 --               code or transcript. Functions are SECURITY DEFINER with a pinned search_path.
--- TESTS         tests/sql/test_ordelo_wa_support_case_sql.py
+-- TESTS         tests/sql/test_ordelo_wa_support_case_sql.py, tests/sql/test_restaurant_support_sql.py
 -- GOTCHAS       No retry if the pg_net POST is lost: the customer can ask again after 5 minutes and gets a reminder.
 --               Retention follows ordelo_wa_subscription (docs/ordelo-wa-operations.md: 30 days).
 --               Summary is stored trimmed to 300 characters and is customer text: send it as plain text only.
@@ -66,7 +76,7 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_support_case (
     case_key text NOT NULL,
     order_number text, -- NULL for a chat with no order
     destination text NOT NULL, -- the verified WhatsApp sender
-    category text NOT NULL CHECK (category IN ('human_request', 'cancellation_request', 'missing_delivery', 'late_delivery', 'wrong_or_missing_items', 'food_quality', 'address_change', 'refund_request', 'payment_issue', 'restaurant_unreachable', 'other')),
+    category text NOT NULL CONSTRAINT ordelo_wa_support_case_category_check CHECK (category IN ('human_request', 'cancellation_request', 'missing_delivery', 'late_delivery', 'wrong_or_missing_items', 'food_quality', 'address_change', 'refund_request', 'payment_issue', 'restaurant_unreachable', 'refused_delivery', 'other')),
     summary text, -- customer text, at most 300 characters
     status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
     raised_at timestamptz NOT NULL DEFAULT now(),
@@ -77,6 +87,11 @@ CREATE TABLE IF NOT EXISTS public.ordelo_wa_support_case (
     recipients_ok integer NOT NULL DEFAULT 0,
     recipients_failed integer NOT NULL DEFAULT 0
 );
+
+-- 'refused_delivery' joined later (2026-12): CREATE TABLE IF NOT EXISTS never changes an installed CHECK, so it is replaced here.
+ALTER TABLE public.ordelo_wa_support_case DROP CONSTRAINT IF EXISTS ordelo_wa_support_case_category_check;
+
+ALTER TABLE public.ordelo_wa_support_case ADD CONSTRAINT ordelo_wa_support_case_category_check CHECK (category IN ('human_request', 'cancellation_request', 'missing_delivery', 'late_delivery', 'wrong_or_missing_items', 'food_quality', 'address_change', 'refund_request', 'payment_issue', 'restaurant_unreachable', 'refused_delivery', 'other'));
 
 CREATE UNIQUE INDEX IF NOT EXISTS ordelo_wa_support_case_open_uq ON public.ordelo_wa_support_case (case_key)
 WHERE
@@ -124,29 +139,43 @@ $$;
 COMMENT ON FUNCTION public.ordelo_wa_support_recipients () IS 'Overwatch admins with a linked Telegram chat and the telegram channel, read fresh. Internal.';
 
 -- ---------------------------------------------------------------------------------------------
--- function ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text DEFAULT NULL) -> jsonb
---   Record or remind an escalation and queue the overwatch alert.
---   result  invalid      unknown category or empty sender; nothing written
---           no_access    p_order_number given and p_sender has no active subscription to it (stopped_at IS NULL,
---                        expires_at > now()); nothing written
---           unavailable  no eligible recipient; nothing written
+-- function support_case_category_ok(p_category text) -> boolean
+--   Internal: true for a category a case may have (the same list as the table CHECK). NULL -> false.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.support_case_category_ok (p_category text)
+    RETURNS boolean
+    LANGUAGE sql
+    IMMUTABLE
+    SET search_path = public
+    AS $$
+    SELECT
+        coalesce(p_category IN ('human_request', 'cancellation_request', 'missing_delivery', 'late_delivery', 'wrong_or_missing_items', 'food_quality', 'address_change', 'refund_request', 'payment_issue', 'restaurant_unreachable', 'refused_delivery', 'other'), FALSE)
+$$;
+
+COMMENT ON FUNCTION public.support_case_category_ok (text) IS 'Internal: true for a support-case category.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function support_case_open(p_order_number text, p_destination text, p_category text, p_summary text) -> jsonb
+--   Internal: record or remind a case and queue the Overwatch alert. The caller has already checked the category and that
+--   the customer may act on the order (ordelo_wa_support_raise, restaurant_support_raise); this function trusts both.
+--   result  unavailable  no eligible recipient; nothing written
 --           raised       a new open case was inserted; alert_kind 'raise' queued. {case_id, recipients, raised_at}
 --           reminded     an open case existed and its last alert (or raise) is 5 minutes old or more; one conditional
 --                        UPDATE set last_reminder_at and queued alert_kind 'reminder'. {case_id, recipients, raised_at}
 --           recent       an open case exists and was alerted less than 5 minutes ago. {case_id, raised_at, last_reminder_at}
 --   Concurrency: the partial unique index makes the second concurrent insert wait for the first and then do nothing; the
 --   conditional UPDATE then finds the clock just set, so exactly one caller wins and the other gets 'recent'.
---   Writes ordelo_wa_support_case; queues one pg_net POST (sent after commit). Reads subscription, restaurant_admin.
+--   Writes ordelo_wa_support_case; queues one pg_net POST (sent after commit). Reads restaurant_admin, ordelo_config.
 -- ---------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.ordelo_wa_support_raise (p_sender text, p_order_number text, p_category text, p_summary text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.support_case_open (p_order_number text, p_destination text, p_category text, p_summary text)
     RETURNS jsonb
     LANGUAGE plpgsql
     SECURITY DEFINER
     SET search_path = public
     AS $$
 DECLARE
-    v_order text := nullif(btrim(p_order_number), '');
-    v_sender text := nullif(btrim(p_sender), '');
+    v_order text := p_order_number;
+    v_sender text := p_destination;
     v_summary text := left(nullif(btrim(p_summary), ''), 300);
     v_key text;
     v_recipients integer;
@@ -156,21 +185,6 @@ DECLARE
     v_base text;
     v_try integer := 0;
 BEGIN
-    IF v_sender IS NULL OR p_category IS NULL OR p_category NOT IN ('human_request', 'cancellation_request', 'missing_delivery', 'late_delivery', 'wrong_or_missing_items', 'food_quality', 'address_change', 'refund_request', 'payment_issue', 'restaurant_unreachable', 'other') THEN
-        RETURN jsonb_build_object('result', 'invalid');
-    END IF;
-    IF v_order IS NOT NULL AND NOT EXISTS (
-        SELECT
-            1
-        FROM
-            public.ordelo_wa_subscription s
-        WHERE
-            s.destination = v_sender
-            AND s.order_number = v_order
-            AND s.stopped_at IS NULL
-            AND s.expires_at > now()) THEN
-        RETURN jsonb_build_object('result', 'no_access');
-    END IF;
     SELECT
         count(*) INTO v_recipients
     FROM
@@ -237,13 +251,82 @@ BEGIN
     EXCEPTION
         WHEN OTHERS THEN
             -- keep the case: a repeat request re-alerts after 1 minute while recipients_ok = 0
-            RAISE WARNING 'ordelo_wa_support_raise: alert post failed for case %: %', v_case.case_id, SQLERRM;
+            RAISE WARNING 'support_case_open: alert post failed for case %: %', v_case.case_id, SQLERRM;
     END;
     RETURN jsonb_build_object('result', v_kind, 'case_id', v_case.case_id, 'recipients', v_recipients, 'raised_at', v_case.raised_at);
 END;
 $$;
 
+COMMENT ON FUNCTION public.support_case_open (text, text, text, text) IS 'Internal: record or remind an authorised support case and queue the Overwatch alert. result: raised | reminded | recent | unavailable.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text DEFAULT NULL) -> jsonb
+--   The Ordelo chat's escalation. A case may have no order (p_order_number NULL).
+--   result  invalid      unknown category or empty sender; nothing written
+--           no_access    p_order_number given and p_sender has no active subscription to it (stopped_at IS NULL,
+--                        expires_at > now()); nothing written
+--           unavailable | raised | reminded | recent   see support_case_open
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.ordelo_wa_support_raise (p_sender text, p_order_number text, p_category text, p_summary text DEFAULT NULL)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_order text := nullif(btrim(p_order_number), '');
+    v_sender text := nullif(btrim(p_sender), '');
+BEGIN
+    IF v_sender IS NULL OR NOT public.support_case_category_ok (p_category) THEN
+        RETURN jsonb_build_object('result', 'invalid');
+    END IF;
+    IF v_order IS NOT NULL AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            public.ordelo_wa_subscription s
+        WHERE
+            s.destination = v_sender
+            AND s.order_number = v_order
+            AND s.stopped_at IS NULL
+            AND s.expires_at > now()) THEN
+        RETURN jsonb_build_object('result', 'no_access');
+    END IF;
+    RETURN public.support_case_open (v_order, v_sender, p_category, p_summary);
+END;
+$$;
+
 COMMENT ON FUNCTION public.ordelo_wa_support_raise (text, text, text, text) IS 'Record or remind a customer escalation to overwatch and queue the Telegram alert. result: raised | reminded | recent | unavailable | no_access | invalid.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function restaurant_support_raise(p_brands text[], p_recipient text, p_order_number text, p_category text, p_summary text DEFAULT NULL) -> jsonb
+--   A restaurant app's escalation for one of its own WhatsApp orders. p_brands: the brands the app answers for.
+--   result  invalid      unknown category or empty recipient; nothing written
+--           no_access    no order given, or not this customer's order (restaurant_order_owned); nothing written. There is no
+--                        case without an order here, unlike the Ordelo chat.
+--           unavailable | raised | reminded | recent   see support_case_open
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.restaurant_support_raise (p_brands text[], p_recipient text, p_order_number text, p_category text, p_summary text DEFAULT NULL)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    v_order text := nullif(btrim(p_order_number), '');
+    v_recipient text := nullif(btrim(p_recipient), '');
+BEGIN
+    IF v_recipient IS NULL OR NOT public.support_case_category_ok (p_category) THEN
+        RETURN jsonb_build_object('result', 'invalid');
+    END IF;
+    IF NOT public.restaurant_order_owned (p_brands, v_recipient, v_order) THEN
+        RETURN jsonb_build_object('result', 'no_access');
+    END IF;
+    RETURN public.support_case_open (v_order, v_recipient, p_category, p_summary);
+END;
+$$;
+
+COMMENT ON FUNCTION public.restaurant_support_raise (text[], text, text, text, text) IS 'A restaurant app records or reminds an escalation for its own WhatsApp order. result: raised | reminded | recent | unavailable | no_access | invalid.';
 
 -- ---------------------------------------------------------------------------------------------
 -- function ordelo_wa_support_claim(p_ticket uuid) -> jsonb
@@ -382,8 +465,8 @@ $$;
 
 COMMENT ON FUNCTION public.ordelo_wa_support_purge () IS 'Delete support cases older than 30 days; returns the count. No cron job yet.';
 
-REVOKE ALL ON FUNCTION public.ordelo_wa_support_recipients () FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ordelo_wa_support_recipients (), public.support_case_category_ok (text), public.support_case_open (text, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
 
-REVOKE ALL ON FUNCTION public.ordelo_wa_support_raise (text, text, text, text), public.ordelo_wa_support_claim (uuid), public.ordelo_wa_support_record (uuid, integer, integer), public.ordelo_wa_support_close (uuid), public.ordelo_wa_support_purge () FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ordelo_wa_support_raise (text, text, text, text), public.restaurant_support_raise (text[], text, text, text, text), public.ordelo_wa_support_claim (uuid), public.ordelo_wa_support_record (uuid, integer, integer), public.ordelo_wa_support_close (uuid), public.ordelo_wa_support_purge () FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.ordelo_wa_support_raise (text, text, text, text), public.ordelo_wa_support_claim (uuid), public.ordelo_wa_support_record (uuid, integer, integer), public.ordelo_wa_support_close (uuid), public.ordelo_wa_support_purge () TO service_role;
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_support_raise (text, text, text, text), public.restaurant_support_raise (text[], text, text, text, text), public.ordelo_wa_support_claim (uuid), public.ordelo_wa_support_record (uuid, integer, integer), public.ordelo_wa_support_close (uuid), public.ordelo_wa_support_purge () TO service_role;

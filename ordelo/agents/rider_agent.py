@@ -14,9 +14,15 @@ LangGraph agent implementation for rider delivery workflow
       the same pywa calls as before, the Telegram adapter renders the same text for the rider bot (R3, D45); the channel
       is the dispatch's (D44), chosen by the runner
     . Completion and termination close exactly the run's own thread (ctx.thread_id, R2) instead of every thread of the phone
+    . verify_customer_confirmation_code calls dispatch_complete_func first (asyncio.to_thread) and only sends notices after winning
+      'completed' (idempotent delivered event only on 'already_completed'; no notices on 'already_failed'/'not_active'/unknown/error)
     . Performs data operations through Supabase REST calls
     . ctx.recipient is the rider_id (phone): used for data (e.g. location observations), never as an address
     . Manages state transitions through agent_node and respond_node
+    . Routes bare 1-3 digit rider messages directly to verify_restaurant_confirmation_code or
+      verify_customer_confirmation_code in agent_node while unverified (D15; no DB call in agent_node)
+    . Guards request_cancel_confirmation so only a trusted cancel_request tap or a verbatim non-affirmative
+      quote from the current turn's HumanMessage can open cancellation confirmation (F2)
   Functions/Classes:
     . AgentState - TypedDict for agent state management
     . notify_food_ready_for_pickup - Notifies rider about food readiness
@@ -28,6 +34,8 @@ LangGraph agent implementation for rider delivery workflow
     . send_pickup_location - Sends restaurant location to rider
     . send_dropoff_location - Sends customer location to rider
     . send_delivery_instructions - Provides delivery instructions
+    . _current_turn_human_message - Returns the HumanMessage belonging to the current turn, or None
+    . _cancel_quote_refusal - Checks that rider_words quotes the current turn's cancellation request and is not a bare affirmative
     . request_cancel_confirmation - Guards exits and asks for a button confirmation
     . cancel_delivery_before_pickup - Cancels assigned job pre‑pickup after confirmation
     . verify_restaurant_confirmation_code - Validates restaurant code
@@ -52,6 +60,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 # %%
 
 import asyncio
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Annotated, Any, Sequence
@@ -63,6 +72,7 @@ from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
     RemoveMessage,
+    SystemMessage,
     ToolMessage,
 )
 from langchain_core.tools import tool
@@ -1051,13 +1061,61 @@ async def _ask_cancel_confirmation(state, tool_call_id, ctx):
                      AIMessage("/dontRespond: cancel confirmation sent")]})
 
 
+_BARE_AFFIRMATIVES = frozenset({
+    "yes", "yep", "yeah", "yea", "yup", "y",
+    "ok", "okay", "sure", "confirm", "confirmed",
+    "yes please", "go ahead", "please", "correct",
+    "right", "fine", "alright",
+})
+
+
+def _normalize_text(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def _current_turn_human_message(state: dict) -> HumanMessage | None:
+    """Return the HumanMessage for the current turn, or None if a system or plain AI message intervened."""
+    for msg in reversed(state.get("messages", [])):
+        if isinstance(msg, HumanMessage):
+            return msg
+        if isinstance(msg, SystemMessage):
+            return None
+        if isinstance(msg, AIMessage) and not msg.tool_calls:
+            return None
+    return None
+
+
+def _cancel_quote_refusal(state: dict, rider_words: str) -> str | None:
+    """Return a refusal reason unless the turn is a trusted cancel tap or quotes a non-affirmative request."""
+    human = _current_turn_human_message(state)
+    if human is None:
+        return "Cancellation confirmation not opened: no rider message in the current turn asked to cancel or leave the job."
+    if human.additional_kwargs.get("cancel_request") is True:
+        return None
+    quote = _normalize_text(rider_words or "")
+    current = _normalize_text(str(human.content))
+    if not quote or quote not in current:
+        return "Cancellation confirmation not opened: quote the rider's exact words asking to cancel or leave the job from their current message."
+    stripped_quote = quote.strip(".,!?;:\"'`()[]{} ")
+    if not stripped_quote or stripped_quote in _BARE_AFFIRMATIVES:
+        return "Cancellation confirmation not opened: a bare affirmative reply is not a request to cancel the job."
+    return None
+
+
 async def request_cancel_confirmation(
     rider_words: str,
     state: Annotated[dict, InjectedState],
     tool_call_id: Annotated[str, InjectedToolCallId],
     runtime: ToolRuntime[ContextSchema],
 ) -> dict:
-    """Handle a rider's request to cancel or close their job."""
+    """Handle a rider's request to cancel or close their job.
+
+    Only a trusted cancel_request tap or a verbatim non-affirmative quote from
+    the current turn's HumanMessage may open cancellation confirmation.
+    """
+    refusal = _cancel_quote_refusal(state, rider_words)
+    if refusal is not None:
+        return Command(update={"messages": [ToolMessage(refusal, tool_call_id=tool_call_id)]})
     verdict = await job_exit.verdict_for(state.get("dispatch_id"))
     if verdict is job_exit.Verdict.ASK_CONFIRM:
         return await _ask_cancel_confirmation(state, tool_call_id, runtime.context)
@@ -1263,47 +1321,102 @@ async def verify_customer_confirmation_code(
             }
         )
 
-    # On right confirmation code
-    if latest_wa_msg_id is not None:
-        await ctx.messenger.mark(latest_wa_msg_id, ok=True)
-    # Notify customer, end to converstaion session.
-    await post_rider_event_customer_cc(order_number, customer_id)
-
-    # Notify the restaurant admin
-    rest_ref = order_number.split("-")[0]
-    await restaurant_notifier.notify(DeliveryCompleted(order_number, rest_ref))
-
-    # Reset the thread, update db status, toDo - Should this go in the close thread function?
+    # Run the guarded completion transition FIRST so a failure or duplicate never emits notices.
     try:
-        # _response = await sbase_call_function(
-        #     function_name="dispatch_complete_func",
-        #     input_args={"p_dispatch_id": dispatch_id},
-        # )
-        client_ordelo.rpc(
-            "dispatch_complete_func", {"p_dispatch_id": dispatch_id}
-        ).execute()
+        rpc_resp = await asyncio.to_thread(
+            lambda: client_ordelo.rpc(
+                "dispatch_complete_func", {"p_dispatch_id": dispatch_id}
+            ).execute()
+        )
+        completion = rpc_resp.data if isinstance(getattr(rpc_resp, "data", None), str) else None
+    except Exception:
+        logger.exception(f"dispatch_complete_func failed for dispatch_id={dispatch_id}")
+        return Command(
+            update={
+                "messages": [
+                    ToolMessage(
+                        "Completion was not recorded due to a database error. Please try again.",
+                        tool_call_id=tool_call_id,
+                    )
+                ]
+            }
+        )
 
+    if completion == "already_failed":
+        return Command(
+            update={
+                "messages": [
+                    ToolMessage(
+                        "Completion was not recorded: operations already recorded this delivery as not delivered.",
+                        tool_call_id=tool_call_id,
+                    )
+                ]
+            }
+        )
+    if completion not in ("completed", "already_completed"):
+        logger.warning(
+            f"dispatch_complete_func returned {completion!r} for dispatch_id={dispatch_id}"
+        )
+        return Command(
+            update={
+                "messages": [
+                    ToolMessage(
+                        f"Completion was not recorded (status: {completion or 'unknown'}).",
+                        tool_call_id=tool_call_id,
+                    )
+                ]
+            }
+        )
+
+    if completion == "completed":
+        if latest_wa_msg_id is not None:
+            try:
+                await ctx.messenger.mark(latest_wa_msg_id, ok=True)
+            except Exception:
+                logger.exception(f"Failed to mark message for dispatch_id={dispatch_id}")
+        try:
+            await post_rider_event_customer_cc(order_number, customer_id)
+        except Exception:
+            logger.exception(f"Failed to publish delivered event for dispatch_id={dispatch_id}")
+        try:
+            rest_ref = order_number.split("-")[0]
+            await restaurant_notifier.notify(DeliveryCompleted(order_number, rest_ref))
+        except Exception:
+            logger.exception(f"Failed to notify kitchen of completion for dispatch_id={dispatch_id}")
+    else:
+        # already_completed: publish only the idempotent delivered event again; no mark or kitchen notice.
+        try:
+            await post_rider_event_customer_cc(order_number, customer_id)
+        except Exception:
+            logger.exception(f"Failed to republish delivered event for dispatch_id={dispatch_id}")
+
+    try:
         await _redraw_card(state, ctx, now=datetime.now(timezone.utc))  # delivered; never raises
-
+    except Exception:
+        logger.exception(f"Failed to redraw job card for dispatch_id={dispatch_id}")
+    try:
         from channels.telegram.rider.commands import sync_rider_menu
 
         await sync_rider_menu(ctx.recipient)
-
+    except Exception:
+        logger.exception(f"Failed to sync rider menu for dispatch_id={dispatch_id}")
+    try:
         # End exactly this run's thread (R2); a thread opened before R2 also has an exact id
         await _close_own_thread(ctx)
+    except Exception:
+        logger.exception(f"Failed to close rider thread for dispatch_id={dispatch_id}")
 
-    except Exception as e:
-        error_message = f"Error updating delivery status: {str(e)}"
-        return Command(
-            update={"messages": [ToolMessage(error_message, tool_call_id=tool_call_id)]}
-        )
-
+    tool_text = (
+        "✅ Customer confirmation code accepted. Delivery completed."
+        if completion == "completed"
+        else "This delivery was already recorded as completed."
+    )
     return Command(
         update={
             "is_customer_confirmation_code_verified": True,
             "messages": [
                 ToolMessage(
-                    "✅ Customer confirmation code accepted. Delivery completed.",
+                    tool_text,
                     tool_call_id=tool_call_id,
                 )
             ],
@@ -1447,6 +1560,7 @@ rider_agent = create_agent_w_sys_prompt_n_tools(
 
 
 EXPIRED_NOTE = "That button has expired. Tell me again if you want to cancel."
+BARE_CODE_RE = re.compile(r"\s*([0-9]{1,3})\s*")
 
 
 # %% rider_agent_node
@@ -1496,6 +1610,29 @@ def agent_node(state: AgentState) -> Command[Literal["toolNode", "respondNode", 
         if token:
             # D7b: typed text while a confirm is pending drops the token, restores the card, and reaches the LLM as usual.
             return Command(update={"cancel_confirm_token": None, "card_note": None}, goto="restoreCard")
+        code_match = BARE_CODE_RE.fullmatch(str(last.content))
+        if code_match:
+            code = int(code_match.group(1))
+            if state.get("is_restaurant_confirmation_code_verified") is not True:
+                ai_msg = AIMessage(
+                    content="",
+                    tool_calls=[{
+                        "name": "verify_restaurant_confirmation_code",
+                        "args": {"restaurant_confirmation_code": code},
+                        "id": f"rest_code_{uuid4().hex}",
+                    }],
+                )
+                return Command(update={"messages": [ai_msg]}, goto="toolNode")
+            if state.get("is_customer_confirmation_code_verified") is not True:
+                ai_msg = AIMessage(
+                    content="",
+                    tool_calls=[{
+                        "name": "verify_customer_confirmation_code",
+                        "args": {"customer_confirmation_code": code},
+                        "id": f"cust_code_{uuid4().hex}",
+                    }],
+                )
+                return Command(update={"messages": [ai_msg]}, goto="toolNode")
 
     # If tool message replied to user already, end the turn
     if isinstance(state["messages"][-1], AIMessage):

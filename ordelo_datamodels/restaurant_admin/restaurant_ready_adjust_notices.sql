@@ -574,7 +574,7 @@ REVOKE ALL ON FUNCTION public.t_order_collected (text, bigint, text) FROM PUBLIC
 -- ---------------------------------------------------------------------------------------------
 -- 5. t_receipt_status(order_number, order_type, dispatch_id): the receipt status key (plan section 3.4).
 --    Evaluated in this order. HH:MI is the pickup time in Europe/London, so a pickup change alone makes every copy stale.
---    delivery: gone | done | rider_cancelled | picked_up | ready@HH:MI | open@HH:MI
+--    delivery: gone | done | failed (collected but not delivered) | rider_cancelled | picked_up | ready@HH:MI | open@HH:MI
 --    takeaway: gone | done | ready@HH:MI | open@HH:MI   (p_dispatch_id ignored)
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.t_receipt_status (p_order_number text, p_order_type text, p_dispatch_id integer)
@@ -592,6 +592,8 @@ CREATE OR REPLACE FUNCTION public.t_receipt_status (p_order_number text, p_order
                     'gone'
                 WHEN s.status = 'completed' THEN
                     'done'
+                WHEN s.status = 'failed' THEN
+                    'failed'
                 WHEN i.dispatch_id IS NULL THEN
                     'rider_cancelled'
                 WHEN d.status IN ('pickedup', 'completed') THEN

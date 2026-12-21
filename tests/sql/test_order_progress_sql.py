@@ -2,7 +2,7 @@
     . The old Python derive() cases moved here: every page display_status (13 values), payment states and
       the 35-minute unpaid window, release evidence without an event.
     . Union vocabulary (Q15): reasons no_rider, not_answered, restaurant_declined, cancelled_by_restaurant;
-      payment release_pending, refund_pending, released, refunded.
+      payment release_pending, refund_pending, released.
     . Columns first (Q14): customer events never advance the status; only capture and release come from them.
     . milestone never depends on p_at; timing, confirmation deadline, privacy and permissions.
     . Cutover guard (invariant 8): the operator SELECT in notifications/order_progress.sql returns no row and
@@ -182,8 +182,8 @@ def test_release_job_alone_is_cancelled_by_restaurant(placed):
     (True, None, None, "refund_pending"),
     (False, "completed", None, "released"),  # release evidence survives a missing event (old derive case)
     (False, None, '{"payload": {"payment_cancelled": true}}', "released"),
-    (True, "completed", None, "refunded"),
-    (True, None, "event", "refunded"),
+    (True, "completed", None, "refund_pending"),  # a charge is never read as refunded: refunds are made by hand (D11)
+    (True, None, "event", "refund_pending"),
 ])
 def test_cancelled_payment_states(placed, captured, release, payload, state):
     paid(placed)
@@ -330,7 +330,6 @@ CANCELLED_BRANCHES = [
     ("delivery", ["UPDATE delivery_summary SET status='declined', restaurant_confirmation_status='auto_decline'"]),
     ("delivery", ["UPDATE delivery_summary SET status='declined'", "release:completed"]),
     ("delivery", ["release:pending"]),
-    ("delivery", ["event:payment_captured", "event:payment_released", "event:restaurant_declined"]),
     ("collection", ["UPDATE takeaway_summary SET status='declined', restaurant_confirmation_status='restaurant_decline'",
                     "event:payment_captured"]),
 ]
@@ -390,6 +389,41 @@ def test_cutover_guard_milestone_is_byte_identical_when_cancelled(pre_p4, mode, 
     for step in steps:
         _apply(pre_p4, step)
     assert _identical(pre_p4) == "cancelled"
+
+
+def test_cutover_guard_shows_the_one_intended_difference_a_charged_order_with_release_evidence(pre_p4):
+    """The old body called this 'refunded'; nothing records a refund, so the projection now says refund_pending."""
+    for step in ("paid", "event:payment_captured", "event:payment_released", "event:restaurant_declined"):
+        _apply(pre_p4, step)
+    [(_, number, old, new)] = pre_p4.execute(guard_sql()).fetchall()
+    assert number == ORDER and '"payment": "refunded"' in old
+    assert new == old.replace("refunded", "refund_pending")
+
+
+def test_failed_delivery_is_terminal_with_its_own_timeline_and_payment(placed):
+    paid(placed)
+    event(placed, "payment_captured", at="2026-12-08 12:00Z")
+    event(placed, "food_collected", at="2026-12-08 12:05Z")
+    delivery(placed, status="failed", restaurant_confirmation_status="restaurant_accept")
+    dispatch(placed, "failed")
+    event(placed, "delivery_failed", at="2026-12-08 12:30Z")
+    # later facts of any kind never move it
+    event(placed, "delivered", at="2026-12-08 12:40Z")
+    event(placed, "no_rider_found", at="2026-12-08 12:41Z")
+    value = projection(placed)
+    assert value["display_status"] == "failed"
+    assert value["milestone"] == {"state": "failed", "collection": False}
+    assert "cancel_reason" not in value
+    assert value["payment"] == {"state": "captured", "captured": True}
+    assert "delivery_failed" in [e["type"] for e in value["timeline"]]
+    assert value["timing"]["failed_at"].startswith("2026-12-08T12:30:00")
+    assert "delivered_at" not in value["timing"]
+
+
+def test_failed_delivery_that_was_never_charged_stays_authorised(placed):
+    paid(placed)
+    delivery(placed, status="failed")
+    assert projection(placed)["payment"] == {"state": "authorised", "captured": False}
 
 
 def test_cutover_guard_reports_a_differing_binding(pre_p4):

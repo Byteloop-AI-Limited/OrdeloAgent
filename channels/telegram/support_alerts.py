@@ -32,6 +32,7 @@ CATEGORY_WORDS = {
     "food_quality": "Food quality",
     "address_change": "Address change",
     "refund_request": "Refund request",
+    "refused_delivery": "Customer refused the delivery",
     "payment_issue": "Payment issue",
     "restaurant_unreachable": "Restaurant unreachable",
     "other": "Other",

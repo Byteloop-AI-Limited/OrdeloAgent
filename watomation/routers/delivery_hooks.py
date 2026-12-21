@@ -31,6 +31,7 @@ Delivery webhook handlers for Ordelo delivery system
     . RestaurantMasterData - Pydantic model for restaurant_master table fields
     . RestaurantConfirmationPayload - Pydantic model for restaurant confirmation webhook with trigger_reason
     . get_payload - Helper to parse webhook payloads
+    . capture_delivery_payment - Records capture_requested/result in the payment ledger around the capture call (key 'delivery' / 'delivery:retry:<dispatch_id>'), skips provider for TEST3100 orders
     . cancel_payment - Cancels payment for an order via payment microservice (skipped, returning "skipped_test_order", for test-mode TEST3100 orders)
     . wa_send_delivery_dispatch_request_to_rider - Sends the job offer on the dispatch's channel (RiderMessenger.offer_job;
       WhatsApp byte-identical) and stores its MsgRef on delivery_dispatch.channel_msg_ref (R4, D44/D49)
@@ -42,7 +43,7 @@ Delivery webhook handlers for Ordelo delivery system
     . notify_missed_dispatches_hook - Handles missed dispatch cases (Telegram offers edited in place, WhatsApp text unchanged)
     . notify_food_ready_for_pickup - Notifies rider about food readiness (skipped after pickup)
     . delivery_timedout - Handles delivery timeout events: answers at once, work runs in handle_no_rider_found
-    . handle_no_rider_found - Once per order (claim_delivery_hook): payment release, admin + overwatch notices,
+    . handle_no_rider_found - Once per order (claim_delivery_hook): checks payment_capture_state first, skips cancel/queue_release if already charged, admin + overwatch notices,
       customer event, close open offers; a re-fired webhook is ignored (ELAS-GKSH-28, 2026-12-11)
     . check_rider_allocation_status - Checks rider allocation status
     . shift_availability_enquiry_hook - Processes shift availability enquiries
@@ -132,6 +133,18 @@ from utils_common.order_management.food_order_pymodel import FoodOrder
 from utils_common.order_management.test_order_dispatch import (
     order_has_test_item, read_dummy_riders, rider_dispatch_allowed,
 )
+from utils_common.payment_ms.payment_events import (
+    CAPTURE_FAILED,
+    CAPTURE_REQUESTED,
+    CAPTURE_STATE_FAILED,
+    CAPTURE_STATE_REQUESTED,
+    CAPTURE_STATE_SUCCEEDED,
+    CAPTURE_SUCCEEDED,
+    DUPLICATE,
+    RECORDED,
+    payment_capture_state,
+    record_payment_capture,
+)
 from utils_common.order_management.order_db_ops_new import OrderItem
 
 from utils_common.waba_utils.wa_senders import (
@@ -214,15 +227,78 @@ class RestaurantConfirmationPayload(BaseModel):
 # %%
 
 
-async def capture_delivery_payment(order_number, restaurant_cc: int):
+_PAYMENT_INTENT_LOOKUP_FAILURE = "failed to retrieve paymentintent from order number"
+_CAPTURE_SUCCEEDED_RECORD_ATTEMPTS = 3
+
+
+def _is_definite_capture_rejection(status_code: int, response_text: str) -> bool:
+    """True when the payment service rejected the capture before charging the card."""
+    return (400 <= status_code < 500) or (
+        status_code == 500 and _PAYMENT_INTENT_LOOKUP_FAILURE in response_text.lower()
+    )
+
+
+async def _alert_capture_overwatch(log_msg: str) -> None:
+    try:
+        await notify_overwatch(log_msg=log_msg)
+    except Exception:
+        logger.exception("Failed to send payment capture Overwatch alert")
+
+
+async def _record_capture_succeeded(
+    order_number: str,
+    operation_key: str,
+    payload: dict,
+    alert_fn,
+    record_fn=None,
+) -> bool:
+    recorder = record_fn or record_payment_capture
+    for attempt in range(1, _CAPTURE_SUCCEEDED_RECORD_ATTEMPTS + 1):
+        try:
+            await recorder(
+                order_number, CAPTURE_SUCCEEDED, operation_key, payload
+            )
+            return True
+        except Exception:
+            logger.exception(
+                f"Failed to record capture_succeeded for order {order_number} "
+                f"(key={operation_key}, attempt {attempt}/{_CAPTURE_SUCCEEDED_RECORD_ATTEMPTS})"
+            )
+    await alert_fn(
+        f"{order_number} payment capture succeeded at the provider but was not recorded in the ledger."
+    )
+    return False
+
+
+async def _record_capture_failed(
+    order_number: str,
+    operation_key: str,
+    status_code: int,
+    alert_fn,
+    record_fn=None,
+) -> None:
+    recorder = record_fn or record_payment_capture
+    try:
+        await recorder(
+            order_number, CAPTURE_FAILED, operation_key, {"status_code": status_code}
+        )
+    except Exception:
+        logger.exception(
+            f"Failed to record capture_failed for order {order_number} (key={operation_key})"
+        )
+        await alert_fn(
+            f"{order_number} payment capture failure ledger entry is missing."
+        )
+
+
+async def capture_delivery_payment(
+    order_number,
+    restaurant_cc: int,
+    dispatch_id: Optional[int] = None,
+):
     """
-    Captures a payment for the specified order using the payment microservice.
-
-    Args:
-        order_id (str): The ID of the order for which payment should be captured.
-
-    Returns:
-        str or None: The response text from the payment service if successful, otherwise None.
+    Captures a payment for the specified order using the payment microservice,
+    guarded by the payment_event capture ledger.
     """
     food_order = FoodOrder.from_order_number(order_number=order_number)
     if not food_order:
@@ -232,28 +308,146 @@ async def capture_delivery_payment(order_number, restaurant_cc: int):
     order_id = food_order.order_id
     payment_uri = food_order.payment_uri
 
+    try:
+        is_test_order = food_order.uses_test_payment and await order_has_test_item(order_number)
+    except Exception:
+        is_test_order = False
+    ledger_payload = {"test": True} if is_test_order else {}
+
+    # Built before the request is recorded: if it fails, nothing was asked of the provider and a redispatch may try again.
+    capture_payload = {} if is_test_order else await food_order.gen_capture_payload()
+    capture_payload["restaurant_confirmation_code"] = str(restaurant_cc)
+
+    operation_key = "delivery"
+    try:
+        req = await record_payment_capture(
+            order_number, CAPTURE_REQUESTED, operation_key, ledger_payload
+        )
+    except Exception:
+        logger.exception(
+            f"Ledger RPC failed recording capture_requested for order {order_number}"
+        )
+        await _alert_capture_overwatch(
+            f"{order_number} delivery payment capture ledger entry is missing (capture_requested failed)."
+        )
+    else:
+        if req.result == DUPLICATE:
+            try:
+                state = await payment_capture_state(order_number)
+            except Exception:
+                logger.exception(
+                    f"Failed to read payment_capture_state for order {order_number}"
+                )
+                await _alert_capture_overwatch(
+                    f"{order_number} delivery payment capture outcome is unknown "
+                    "and must be checked at the provider."
+                )
+                return None
+
+            if state.result == CAPTURE_STATE_SUCCEEDED:
+                return None
+            if state.result != CAPTURE_STATE_FAILED:
+                await _alert_capture_overwatch(
+                    f"{order_number} delivery payment capture outcome is unknown "
+                    "(capture already requested) and must be checked at the provider."
+                )
+                return None
+
+            retry_key = f"delivery:retry:{dispatch_id if dispatch_id is not None else 'unknown'}"
+            try:
+                retry_req = await record_payment_capture(
+                    order_number, CAPTURE_REQUESTED, retry_key, ledger_payload
+                )
+            except Exception:
+                logger.exception(
+                    f"Ledger RPC failed recording retry capture_requested for order {order_number}"
+                )
+                await _alert_capture_overwatch(
+                    f"{order_number} delivery payment capture ledger entry is missing "
+                    "(retry capture_requested failed)."
+                )
+                return None
+            if retry_req.result != RECORDED:
+                if retry_req.result == DUPLICATE:
+                    try:
+                        retry_state = await payment_capture_state(order_number)
+                    except Exception:
+                        retry_state = None
+                    if retry_state and retry_state.result == CAPTURE_STATE_SUCCEEDED:
+                        return None
+                await _alert_capture_overwatch(
+                    f"{order_number} delivery payment capture outcome is unknown "
+                    "and must be checked at the provider."
+                )
+                return None
+            operation_key = retry_key
+        elif req.result != RECORDED:
+            logger.error(
+                f"Unexpected record_payment_capture result for order {order_number}: {req.result}"
+            )
+            await _alert_capture_overwatch(
+                f"{order_number} delivery payment capture ledger entry is missing "
+                f"(record_payment_capture returned {req.result})."
+            )
+
+    if is_test_order:
+        logger.info(f"Skipping payment capture for TEST3100 order {order_number}")
+        await _record_capture_succeeded(
+            order_number, operation_key, {"test": True}, _alert_capture_overwatch
+        )
+        if is_web_customer_key(getattr(food_order, "recipient", "")):
+            await customer_notifier.publish(
+                order_number,
+                CustomerOrderEvent("payment_captured", "payment_captured", "web-payment-captured"),
+            )
+        return "skipped_test_order"
+
     # Call stripe
     async with httpx.AsyncClient() as _client:
         logger.info(
             f"Capturing payment for order {order_id} with payment URI: {payment_uri}"
         )
+        res = None
         try:
-            capture_payload = await food_order.gen_capture_payload()
-            capture_payload["restaurant_confirmation_code"] = str(restaurant_cc)
-            logger.info(f"Capture payload: {capture_payload}")
             res = await _client.post(
                 payment_uri,
                 json=capture_payload,
                 headers=ms_settings.stripe_headers,
             )
             res.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
+            await _record_capture_succeeded(
+                order_number, operation_key, {}, _alert_capture_overwatch
+            )
             if is_web_customer_key(getattr(food_order, "recipient", "")):
                 await customer_notifier.publish(order_number, CustomerOrderEvent("payment_captured", "payment_captured", "web-payment-captured"))
             return res.text
+        except httpx.HTTPStatusError:
+            status_code = res.status_code if res is not None else 0
+            response_text = res.text if res is not None else ""
+            if _is_definite_capture_rejection(status_code, response_text):
+                logger.error(
+                    f"Delivery payment capture rejected for order {order_id}: status={status_code}"
+                )
+                await _record_capture_failed(
+                    order_number, operation_key, status_code, _alert_capture_overwatch
+                )
+            else:
+                logger.error(
+                    f"Delivery payment capture ambiguous for order {order_id}: status={status_code}"
+                )
+                await _alert_capture_overwatch(
+                    f"{order_number} delivery payment capture outcome is unknown "
+                    f"and must be checked at the provider (HTTP {status_code})."
+                )
+            return None
         except httpx.HTTPError as e:
-            logger.error(f"Error during payment capture for order {order_id}: {e}")
-            if "res" in locals():
-                logger.error(res.text)
+            logger.error(
+                f"Delivery payment capture transport error for order {order_id}: {type(e).__name__}"
+            )
+            await _alert_capture_overwatch(
+                f"{order_number} delivery payment capture outcome is unknown "
+                f"and must be checked at the provider ({type(e).__name__})."
+            )
             return None
 
 
@@ -602,7 +796,10 @@ async def delivery_inflight_graph_init_hook(
     # 1. Capture Stripe Payment - This also issues print job
     logger.info("step1: capture stripe delivery payment")
     background_tasks.add_task(
-        capture_delivery_payment, delivery_summary.order_number, rest_confirmation_code
+        capture_delivery_payment,
+        delivery_summary.order_number,
+        rest_confirmation_code,
+        dispatch_id,
     )
 
     # 2. Call restaurant webhook - rider-inflight-event (background)
@@ -854,22 +1051,37 @@ async def handle_no_rider_found(delivery_summary: dict) -> None:
         logger.warning(f"delivery_timedout for {order_number} already handled; duplicate webhook ignored")
         return
 
-    # 1. Cancel payment. A successful cancellation endpoint response is the
-    # only condition that allows the restaurant runtime to confirm a refund.
-    payment_cancelled = False
+    # 1. Check capture ledger before attempting cancellation.
     try:
-        payment_cancelled = (
-            await cancel_payment(order_number=order_number)
-        ) is not None
+        capture_state = (await payment_capture_state(order_number)).result
     except Exception:
-        logger.exception("Payment cancellation failed during delivery_timedout", extra={"order_number": order_number})
+        logger.exception("payment_capture_state lookup failed during delivery_timedout", extra={"order_number": order_number})
+        capture_state = "unknown"
 
-    if not payment_cancelled and is_web_customer_key(delivery_summary.get("customer_id")):
+    payment_cancelled = False
+    if capture_state == CAPTURE_STATE_SUCCEEDED:
+        overwatch_payment_msg = "already charged; manual refund due"
+    else:
         try:
-            from utils_common.web_ordering.lifecycle import queue_release
-            await queue_release(order_number, "no_rider_found")
+            payment_cancelled = (
+                await cancel_payment(order_number=order_number)
+            ) is not None
         except Exception:
-            logger.exception("No-rider payment release queue failed", extra={"order_number": order_number})
+            logger.exception("Payment cancellation failed during delivery_timedout", extra={"order_number": order_number})
+
+        if not payment_cancelled and is_web_customer_key(delivery_summary.get("customer_id")):
+            try:
+                from utils_common.web_ordering.lifecycle import queue_release
+                await queue_release(order_number, "no_rider_found")
+            except Exception:
+                logger.exception("No-rider payment release queue failed", extra={"order_number": order_number})
+
+        if payment_cancelled:
+            overwatch_payment_msg = "payment released"
+        elif capture_state in (CAPTURE_STATE_REQUESTED, "unknown"):
+            overwatch_payment_msg = "payment release not confirmed; check payment state at the provider"
+        else:
+            overwatch_payment_msg = "payment release queued"
 
     # 2. Every delivery's kitchen was told to hold for the receipt; tell it that none is coming.
     # Telegram resolves linked chats by rest_ref even if the WhatsApp admin lookup fails.
@@ -890,7 +1102,7 @@ async def handle_no_rider_found(delivery_summary: dict) -> None:
     try:
         await notify_overwatch(
             f"No rider found for order {order_number}. "
-            f"Order cancelled; payment {'released' if payment_cancelled else 'release queued'}."
+            f"Order cancelled; {overwatch_payment_msg}."
         )
     except Exception:
         logger.exception("Overwatch no-rider notice failed", extra={"order_number": order_number})

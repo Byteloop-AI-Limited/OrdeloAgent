@@ -6,8 +6,10 @@ Thin hooks woken by pg_cron (ADR 0019: Postgres owns every schedule; FastAPI nev
     . Not under /web: that router requires the storefront key, which pg_cron does not send.
   Routes:
     . POST /rider-hooks/invite-alerts   -> channels/telegram/rider/invite_alerts.sweep_pending()
-    . POST /customer-hooks/outbox-sweep -> utils_common/notify/customer_notifier.sweep_pending()
-      and utils_common/ordelo_wa/rider_location.wake_rider_locations()
+    . POST /customer-hooks/outbox-sweep -> utils_common/notify/customer_notifier.sweep_pending(),
+      utils_common/ordelo_wa/progress.wake_pending(),
+      utils_common/ordelo_wa/rider_location.wake_rider_locations(),
+      and utils_common/notify/failed_delivery.reconcile_failed_deliveries()
     . POST /web-hooks/lifecycle-sweep   -> utils_common/web_ordering/lifecycle.sweep()   (WEB expiry, prunes, payment release)
     . POST /web-hooks/price-audit       -> utils_common/web_ordering/monitoring.sweep()  (one claim per London day)
     . Each route runs its sweep in its own background task, so one failing sweep never skips another (the old
@@ -60,6 +62,7 @@ async def customer_outbox_sweep(background_tasks: BackgroundTasks):
       . job_customer_outbox_sweep() in ordelo_datamodels/notifications/job_customer_outbox_sweep.sql via pg_cron 'job_customer_outbox_sweep' (* * * * *)
     """
     from utils_common.notify.customer_notifier import sweep_pending
+    from utils_common.notify.failed_delivery import reconcile_failed_deliveries
 
     from utils_common.ordelo_wa.progress import wake_pending
     from utils_common.ordelo_wa.rider_location import wake_rider_locations
@@ -67,6 +70,7 @@ async def customer_outbox_sweep(background_tasks: BackgroundTasks):
     background_tasks.add_task(_run, "customer_outbox_sweep", sweep_pending)
     background_tasks.add_task(_run, "ordelo_wa_progress", wake_pending)
     background_tasks.add_task(_run, "ordelo_wa_rider_location", wake_rider_locations)
+    background_tasks.add_task(_run, "failed_delivery_reconcile", reconcile_failed_deliveries)
     return {"status": "accepted"}
 
 

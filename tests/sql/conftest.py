@@ -167,6 +167,15 @@ MIGRATION_FILES = [
     # The projection must exist when Postgres validates the chat adapter's SQL body.
     "order_progress.sql",
     "ordelo_wa_progress.sql",
+    # OA-0 (restaurant-agents plans/elas-move-and-delivery-support.md): the installed status CHECKs of minimal_schema.sql are the
+    # old ones on purpose, so this migration is tested as an upgrade.
+    "migrations/2026-12-delivery-failed-status.sql",
+    "payment_event.sql",
+    "record_payment_capture.sql",
+    "rider_pickup_alert.sql",
+    "dispatch_complete_func.sql",
+    "delivery_failure.sql",
+    "restaurant_order_owned.sql",
     "rider_instruction_update.sql",  # wa-support phase 4: customer delivery-instruction updates
     "ordelo_wa_support_case.sql",  # wa-support phase 3: Overwatch support cases (reads subscriptions and admin_roster)
     # S1a saved details: the checkout session table it reads, the entry claims its link proof reads

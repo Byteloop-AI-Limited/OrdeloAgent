@@ -1,6 +1,7 @@
 """Customer delivery-instruction updates: typed async wrappers over the claim, apply and mark-notified RPCs.
 
-Phase 4 of the Ordelo WhatsApp support release. The peer (ordelo-wa-agent) calls rider_instruction_save; the database POSTs a
+Phase 4 of the Ordelo WhatsApp support release. The peer (ordelo-wa-agent) calls rider_instruction_save,
+the restaurant apps restaurant_rider_instruction_save; the database POSTs a
 one-time ticket to /customer-support/rider-instructions (watomation/routers/customer_support_hooks.py), which calls these.
     . Supabase REST is synchronous, so each call runs in asyncio.to_thread over client_ordelo_service (service role).
     . Python function -> RPC:
@@ -12,7 +13,7 @@ one-time ticket to /customer-support/rider-instructions (watomation/routers/cust
       order_number); null for orders without one. Python rebuilds notes with utils_common/web_ordering/delivery_notes.py.
     . inflight_dispatch_id reads delivery_inflight (table select, service role) so mark_notified records the dispatch the
       rider was shown; notify_rider only returns 'sent' | 'no_rider' | 'failed'.
-    . Not wrapped here: rider_instruction_save (peer), rider_instruction_acknowledge (rider Telegram callback ri1:).
+    . Not wrapped here: rider_instruction_save (peer), restaurant_rider_instruction_save (restaurant apps), rider_instruction_acknowledge (rider Telegram callback ri1:).
     . Called by: watomation/routers/customer_support_hooks.py
   Classes/Functions:
     . InstructionClaim, claim, apply, mark_notified, inflight_dispatch_id

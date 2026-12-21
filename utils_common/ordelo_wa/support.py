@@ -1,14 +1,15 @@
 """Customer-support escalation: typed async wrappers over the claim and record RPCs.
 
 Phase 3 of the Ordelo WhatsApp support release (owner decision 4: Telegram only, restaurant-admin bot).
-The peer (ordelo-wa-agent) raises a case through ordelo_wa_support_raise; the database POSTs a one-time ticket to
+The peer (ordelo-wa-agent) raises a case through ordelo_wa_support_raise and the restaurant apps (ELAS, SFCS, BNAT)
+through restaurant_support_raise, with one shared case rule; the database POSTs a one-time ticket to
 /customer-support/overwatch-alert (watomation/routers/customer_support_hooks.py), which calls these wrappers.
     . Supabase REST is synchronous, so each call runs in asyncio.to_thread over client_ordelo_service (service role).
     . The ticket is the only authority; it claims once (the RPC clears it), so a replayed call finds nothing.
     . Python function -> RPC:
         claim  -> ordelo_wa_support_claim(p_ticket)
         record -> ordelo_wa_support_record(p_case_id, p_ok, p_failed)
-    . Not wrapped here (peer or operator SQL): ordelo_wa_support_raise, ordelo_wa_support_close, ordelo_wa_support_purge.
+    . Not wrapped here (app or operator SQL): ordelo_wa_support_raise, restaurant_support_raise, ordelo_wa_support_close, ordelo_wa_support_purge.
     . Called by: watomation/routers/customer_support_hooks.py
   Classes/Functions:
     . SupportRecipient, SupportCase, ClaimOutcome, claim, record

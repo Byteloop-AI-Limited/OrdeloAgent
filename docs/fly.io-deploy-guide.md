@@ -402,7 +402,7 @@ This app is always-on (`auto_stop_machines = "off"`), so it bills compute 24/7 e
 
 The **timing** (what fires at, say, 01:00 and 07:00) lives **outside Postgres** — a scheduler you own (an external cron, a Supabase-side timer, GitHub Actions, …). Postgres just provides the button it presses: a `fly_config` table holding the credentials and a `fly_post(app_name, action)` function that calls Fly's Machines REST API.
 
-> **Current approach (Nov 2026):** instead of a fixed night window, a `pg_cron` job runs `fly_idle_suspend()` every 10 minutes and suspends each agent Machine that has had no work for an hour. It asks the agent itself how long it has been idle. See **§10g**. Sections 10a–10f still apply: the idle job uses the same token, table and `fly_post` function.
+> **Current approach (Nov 2026):** instead of a fixed night window, a `pg_cron` job runs `fly_idle_suspend()` every 15 minutes and suspends each agent Machine that has had no work for an hour. It asks the agent itself how long it has been idle. See **§10g**. Sections 10a–10f still apply: the idle job uses the same token, table and `fly_post` function.
 
 ### `stop` vs `suspend`
 
@@ -527,8 +527,8 @@ REVOKE EXECUTE ON FUNCTION fly_post(text, text) FROM public, anon, authenticated
 -- 2. Rotate both Fly tokens and update the rows (§10a, §10b).
 -- 3. Dry run: every check, no suspend.
 SELECT fly_idle_suspend(p_dry_run := true);
--- 4. Schedule every 10 minutes (re-running updates the job in place).
-SELECT cron.schedule('job_fly_idle_suspend', '*/10 * * * *', 'SELECT fly_idle_suspend();');
+-- 4. Schedule every 15 minutes (re-running updates the job in place).
+SELECT cron.schedule('job_fly_idle_suspend', '*/15 * * * *', 'SELECT public.fly_idle_suspend()');
 ```
 
 **Monitor and control:**

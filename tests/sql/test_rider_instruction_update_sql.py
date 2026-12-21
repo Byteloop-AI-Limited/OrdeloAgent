@@ -506,7 +506,7 @@ def test_table_is_rls_on_and_closed_to_api_roles(db):
 
 
 def test_functions_are_security_definer_with_pinned_search_path(db):
-    rows = db.execute("SELECT prosecdef, proconfig FROM pg_proc WHERE proname LIKE 'rider_instruction_%'").fetchall()
-    assert len(rows) == 5
+    rows = db.execute("SELECT prosecdef, proconfig FROM pg_proc WHERE proname LIKE '%rider_instruction_%'").fetchall()
+    assert len(rows) == 7  # five RPCs, the restaurant wrapper and the shared internal
     for secdef, cfg in rows:
         assert secdef is True and any(c.startswith("search_path=") for c in cfg)

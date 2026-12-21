@@ -90,6 +90,21 @@ async def test_inflight_with_completed_dispatch_is_picked_up(patch_supabase_clie
     assert progress is DeliveryProgress.PICKED_UP
 
 
+async def test_inflight_with_failed_dispatch_is_picked_up(patch_supabase_client) -> None:
+    patch_supabase_client.register(
+        table="delivery_inflight", verb="select", response=FakeSupabaseResponse(data=[_inflight_row()])
+    )
+    patch_supabase_client.register(
+        table="delivery_dispatch",
+        verb="select",
+        response=FakeSupabaseResponse(data=[{"status": "failed"}]),
+    )
+
+    progress, _row = await check_delivery_progress(order_number="ELAS-ABCD-1")
+
+    assert progress is DeliveryProgress.PICKED_UP
+
+
 async def test_rider_keyed_mismatched_order_number_is_stale_not_in_progress(
     patch_supabase_client,
 ) -> None:

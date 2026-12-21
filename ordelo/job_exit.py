@@ -21,7 +21,7 @@ def decide(status: str | None) -> Verdict:
         return Verdict.ASK_CONFIRM
     if status == "pickedup":
         return Verdict.REFUSE
-    if status in (None, "declined", "completed", "missed", "unassigned"):
+    if status in (None, "declined", "completed", "failed", "missed", "unassigned"):
         return Verdict.ALLOW_CLOSE
     return Verdict.UNKNOWN
 

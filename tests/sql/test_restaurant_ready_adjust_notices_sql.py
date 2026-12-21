@@ -374,6 +374,8 @@ def test_receipt_status_keys_delivery(db):
     db.execute("DELETE FROM public.delivery_inflight")  # dispatch_complete_func deletes the inflight row
     db.execute("UPDATE public.delivery_summary SET status = 'completed'")
     assert status(db, did=did) == "done"
+    db.execute("UPDATE public.delivery_summary SET status = 'failed'")
+    assert status(db, did=did) == "failed"  # Failed Delivery: collected, never delivered
 
 
 def test_receipt_status_old_dispatch_after_redispatch_is_rider_cancelled(db):

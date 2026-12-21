@@ -22,7 +22,7 @@ OTHER = "447700900103"
 BASE = "https://support.example.test"
 URL = BASE + "/customer-support/overwatch-alert"
 CATEGORIES = ["human_request", "cancellation_request", "missing_delivery", "late_delivery", "wrong_or_missing_items",
-              "food_quality", "address_change", "refund_request", "payment_issue", "restaurant_unreachable", "other"]
+              "food_quality", "address_change", "refund_request", "payment_issue", "restaurant_unreachable", "refused_delivery", "other"]
 
 
 def admin(db, phone, tuid, channels=("whatsapp", "telegram"), tcid="same", name=None):

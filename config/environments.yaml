@@ -20,7 +20,11 @@ services:
     kind: ordelo_config_url
     config_key: ELAS_APP_URL
     test: https://elas-agg-test.ordelo.app
-    prod: https://elas-agg.ordelo.app
+    # ELAS_APP_URL moved to the new Fly app on 21 Dec 2026 (owner decision). The WhatsApp callback `elas_waba`
+    # followed the same day. To roll back set prod to https://elas-agg.ordelo.app and apply both.
+    prod: https://elas-agent.fly.dev
+    # Legacy elai has no /healthz and its /details answered 500 on 21 Dec 2026; both apps serve /docs.
+    health_path: /docs
   sfcs_agent:
     kind: ordelo_config_url
     config_key: SFCS_APP_URL
@@ -58,6 +62,19 @@ services:
     verify_token_setting: ordelo_wa_waa_verify_token
     test: https://rest-agent-test.ordelo.app/
     prod: https://ordelo-wa-agent.fly.dev/
+  elas_waba:
+    # The ELAS (Elai Salisbury) number's inbound webhook; CHKS customers write to it too. It is the live number, so
+    # `test` sends every real customer's message to the laptop: verify-test-order-local-setup section 9 only.
+    kind: waba_webhook
+    secret_name: restaurant-agents-env
+    token_setting: elas_waa_token
+    account_id_setting: elas_waa_account_id
+    phone_id_setting: elas_waa_phone_id
+    verify_token_setting: elas_waa_verify_token
+    test: https://elas-agg-test.ordelo.app/
+    # The Meta callback was moved to the new Fly app by the owner on 21 Dec 2026 (legacy elai: https://elas-agg.ordelo.app/).
+    prod: https://elas-agent.fly.dev/
+    health_path: /docs
   telegram_rider:
     kind: telegram_webhook
     bot_key: rider
@@ -78,6 +95,7 @@ aliases:
   local_loop: [ordelo_api, restaurant_frontend, ordelo_wa_api, ordelo_agg_waba, telegram_rider, telegram_rest_admin]
   # The owner's usual full switch: rider + Ordelo aggregator WhatsApp, both Telegram bots and the three
   # app URLs (ordelo, restaurant frontend, restaurant-agents). Use `--to prod` to go live, `--to test` to return.
+  # Never add elas_agent or elas_waba to an alias: ELAS shares port 3101 with the peer and BNAT.
   ordelo_stack: [ordelo-backend, ordelo_agg_waba, telegram_rider, telegram_rest_admin, ordelo_api, restaurant_frontend, ordelo_wa_api]
 
 restaurants:
@@ -97,3 +115,10 @@ restaurants:
   BNAT:
     kind: restaurant
     rest_ref: BNAT
+  # ELAS and CHKS share one WhatsApp number and one app; switch both for an ELAS run.
+  ELAS:
+    kind: restaurant
+    rest_ref: ELAS
+  CHKS:
+    kind: restaurant
+    rest_ref: CHKS

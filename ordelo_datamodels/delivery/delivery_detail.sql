@@ -27,9 +27,9 @@
 --                 6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,
 --                            dispatch_complete_func() marks everything 'completed' and removes the inflight row.
 --                 Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.
--- LIFECYCLE     status: unassigned -> assigned -> completed ; unassigned -> vehicle_type_timedout (no rider left for that vehicle).
+-- LIFECYCLE     status: unassigned -> assigned -> completed | failed ; unassigned -> vehicle_type_timedout (no rider left for that vehicle).
 -- CALLED BY     delivery_detail:
---                 sql       assign_accepted_dispatch(), cleanup_delivery_order(), complete_dispatch()
+--                 sql       assign_accepted_dispatch(), cleanup_delivery_order(), complete_dispatch(), delivery_record_failed()
 --                           delivery_dispatch_whook(), delivery_dispatch_whook_statement(), dispatch_accept_func()
 --                           dispatch_cancel_before_pickup(), dispatch_complete_func(), init_delivery_detail()
 --                           insert_delivery_detail(), job_assign_delivery(), job_assign_dispatch()
@@ -67,8 +67,14 @@ CREATE TABLE IF NOT EXISTS public.delivery_detail (
     dt date NOT NULL DEFAULT CURRENT_DATE,
     dtts timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT delivery_detail_pkey1 PRIMARY KEY (order_number, vehicle_type),
-    CONSTRAINT delivery_detail_status_check1 CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'assigned'::character varying, 'vehicle_type_timedout'::character varying, 'completed'::character varying])::text[])))
+    CONSTRAINT delivery_detail_status_check1 CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'assigned'::character varying, 'vehicle_type_timedout'::character varying, 'completed'::character varying, 'failed'::character varying])::text[])))
 );
+
+-- 'failed' (Failed Delivery, dispatch/delivery_failure.sql) joined later: CREATE TABLE IF NOT EXISTS never changes an
+-- installed CHECK, so it is replaced here. Only ever widened, so every existing row stays valid.
+ALTER TABLE public.delivery_detail DROP CONSTRAINT IF EXISTS delivery_detail_status_check1;
+
+ALTER TABLE public.delivery_detail ADD CONSTRAINT delivery_detail_status_check1 CHECK (((status)::text = ANY ((ARRAY['unassigned'::character varying, 'assigned'::character varying, 'vehicle_type_timedout'::character varying, 'completed'::character varying, 'failed'::character varying])::text[])));
 
 -- ---------------------------------------------------------------------------------------------
 -- Database comments (COMMENT ON): the one-line descriptions above, stored in the catalogue so Supabase Studio
@@ -76,7 +82,7 @@ CREATE TABLE IF NOT EXISTS public.delivery_detail (
 -- ---------------------------------------------------------------------------------------------
 COMMENT ON TABLE public.delivery_detail IS 'Vehicle-type option of a delivery order (PK order_number + vehicle_type), with payout and distance.';
 
-COMMENT ON COLUMN public.delivery_detail.status IS 'unassigned | assigned | vehicle_type_timedout | completed';
+COMMENT ON COLUMN public.delivery_detail.status IS 'unassigned | assigned | vehicle_type_timedout | completed | failed';
 
 -- Private dashboard source: assignment details must not bypass the authenticated rider read.
 ALTER TABLE public.delivery_detail ENABLE ROW LEVEL SECURITY;

@@ -69,7 +69,7 @@ async def get_view(order_number, detail_level="full"):
     )
     dispatch = (
         await one(
-            "SELECT * FROM delivery_dispatch WHERE order_number=%s AND status IN ('assigned','pickedup','completed') ORDER BY dispatch_id DESC LIMIT 1",
+            "SELECT * FROM delivery_dispatch WHERE order_number=%s AND status IN ('assigned','pickedup','completed','failed') ORDER BY dispatch_id DESC LIMIT 1",
             (order_number,),
         )
         or {}

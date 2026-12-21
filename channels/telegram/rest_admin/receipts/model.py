@@ -4,7 +4,7 @@
     `receipt_toast` the only place action toasts are.
   . Status keys are the SQL `t_receipt_status()` keys (ordelo_datamodels/migrations/
     restaurant_ready_adjust_notices.sql section 5); the database decides them and Python only reads them:
-    delivery gone | done | rider_cancelled | picked_up | ready@HH:MI | open@HH:MI;
+    delivery gone | done | failed | rider_cancelled | picked_up | ready@HH:MI | open@HH:MI;
     takeaway gone | done | ready@HH:MI | open@HH:MI (HH:MI is the pickup time in Europe/London).
   . Implements the owner-approved Basic 2 layout (plans/telegram-kitchen-receipt-basic-2.md); the non-functional
     live-location link is intentionally omitted.
@@ -60,9 +60,9 @@ ADJUST_STEPS: tuple[int, ...] = (10, 20)
 TEXT_LIMIT = 4000        # Telegram allows 4096 characters; the rest is a safety margin for entity parsing
 NOTES_LIMIT = 600
 NOT_ADMIN = "You're not an admin for this restaurant any more."
-TERMINAL_KINDS: frozenset[str] = frozenset({"gone", "done", "rider_cancelled"})  # nothing more will ever change
+TERMINAL_KINDS: frozenset[str] = frozenset({"gone", "done", "failed", "rider_cancelled"})  # nothing more will ever change
 UP_TO_DATE = "Up to date"  # toast for a tap on Refresh status (and for old cards' status badge)
-HANDED_OVER_KINDS: frozenset[str] = frozenset({"picked_up", "done"})  # D55: the food has left the kitchen
+HANDED_OVER_KINDS: frozenset[str] = frozenset({"picked_up", "done", "failed"})  # D55: the food has left the kitchen
 STEP_MARKS = {"done": "✓", "latest": "●", "todo": "○", "failed": ""}
 CONNECTOR = "┊"
 ORDER_DETAILS = "Order details"
@@ -275,6 +275,8 @@ class Receipt:
                     return "✅ Collected"
                 at = f" {fmt_uk_time(f.completed_at)}" if f.completed_at else ""
                 return f"✅ Delivered{at}"
+            case "failed":
+                return "⚠️ Delivery not completed"
             case "rider_cancelled":
                 return "⚠️ This rider is no longer on the job"
             case _:
@@ -542,7 +544,7 @@ class Receipt:
                 return 2  # accepted + pickup time set
             case "ready":
                 return 3
-            case "picked_up":
+            case "picked_up" | "failed":
                 return 4
             case "done":
                 return total
@@ -571,13 +573,14 @@ class Receipt:
             rows.append(("completed", "Delivered", "Delivery pending", f.completed_at))
         else:
             rows.append(("completed", "Collected", "Collection pending", f.completed_at))
-        reached, cancelled = self._reached(len(rows)), self.kind == "rider_cancelled"
+        reached, cancelled, failed = self._reached(len(rows)), self.kind == "rider_cancelled", self.kind == "failed"
+        stopped = cancelled or failed
         steps: list[Step] = []
         for i, (key, done, todo, at) in enumerate(rows):
             if i < reached:
-                state = "latest" if i == reached - 1 and not cancelled else "done"
+                state = "latest" if i == reached - 1 and not stopped else "done"
                 step = Step(done, state, at, skipped=key == "ready" and f.ready_at is None)
-            elif not cancelled:
+            elif not stopped:
                 step = Step(todo, "todo")
             else:
                 continue
@@ -586,11 +589,16 @@ class Receipt:
             steps.append(step)
         if cancelled:
             steps.append(Step("⚠️ This rider is no longer on the job", "failed"))
+        elif failed:
+            steps.append(Step("⚠️ Delivery not completed", "failed"))
         return tuple(steps)
 
     @staticmethod
     def _progress_summary(steps: tuple[Step, ...]) -> str:
-        if any(s.state == "failed" for s in steps):
+        failed_step = next((s for s in steps if s.state == "failed"), None)
+        if failed_step is not None:
+            if "not completed" in failed_step.label:
+                return "Progress · delivery not completed"
             return "Progress · rider no longer on the job"
         happened = sum(s.state in ("done", "latest") for s in steps)
         return f"Progress · step {happened} of {len(steps)}"

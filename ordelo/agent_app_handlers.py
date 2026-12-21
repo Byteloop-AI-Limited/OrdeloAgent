@@ -284,10 +284,10 @@ async def initial_handle_of_rider_response(
             "dispatch_id", callback_data["dispatch_id"]
         ).execute()
         return
-    elif order_status["status"] == "completed":
+    elif order_status["status"] in ("completed", "failed"):
         logger.info(
-            "Delivery job already completed for order number: {}".format(
-                callback_data["order_number"]
+            "Delivery job already {} for order number: {}".format(
+                order_status["status"], callback_data["order_number"]
             )
         )
         await _async_wa_client.send_message(
