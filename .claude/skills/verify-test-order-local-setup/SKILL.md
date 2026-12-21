@@ -1,6 +1,6 @@
 ---
 name: verify-test-order-local-setup
-description: Verify Ordelo changes end to end through the local Cloudflare test hosts. Covers Strikers TEST3100 checkout and simulated payment, Telegram Web kitchen and rider actions, the Ordelo WhatsApp progress chat (ordelo-wa peer) in WhatsApp Web, pg_cron hooks and Overwatch alerts. For Stripe sandbox, Swagger or WhatsApp-agent order creation use ordelo-local-automatic-orders.
+description: Verify Ordelo changes end to end through the local Cloudflare test hosts. Covers Strikers TEST3100 checkout and simulated payment, Telegram Web kitchen and rider actions, the Ordelo WhatsApp progress chat (ordelo-wa peer) and the ELAS restaurant agent in WhatsApp Web, pg_cron hooks and Overwatch alerts. For Stripe sandbox, Swagger or WhatsApp-agent order creation use ordelo-local-automatic-orders.
 ---
 
 # Verify a test order on the local setup
@@ -224,6 +224,60 @@ It reads `/openapi.json` (FastAPI: schema property or path) and the Next.js page
 - A sender that is new on prod (prod storefront `present`) while its receiver is old (prod backend `missing`) breaks prod as soon as routing switches: request models use `extra="forbid"`, so the old backend refuses the new field (422 on every web order). Do not switch; tell the owner which service to deploy first, then probe again.
 - Both `missing` on prod is safe only if the change is backward compatible both ways; say so in the report.
 - The markers only prove those fields and texts, not the exact build. Pick markers that exist only in the new code, and record the probe output with its time.
+
+## 9. Restaurant WhatsApp agent (ELAS)
+
+For changes to the shared restaurant agent (`restaurant-agents`, `apps/elas`, also `apps/sfcs` and `apps/bnat`): address confirmation, order support, refunds, Failed Delivery. Design: restaurant-agents `plans/elas-move-and-delivery-support.md`.
+
+**What makes this run different**
+
+- **ELAS has one WhatsApp number, the live one.** While its callback is on `test`, every customer who writes to Elai or Wings and Things (CHKS) reaches the laptop, and the local app uses the live threads. The owner picks a quiet time and approves the switch, the test mode and each thread close, for that run.
+- **Port 3101 holds one app at a time.** `elas-agg-test.ordelo.app` and `rest-agent-test.ordelo.app` (peer and BNAT test host) both reach it. Before starting ELAS, `ordelo_wa_api`, `ordelo_agg_waba` and `bnat_agent` must be on `prod`; otherwise their traffic lands in the ELAS app. `/identity` tells which app answers; `/healthz` does not.
+- **CHKS follows ELAS**: same number, app and URL row. Its orders keep the `CHKS-` prefix.
+- **Not covered by an alias.** `elas_agent` (hooks from the backend to the app) and `elas_waba` (messages from Meta) are always named explicitly. Both directions must move, or half of each conversation goes to the other app.
+
+**Start**
+
+1. Record the baseline: `python -m ordelo_env status elas_agent elas_waba ordelo_wa_api ordelo_agg_waba bnat_agent ELAS CHKS`.
+2. No ELAS or CHKS order may be in progress: no unpaid checkout, waiting takeaway, active dispatch or open payment release. `python $SK/elas_run.py open-work` lists them (counts and order numbers only) and exits 1 if there are any.
+3. `python -m ordelo_env apply --to test ELAS --yes`, then the same for `CHKS`. Real orders for both brands stop on every channel, web included, until the mode is restored. Customers can still chat.
+4. Start the app and check it:
+
+   ```zsh
+   cd <restaurant-agents checkout> && scripts/run-agent.sh --app elas        # 127.0.0.1:3101, --reload
+   curl -s http://127.0.0.1:3101/identity; curl -s https://elas-agg-test.ordelo.app/identity   # both ELAS
+   ```
+
+5. Close the open ELAS threads: the new graph cannot safely load threads written by the legacy app. `python $SK/elas_run.py threads` prints the exact count and thread IDs; the owner approves that count; `python $SK/elas_run.py close-threads --expect N` closes them and refuses if the count changed. Do it just before step 6 and list again right after: a message in between opens a new legacy thread.
+6. `python -m ordelo_env plan --to test elas_agent elas_waba`, then `apply ... --yes`, and read back with `status`. Send one message in the chat and expect the 3101 log line; then prove a hook by the first order.
+
+Do not save code during a turn: `--reload` restarts the app and drops the running reply.
+
+**Drive it.** The chat is in WhatsApp Web (`ac wa ... 'CHAT'`; check the exact title first), kitchen and rider in Telegram as in sections 4 and 5. Basket: only `TEST3100`. Pay with `/paid3100` in the chat (it pays the sender's latest unpaid order, and only when that order belongs to the running app and holds `TEST3100`). Evidence per scenario: chat, `python $SK/db_evidence.py order $O`, and the thread (`scripts/thread_messages.py` in the database-operations skill). Keep phone numbers and codes out of reports.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| S1 | New customer: delivery, address form, back by the link | Chat opens with nothing prefilled; one fresh card that shows the building name |
+| S2 | Type `ok` to the card | Not a confirmation; the model asks again |
+| S3 | Type `yes` to the card | `confirm_delivery_address_reply`, outcome confirmed, menu offered |
+| S4 | Tap Yes, change the address, then tap Yes and Update on the old card | Confirmation reset; the old card changes nothing; no menu until the new card is confirmed |
+| S5 | Pay, rider accepts, customer sends floor and entry notes | `update_delivery_instructions` saved; the rider sees the note in Telegram |
+| S6 | "I want a refund", then "any news on my refund?" | One `refund_request` case, one Overwatch alert; each reply says the customer service team has been notified and will be in touch; no refund or time promised |
+| S6b | Refund mixed with another question; after a no-rider cancellation; after the order ended; an unknown order | One reply per turn; "notified" only when the case result supports it |
+| S7 | Rider sends the bare restaurant code; on a second job `77`, later `44` | Verify tool runs at once; accepted |
+| S8 | Rider types `Yes` to an unrelated question; then a real cancel request | No cancel prompt for the first; buttons for the second; unrelated text clears them |
+| S9 | Operator records a Failed Delivery after pickup, with and without a Support Case | See below |
+| S10 | Wings and Things selection; Elai dine-in | Unchanged; support tools accept the CHKS order |
+| S11 | SFCS and BNAT smoke, one order each (S3 + S6) | Same behaviour. One app at a time on 3101, with that app's own routes; restore before the next |
+
+**Failed Delivery (S9).** After pickup: `python -m ordelo_ops failed-delivery ORDER --dispatch-id N --operator NAME` previews, `--apply` records it. It answers `disabled` until `ordelo_config` `DELIVERY_FAILED_ENABLED` is `true`; turn it on only once every reader is deployed (both apps, storefront, peer). Expect: dispatch, detail and summary `failed`; no inflight row or pending reminder; the rider thread closed; the customer released and told once; the order page says the delivery was not completed and never mentions a refund. In `delivery_failure`: `customer_released_at` and `rider_closed_at` set within about two minutes, both notices `sent`.
+
+**Finish, on every exit including a failed run**
+
+1. Finish or cancel each test order; list and close the threads the new app opened (same approval).
+2. `python -m ordelo_env apply --to prod elas_agent elas_waba --yes`; restore ELAS and CHKS to their recorded modes; set `DELIVERY_FAILED_ENABLED` back if the run changed it.
+3. `status` must equal the baseline. Send one message and confirm that the legacy app answers.
+4. Stop the ELAS app. The peer's side (S6 and S9 wording on `ORDELO_WA`) needs its own short run on 3101 afterwards, with its two routes on `test` and then back.
 
 ## When something goes wrong
 

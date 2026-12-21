@@ -177,7 +177,7 @@ async def test_status_reads_independent_mixed_state_and_shows_drift(s):
     code, output, _ = await s.cli("status")
     rows = {row["name"]: row for row in output}
     assert code == 0
-    assert set(rows) == set(s.env.services) | {"STRK", "CRDO", "CHAI", "CRMS", "BNAT"}
+    assert set(rows) == set(s.env.services) | set(s.env.restaurants)
     assert rows["telegram_rider"] == {
         "name": "telegram_rider", "kind": "service", "actual": "test", "expected": "prod",
         "since": "audit-time-1", "host": "rider-agent-test.ordelo.app", "health": "down",
@@ -418,3 +418,9 @@ async def test_service_reset_failure_retries_without_rewriting_url(s):
     _, result, _ = await s.cli("apply --to test ordelo_api")
     assert result["changes"][0]["result"] == "unchanged"
     assert len(s.http.posts) == 2
+
+
+def test_no_alias_can_route_the_shared_elas_number_to_the_laptop(s):
+    """ELAS shares port 3101 with the peer and BNAT, and its number is live: it is always named on its own."""
+    assert all(not {"elas_agent", "elas_waba"} & set(targets) for targets in s.env.aliases.values())
+    assert {"ELAS", "CHKS"} <= set(s.env.restaurants)
