@@ -20,7 +20,9 @@ services:
     kind: ordelo_config_url
     config_key: ELAS_APP_URL
     test: https://elas-agg-test.ordelo.app
-    prod: https://elas-agg.ordelo.app  # legacy elai until the cutover (restaurant-agents apps/elas/DEPLOYMENT.md)
+    # ELAS_APP_URL moved to the new Fly app on 21 Dec 2026 (owner decision, ELAS stays staged: the WhatsApp callback
+    # `elas_waba` is still on legacy elai, https://elas-agg.ordelo.app). To roll back set prod to that host and apply.
+    prod: https://elas-agent.fly.dev
     # Legacy elai has no /healthz and its /details answered 500 on 21 Dec 2026; both apps serve /docs.
     health_path: /docs
   sfcs_agent:
