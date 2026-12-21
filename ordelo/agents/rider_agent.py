@@ -17,6 +17,10 @@ LangGraph agent implementation for rider delivery workflow
     . Performs data operations through Supabase REST calls
     . ctx.recipient is the rider_id (phone): used for data (e.g. location observations), never as an address
     . Manages state transitions through agent_node and respond_node
+    . Routes bare 1-3 digit rider messages directly to verify_restaurant_confirmation_code or
+      verify_customer_confirmation_code in agent_node while unverified (D15; no DB call in agent_node)
+    . Guards request_cancel_confirmation so only a trusted cancel_request tap or a verbatim non-affirmative
+      quote from the current turn's HumanMessage can open cancellation confirmation (F2)
   Functions/Classes:
     . AgentState - TypedDict for agent state management
     . notify_food_ready_for_pickup - Notifies rider about food readiness
@@ -28,6 +32,8 @@ LangGraph agent implementation for rider delivery workflow
     . send_pickup_location - Sends restaurant location to rider
     . send_dropoff_location - Sends customer location to rider
     . send_delivery_instructions - Provides delivery instructions
+    . _current_turn_human_message - Returns the HumanMessage belonging to the current turn, or None
+    . _cancel_quote_refusal - Checks that rider_words quotes the current turn's cancellation request and is not a bare affirmative
     . request_cancel_confirmation - Guards exits and asks for a button confirmation
     . cancel_delivery_before_pickup - Cancels assigned job pre‑pickup after confirmation
     . verify_restaurant_confirmation_code - Validates restaurant code
@@ -52,6 +58,7 @@ Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamod
 # %%
 
 import asyncio
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Annotated, Any, Sequence
@@ -63,6 +70,7 @@ from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
     RemoveMessage,
+    SystemMessage,
     ToolMessage,
 )
 from langchain_core.tools import tool
@@ -1051,13 +1059,61 @@ async def _ask_cancel_confirmation(state, tool_call_id, ctx):
                      AIMessage("/dontRespond: cancel confirmation sent")]})
 
 
+_BARE_AFFIRMATIVES = frozenset({
+    "yes", "yep", "yeah", "yea", "yup", "y",
+    "ok", "okay", "sure", "confirm", "confirmed",
+    "yes please", "go ahead", "please", "correct",
+    "right", "fine", "alright",
+})
+
+
+def _normalize_text(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def _current_turn_human_message(state: dict) -> HumanMessage | None:
+    """Return the HumanMessage for the current turn, or None if a system or plain AI message intervened."""
+    for msg in reversed(state.get("messages", [])):
+        if isinstance(msg, HumanMessage):
+            return msg
+        if isinstance(msg, SystemMessage):
+            return None
+        if isinstance(msg, AIMessage) and not msg.tool_calls:
+            return None
+    return None
+
+
+def _cancel_quote_refusal(state: dict, rider_words: str) -> str | None:
+    """Return a refusal reason unless the turn is a trusted cancel tap or quotes a non-affirmative request."""
+    human = _current_turn_human_message(state)
+    if human is None:
+        return "Cancellation confirmation not opened: no rider message in the current turn asked to cancel or leave the job."
+    if human.additional_kwargs.get("cancel_request") is True:
+        return None
+    quote = _normalize_text(rider_words or "")
+    current = _normalize_text(str(human.content))
+    if not quote or quote not in current:
+        return "Cancellation confirmation not opened: quote the rider's exact words asking to cancel or leave the job from their current message."
+    stripped_quote = quote.strip(".,!?;:\"'`()[]{} ")
+    if not stripped_quote or stripped_quote in _BARE_AFFIRMATIVES:
+        return "Cancellation confirmation not opened: a bare affirmative reply is not a request to cancel the job."
+    return None
+
+
 async def request_cancel_confirmation(
     rider_words: str,
     state: Annotated[dict, InjectedState],
     tool_call_id: Annotated[str, InjectedToolCallId],
     runtime: ToolRuntime[ContextSchema],
 ) -> dict:
-    """Handle a rider's request to cancel or close their job."""
+    """Handle a rider's request to cancel or close their job.
+
+    Only a trusted cancel_request tap or a verbatim non-affirmative quote from
+    the current turn's HumanMessage may open cancellation confirmation.
+    """
+    refusal = _cancel_quote_refusal(state, rider_words)
+    if refusal is not None:
+        return Command(update={"messages": [ToolMessage(refusal, tool_call_id=tool_call_id)]})
     verdict = await job_exit.verdict_for(state.get("dispatch_id"))
     if verdict is job_exit.Verdict.ASK_CONFIRM:
         return await _ask_cancel_confirmation(state, tool_call_id, runtime.context)
@@ -1447,6 +1503,7 @@ rider_agent = create_agent_w_sys_prompt_n_tools(
 
 
 EXPIRED_NOTE = "That button has expired. Tell me again if you want to cancel."
+BARE_CODE_RE = re.compile(r"\s*([0-9]{1,3})\s*")
 
 
 # %% rider_agent_node
@@ -1496,6 +1553,29 @@ def agent_node(state: AgentState) -> Command[Literal["toolNode", "respondNode", 
         if token:
             # D7b: typed text while a confirm is pending drops the token, restores the card, and reaches the LLM as usual.
             return Command(update={"cancel_confirm_token": None, "card_note": None}, goto="restoreCard")
+        code_match = BARE_CODE_RE.fullmatch(str(last.content))
+        if code_match:
+            code = int(code_match.group(1))
+            if state.get("is_restaurant_confirmation_code_verified") is not True:
+                ai_msg = AIMessage(
+                    content="",
+                    tool_calls=[{
+                        "name": "verify_restaurant_confirmation_code",
+                        "args": {"restaurant_confirmation_code": code},
+                        "id": f"rest_code_{uuid4().hex}",
+                    }],
+                )
+                return Command(update={"messages": [ai_msg]}, goto="toolNode")
+            if state.get("is_customer_confirmation_code_verified") is not True:
+                ai_msg = AIMessage(
+                    content="",
+                    tool_calls=[{
+                        "name": "verify_customer_confirmation_code",
+                        "args": {"customer_confirmation_code": code},
+                        "id": f"cust_code_{uuid4().hex}",
+                    }],
+                )
+                return Command(update={"messages": [ai_msg]}, goto="toolNode")
 
     # If tool message replied to user already, end the turn
     if isinstance(state["messages"][-1], AIMessage):
