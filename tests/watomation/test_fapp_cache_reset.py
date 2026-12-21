@@ -30,8 +30,23 @@ def test_operational_cache_reset_uses_shared_path_and_keeps_legacy_path(
     assert "/internal/cache/reset" in post_paths
     assert "/restaurant-base-url-cache/reset" in post_paths
 
+    calls = []
+
+    async def fake_reset(rest_ref=None):
+        calls.append(rest_ref)
+        return [{"ref": "ELAS", "result": "ok"}]
+
+    monkeypatch.setattr("utils_common.restaurant_app_cache.reset_restaurant_app_caches", fake_reset)
     monkeypatch.setattr(app_url, "_CACHE", ("https://peer.example", float("inf")))
-    response = TestClient(app).post("/internal/cache/reset")
+    client = TestClient(app)
+    response = client.post("/internal/cache/reset")
     assert response.status_code == 200
     assert response.json()["removed_entries"]["ordelo_wa_app_url"] == 1
+    assert response.json()["restaurant_apps"] == [{"ref": "ELAS", "result": "ok"}]
     assert app_url._CACHE is None
+    assert calls == [None]
+
+    # A restaurant app (or the caller) can opt out, and a rest_ref narrows the fan-out.
+    assert client.post("/internal/cache/reset?restaurant_apps=false").json()["restaurant_apps"] == []
+    client.post("/internal/cache/reset?rest_ref=sfcs")
+    assert calls == [None, "sfcs"]

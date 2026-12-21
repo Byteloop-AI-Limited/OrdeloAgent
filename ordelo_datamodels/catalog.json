@@ -10265,8 +10265,8 @@
    },
    "cron": [],
    "folder": "platform",
-   "header_lines": 23,
-   "lines": 75,
+   "header_lines": 24,
+   "lines": 76,
    "objects": [
     {
      "description": "POST to <config value of p_config_key> + p_path (+ ?p_query) and return the HTTP status and body; RAISE when the key is missing.",
@@ -10297,7 +10297,7 @@
    "sections": {
     "CALLED BY": "ordelo_post:\n  nothing found (no code, trigger, cron job or other SQL refers to it)",
     "GOTCHAS": "none",
-    "HOW IT FITS": "Usage: SELECT ordelo_post('SFCS_APP_URL', '/some/path', 'key=val&key2=val2');\n  Kept as an operator helper; no function, trigger or cron job calls it on 16 Oct 2026 (triggers build their URLs inline).",
+    "HOW IT FITS": "Usage: SELECT ordelo_post('SFCS_APP_URL', '/some/path', 'key=val&key2=val2');\n  Cache reset: ordelo_post('ORDELO_APP_URL', '/internal/cache/reset') resets the backend and, from 21 Dec 2026, the ELAS, SFCS and BNAT apps too.\n  Kept as an operator helper; no function, trigger or cron job calls it on 16 Oct 2026 (triggers build their URLs inline).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
     "LIVE CHECK": "matches the live database (2026-10-16). No caller found (operator helper).",
@@ -17066,7 +17066,7 @@
    "file": "platform/ordelo_post.sql",
    "folder": "platform",
    "kind": "function",
-   "line": 31,
+   "line": 32,
    "role": "definition",
    "signature": "ordelo_post(p_config_key text, p_path text, p_query text) -> TABLE(status integer, content text)"
   },

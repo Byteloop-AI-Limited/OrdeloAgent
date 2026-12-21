@@ -369,6 +369,7 @@ async def get_restaurant_details(rest_ref: str):
 @app.post("/restaurant-base-url-cache/reset", include_in_schema=False)
 async def reset_restaurant_base_url_cache_endpoint(
     rest_ref: Optional[str] = None,
+    restaurant_apps: bool = True,
 ):
     """Reset Ordelo's process-local operational lookup caches.
 
@@ -385,6 +386,10 @@ async def reset_restaurant_base_url_cache_endpoint(
     dashboard and Ordelo customer API URL entries are always cleared.  Without ``rest_ref``, every
     entry in each cache is cleared.  This affects only the current Ordelo
     process.
+
+    The restaurant apps (ELAS, SFCS, BNAT) keep their own copy of the configuration, so this endpoint also posts their
+    reset (every app, or only the one named by ``rest_ref``); ``restaurant_apps=false`` skips that. The outcome of each
+    app is in ``restaurant_apps`` of the response; a failing app never fails this reset.
     """
     from config.params import (
         reset_app_url_cache,
@@ -400,6 +405,10 @@ async def reset_restaurant_base_url_cache_endpoint(
     removed_rest_master = reset_restaurant_master_cache(rest_ref)
     removed_app_url = reset_app_url_cache()
     removed_ordelo_wa_url = reset_ordelo_wa_app_url_cache()
+    from utils_common.restaurant_app_cache import reset_restaurant_app_caches
+
+    # After this process's own caches are cleared, so the app hosts are read fresh from ordelo_config.
+    app_results = await reset_restaurant_app_caches(rest_ref) if restaurant_apps else []
     return {
         "scope": rest_ref.upper() if rest_ref else "all",
         "removed_entries": {
@@ -409,6 +418,7 @@ async def reset_restaurant_base_url_cache_endpoint(
             "app_url": removed_app_url,
             "ordelo_wa_app_url": removed_ordelo_wa_url,
         },
+        "restaurant_apps": app_results,
     }
 
 

@@ -10,6 +10,7 @@
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  Each call makes one HTTP POST.
 -- HOW IT FITS   Usage: SELECT ordelo_post('SFCS_APP_URL', '/some/path', 'key=val&key2=val2');
+--                 Cache reset: ordelo_post('ORDELO_APP_URL', '/internal/cache/reset') resets the backend and, from 21 Dec 2026, the ELAS, SFCS and BNAT apps too.
 --                 Kept as an operator helper; no function, trigger or cron job calls it on 16 Oct 2026 (triggers build their URLs inline).
 -- LIFECYCLE     none
 -- CALLED BY     ordelo_post:
