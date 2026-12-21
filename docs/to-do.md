@@ -23,6 +23,18 @@ what "done" looks like. Remove an entry when it is done and say so in the commit
   `drift_check.py`. Note `t_housekeeping` is still unscheduled (see below): the reveal's `no_receipt` check relies on the
   30-day ledger purge being longer than the 24 h window, which holds whether or not the purge runs.
 
+## ELAS delivery ELAS-BCFR-20: confirmation code not checked (found 20 Dec 2026)
+
+- [ ] **The rider agent must check a confirmation code whenever the rider sends one.** Rider thread
+  `ORDELO-dispatch-1691`: the rider sent `60`, the correct restaurant code, five times. The agent asked for the code
+  again or told the rider to double-check it, without calling `verify_restaurant_confirmation_code`. It called the tool
+  only after the rider wrote that the restaurant had confirmed the code. The model (`gpt-4.1-mini`) decides whether to
+  call it: a replay with no tools executed called it 0 of 15 times on the real history. Pickup was recorded at 19:28
+  for a 19:09 pickup time, and the customer then refused the food as cold.
+  Done when: a two-digit reply on an unverified job reaches the verify tool without depending on the model (as the
+  cancel taps already do in `agent_node`, `ordelo/agents/rider_agent.py`), for both the restaurant and customer codes,
+  with a test that has pickup reminders in the history.
+
 ## Public-key access found during the web-contact run (19 Dec 2026)
 
 Read-only live check, 19 Dec 2026:
