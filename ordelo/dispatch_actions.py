@@ -12,7 +12,7 @@ Dispatch actions: what happens when a rider answers a job offer, on any channel 
         3. decline: the dispatch is still 'assigned' -> the rider agent runs its cancel-before-pickup tool -> cancel_own_job
                     otherwise the offer row becomes 'declined' (from unassigned / accepted)               -> declined
         4. accept:  order 'unassigned'            -> dispatch 'accepted' (job_assign_dispatch picks the winner) -> accepted
-                    order 'completed' / 'timedout' -> gone ;  anything else -> ignored (no message today)
+                    order 'completed' / 'failed' / 'timedout' -> gone ;  anything else -> ignored (no message today)
       The WhatsApp handler maps outcomes to its existing texts (whatsapp_reply); the Telegram rider bot edits the offer.
       Race-hardening of assignment (ADR 0011 point 4) is deliberately NOT part of this extraction (D48).
     . close_open_offers(order_number, reason, statuses, winner_dispatch_id) edits still-open TELEGRAM offers of an order
@@ -154,7 +154,7 @@ async def respond_to_offer(rider_id: str, dispatch_id: int, order_number: str, a
             lambda: client_ordelo.table("delivery_dispatch").update({"status": "accepted"}).eq("dispatch_id", dispatch_id).execute()
         )
         return outcome(ACCEPTED)
-    if status in ("completed", "timedout"):
+    if status in ("completed", "failed", "timedout"):
         logger.info(f"Delivery job already {status} for order number: {order_number}")
         return outcome(GONE)
     return outcome(IGNORED)

@@ -569,3 +569,15 @@ async def test_reason_tap_rpc_failure_is_trouble(recording_bot, linked, reasons_
     reasons_db.fail_record = True
     await feed(bot, callback_update(RiderCancelReason(d=7, c="vehicle").pack()))
     assert session.answers == [(jobs.TROUBLE, True)]
+
+
+async def test_job_action_on_failed_dispatch_answers_expired(recording_bot, linked, threads, spawned):
+    from ordelo.agents.rider_threads import _thread
+
+    threads.by_dispatch[7] = _thread({
+        "result": "found", "thread_id": "ORDELO-dispatch-7", "rider_id": PHONE,
+        "is_active": True, "dispatch_id": 7, "dispatch_status": "failed", "channel": "telegram", "inflight": False,
+    })
+    bot, session = recording_bot
+    await feed(bot, callback_update(RiderJobAction(d=7, a="pk").pack()))
+    assert await spawned() == [] and session.answers == [(jobs.EXPIRED, False)]

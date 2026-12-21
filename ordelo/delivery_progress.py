@@ -28,12 +28,12 @@ from enum import StrEnum
 
 from config import client_ordelo, logger
 
-PICKED_UP_DISPATCH_STATUSES = ("pickedup", "completed")
+PICKED_UP_DISPATCH_STATUSES = ("pickedup", "completed", "failed")
 
 
 class DeliveryProgress(StrEnum):
     NOT_IN_PROGRESS = "not_in_progress"  # no delivery_inflight row, or stale button for another job
-    PICKED_UP = "picked_up"  # dispatch status is pickedup / completed
+    PICKED_UP = "picked_up"  # dispatch status is pickedup / completed / failed
     AWAITING_PICKUP = "awaiting_pickup"  # the only state in which the caller should proceed
     UNKNOWN = "unknown"  # read failed or data inconsistent -> block
 

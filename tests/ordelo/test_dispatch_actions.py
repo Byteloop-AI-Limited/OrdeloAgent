@@ -113,7 +113,7 @@ async def test_accepting_an_unassigned_order_marks_the_offer_accepted(patch_supa
     assert _updates(patch_supabase_client) == [({"status": "accepted"}, {"eq:dispatch_id": 10})]
 
 
-@pytest.mark.parametrize("status, result", [("completed", da.GONE), ("timedout", da.GONE), ("assigned", da.IGNORED)])
+@pytest.mark.parametrize("status, result", [("completed", da.GONE), ("failed", da.GONE), ("timedout", da.GONE), ("assigned", da.IGNORED)])
 async def test_accepting_a_closed_order(patch_supabase_client, agent_runs, status, result):
     _db(patch_supabase_client, summary=({"status": status},))
     out = await da.respond_to_offer(R, 10, ORDER, True)

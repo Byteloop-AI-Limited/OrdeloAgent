@@ -14,6 +14,8 @@ LangGraph agent implementation for rider delivery workflow
       the same pywa calls as before, the Telegram adapter renders the same text for the rider bot (R3, D45); the channel
       is the dispatch's (D44), chosen by the runner
     . Completion and termination close exactly the run's own thread (ctx.thread_id, R2) instead of every thread of the phone
+    . verify_customer_confirmation_code calls dispatch_complete_func first (asyncio.to_thread) and only sends notices after winning
+      'completed' (idempotent delivered event only on 'already_completed'; no notices on 'already_failed'/'not_active'/unknown/error)
     . Performs data operations through Supabase REST calls
     . ctx.recipient is the rider_id (phone): used for data (e.g. location observations), never as an address
     . Manages state transitions through agent_node and respond_node
@@ -1319,47 +1321,102 @@ async def verify_customer_confirmation_code(
             }
         )
 
-    # On right confirmation code
-    if latest_wa_msg_id is not None:
-        await ctx.messenger.mark(latest_wa_msg_id, ok=True)
-    # Notify customer, end to converstaion session.
-    await post_rider_event_customer_cc(order_number, customer_id)
-
-    # Notify the restaurant admin
-    rest_ref = order_number.split("-")[0]
-    await restaurant_notifier.notify(DeliveryCompleted(order_number, rest_ref))
-
-    # Reset the thread, update db status, toDo - Should this go in the close thread function?
+    # Run the guarded completion transition FIRST so a failure or duplicate never emits notices.
     try:
-        # _response = await sbase_call_function(
-        #     function_name="dispatch_complete_func",
-        #     input_args={"p_dispatch_id": dispatch_id},
-        # )
-        client_ordelo.rpc(
-            "dispatch_complete_func", {"p_dispatch_id": dispatch_id}
-        ).execute()
+        rpc_resp = await asyncio.to_thread(
+            lambda: client_ordelo.rpc(
+                "dispatch_complete_func", {"p_dispatch_id": dispatch_id}
+            ).execute()
+        )
+        completion = rpc_resp.data if isinstance(getattr(rpc_resp, "data", None), str) else None
+    except Exception:
+        logger.exception(f"dispatch_complete_func failed for dispatch_id={dispatch_id}")
+        return Command(
+            update={
+                "messages": [
+                    ToolMessage(
+                        "Completion was not recorded due to a database error. Please try again.",
+                        tool_call_id=tool_call_id,
+                    )
+                ]
+            }
+        )
 
+    if completion == "already_failed":
+        return Command(
+            update={
+                "messages": [
+                    ToolMessage(
+                        "Completion was not recorded: operations already recorded this delivery as not delivered.",
+                        tool_call_id=tool_call_id,
+                    )
+                ]
+            }
+        )
+    if completion not in ("completed", "already_completed"):
+        logger.warning(
+            f"dispatch_complete_func returned {completion!r} for dispatch_id={dispatch_id}"
+        )
+        return Command(
+            update={
+                "messages": [
+                    ToolMessage(
+                        f"Completion was not recorded (status: {completion or 'unknown'}).",
+                        tool_call_id=tool_call_id,
+                    )
+                ]
+            }
+        )
+
+    if completion == "completed":
+        if latest_wa_msg_id is not None:
+            try:
+                await ctx.messenger.mark(latest_wa_msg_id, ok=True)
+            except Exception:
+                logger.exception(f"Failed to mark message for dispatch_id={dispatch_id}")
+        try:
+            await post_rider_event_customer_cc(order_number, customer_id)
+        except Exception:
+            logger.exception(f"Failed to publish delivered event for dispatch_id={dispatch_id}")
+        try:
+            rest_ref = order_number.split("-")[0]
+            await restaurant_notifier.notify(DeliveryCompleted(order_number, rest_ref))
+        except Exception:
+            logger.exception(f"Failed to notify kitchen of completion for dispatch_id={dispatch_id}")
+    else:
+        # already_completed: publish only the idempotent delivered event again; no mark or kitchen notice.
+        try:
+            await post_rider_event_customer_cc(order_number, customer_id)
+        except Exception:
+            logger.exception(f"Failed to republish delivered event for dispatch_id={dispatch_id}")
+
+    try:
         await _redraw_card(state, ctx, now=datetime.now(timezone.utc))  # delivered; never raises
-
+    except Exception:
+        logger.exception(f"Failed to redraw job card for dispatch_id={dispatch_id}")
+    try:
         from channels.telegram.rider.commands import sync_rider_menu
 
         await sync_rider_menu(ctx.recipient)
-
+    except Exception:
+        logger.exception(f"Failed to sync rider menu for dispatch_id={dispatch_id}")
+    try:
         # End exactly this run's thread (R2); a thread opened before R2 also has an exact id
         await _close_own_thread(ctx)
+    except Exception:
+        logger.exception(f"Failed to close rider thread for dispatch_id={dispatch_id}")
 
-    except Exception as e:
-        error_message = f"Error updating delivery status: {str(e)}"
-        return Command(
-            update={"messages": [ToolMessage(error_message, tool_call_id=tool_call_id)]}
-        )
-
+    tool_text = (
+        "✅ Customer confirmation code accepted. Delivery completed."
+        if completion == "completed"
+        else "This delivery was already recorded as completed."
+    )
     return Command(
         update={
             "is_customer_confirmation_code_verified": True,
             "messages": [
                 ToolMessage(
-                    "✅ Customer confirmation code accepted. Delivery completed.",
+                    tool_text,
                     tool_call_id=tool_call_id,
                 )
             ],

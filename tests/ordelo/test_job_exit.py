@@ -7,6 +7,7 @@ from ordelo.rider_messaging.fake import RecordingRiderMessenger
 @pytest.mark.parametrize("status, expected", [
     ("assigned", job_exit.Verdict.ASK_CONFIRM), ("pickedup", job_exit.Verdict.REFUSE),
     ("declined", job_exit.Verdict.ALLOW_CLOSE), ("completed", job_exit.Verdict.ALLOW_CLOSE),
+    ("failed", job_exit.Verdict.ALLOW_CLOSE),
     ("missed", job_exit.Verdict.ALLOW_CLOSE), ("unassigned", job_exit.Verdict.ALLOW_CLOSE),
     (None, job_exit.Verdict.ALLOW_CLOSE), ("unknown-status", job_exit.Verdict.UNKNOWN),
 ])

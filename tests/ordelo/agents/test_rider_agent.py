@@ -825,7 +825,7 @@ async def test_verify_customer_confirmation_code_right_code_tells_the_restaurant
 
     monkeypatch.setattr(rider_agent.rider_threads, "close", fake_close)
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
-    patch_supabase_client.register_rpc("dispatch_complete_func", FakeSupabaseResponse(data=[{"ok": True}]))
+    patch_supabase_client.register_rpc("dispatch_complete_func", FakeSupabaseResponse(data="completed"))
     monkeypatch.setattr(rider_agent, "client_ordelo", patch_supabase_client)
     seen = []
 
@@ -956,7 +956,7 @@ async def test_customer_code_redraws_the_card_as_delivered_before_closing(
     monkeypatch.setattr(rider_agent.rider_threads, "close", fake_close)
     monkeypatch.setattr(rider_agent.rider_job_card, "redraw", tracked)
     patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
-    patch_supabase_client.register_rpc("dispatch_complete_func", FakeSupabaseResponse(data=[{"ok": True}]))
+    patch_supabase_client.register_rpc("dispatch_complete_func", FakeSupabaseResponse(data="completed"))
     monkeypatch.setattr(rider_agent, "client_ordelo", patch_supabase_client)
     monkeypatch.setattr(restaurant_notifier, "notify", none)
     monkeypatch.setattr(rider_agent, "post_rider_event_customer_cc", none)
@@ -1509,3 +1509,121 @@ async def test_trusted_cancel_tap_and_confirm_tap_keep_precedence(
     )
     assert result["cancel_confirm_token"]
     assert result["cancel_confirmed"] is False
+
+
+@pytest.mark.parametrize("rpc_result, expected_verified, expected_customer, expected_kitchen, expected_mark, expected_close, expected_substr", [
+    ("already_completed", True, 1, 0, False, True, "already recorded as completed"),
+    ("already_failed", False, 0, 0, False, False, "already recorded this delivery as not delivered"),
+    ("not_active", False, 0, 0, False, False, "not recorded"),
+    ("unexpected", False, 0, 0, False, False, "not recorded"),
+])
+async def test_verify_customer_confirmation_code_non_completed_outcomes(
+    monkeypatch, patch_pg_pool, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp,
+    rpc_result, expected_verified, expected_customer, expected_kitchen, expected_mark, expected_close, expected_substr,
+) -> None:
+    from utils_common.notify import restaurant_notifier
+
+    closed, customer_events, kitchen_notices = [], [], []
+
+    async def fake_close(thread_id):
+        closed.append(thread_id)
+        return True
+
+    async def fake_customer(*a, **kw):
+        customer_events.append(a)
+
+    async def fake_kitchen(notice):
+        kitchen_notices.append(notice)
+
+    async def noop_menu(_rider_id):
+        return None
+
+    async def noop_redraw(*a, **kw):
+        return None
+
+    monkeypatch.setattr(rider_agent.rider_threads, "close", fake_close)
+    monkeypatch.setattr(rider_agent, "post_rider_event_customer_cc", fake_customer)
+    monkeypatch.setattr(restaurant_notifier, "notify", fake_kitchen)
+    monkeypatch.setattr(rider_agent.rider_job_card, "redraw", noop_redraw)
+    monkeypatch.setattr("channels.telegram.rider.commands.sync_rider_menu", noop_menu)
+    patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
+    patch_supabase_client.register_rpc("dispatch_complete_func", FakeSupabaseResponse(data=rpc_result))
+    monkeypatch.setattr(rider_agent, "client_ordelo", patch_supabase_client)
+
+    result = await rider_agent.verify_customer_confirmation_code(
+        22,
+        {"dispatch_id": 10, "order_number": "ELAS-ABCD-1", "latest_wa_msg_id": "wa-msg"},
+        "tool-1",
+        _runtime(client=patch_supabase_client, wa=fake_async_wa),
+    )
+
+    assert bool(result.update.get("is_customer_confirmation_code_verified")) is expected_verified
+    assert len(customer_events) == expected_customer
+    assert len(kitchen_notices) == expected_kitchen
+    assert any(c.kwargs.get("emoji") == "✅" for c in fake_async_wa.sent) is expected_mark
+    assert bool(closed) is expected_close
+    assert expected_substr in result.update["messages"][0].content
+
+
+async def test_verify_customer_confirmation_code_rpc_exception_sends_nothing(
+    monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp
+) -> None:
+    from utils_common.notify import restaurant_notifier
+
+    customer_events, kitchen_notices = [], []
+
+    async def fake_customer(*a, **kw):
+        customer_events.append(a)
+
+    async def fake_kitchen(notice):
+        kitchen_notices.append(notice)
+
+    monkeypatch.setattr(rider_agent, "post_rider_event_customer_cc", fake_customer)
+    monkeypatch.setattr(restaurant_notifier, "notify", fake_kitchen)
+    patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
+    patch_supabase_client.register_rpc("dispatch_complete_func", RuntimeError("db down"))
+    monkeypatch.setattr(rider_agent, "client_ordelo", patch_supabase_client)
+
+    result = await rider_agent.verify_customer_confirmation_code(
+        22, {"dispatch_id": 10, "order_number": "ELAS-ABCD-1", "latest_wa_msg_id": "wa-msg"},
+        "tool-1", _runtime(client=patch_supabase_client, wa=fake_async_wa),
+    )
+
+    assert "is_customer_confirmation_code_verified" not in result.update
+    assert customer_events == [] and kitchen_notices == []
+    assert "not recorded" in result.update["messages"][0].content
+
+
+async def test_verify_customer_confirmation_code_notice_failure_still_closes_thread(
+    monkeypatch, patch_supabase_client, fake_async_wa: FakeAsyncWhatsApp
+) -> None:
+    from utils_common.notify import restaurant_notifier
+
+    closed = []
+
+    async def fake_close(thread_id):
+        closed.append(thread_id)
+        return True
+
+    async def boom(*a, **kw):
+        raise RuntimeError("webhook down")
+
+    async def noop(*a, **kw):
+        return None
+
+    monkeypatch.setattr(rider_agent.rider_threads, "close", fake_close)
+    monkeypatch.setattr(rider_agent, "post_rider_event_customer_cc", boom)
+    monkeypatch.setattr(restaurant_notifier, "notify", boom)
+    monkeypatch.setattr(rider_agent.rider_job_card, "redraw", noop)
+    monkeypatch.setattr("channels.telegram.rider.commands.sync_rider_menu", noop)
+    patch_supabase_client.register(table="delivery_summary", verb="select", response=FakeSupabaseResponse(data=[_summary_row()]))
+    patch_supabase_client.register_rpc("dispatch_complete_func", FakeSupabaseResponse(data="completed"))
+    monkeypatch.setattr(rider_agent, "client_ordelo", patch_supabase_client)
+
+    result = await rider_agent.verify_customer_confirmation_code(
+        22, {"dispatch_id": 10, "order_number": "ELAS-ABCD-1", "latest_wa_msg_id": "wa-msg"},
+        "tool-1", _runtime(client=patch_supabase_client, wa=fake_async_wa),
+    )
+
+    assert result.update["is_customer_confirmation_code_verified"] is True
+    assert closed == ["ORDELO-dispatch-10"]

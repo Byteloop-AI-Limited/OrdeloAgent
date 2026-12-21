@@ -588,3 +588,22 @@ async def test_a_redelivered_update_reveals_once_but_a_second_deliberate_tap_is_
     assert len(reveal.reveals) == 1
     await replay(f"ord:{ORDER}:d:cc:0", 111, 701)                             # the admin taps again on purpose
     assert len(reveal.reveals) == 2 and [d for d in reveal.delivered] == [(41, True), (42, True)]
+
+
+def test_failed_receipt_status_is_terminal_and_says_not_completed():
+    from channels.telegram.rest_admin.receipts.model import Receipt, ReceiptFacts
+    from channels.telegram.rest_admin.order_cards.model import Viewer
+
+    facts = ReceiptFacts(
+        order_number=ORDER, order_type="delivery", rest_name="Elas", rest_code=12,
+        pickup_at=None, pickup_initial=None, pickup_adjusted_by=None,
+        ready_at=None, ready_by=None, rider_id="R1", rider_name="Sam",
+        customer_address=None, customer_phone=None, items=(), small_order_fee=None,
+        total=10.0, notes=None, pay_at_restaurant=False, completed_at=None,
+    )
+    receipt = Receipt("failed", facts)
+    view = receipt.view(Viewer(authorised=True, shared=False, phone="447700900001"))
+    assert view.terminal is True
+    assert receipt.phase == "handed_over"
+    assert "Delivery not completed" in view.text
+    assert view.keyboard is None

@@ -158,7 +158,7 @@ async def _job_actor(query, dispatch_id, tgram_settings):
             await _strip_quietly(query)
         await answer_quietly(query, NOT_YOURS if thread is not None else EXPIRED, show_alert=True)
         return
-    if not thread.is_active or thread.dispatch_status == "completed":
+    if not thread.is_active or thread.dispatch_status in ("completed", "failed"):
         await _strip_quietly(query)
         await answer_quietly(query, EXPIRED)
         return
