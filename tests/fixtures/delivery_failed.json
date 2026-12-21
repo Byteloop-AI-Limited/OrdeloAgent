@@ -1,0 +1,10 @@
+{
+  "order_number": "ELAS-TEST-01",
+  "customer_id": "440000000001",
+  "rest_id": 1,
+  "rest_name": "Test Restaurant",
+  "status": "failed",
+  "dispatch_id": 4242,
+  "event_key": "delivery_failed:4242",
+  "reason": "refused_by_customer"
+}
