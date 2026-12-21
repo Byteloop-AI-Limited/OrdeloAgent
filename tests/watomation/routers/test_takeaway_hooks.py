@@ -194,9 +194,27 @@ async def test_pickup_time_updated_hook_returns_error_for_invalid_payload() -> N
     assert result["order_number"] == "ELAS-ABCD-1"
 
 
+@pytest.fixture
+def _fake_takeaway_ledger(monkeypatch):
+    from utils_common.payment_ms.payment_events import CaptureRecordOutcome, CaptureState
+
+    events: list[tuple[str, str, str, dict | None]] = []
+
+    async def fake_record(order_number, kind, key, payload=None):
+        events.append((order_number, kind, key, payload))
+        return CaptureRecordOutcome("recorded")
+
+    async def fake_state(order_number):
+        return CaptureState("none")
+
+    monkeypatch.setattr(takeaway_hooks, "record_payment_capture", fake_record)
+    monkeypatch.setattr(takeaway_hooks, "payment_capture_state", fake_state)
+    return events
+
+
 @respx.mock
 async def test_capture_takeaway_payment_retries_only_pending_payment_intent_lookup(
-    monkeypatch,
+    monkeypatch, _fake_takeaway_ledger,
 ) -> None:
     order = _CaptureFoodOrder()
     monkeypatch.setattr(
@@ -249,7 +267,7 @@ async def test_capture_takeaway_payment_retries_only_pending_payment_intent_look
 
 
 @respx.mock
-async def test_capture_takeaway_payment_does_not_retry_ambiguous_failure(monkeypatch) -> None:
+async def test_capture_takeaway_payment_does_not_retry_ambiguous_failure(monkeypatch, _fake_takeaway_ledger) -> None:
     order = _CaptureFoodOrder()
     monkeypatch.setattr(
         takeaway_hooks.FoodOrder,
@@ -275,7 +293,7 @@ async def test_capture_takeaway_payment_does_not_retry_ambiguous_failure(monkeyp
     assert "requires reconciliation" in alerts[0]
 
 
-async def test_capture_takeaway_payment_does_not_retry_transport_timeout(monkeypatch) -> None:
+async def test_capture_takeaway_payment_does_not_retry_transport_timeout(monkeypatch, _fake_takeaway_ledger) -> None:
     order = _CaptureFoodOrder()
     monkeypatch.setattr(
         takeaway_hooks.FoodOrder,
@@ -444,4 +462,134 @@ async def test_handle_restaurant_decline_by_timeout_tells_admins_and_ops(monkeyp
     assert notices == [restaurant_notifier.AutoDeclined("ELAS-ABCD-1", "takeaway", ["ADMIN01"], "ELAS")]
     assert "ELAS-ABCD-1" in ops[0]
     assert patch_supabase_client.calls[-1].payload["status"] == "declined"
+
+
+@respx.mock
+async def test_capture_takeaway_payment_lookup_retry_uses_single_operation_and_records_success(monkeypatch) -> None:
+    from utils_common.payment_ms.payment_events import CaptureRecordOutcome, CaptureState
+    order = _CaptureFoodOrder()
+    order.recipient = "447400000000"
+    order.uses_test_payment = False
+    monkeypatch.setattr(takeaway_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    events = []
+
+    async def fake_record(order_number, kind, key, payload=None):
+        events.append((order_number, kind, key, payload))
+        return CaptureRecordOutcome("recorded")
+
+    async def fake_state(order_number):
+        return CaptureState("none")
+
+    async def no_sleep(_):
+        return None
+
+    alerts = []
+
+    async def fake_notify(*, log_msg: str):
+        alerts.append(log_msg)
+
+    monkeypatch.setattr(takeaway_hooks, "record_payment_capture", fake_record)
+    monkeypatch.setattr(takeaway_hooks, "payment_capture_state", fake_state)
+    monkeypatch.setattr(takeaway_hooks.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(takeaway_hooks, "notify_overwatch", fake_notify)
+    respx.post(order.payment_uri).mock(
+        side_effect=[
+            httpx.Response(500, json={"error": "failed to retrieve PaymentIntent from order number ABCD-1"}),
+            httpx.Response(200, text="ok"),
+        ]
+    )
+
+    assert await takeaway_hooks.capture_takeaway_payment(order.order_number) == "ok"
+    assert events == [
+        ("ELAS-ABCD-1", "capture_requested", "takeaway", {}),
+        ("ELAS-ABCD-1", "capture_succeeded", "takeaway", {}),
+    ]
+    assert alerts == []
+
+
+@respx.mock
+async def test_capture_takeaway_payment_definite_4xx_records_failed_and_ambiguous_writes_nothing(monkeypatch) -> None:
+    from utils_common.payment_ms.payment_events import CaptureRecordOutcome, CaptureState
+    order = _CaptureFoodOrder()
+    order.recipient = "447400000000"
+    order.uses_test_payment = False
+    monkeypatch.setattr(takeaway_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    events = []
+
+    async def fake_record(order_number, kind, key, payload=None):
+        events.append((order_number, kind, key, payload))
+        return CaptureRecordOutcome("recorded")
+
+    async def fake_state(order_number):
+        return CaptureState("none")
+
+    async def fake_notify(*, log_msg: str):
+        return None
+
+    monkeypatch.setattr(takeaway_hooks, "record_payment_capture", fake_record)
+    monkeypatch.setattr(takeaway_hooks, "payment_capture_state", fake_state)
+    monkeypatch.setattr(takeaway_hooks, "notify_overwatch", fake_notify)
+    respx.post(order.payment_uri).mock(return_value=httpx.Response(400, json={"error": "bad request"}))
+
+    assert await takeaway_hooks.capture_takeaway_payment(order.order_number) is None
+    assert events == [
+        ("ELAS-ABCD-1", "capture_requested", "takeaway", {}),
+        ("ELAS-ABCD-1", "capture_failed", "takeaway", {"status_code": 400}),
+    ]
+
+    events.clear()
+    respx.post(order.payment_uri).mock(return_value=httpx.Response(502, text="bad gateway"))
+    assert await takeaway_hooks.capture_takeaway_payment(order.order_number) is None
+    assert events == [("ELAS-ABCD-1", "capture_requested", "takeaway", {})]
+
+
+async def test_capture_takeaway_payment_pay_at_rest_writes_nothing_to_ledger(monkeypatch) -> None:
+    order = _CaptureFoodOrder()
+    order.payment_status = "pay_at_rest"
+    monkeypatch.setattr(takeaway_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    events = []
+
+    async def fake_record(*args, **kwargs):
+        events.append(args)
+        raise AssertionError("pay_at_rest must not touch capture ledger")
+
+    async def fake_print(food_order, is_print_only=True):
+        return "https://example.test/print"
+
+    monkeypatch.setattr(takeaway_hooks, "record_payment_capture", fake_record)
+    monkeypatch.setattr(takeaway_hooks, "generate_automatic_payment_url", fake_print)
+
+    assert await takeaway_hooks.capture_takeaway_payment(order.order_number) is None
+    assert events == []
+
+
+@respx.mock
+async def test_capture_takeaway_payment_test_simulation_skips_provider_and_records_test_flag(monkeypatch) -> None:
+    from utils_common.payment_ms.payment_events import CaptureRecordOutcome, CaptureState
+    order = _CaptureFoodOrder()
+    order.recipient = "447400000000"
+    order.uses_test_payment = True
+    monkeypatch.setattr(takeaway_hooks.FoodOrder, "from_order_number", staticmethod(lambda **_: order))
+    events = []
+
+    async def fake_record(order_number, kind, key, payload=None):
+        events.append((order_number, kind, key, payload))
+        return CaptureRecordOutcome("recorded")
+
+    async def fake_state(order_number):
+        return CaptureState("none")
+
+    async def yes_test(_):
+        return True
+
+    monkeypatch.setattr(takeaway_hooks, "record_payment_capture", fake_record)
+    monkeypatch.setattr(takeaway_hooks, "payment_capture_state", fake_state)
+    monkeypatch.setattr(takeaway_hooks, "order_has_test_item", yes_test)
+
+    assert await takeaway_hooks.capture_takeaway_payment(order.order_number) == "skipped_test_order"
+    assert len(respx.calls) == 0
+    assert events == [
+        ("ELAS-ABCD-1", "capture_requested", "takeaway", {"test": True}),
+        ("ELAS-ABCD-1", "capture_succeeded", "takeaway", {"test": True}),
+    ]
 
