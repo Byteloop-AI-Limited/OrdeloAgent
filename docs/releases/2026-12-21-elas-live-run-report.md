@@ -15,7 +15,7 @@ ELAS ran from a worktree on port 3101 with its WABA callback pointed at the loca
 | S6b refund in a new chat | Failed (restaurant gate and welcome came first); fixed, passes. After a no-rider cancellation: not run |
 | S7 codes 77/44, capture | Pass |
 | S8 cancel prompt | Pass, including the card restoring after unrelated text |
-| S9 Failed Delivery | Pass with and without a support case; the customer notice is now agent-written and reached the customer |
+| S9 Failed Delivery | Recording, repeat, rider close, alerts and late-code answer passed on the order with a support case, but there the customer notice was marked sent and not delivered (bug, fixed). The fixed, agent-written notice reached the customer on the second order (no support case) |
 | S10 brand selection, dine-in | Pass (Elai dine-in shows the reservation form; not submitted); CHKS order skipped by the owner |
 | S11 SFCS/BNAT | Skipped by the owner |
 
@@ -28,3 +28,12 @@ ELAS ran from a worktree on port 3101 with its WABA callback pointed at the loca
 - 15 abandoned non-final ELAS/CHKS orders from Feb to Aug, and the unpaid test draft ELAS-VJTW-21.
 - The typed-yes guard is relaxed against plan line 76: the model judges a simple yes.
 - Not run: S6b after a no-rider cancellation.
+
+## State still changed (to roll back by hand)
+- Served checkouts moved to `feature/elas-move-delivery-support`: OrdeloAgent from `release/elas-fly` (b70fe19c), restaurant-frontend from `dev` (a94247c). Ports 3100 and 3000 serve live traffic from them.
+- The port-3000 frontend pane was restarted with `PORT=3000 npm run dev` (the original command was `npm run dev`).
+- The test account's saved address is now Salisbury Library, Market Place, SP1 1BL; the earlier value was not recorded.
+- ELAS still runs from the worktree on port 3101 in the `restaurant-agents` pane, idle (the callback is back on prod). Local Swagger ORDELO_WA lookups forwarded to 3101 would reach it.
+- The new-thread seed message and the refund rule live in the shared `restaurant-agent-runtime` package, so SFCS and BNAT pick up the seed change on their next deploy; they were not exercised live.
+- `tests/legacy_contract` fails at collection and in `test_single_restaurant_flow.py` on the parent commit too (pre-existing).
+- CHKS `drift` is only a displayed comparison in `ordelo_env status`; nothing acts on it.
