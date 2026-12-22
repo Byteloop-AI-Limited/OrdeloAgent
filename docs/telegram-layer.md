@@ -57,6 +57,7 @@ The webhook route does not contain business logic. Per-bot objects are created i
 | Kitchen instruction (shared) | `utils_common/order_management/kitchen_instructions.py` | Pure `hold`, `start`, `no_rider` instructions shared by both channels; status/events still decide when (ADR 0015) |
 | Kitchen actions (shared) | `utils_common/order_management/restaurant_actions.py` | `ready`, `adjust_pickup`: thin wrappers over `restaurant_order_ready` / `restaurant_order_adjust_pickup` (WhatsApp) and `t_order_ready` / `t_order_adjust_pickup` (Telegram); the rider / customer follow-up runs only on `ok` |
 | Order alerts route | `watomation/routers/telegram_order_alerts.py` | `POST /telegram/rest-admin/order-alerts`, called by `job_t_order_alerts()` and `job_t_receipt_refresh()`: 503 without a bot (checkpoints stay pending), otherwise 200 and background `remind` / `refresh` (cards) and receipt `refresh` |
+| Receipt print page | `channels/telegram/rest_admin/receipts/printing.py`, `watomation/routers/telegram_receipt_print.py` | The 🖨 Print link button on `open` / `ready` receipts opens `GET /telegram/rest-admin/receipts/{order_type}/{order_number}/print` in the till's browser, which prints on the till's own printer. The link is signed (HMAC keyed from the bot token) and lasts 24 hours. The page shows no customer address or phone. No button without an `https://` `tgram_rest_admin_webhook_base_url`. The payment service and Raspberry Pi printing are separate and unchanged. |
 | **DB access** | `channels/telegram/invites.py` | `preview_invite`, `claim_invite`, `linked_restaurants`: thin async wrappers over the three RPCs |
 | Restaurant-admin bot | `channels/telegram/rest_admin/router.py` | `build_router()` returns a NEW router per call; `/start`, `/help`, `/whoami`, the Yes/No callback, a text fallback |
 | | `channels/telegram/rest_admin/commands.py` | command menu and help text; `/demo` ("Practice order") sits after `/manage`, in the default and admin-and-ops menus and in `/help`, not in the ops-only menu |
@@ -78,6 +79,7 @@ The webhook route does not contain business logic. Per-bot objects are created i
 | | `tests/channels/telegram/test_order_card_model.py`, `test_order_cards.py` | the pure card model (transitions, views per viewer, toasts) and `remind` / `refresh` against `FakeCardStore` (conftest, mimics the card RPCs) + `RecordingSession` |
 | | `tests/channels/telegram/test_order_taps.py`, `test_order_card_store.py` | taps through a real `Dispatcher` (accept / decline / pickup / refused / revoked / group-shaped / duplicate delivery) and the `CardStore` RPC contract |
 | | `tests/watomation/routers/test_telegram_order_alerts.py` | 503 without a bot, background calls, payload validation |
+| | `tests/channels/telegram/test_receipt_printing.py`, `tests/watomation/routers/test_telegram_receipt_print.py` | the signed Print link (expiry, tampering, other orders) and the print page (content, escaping, no customer details, 404 / 503) |
 | | `tests/channels/telegram/test_receipt_model.py`, `test_receipts.py`, `test_notices.py`, `fake_receipt_store.py` | the pure receipt (text, buttons, 4096 cut), receipt taps through a real `Dispatcher` against `FakeActionsDb` (WhatsApp vs Telegram race), and plain notices (reply targets, isolation, audit) `rich_view.py` reads a rich message back as text and buttons for the tests (badge colours, flow, fallback rules, tap-to-refresh). |
 | | `tests/utils_common/test_restaurant_notifier.py`, `tests/utils_common/order_management/` | the notifier (both channels, one failing alone, the exact WhatsApp calls) and `restaurant_actions` against `FakeActionsDb` (`tests/fixtures/fake_restaurant_actions.py`) |
 | | `tests/sql/test_restaurant_ready_adjust_notices_sql.py`, `test_restaurant_notices_script_sql.py` | the migration (first Ready wins, +N relative to the original pickup, status keys, destinations, races) and the fake-row script, in the isolated database |
@@ -115,7 +117,7 @@ deduplicates selected updates across workers but does not recover work lost afte
 
 ## 4. Settings, secrets and clients
 
-- **Keys** in the AWS secret `ordelo-agent-env`: `tgram_rest_admin_bot_token`, `tgram_rest_admin_webhook_secret` (**required**), `tgram_rest_admin_bot_username`, `tgram_rest_admin_webhook_base_url` (optional; the latter is used only by the setup notebook). Local `TGRAM_REST_ADMIN_*` environment variables fill gaps.
+- **Keys** in the AWS secret `ordelo-agent-env`: `tgram_rest_admin_bot_token`, `tgram_rest_admin_webhook_secret` (**required**), `tgram_rest_admin_bot_username`, `tgram_rest_admin_webhook_base_url` (optional; used by the setup notebook and for the receipt's Print link, which is left out without it). Local `TGRAM_REST_ADMIN_*` environment variables fill gaps.
 - **Fail fast:** a missing or malformed token or webhook secret raises `RuntimeError` when `config` is imported, naming the keys (never their values).
 - **One webhook per bot token.** A bot token that is shared with another service (for example `tgram_starter`) delivers every update to whichever URL was set last.
 - **Invite links** use the bot username stored in the database row `ordelo_config.TGRAM_REST_ADMIN_BOT_USERNAME`, not the AWS key. Changing bots means changing that row **and** re-running the webhook notebook cell.
@@ -479,6 +481,8 @@ ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value;
 Status: derived from the SQL; not yet confirmed live with an auto-accept restaurant (place a test order on one and check the card arrives once).
 
 ## Change log
+
+- 2026-12-22 — Kitchen receipts have a 🖨 Print button while the kitchen has the food. It opens a signed, 24-hour print page in the browser, for tills with their own printer. Needs `tgram_rest_admin_webhook_base_url`. No SQL change. Files: `rest_admin/receipts/printing.py`, `receipts/model.py`, `watomation/routers/telegram_receipt_print.py`, `templates/receipt_print.html`.
 
 - 2026-12-21: Restaurant enquiries. The authenticated web route saves via `submit_restaurant_enquiry` before `utils_common/web_ordering/enquiries.py` alerts linked Telegram Overwatch recipients through the restaurant-admin bot. No actions or reminders. See `tests/sql/test_restaurant_enquiries.py` and `tests/watomation/routers/test_restaurant_enquiries.py`. Local only.
 

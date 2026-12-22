@@ -1,9 +1,10 @@
 """
 Telegram kitchen receipts: the receipt an admin sees after a rider accepts (or a takeaway is confirmed), its
 Ready / +10 / +20 buttons (and Collected on a ready takeaway), and keeping every copy truthful.
-    . One deep module, shaped like order_cards (D26). Public names: Receipts (send / refresh / tap)
+    . One deep module, shaped like order_cards (D26). Public names: Receipts (send / refresh / tap / printable)
     . model.py   pure Receipt + snapshot + toasts: ALL receipt text and buttons are composed there
     . store.py   ReceiptStore: the RPCs of ordelo_datamodels/restaurant_admin/restaurant_ready_adjust_notices.sql
+    . printing.py  PrintLinks (the signed 🖨 Print link) and the paper version of a receipt
     . Sending and editing reuse order_cards/io.TelegramIO (error mapping, 10 s limits, retry-after)
     . The database is authoritative and checked before and after every send (D24); the ledger (t_sent_messages,
       kind 'receipt') only remembers where copies live. A new rider's receipt replaces the old one in each chat (D35).
@@ -13,7 +14,7 @@ Ready / +10 / +20 buttons (and Collected on a ready takeaway), and keeping every
       Refresh status ('st') redraws stale copies;
       a WhatsApp tap is caught by the 5-second job job_t_receipt_refresh() -> POST /telegram/rest-admin/order-alerts
     . Callers: utils_common/notify/restaurant_notifier.py (send), watomation/routers/telegram_order_alerts.py (refresh),
-      the rest-admin orders router (tap)
+      the rest-admin orders router (tap), watomation/routers/telegram_receipt_print.py (printable)
     . Overview: docs/telegram-layer.md
   Classes/Functions:
     . Receipts
@@ -46,6 +47,7 @@ from .model import (
     receipt_toast,
     status_kind,
 )
+from .printing import PrintLinks
 from .store import ReceiptCopy, ReceiptStore
 
 __all__ = ["Receipts"]
@@ -59,11 +61,25 @@ _UNREAD = _Unread()
 
 
 class Receipts:
-    def __init__(self, bot: Bot, bot_key: str, store: ReceiptStore | None = None, io: TelegramIO | None = None):
+    def __init__(
+        self, bot: Bot, bot_key: str, store: ReceiptStore | None = None, io: TelegramIO | None = None,
+        print_links: PrintLinks | None = None,
+    ):
         self._store = store or ReceiptStore(bot_key)
         self._io = io or TelegramIO(bot)
         self._bot_key = bot_key
         self._bot = bot
+        self._print_links = print_links  # None = no Print button
+
+    def _print_url(self, order: OrderRef) -> str | None:
+        return self._print_links.url(order) if self._print_links else None
+
+    async def printable(self, order: OrderRef, expires: int, signature: str) -> Receipt | None:
+        """The receipt behind a Print link. None when the link is not valid or the order is gone."""
+        if self._print_links is None or not self._print_links.is_valid(order, expires, signature):
+            return None
+        snap = await self._store.snapshot(order, None)
+        return None if snap is None or status_kind(snap.status) == "gone" else Receipt.from_snapshot(snap)
 
     async def send(self, order: OrderRef, dispatch_id: int | None = None) -> None:
         """Send the receipt to every destination (as a reply to the order card) and delete this chat's older receipt copies."""
@@ -81,7 +97,7 @@ class Receipts:
     async def _send_one(self, order: OrderRef, snap: ReceiptSnapshot, receipt: Receipt, dest) -> bool:
         """Send one destination's copy. True when the status moved on meanwhile. Never raises."""
         try:
-            view = receipt.view(Viewer(dest.phone, shared=dest.tuid is None))
+            view = receipt.view(Viewer(dest.phone, shared=dest.tuid is None), self._print_url(order))
             sent_id = await self._io.send(dest.tcid, view, reply_to=dest.reply_to)
             if sent_id is None:
                 return False  # bot blocked / chat gone: skip this destination
@@ -126,7 +142,9 @@ class Receipts:
             if snap is None:
                 view, status = gone_view(), "gone"
             else:
-                view = Receipt.from_snapshot(snap).view(Viewer(row.viewer_phone, row.authorised, shared=row.tuid is None))
+                view = Receipt.from_snapshot(snap).view(
+                    Viewer(row.viewer_phone, row.authorised, shared=row.tuid is None), self._print_url(order)
+                )
                 status = snap.status
             edited = await self._io.edit(row, view)
             if edited != "retry":

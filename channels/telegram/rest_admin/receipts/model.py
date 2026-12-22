@@ -17,6 +17,8 @@
     disclosure rules, and folds pickup/code/items/money/notes/customer into one closed Order details disclosure.
   . Manual refresh is a secondary `Refresh status` action inside the active receipt disclosure; old `st` callbacks are
     still handled by code outside this model. Kitchen action buttons stay outside the timeline.
+  . A `print_url` given to `view()` adds a Print link button while the kitchen has the food (PRINTABLE_KINDS); building
+    and signing it is receipts/printing.py's job.
   . The rich form uses native rich blocks and text entities; the HTML fallback carries the same copy with escaping,
     expandable quotes, inline action rows and the same item truncation budget.
   . Authorization failures and vanished orders become rich-compatible one-line notices so rich copies never need a
@@ -39,7 +41,7 @@ from html import escape
 from typing import Literal
 
 from aiogram.types import (
-    InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockDetails, InputRichBlockParagraph,
+    InlineKeyboardButton, InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockDetails, InputRichBlockParagraph,
     InputRichBlockSectionHeading, InputRichMessage, RichMessageButton, RichTextBold, RichTextCode, RichTextItalic,
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -68,6 +70,8 @@ CONNECTOR = "┊"
 ORDER_DETAILS = "Order details"
 REFRESH_STATUS = "Refresh status"
 CONTACT_CUSTOMER = "👤 Contact customer"
+PRINT = "🖨 Print"
+PRINTABLE_KINDS: frozenset[str] = frozenset({"open", "ready"})
 
 
 def status_kind(key: str) -> str:
@@ -496,27 +500,21 @@ class Receipt:
         f = self.facts
         return OrderAction(o=f.order_number, t="d" if f.order_type == "delivery" else "t", a="st")
 
-    def _actions(self) -> list[list[tuple[str, OrderAction]]]:
-        """The inline-keyboard rows: kitchen actions first, manual refresh last and visually secondary."""
-        rows = self._order_action_rows()
-        if (refresh := self._refresh_action()) is not None:
-            rows.append([(REFRESH_STATUS, refresh)])
-        return rows
-
-    def _keyboard(self, viewer: Viewer) -> InlineKeyboardMarkup | None:
-        rows = self._actions()
-        if not rows:
-            return None
+    def _keyboard(self, print_url: str | None) -> InlineKeyboardMarkup | None:
+        """Kitchen actions first, then Print, with manual refresh last and visually secondary."""
         kb = InlineKeyboardBuilder()
         try:
-            for row in rows:
-                for label, action in row:
-                    kb.button(text=label, callback_data=action.pack())
+            for row in self._order_action_rows():
+                kb.row(*(InlineKeyboardButton(text=label, callback_data=action.pack()) for label, action in row))
+            if print_url:
+                kb.row(InlineKeyboardButton(text=PRINT, url=print_url))
+            if (refresh := self._refresh_action()) is not None:
+                kb.row(InlineKeyboardButton(text=REFRESH_STATUS, callback_data=refresh.pack()))
         except ValueError:  # aiogram refuses callback data over 64 bytes (or with ':' in the number)
             logger.error(f"receipt {self.facts.order_number}: callback data invalid, buttons dropped")
             return None
-        kb.adjust(*(len(row) for row in rows))
-        return kb.as_markup()
+        markup = kb.as_markup()
+        return markup if markup.inline_keyboard else None
 
     # ---- the two decisions every renderer reads ------------------------------------------------------------------------
     @property
@@ -706,7 +704,7 @@ class Receipt:
                 blocks.append(InputRichBlockParagraph(text="🛵 Delivered by Ordelo rider"))
         return blocks
 
-    def _rich(self, viewer: Viewer, shown: int) -> InputRichMessage:
+    def _rich(self, viewer: Viewer, shown: int, print_url: str | None) -> InputRichMessage:
         blocks = self._rich_head(viewer)
         rider = self._rich_rider()
         if self.phase == "handed_over":  # what happened on top, the order folded away
@@ -726,20 +724,24 @@ class Receipt:
                 blocks.append(rider)
             blocks += self._rich_order(shown)
         blocks += self._rich_actions()  # after handover only Contact customer can remain (ADR 0026)
+        if print_url:
+            blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(text=PRINT, url=print_url)]))
         return InputRichMessage(blocks=blocks)
 
-    def view(self, viewer: Viewer) -> View:
+    def view(self, viewer: Viewer, print_url: str | None = None) -> View:
         if not viewer.authorised:
             return View(NO_ACCESS, None, True, rich=_note_rich(NO_ACCESS))
         if self.kind == "gone":
             return View(GONE_TEXT, None, True, rich=_note_rich(GONE_TEXT))
+        if self.kind not in PRINTABLE_KINDS:
+            print_url = None
         text, shown = self._fit(viewer)
         try:
-            rich = self._rich(viewer, shown)
+            rich = self._rich(viewer, shown, print_url)
         except Exception:  # the HTML form below is always enough to show the order
             logger.exception(f"receipt {self.facts.order_number}: rich form failed, HTML form only")
             rich = None
-        return View(text, self._keyboard(viewer), self.kind in TERMINAL_KINDS, rich)
+        return View(text, self._keyboard(print_url), self.kind in TERMINAL_KINDS, rich)
 
 
 def _note_rich(text: str) -> InputRichMessage:
