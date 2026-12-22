@@ -480,6 +480,8 @@ Status: derived from the SQL; not yet confirmed live with an auto-accept restaur
 
 ## Change log
 
+- 2026-12-21: Restaurant enquiries. The authenticated web route saves via `submit_restaurant_enquiry` before `utils_common/web_ordering/enquiries.py` alerts linked Telegram Overwatch recipients through the restaurant-admin bot. No actions or reminders. See `tests/sql/test_restaurant_enquiries.py` and `tests/watomation/routers/test_restaurant_enquiries.py`. Local only.
+
 - 2026-12-19: Contact customer on Ordelo kitchen receipts (ADR 0026): `OrderAction` `a="cc"` → `Receipts.reveal` → `t_contact_reveal` (audited, per-tap admin check) → a private message to the tapper → `t_contact_reveal_delivered`. The receipt body shows the outward postcode only. [Wrapper](../utils_common/order_management/customer_contact.py) · [RPC](../ordelo_datamodels/restaurant_admin/customer_contact_reveal.sql).
 
 - 2026-12-17: Implemented survey-backed simulated rider offers (`so1`, CLI-driven reminders and resume); `t_survey_report` definition includes `tcid` and `message_ids`. Real Telegram closed offers retain their distance/payout/pickup header when available. See [simulated offers](telegram-surveys.md#simulated-offers-kind-sim_offer). Implementation does not establish SQL deployment or live verification.

@@ -46,8 +46,9 @@ def wa_chat_url(rest_ref: str) -> str | None:
     return WA_PAYMENT_RETURN_URLS.get((rest_ref or "").upper())
 
 
-async def web_return_urls(order_number: str, token: str | None = None, *, basket: str | None = None) -> dict[str, str] | None:
-    base = await storefront_base()
+async def web_return_urls(order_number: str, token: str | None = None, *, basket: str | None = None, apex: bool = False) -> dict[str, str] | None:
+    # A signed checkout cookie cannot move between the legacy host and apex.
+    base = "https://ordelo.app" if apex else await storefront_base()
     if not base:
         return None
     success = (

@@ -420,7 +420,7 @@ def fingerprint_matches(stored_hash, req, address_snapshot, contact: Contact | N
     return any(stored_hash == _digest(data | {"test_payment": old}) for old in (False, True))
 
 
-async def create(req, key):
+async def create(req, key, *, apex=False):
     """Create or resume an idempotent web order and return quote plus access grant.
 
     Validate session, availability, address, total and minimum; the creation RPC
@@ -616,7 +616,7 @@ async def create(req, key):
         # The secret order link is the Stripe success URL, so the grant must exist before the
         # payment URL is generated. Replays reuse the stored payment_url (and its first grant).
         token = await order_access.issue(attempt["order_number"])
-        return_urls = await web_return_urls(attempt["order_number"], token, basket=basket) if basket else await web_return_urls(attempt["order_number"], token)
+        return_urls = await web_return_urls(attempt["order_number"], token, basket=basket, apex=apex)
         async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
             await cur.execute("SET LOCAL search_path = public")
             await cur.execute(
