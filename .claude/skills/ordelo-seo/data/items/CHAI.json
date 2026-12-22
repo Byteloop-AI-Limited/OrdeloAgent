@@ -1,0 +1,1334 @@
+{
+  "rest_ref": "CHAI",
+  "items": [
+    {
+      "title": "1.2 Kg Chicken Biryani",
+      "category": "Biriyani",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": "chicken biryani",
+      "confidence": 0.95,
+      "review": null,
+      "input": "f58fef012711c5f4"
+    },
+    {
+      "title": "1.2 Kg Mutton Biryani",
+      "category": "Biriyani",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": "mutton biryani",
+      "confidence": 0.95,
+      "review": null,
+      "input": "6d808e5c064d2b80"
+    },
+    {
+      "title": "1.2 Kg Veg Biryani",
+      "category": "Biriyani",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": "veg biryani",
+      "confidence": 0.95,
+      "review": null,
+      "input": "2e54c13ad38308fa"
+    },
+    {
+      "title": "Chicken Biryani",
+      "category": "Biriyani",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": "chicken biryani",
+      "confidence": 0.95,
+      "review": null,
+      "input": "dd5a5b6eff324312"
+    },
+    {
+      "title": "Mutton Biryani",
+      "category": "Biriyani",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": "mutton biryani",
+      "confidence": 0.95,
+      "review": null,
+      "input": "a8728c90ccd5e4b9"
+    },
+    {
+      "title": "Veg Biryani",
+      "category": "Biriyani",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": "veg biryani",
+      "confidence": 0.95,
+      "review": null,
+      "input": "6a36b7a0179e7c66"
+    },
+    {
+      "title": "Dahi Puri (6)",
+      "category": "Chaats",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "537b52f7121b83df"
+    },
+    {
+      "title": "Paani Puri (6)",
+      "category": "Chaats",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "8f3acc7c178848f3"
+    },
+    {
+      "title": "Samosa Chaat",
+      "category": "Chaats",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat",
+        "food/samosa"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "360b7f7ebb9253b7"
+    },
+    {
+      "title": "Vada Pav",
+      "category": "Chaats",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "b12a84a21b249ef6"
+    },
+    {
+      "title": "Chicken Curry",
+      "category": "Chettinadu Curry",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "14b2af3c5aea6f1f"
+    },
+    {
+      "title": "Egg Curry",
+      "category": "Chettinadu Curry",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "1add521bbf0cbbb3"
+    },
+    {
+      "title": "Mutton Curry",
+      "category": "Chettinadu Curry",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "0190fb45011d2c68"
+    },
+    {
+      "title": "Prawn Curry (specials)",
+      "category": "Chettinadu Curry",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "aed085a4119182b1"
+    },
+    {
+      "title": "Veg Curry",
+      "category": "Chettinadu Curry",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "c3d04523761921b2"
+    },
+    {
+      "title": "Gulab Jamun (2)",
+      "category": "Desserts",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "d935580ef0a2742d"
+    },
+    {
+      "title": "Milkcake (2)",
+      "category": "Desserts",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "4bdd3b237496a53d"
+    },
+    {
+      "title": "Motichoor Laddu (2)",
+      "category": "Desserts",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "fa52b1e7f60f3abc"
+    },
+    {
+      "title": "Pistachio Milkcake",
+      "category": "Desserts",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "0c7826292007a0b1"
+    },
+    {
+      "title": "Apple/Orange/Mango juice",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "67757403e87f9ed3"
+    },
+    {
+      "title": "Biscoff Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "53cd4cf97e329074"
+    },
+    {
+      "title": "Ceylon milk tea",
+      "category": "Drinks",
+      "terms": [
+        "food/chai"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "e2697763399c2b0c"
+    },
+    {
+      "title": "Chocolate Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "f65b859cf71c05fa"
+    },
+    {
+      "title": "Filter coffee",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/coffee"
+      ],
+      "variant": "filter coffee",
+      "confidence": 0.9,
+      "review": null,
+      "input": "d105615bb989f753"
+    },
+    {
+      "title": "Ginger honey black tea",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "0a615913fe4103f4"
+    },
+    {
+      "title": "Hot Macha Latte",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f236322e387696b5"
+    },
+    {
+      "title": "Hot Milo",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "416e063774f21bc9"
+    },
+    {
+      "title": "Hot chocolate",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "84a80926986791e9"
+    },
+    {
+      "title": "Hot/Cold Dalgona",
+      "category": "Drinks",
+      "terms": [
+        "food/coffee"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "cced3664be097ce5"
+    },
+    {
+      "title": "Iced Honey-Cream Matcha",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "7be26b9fd703b8a5"
+    },
+    {
+      "title": "Iced Matcha Latte",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "96e55e4112aa20bc"
+    },
+    {
+      "title": "Iced filter coffee",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/coffee"
+      ],
+      "variant": "filter coffee",
+      "confidence": 0.9,
+      "review": null,
+      "input": "de02d97ae99e4d12"
+    },
+    {
+      "title": "Karak Chai",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "food/chai"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "211882b3f9b3f5e8"
+    },
+    {
+      "title": "Lemon Soda",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "3f7f2b95cdbdb274"
+    },
+    {
+      "title": "Lemon honey black tea",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b4e2c209c5fc131a"
+    },
+    {
+      "title": "Mango Lassi",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "food/lassi"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "33bf131d32628ad7"
+    },
+    {
+      "title": "Mango Rose Falooda",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "788d4cd82d21d3bf"
+    },
+    {
+      "title": "Masala Chai",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "food/chai"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "167d1fc60c80fd73"
+    },
+    {
+      "title": "Mint Lemonade",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0f1b637c026b1dfb"
+    },
+    {
+      "title": "Nutella Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "20a5c9f58556eb45"
+    },
+    {
+      "title": "Oreo Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "726f30300ad347ec"
+    },
+    {
+      "title": "Pistachio Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "369e2556a8935c87"
+    },
+    {
+      "title": "Rose Falooda",
+      "category": "Drinks",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "689f7299fd6e6fa1"
+    },
+    {
+      "title": "Rose Lemonade",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "c4854038487c37f1"
+    },
+    {
+      "title": "Soda Can",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "7ab331a12341f32a"
+    },
+    {
+      "title": "Spiced Tamarind Margarita",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "59e2d34f11ec8515"
+    },
+    {
+      "title": "Strawberry Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "3864eec37e3ca256"
+    },
+    {
+      "title": "Turmeric Latte",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "bf2f79cb9b9cf933"
+    },
+    {
+      "title": "Vanilla Milkshake",
+      "category": "Drinks",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "3382cfbc08bf88e3"
+    },
+    {
+      "title": "Chicken Fried Rice",
+      "category": "Fried Rice",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/fried-rice"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f0d24aae4cc6e729"
+    },
+    {
+      "title": "Egg Fried Rice",
+      "category": "Fried Rice",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/fried-rice"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "53bead487cc71c22"
+    },
+    {
+      "title": "Veg Fried Rice",
+      "category": "Fried Rice",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/fried-rice"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "7dad3cbe84eec1dd"
+    },
+    {
+      "title": "Chicken Loaded Fries",
+      "category": "Fries",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "933fe45bb9c65c51"
+    },
+    {
+      "title": "Crispy Fries",
+      "category": "Fries",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b14516475f8a2b8e"
+    },
+    {
+      "title": "Masala Fries",
+      "category": "Fries",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "04847b69cdd31234"
+    },
+    {
+      "title": "Veggie Loaded Fries",
+      "category": "Fries",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "8f94a5150cbc477a"
+    },
+    {
+      "title": "Crispy Medhu Vada (2)",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/vada"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e72036739a873335"
+    },
+    {
+      "title": "Egg Bonda (2)",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "de16695af7aa5914"
+    },
+    {
+      "title": "Mysore Bonda (4)",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "915abc6430dc354e"
+    },
+    {
+      "title": "Onion Bhaji (2)",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "9ea85b212d859be9"
+    },
+    {
+      "title": "Plantain Bajji (2)",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "6a2162b9955f17d4"
+    },
+    {
+      "title": "Potato Bonda (2)",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "e0a01fb885e66d3b"
+    },
+    {
+      "title": "Stuffed Mirchi Bajji",
+      "category": "Fritters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "c05d5fc7dacf0cad"
+    },
+    {
+      "title": "Aloo Tikki Kati Roll",
+      "category": "Kati Roll",
+      "terms": [
+        "cuisine/indian",
+        "food/kati-roll"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "d6d99712d9bbb7de"
+    },
+    {
+      "title": "Chicken Kati Roll",
+      "category": "Kati Roll",
+      "terms": [
+        "cuisine/indian",
+        "food/kati-roll"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e5376bce2a13bc37"
+    },
+    {
+      "title": "Egg Kati Roll",
+      "category": "Kati Roll",
+      "terms": [
+        "cuisine/indian",
+        "food/kati-roll"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0f83749ccaf64c3e"
+    },
+    {
+      "title": "Paneer Kati Roll",
+      "category": "Kati Roll",
+      "terms": [
+        "cuisine/indian",
+        "food/kati-roll",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "9c8bf8ac1fac7474"
+    },
+    {
+      "title": "Cheese Dosa",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "882859a8a745d0fb"
+    },
+    {
+      "title": "Chicken Kothu Parotta",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/kothu-parotta"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "c9f10d0e22f509d0"
+    },
+    {
+      "title": "Chicken Rice Bowl",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "76180bd55ac6a073"
+    },
+    {
+      "title": "Chicken kari dosa",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "4edd1c0871a600cd"
+    },
+    {
+      "title": "Chole Bhatura",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.75,
+      "review": null,
+      "input": "0b02de018e52b38c"
+    },
+    {
+      "title": "Crispy Nutella Dosa",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "3558b9d3a06f7b12"
+    },
+    {
+      "title": "Egg Dosa + Curry Up",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "9a0c1024e37e1031"
+    },
+    {
+      "title": "Egg Kothu Parotta",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/kothu-parotta"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e2a205f5a1269ca9"
+    },
+    {
+      "title": "Ghee Crispy Dosa + Curry Up",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e880ad19932a55ce"
+    },
+    {
+      "title": "Gunpowder Masala Dosa",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "8d87cf641ab973df"
+    },
+    {
+      "title": "Idly (3) + Curry Up",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/idli"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "08a9b44491b62e5f"
+    },
+    {
+      "title": "Kingfish Curry",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "b530e1cc90a43999"
+    },
+    {
+      "title": "Lentil Rice Bowl",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.65,
+      "review": null,
+      "input": "665d4150a7143a41"
+    },
+    {
+      "title": "Mutton Kari Dosa",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "2cd464f3ef4523a0"
+    },
+    {
+      "title": "Mutton Kothu Parotta",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/kothu-parotta"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "a40727d98ae460a1"
+    },
+    {
+      "title": "Onion Utthapam",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "ee8e1feb759d5008"
+    },
+    {
+      "title": "Parotta (1)",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/naan"
+      ],
+      "variant": "parotta",
+      "confidence": 0.95,
+      "review": null,
+      "input": "7f7b194d391a4d75"
+    },
+    {
+      "title": "Parotta (1) + Curry Up",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/naan"
+      ],
+      "variant": "parotta",
+      "confidence": 0.9,
+      "review": null,
+      "input": "5c323424e874f5d5"
+    },
+    {
+      "title": "Set Dosa (3) + Curry Up",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "6d8b8e60b584eacd"
+    },
+    {
+      "title": "Steamed Rice",
+      "category": "Mains",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "7eeaa0cc4f99ad63"
+    },
+    {
+      "title": "Veg Kothu Parotta",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/kothu-parotta"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "46ea36302423a8a9"
+    },
+    {
+      "title": "Veg/Chole Rice Bowl",
+      "category": "Mains",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "2bac26a49bd1787c"
+    },
+    {
+      "title": "Chicken Puff",
+      "category": "Puffs",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "064bafa687a817e7"
+    },
+    {
+      "title": "Egg Puff",
+      "category": "Puffs",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "99ff723f3d89d897"
+    },
+    {
+      "title": "Paneer Puff",
+      "category": "Puffs",
+      "terms": [
+        "cuisine/indian",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "eea93fae47aaf7eb"
+    },
+    {
+      "title": "Veg Puff",
+      "category": "Puffs",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "88821c35a98022c5"
+    },
+    {
+      "title": "Lamb Samosa (2)",
+      "category": "Samosas",
+      "terms": [
+        "cuisine/indian",
+        "food/samosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "eccc9d5d4c86958a"
+    },
+    {
+      "title": "Veg Samosa (2)",
+      "category": "Samosas",
+      "terms": [
+        "cuisine/indian",
+        "food/samosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "e5665b7af48c7544"
+    },
+    {
+      "title": "Bombay Sandwich",
+      "category": "Sandwiches",
+      "terms": [
+        "cuisine/indian",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "6d81b4c5fab0ad70"
+    },
+    {
+      "title": "Chicken Tikka Sandwich",
+      "category": "Sandwiches",
+      "terms": [
+        "cuisine/indian",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "d9c21252e935573c"
+    },
+    {
+      "title": "Chilli Cheese Sandwich",
+      "category": "Sandwiches",
+      "terms": [
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "a00d48ecb3a27d6e"
+    },
+    {
+      "title": "Paneer Tikka Sandwich",
+      "category": "Sandwiches",
+      "terms": [
+        "cuisine/indian",
+        "food/paneer",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "c1734d60f8b245f3"
+    },
+    {
+      "title": "Butter Garlic Prawns",
+      "category": "Starters",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "09ed76d6525bf29c"
+    },
+    {
+      "title": "Chicken 65",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "c396831164b0966e"
+    },
+    {
+      "title": "Chicken Devil",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "8a2e26951fd1cb2a"
+    },
+    {
+      "title": "Chicken Momo (4)",
+      "category": "Starters",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "7422a4f5fcf6f5e4"
+    },
+    {
+      "title": "Chilli Paneer",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "7d384406af396e90"
+    },
+    {
+      "title": "Egg Kalakki",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f8844f64e772a75c"
+    },
+    {
+      "title": "Gobi 65",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "973c5b3f0a82d085"
+    },
+    {
+      "title": "Madras Pepper Chicken",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "096821a804218209"
+    },
+    {
+      "title": "Madras Pepper Mutton",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "348b65cb838db1a6"
+    },
+    {
+      "title": "Masala Egg Omlette",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "78394c3cfc2f5f32"
+    },
+    {
+      "title": "Mutton Chukka",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "68bdb70640bc8538"
+    },
+    {
+      "title": "Pallipalayam Chicken",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "35b48216025281a8"
+    },
+    {
+      "title": "Popcorn Chicken",
+      "category": "Starters",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "0b4d8b7aa1a75482"
+    },
+    {
+      "title": "Tandoori Chicken",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "food/tandoori"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "40c8508f7130cf9f"
+    },
+    {
+      "title": "Veg Momo (4)",
+      "category": "Starters",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "9cb9a688101d3492"
+    }
+  ]
+}

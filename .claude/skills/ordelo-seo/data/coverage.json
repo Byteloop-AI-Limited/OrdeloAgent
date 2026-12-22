@@ -1,0 +1,1376 @@
+{
+  "checked_at": "2026-12-22T11:07:50.398552+00:00",
+  "method": "fixed: up to 20 postcodes per area, spread over sectors; pricing() per restaurant",
+  "areas": [
+    {
+      "town": "orpington",
+      "slug": "br5",
+      "name": "BR5",
+      "aliases": [],
+      "coverage": {
+        "BNAT": {
+          "status": "partial",
+          "covered": 19,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CHAI": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRDO": {
+          "status": "partial",
+          "covered": 18,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRMS": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "STRK": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        }
+      },
+      "decision": "page",
+      "reason": "5 of 5 Orpington restaurants deliver to at least part of the BR5 sample (BNAT 19/20, CHAI 20/20, CRDO 18/20, CRMS 20/20, STRK 20/20); enough for its own page.",
+      "checked_at": "2026-12-22T11:07:50.398552+00:00",
+      "expires_at": "2027-03-22T11:07:50.398552+00:00"
+    },
+    {
+      "town": "orpington",
+      "slug": "br6",
+      "name": "BR6",
+      "aliases": [],
+      "coverage": {
+        "BNAT": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CHAI": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRDO": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRMS": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "STRK": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        }
+      },
+      "decision": "page",
+      "reason": "5 of 5 Orpington restaurants deliver to at least part of the BR6 sample (BNAT 20/20, CHAI 20/20, CRDO 20/20, CRMS 20/20, STRK 20/20); enough for its own page.",
+      "checked_at": "2026-12-22T11:07:50.398552+00:00",
+      "expires_at": "2027-03-22T11:07:50.398552+00:00"
+    },
+    {
+      "town": "orpington",
+      "slug": "chelsfield",
+      "name": "Chelsfield",
+      "aliases": [],
+      "coverage": {
+        "BNAT": {
+          "status": "partial",
+          "covered": 16,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CHAI": {
+          "status": "partial",
+          "covered": 16,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRDO": {
+          "status": "partial",
+          "covered": 16,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRMS": {
+          "status": "partial",
+          "covered": 16,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "STRK": {
+          "status": "partial",
+          "covered": 16,
+          "sampled": 20,
+          "inconclusive": 0
+        }
+      },
+      "decision": "page",
+      "reason": "5 of 5 Orpington restaurants deliver to at least part of the Chelsfield sample (BNAT 16/20, CHAI 16/20, CRDO 16/20, CRMS 16/20, STRK 16/20); enough for its own page.",
+      "checked_at": "2026-12-22T11:07:50.398552+00:00",
+      "expires_at": "2027-03-22T11:07:50.398552+00:00"
+    },
+    {
+      "town": "orpington",
+      "slug": "crofton",
+      "name": "Crofton",
+      "aliases": [],
+      "coverage": {
+        "BNAT": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CHAI": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRDO": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRMS": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "STRK": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        }
+      },
+      "decision": "page",
+      "reason": "5 of 5 Orpington restaurants deliver to at least part of the Crofton sample (BNAT 20/20, CHAI 20/20, CRDO 20/20, CRMS 20/20, STRK 20/20); enough for its own page.",
+      "checked_at": "2026-12-22T11:07:50.398552+00:00",
+      "expires_at": "2027-03-22T11:07:50.398552+00:00"
+    },
+    {
+      "town": "orpington",
+      "slug": "st-mary-cray",
+      "name": "St Mary Cray",
+      "aliases": [
+        "Saint Mary Cray"
+      ],
+      "coverage": {
+        "BNAT": {
+          "status": "partial",
+          "covered": 19,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CHAI": {
+          "status": "full",
+          "covered": 20,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRDO": {
+          "status": "partial",
+          "covered": 19,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "CRMS": {
+          "status": "partial",
+          "covered": 19,
+          "sampled": 20,
+          "inconclusive": 0
+        },
+        "STRK": {
+          "status": "partial",
+          "covered": 19,
+          "sampled": 20,
+          "inconclusive": 0
+        }
+      },
+      "decision": "page",
+      "reason": "5 of 5 Orpington restaurants deliver to at least part of the St Mary Cray sample (BNAT 19/20, CHAI 20/20, CRDO 19/20, CRMS 19/20, STRK 19/20); enough for its own page.",
+      "checked_at": "2026-12-22T11:07:50.398552+00:00",
+      "expires_at": "2027-03-22T11:07:50.398552+00:00"
+    }
+  ],
+  "evidence": {
+    "orpington/br5": [
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "out_of_range",
+          "CHAI": "covered",
+          "CRDO": "out_of_range",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "out_of_range",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      }
+    ],
+    "orpington/br6": [
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR61",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR61",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR61",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR61",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      }
+    ],
+    "orpington/chelsfield": [
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "TN14",
+        "sector": "TN147",
+        "results": {
+          "BNAT": "out_of_range",
+          "CHAI": "out_of_range",
+          "CRDO": "out_of_range",
+          "CRMS": "out_of_range",
+          "STRK": "out_of_range"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "out_of_range",
+          "CHAI": "out_of_range",
+          "CRDO": "out_of_range",
+          "CRMS": "out_of_range",
+          "STRK": "out_of_range"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "out_of_range",
+          "CHAI": "out_of_range",
+          "CRDO": "out_of_range",
+          "CRMS": "out_of_range",
+          "STRK": "out_of_range"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR66",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "out_of_range",
+          "CHAI": "out_of_range",
+          "CRDO": "out_of_range",
+          "CRMS": "out_of_range",
+          "STRK": "out_of_range"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      }
+    ],
+    "orpington/crofton": [
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR68",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR69",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      }
+    ],
+    "orpington/st-mary-cray": [
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR67",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR8",
+        "sector": "BR88",
+        "results": {
+          "BNAT": "out_of_range",
+          "CHAI": "covered",
+          "CRDO": "out_of_range",
+          "CRMS": "out_of_range",
+          "STRK": "out_of_range"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR54",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR6",
+        "sector": "BR60",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR51",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR52",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      },
+      {
+        "district": "BR5",
+        "sector": "BR53",
+        "results": {
+          "BNAT": "covered",
+          "CHAI": "covered",
+          "CRDO": "covered",
+          "CRMS": "covered",
+          "STRK": "covered"
+        }
+      }
+    ]
+  },
+  "controls": [
+    {
+      "district": "BR1",
+      "sector": "BR13",
+      "results": {
+        "BNAT": "out_of_range",
+        "CHAI": "out_of_range",
+        "CRDO": "out_of_range",
+        "CRMS": "out_of_range",
+        "STRK": "out_of_range"
+      }
+    },
+    {
+      "district": "BR1",
+      "sector": "BR14",
+      "results": {
+        "BNAT": "out_of_range",
+        "CHAI": "out_of_range",
+        "CRDO": "out_of_range",
+        "CRMS": "out_of_range",
+        "STRK": "out_of_range"
+      }
+    },
+    {
+      "district": "SP1",
+      "sector": "SP11",
+      "results": {
+        "BNAT": "out_of_range",
+        "CHAI": "out_of_range",
+        "CRDO": "out_of_range",
+        "CRMS": "out_of_range",
+        "STRK": "out_of_range"
+      }
+    },
+    {
+      "district": "SP1",
+      "sector": "SP13",
+      "results": {
+        "BNAT": "out_of_range",
+        "CHAI": "out_of_range",
+        "CRDO": "out_of_range",
+        "CRMS": "out_of_range",
+        "STRK": "out_of_range"
+      }
+    }
+  ]
+}

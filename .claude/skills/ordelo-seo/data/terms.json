@@ -1,0 +1,435 @@
+[
+  {
+    "term": "cuisine/indian",
+    "name": "Indian",
+    "synonyms": [
+      "indian food",
+      "curry house"
+    ],
+    "parent": null
+  },
+  {
+    "term": "cuisine/south-indian",
+    "name": "South Indian",
+    "synonyms": [
+      "southern indian"
+    ],
+    "parent": "cuisine/indian"
+  },
+  {
+    "term": "cuisine/kerala",
+    "name": "Kerala",
+    "synonyms": [
+      "keralan",
+      "malabar"
+    ],
+    "parent": "cuisine/south-indian"
+  },
+  {
+    "term": "cuisine/indo-chinese",
+    "name": "Indo-Chinese",
+    "synonyms": [
+      "indian chinese",
+      "indo chinese",
+      "desi chinese"
+    ],
+    "parent": "cuisine/indian"
+  },
+  {
+    "term": "food/dosa",
+    "name": "Dosa",
+    "synonyms": [
+      "dosai",
+      "thosai",
+      "dosa"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/idli",
+    "name": "Idli",
+    "synonyms": [
+      "idly",
+      "idlis"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/vada",
+    "name": "Vada",
+    "synonyms": [
+      "vadai",
+      "medu vada",
+      "medhu vada",
+      "wada"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/uttapam",
+    "name": "Uttapam",
+    "synonyms": [
+      "uthappam",
+      "uttappam",
+      "utthapam",
+      "uthapam",
+      "oothappam"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/biryani",
+    "name": "Biryani",
+    "synonyms": [
+      "biriyani",
+      "briyani",
+      "biryanis"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/curry",
+    "name": "Curry",
+    "synonyms": [
+      "curries",
+      "korma"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/paneer",
+    "name": "Paneer",
+    "synonyms": [
+      "indian cheese",
+      "cottage cheese"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/naan",
+    "name": "Naan and Indian breads",
+    "synonyms": [
+      "roti",
+      "paratha",
+      "parotta",
+      "porotta",
+      "puri",
+      "poori",
+      "chapati",
+      "bhatura",
+      "indian bread"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/kothu-parotta",
+    "name": "Kothu Parotta",
+    "synonyms": [
+      "kothu paratha",
+      "kothu porotta",
+      "koththu parotta"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/fried-rice",
+    "name": "Fried Rice",
+    "synonyms": [
+      "egg fried rice",
+      "schezwan rice"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/noodles",
+    "name": "Noodles",
+    "synonyms": [
+      "hakka noodles",
+      "chow mein",
+      "schezwan noodles"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/chaat",
+    "name": "Chaat",
+    "synonyms": [
+      "chat",
+      "pani puri",
+      "golgappa",
+      "bhel puri"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/samosa",
+    "name": "Samosa",
+    "synonyms": [
+      "samosas",
+      "samosa chaat"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/kati-roll",
+    "name": "Kati Roll",
+    "synonyms": [
+      "kathi roll",
+      "frankie"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/tandoori",
+    "name": "Tandoori",
+    "synonyms": [
+      "tikka",
+      "tandoor",
+      "tandoori chicken"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/burgers",
+    "name": "Burgers",
+    "synonyms": [
+      "burger",
+      "cheeseburger"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/smash-burgers",
+    "name": "Smash Burgers",
+    "synonyms": [
+      "smash burger",
+      "smashed burger"
+    ],
+    "parent": "food/burgers"
+  },
+  {
+    "term": "food/chicken-burgers",
+    "name": "Chicken Burgers",
+    "synonyms": [
+      "chicken burger",
+      "fillet burger",
+      "zinger"
+    ],
+    "parent": "food/burgers"
+  },
+  {
+    "term": "food/pizza",
+    "name": "Pizza",
+    "synonyms": [
+      "pizzas"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/loaded-fries",
+    "name": "Loaded Fries",
+    "synonyms": [
+      "dirty fries",
+      "cheesy fries",
+      "loaded chips"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/fries",
+    "name": "Fries",
+    "synonyms": [
+      "chips",
+      "french fries",
+      "skinny fries"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/chicken-wings",
+    "name": "Chicken Wings",
+    "synonyms": [
+      "wings",
+      "buffalo wings",
+      "hot wings"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/fried-chicken",
+    "name": "Fried Chicken",
+    "synonyms": [
+      "southern fried chicken",
+      "crispy chicken",
+      "chicken strips",
+      "chicken tenders"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/peri-peri-chicken",
+    "name": "Peri-Peri Chicken",
+    "synonyms": [
+      "piri piri chicken",
+      "peri peri chicken"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/wraps",
+    "name": "Wraps",
+    "synonyms": [
+      "wrap",
+      "chicken wrap"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/cheesesteaks",
+    "name": "Cheesesteaks",
+    "synonyms": [
+      "philly cheesesteak",
+      "philly sandwich"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/sandwiches",
+    "name": "Sandwiches",
+    "synonyms": [
+      "sandwich",
+      "sarnie"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/desserts",
+    "name": "Desserts",
+    "synonyms": [
+      "dessert",
+      "pudding",
+      "sweets",
+      "afters"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/waffles",
+    "name": "Waffles",
+    "synonyms": [
+      "waffle"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/crepes",
+    "name": "Crepes",
+    "synonyms": [
+      "crepe",
+      "pancakes",
+      "crêpes"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/cookie-dough",
+    "name": "Cookie Dough",
+    "synonyms": [
+      "cookie dough skillet",
+      "warm cookie dough"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/cakes",
+    "name": "Cakes",
+    "synonyms": [
+      "cake",
+      "chocolate cake"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/cheesecake",
+    "name": "Cheesecake",
+    "synonyms": [
+      "cheesecakes",
+      "cheese cake"
+    ],
+    "parent": "food/cakes"
+  },
+  {
+    "term": "food/doughnuts",
+    "name": "Doughnuts",
+    "synonyms": [
+      "donuts",
+      "doughnut",
+      "donut"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/ice-cream",
+    "name": "Ice Cream",
+    "synonyms": [
+      "gelato",
+      "sundae",
+      "sundaes",
+      "ice cream",
+      "sorbet"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/indian-sweets",
+    "name": "Indian Sweets",
+    "synonyms": [
+      "mithai",
+      "gulab jamun",
+      "halwa",
+      "laddu"
+    ],
+    "parent": "food/desserts"
+  },
+  {
+    "term": "food/milkshakes",
+    "name": "Milkshakes",
+    "synonyms": [
+      "milkshake",
+      "shakes",
+      "thickshake"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/chai",
+    "name": "Chai",
+    "synonyms": [
+      "masala tea",
+      "masala chai",
+      "karak chai",
+      "indian tea"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/coffee",
+    "name": "Coffee",
+    "synonyms": [
+      "filter coffee",
+      "latte",
+      "cappuccino",
+      "espresso"
+    ],
+    "parent": null
+  },
+  {
+    "term": "food/lassi",
+    "name": "Lassi",
+    "synonyms": [
+      "mango lassi",
+      "yoghurt drink"
+    ],
+    "parent": null
+  }
+]

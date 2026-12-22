@@ -1,0 +1,3 @@
+# the repo ignores data/; this skill's data/ is its editorial record and is tracked
+!data/
+!.gitignore

@@ -1,0 +1,1737 @@
+{
+  "rest_ref": "CRDO",
+  "items": [
+    {
+      "title": "Choley Bhatura",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "3a0514cee6b47988"
+    },
+    {
+      "title": "Ghee Podi Idly",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/idli"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "f99795ff7efd5ce4"
+    },
+    {
+      "title": "Idly",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/idli"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "9ee2c497ff4a3c1c"
+    },
+    {
+      "title": "Idly Dipped in Sambar",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/idli"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "f6423575ebef42cb"
+    },
+    {
+      "title": "Medhu Vada",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/vada"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "b87a6d2b58845127"
+    },
+    {
+      "title": "Mini Idly",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/idli"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "860d92d08c281389"
+    },
+    {
+      "title": "Parota Korma",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/curry",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b43f7796da67b360"
+    },
+    {
+      "title": "Puri Korma",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "c8c642646f8a9fe6"
+    },
+    {
+      "title": "Puri Masala",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "76d3743212259a87"
+    },
+    {
+      "title": "Vada Dipped in Rasam",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/vada"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "48daec2da836c3ba"
+    },
+    {
+      "title": "Vada Dipped in Sambar",
+      "category": "Any Timers",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/vada"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "62d7f30ddf209097"
+    },
+    {
+      "title": "Bhatura",
+      "category": "Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "aed374265e4be886"
+    },
+    {
+      "title": "Chapati",
+      "category": "Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f540aa9435a6f928"
+    },
+    {
+      "title": "Parota",
+      "category": "Breads",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "7300ec66efb2c457"
+    },
+    {
+      "title": "Puri",
+      "category": "Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "2ef0ce7d06bc8230"
+    },
+    {
+      "title": "Aloo Papdi Chaat",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "7f2e63025fe52132"
+    },
+    {
+      "title": "Aloo Tikki with Chana Masala",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "70bf79df78494a14"
+    },
+    {
+      "title": "Bhel Puri",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "d678cd41ec13adb4"
+    },
+    {
+      "title": "Dahi Puri",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "bd3ae2096a1177d1"
+    },
+    {
+      "title": "Pani Puri",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "6b899e2e02d43f46"
+    },
+    {
+      "title": "Pav Bhaji",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "0596f9f052f271d8"
+    },
+    {
+      "title": "Samosa Chaat",
+      "category": "Chaat Corner",
+      "terms": [
+        "cuisine/indian",
+        "food/chaat",
+        "food/samosa"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "5c6e1b6c5ab26539"
+    },
+    {
+      "title": "Gobi Manchurian Dosa",
+      "category": "Chef Recommended Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "c385a16ef4bc2431"
+    },
+    {
+      "title": "Mushroom Manchurian Dosa",
+      "category": "Chef Recommended Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "c0ced6e3bd580b5b"
+    },
+    {
+      "title": "Paneer Manchurian Dosa",
+      "category": "Chef Recommended Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "cuisine/south-indian",
+        "food/dosa",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "cca39d1924ffb369"
+    },
+    {
+      "title": "Popeye Palak Dosa",
+      "category": "Chef Recommended Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "333ae959be9e504a"
+    },
+    {
+      "title": "Schezwan Noodles Dosa",
+      "category": "Chef Recommended Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "5e6fc49053808491"
+    },
+    {
+      "title": "Veg Manchurian Dosa",
+      "category": "Chef Recommended Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "66ff29f0eda3ae88"
+    },
+    {
+      "title": "Chilli Mushroom",
+      "category": "Chef Recommended Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b0d023fc26a692fc"
+    },
+    {
+      "title": "Mushroom Manchurian",
+      "category": "Chef Recommended Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "3d8664cb487ec494"
+    },
+    {
+      "title": "Paneer Manchurian",
+      "category": "Chef Recommended Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "39aa056e73b021dc"
+    },
+    {
+      "title": "Tandoori Paneer Tikka",
+      "category": "Chef Recommended Starters",
+      "terms": [
+        "cuisine/indian",
+        "food/paneer",
+        "food/tandoori"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0139cc6c88964ed2"
+    },
+    {
+      "title": "Veg Manchurian",
+      "category": "Chef Recommended Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "5d9cf4d2d24dc79c"
+    },
+    {
+      "title": "Aloo Gobi",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "62d3d598c3ad8c80"
+    },
+    {
+      "title": "Channa Masala",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "4a5b0751f2266a0c"
+    },
+    {
+      "title": "Dal Tadka",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "72eb5700407ead38"
+    },
+    {
+      "title": "Kadai Paneer Punjabi",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ed495e7611d2e501"
+    },
+    {
+      "title": "Mix Veg Korma",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "360ab5b4d83d85f7"
+    },
+    {
+      "title": "Palak Paneer",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ee280f8b922287de"
+    },
+    {
+      "title": "Paneer Burji",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "e6e5ca81c4c154a4"
+    },
+    {
+      "title": "Paneer Butter Masala",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "42e7acd3a52b7bac"
+    },
+    {
+      "title": "Paneer Jalfrezi",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "83109c51e7b124a3"
+    },
+    {
+      "title": "Paneer Tikka Masala",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "344e232ae089c492"
+    },
+    {
+      "title": "Veg Kolhapuri",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "6f06f7d3da63ad25"
+    },
+    {
+      "title": "dal makhni",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "b9ef84a4e1d83124"
+    },
+    {
+      "title": "malai kofta",
+      "category": "Curries",
+      "terms": [
+        "cuisine/indian",
+        "food/curry",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "8d6b180bcca55eb1"
+    },
+    {
+      "title": "Badam Halwa",
+      "category": "Dessert",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b62157503b87117c"
+    },
+    {
+      "title": "Gajar Halwa",
+      "category": "Dessert",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0020a038e98b170e"
+    },
+    {
+      "title": "Gulab Jamun",
+      "category": "Dessert",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts",
+        "food/indian-sweets"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "1b4ee547235a8c87"
+    },
+    {
+      "title": "Cheese Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "5d91cd5a6050af14"
+    },
+    {
+      "title": "Dry Fruit Rava Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "55e2c8d5a264d97c"
+    },
+    {
+      "title": "Ghee Paper Roast",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ab3ce7b76ffbdd3a"
+    },
+    {
+      "title": "Ghee Podi Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "29f763aacf7fce28"
+    },
+    {
+      "title": "Ghee Podi Masala Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "aaf7cc842ec770db"
+    },
+    {
+      "title": "Masala Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "cc6c7b2ca2fc0067"
+    },
+    {
+      "title": "Onion Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "772f583ab08ba4d8"
+    },
+    {
+      "title": "Onion Rava Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "0f6920ab530b83ac"
+    },
+    {
+      "title": "Onion Rava Masala Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "011935919cf0028c"
+    },
+    {
+      "title": "Paper Roast",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "47f46d4cd7d5c474"
+    },
+    {
+      "title": "Plain Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "9e504a291245343b"
+    },
+    {
+      "title": "Plain Rava Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "37d2c837723d88f2"
+    },
+    {
+      "title": "Rava Masala Dosa",
+      "category": "Dosa Corner",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "873586dc8a78882b"
+    },
+    {
+      "title": "Apple",
+      "category": "Fresh Fruit Juices",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "6f6dd8c494468ba8"
+    },
+    {
+      "title": "Carrot",
+      "category": "Fresh Fruit Juices",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "582cc71d4d614998"
+    },
+    {
+      "title": "Lime Juice",
+      "category": "Fresh Fruit Juices",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "d09e068ee869cdcc"
+    },
+    {
+      "title": "Lime Soda",
+      "category": "Fresh Fruit Juices",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "9e62c5ede77c96e7"
+    },
+    {
+      "title": "Orange",
+      "category": "Fresh Fruit Juices",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "c670a80048abdad1"
+    },
+    {
+      "title": "Watermelon",
+      "category": "Fresh Fruit Juices",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b613d6e2e78bd6af"
+    },
+    {
+      "title": "Filter Coffee",
+      "category": "Hot Drinks",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/coffee"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "9ee09776f16cf900"
+    },
+    {
+      "title": "Hot Chocolate",
+      "category": "Hot Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "662fbbf283bff1c9"
+    },
+    {
+      "title": "Masala Tea",
+      "category": "Hot Drinks",
+      "terms": [
+        "cuisine/indian",
+        "food/chai"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "f013ff69e0071239"
+    },
+    {
+      "title": "Cheese and Sweetcorn Dosa",
+      "category": "Kids Main",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "79bec8a68311c1a3"
+    },
+    {
+      "title": "Chocolate Dosa",
+      "category": "Kids Main",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "84fc6eaa5e9dea52"
+    },
+    {
+      "title": "Cone Shapped Ghee Dosa",
+      "category": "Kids Main",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "7cd6f850024b9991"
+    },
+    {
+      "title": "Mild Pizza Uthappam",
+      "category": "Kids Main",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "8c3fd2d21ff0dc3d"
+    },
+    {
+      "title": "Mild Veg Noodles",
+      "category": "Kids Main",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/noodles"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "d7aa16e45fca3dd9"
+    },
+    {
+      "title": "Bowl of Chips (French Fries)",
+      "category": "Kids Starters",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "4c238d9641d67c69"
+    },
+    {
+      "title": "Cheese Balls",
+      "category": "Kids Starters",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "211cfd3a870371d4"
+    },
+    {
+      "title": "Sweet Potato Fries",
+      "category": "Kids Starters",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ac80bfb0968b04ba"
+    },
+    {
+      "title": "Falooda",
+      "category": "Lassi and Milkshakes",
+      "terms": [
+        "cuisine/indian",
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "26fb5bfbc8a20a49"
+    },
+    {
+      "title": "Milkshakes",
+      "category": "Lassi and Milkshakes",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "6e52bb720e0420f2"
+    },
+    {
+      "title": "Pehalwan Lassi",
+      "category": "Lassi and Milkshakes",
+      "terms": [
+        "cuisine/indian",
+        "food/lassi"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "5441d82953ba903a"
+    },
+    {
+      "title": "Rose Milk",
+      "category": "Lassi and Milkshakes",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "2b90faf0dfaebb8a"
+    },
+    {
+      "title": "Special Milkshake",
+      "category": "Lassi and Milkshakes",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b908974b64466b6a"
+    },
+    {
+      "title": "Bombay Thali",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "9796fae6778b55d7"
+    },
+    {
+      "title": "Curd Rice",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "020dd287b94dc9a5"
+    },
+    {
+      "title": "Jeera Rice",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "5121236572eef27c"
+    },
+    {
+      "title": "Madras Thali",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "23490a0aba63a80a"
+    },
+    {
+      "title": "Quick Lunch Combo",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "469699508de4a816"
+    },
+    {
+      "title": "Sambar Rice with Papad",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "8c8b6b2be831cd45"
+    },
+    {
+      "title": "Telugu Thali",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b29e3e2c7b7f7dca"
+    },
+    {
+      "title": "Veg Biryani",
+      "category": "Lunch Special",
+      "terms": [
+        "cuisine/indian",
+        "food/biryani"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "680ded4994c27a67"
+    },
+    {
+      "title": "Vegetables Salad",
+      "category": "Salad",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b0f4dcb7724fbd46"
+    },
+    {
+      "title": "Plain Rice",
+      "category": "Simply a Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "49303f72e2ea505c"
+    },
+    {
+      "title": "Raita",
+      "category": "Simply a Side",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "29444404b293e063"
+    },
+    {
+      "title": "Yogurt",
+      "category": "Simply a Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "db9b71b2273d7625"
+    },
+    {
+      "title": "Masala Vada",
+      "category": "Snacks",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/vada"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "9908a1606068bc23"
+    },
+    {
+      "title": "Mix - Bhajiya Platter",
+      "category": "Snacks",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "d7c0784a47453e2c"
+    },
+    {
+      "title": "Papo Basket",
+      "category": "Snacks",
+      "terms": [
+        "cuisine/indian"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "428b2d4d7cda7743"
+    },
+    {
+      "title": "Snack Platter Combo",
+      "category": "Snacks",
+      "terms": [
+        "cuisine/indian",
+        "food/samosa"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "6d80701789874002"
+    },
+    {
+      "title": "7up",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "72068c00c801675f"
+    },
+    {
+      "title": "Coca-Cola",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "229e01c22e0d102e"
+    },
+    {
+      "title": "Coke Zero",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "20984e3a376962d2"
+    },
+    {
+      "title": "Diet Coke",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "18da2869fdf17746"
+    },
+    {
+      "title": "Fanta",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "a8d95aec4c8db085"
+    },
+    {
+      "title": "Frooti",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0de10c3155343816"
+    },
+    {
+      "title": "Ginger Ale",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "dd12cbad19e75aea"
+    },
+    {
+      "title": "Lemonade",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "55b52e115e8e5c20"
+    },
+    {
+      "title": "Limca",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "2fe73be2da42b695"
+    },
+    {
+      "title": "Maaza",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "d7f671d17e21e45f"
+    },
+    {
+      "title": "Sprite",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "a434780b009354b4"
+    },
+    {
+      "title": "Thums Up",
+      "category": "Soft Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "496333b8c4de332c"
+    },
+    {
+      "title": "Chennai Spl Rasam",
+      "category": "Soup Bowl",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "deacad247128550a"
+    },
+    {
+      "title": "Hot and Sour Soup",
+      "category": "Soup Bowl",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "e5d5ab11fd4b128d"
+    },
+    {
+      "title": "Lentil Soup (Sambar)",
+      "category": "Soup Bowl",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "1a30ba1b6b44a7a6"
+    },
+    {
+      "title": "Manchow Soup",
+      "category": "Soup Bowl",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "cc996e6ab3734c3e"
+    },
+    {
+      "title": "Sweetcorn Soup",
+      "category": "Soup Bowl",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "75408552ce4eccd5"
+    },
+    {
+      "title": "Cheese Masala Dosa",
+      "category": "Special Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "56238a0faab2a9be"
+    },
+    {
+      "title": "Chettinad Masala Dosa",
+      "category": "Special Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "60ca1adde37d43ce"
+    },
+    {
+      "title": "Mysore Masala Dosa",
+      "category": "Special Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "8308259bc8d4af3b"
+    },
+    {
+      "title": "Nilgiri Masala Dosa",
+      "category": "Special Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "288fa592af9a8c53"
+    },
+    {
+      "title": "Paneer Masala Dosa",
+      "category": "Special Dosa",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/dosa",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "11c74e322897ef89"
+    },
+    {
+      "title": "Chilli Idly",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/idli"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "89b9a96d4628f3e7"
+    },
+    {
+      "title": "Chilli Paneer",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "8f1a500d0e12782e"
+    },
+    {
+      "title": "Gobi 65",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "9b1cc2a3938baa2c"
+    },
+    {
+      "title": "Gobi Manchurian",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "567a2fae0de311d4"
+    },
+    {
+      "title": "Guntur Paneer",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "f87dbe09a72ccdcc"
+    },
+    {
+      "title": "Paneer 65",
+      "category": "Starters",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/paneer"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "e9a74b6912fbcf90"
+    },
+    {
+      "title": "Bullet Naan",
+      "category": "Tandoori Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "1321d23c4989ce05"
+    },
+    {
+      "title": "Butter Naan",
+      "category": "Tandoori Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "a00c550285bc6ae7"
+    },
+    {
+      "title": "Butter Roti",
+      "category": "Tandoori Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "1398fa4ead7bd629"
+    },
+    {
+      "title": "Chilli Garlic Naan",
+      "category": "Tandoori Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "6dbd74c952dd3994"
+    },
+    {
+      "title": "Naan",
+      "category": "Tandoori Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "25b54e6fab77e647"
+    },
+    {
+      "title": "Roti",
+      "category": "Tandoori Breads",
+      "terms": [
+        "cuisine/indian",
+        "food/naan"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "d117cf78fad4ee8d"
+    },
+    {
+      "title": "Kal Doasa with Korma or Chana",
+      "category": "Uthappam",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "942945f7e8ab1452"
+    },
+    {
+      "title": "Mix Veg Uttapam",
+      "category": "Uthappam",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "843a5e7cd74fe8c6"
+    },
+    {
+      "title": "Onion Chilli Uthappam",
+      "category": "Uthappam",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "6c8da75c08438861"
+    },
+    {
+      "title": "Panchavarna Uthappam",
+      "category": "Uthappam",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "12c4b3860fbb2d68"
+    },
+    {
+      "title": "Pizza Uthappam",
+      "category": "Uthappam",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "66d1177b60ef4b67"
+    },
+    {
+      "title": "Plain Uthappam",
+      "category": "Uthappam",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/south-indian",
+        "food/uttapam"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "1f03018d09149719"
+    },
+    {
+      "title": "Hakka Noodles",
+      "category": "Wok Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/noodles"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e148aa29df794d76"
+    },
+    {
+      "title": "Schezwan Fried Rice",
+      "category": "Wok Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/fried-rice"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0d6857079c648339"
+    },
+    {
+      "title": "Schezwan Noodles",
+      "category": "Wok Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/noodles"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "1fa6a30755e75869"
+    },
+    {
+      "title": "Veg Fried Rice",
+      "category": "Wok Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/fried-rice"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "4e8664184f647138"
+    },
+    {
+      "title": "Veg Noodles",
+      "category": "Wok Special",
+      "terms": [
+        "cuisine/indian",
+        "cuisine/indo-chinese",
+        "food/noodles"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "465dfe140f261d46"
+    }
+  ]
+}

@@ -1,0 +1,417 @@
+{
+  "rest_ref": "STRK",
+  "items": [
+    {
+      "title": "BBQ Cauliflower Bites",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "5c914a8de9ed133a"
+    },
+    {
+      "title": "BBQ Chicken Wings",
+      "category": "Kick Off",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0ea164348b49b6ca"
+    },
+    {
+      "title": "Buffalo Chicken Wings",
+      "category": "Kick Off",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "5d049d01a03b2e32"
+    },
+    {
+      "title": "Buffalo Hot Cauliflower Bites",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "279ee389b163fb38"
+    },
+    {
+      "title": "Crispy Chicken Tenders",
+      "category": "Kick Off",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "33532da035cb4880"
+    },
+    {
+      "title": "Garlic Mushrooms",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f181337d6c904e7d"
+    },
+    {
+      "title": "Hummus & Pita Bread",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "e093544f84f1d30c"
+    },
+    {
+      "title": "Jalapeño Poppers",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "14a3fbbfa981e87f"
+    },
+    {
+      "title": "Korean Cauliflower Bites",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "b04cce417a3bf3da"
+    },
+    {
+      "title": "Korean Chicken Wings",
+      "category": "Kick Off",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "2b3a33cc67550d76"
+    },
+    {
+      "title": "Mozzarella Sticks",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "3fa55725f8af7a3d"
+    },
+    {
+      "title": "Onion Rings",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "a20fcb8dc0c0b087"
+    },
+    {
+      "title": "Salt & Pepper Calamari",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "becfaf0e33f22f92"
+    },
+    {
+      "title": "Stadium Loaded Nachos",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "d43ba9dbadc666bf"
+    },
+    {
+      "title": "Vegetable Spring Rolls",
+      "category": "Kick Off",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "ee75edc0e71db7d4"
+    },
+    {
+      "title": "Curry Chips",
+      "category": "Off Side",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "a64533f64eb99e85"
+    },
+    {
+      "title": "Garlic Bread",
+      "category": "Off Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "5ee48b94ca3a9583"
+    },
+    {
+      "title": "Garlic Bread With Cheese",
+      "category": "Off Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "6632090319a01e10"
+    },
+    {
+      "title": "Half-Time Skinny Fries",
+      "category": "Off Side",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "439099ed8573f27b"
+    },
+    {
+      "title": "Loaded Cheesy Fries",
+      "category": "Off Side",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "aa5e315f6230c026"
+    },
+    {
+      "title": "Sweet Potato Fries",
+      "category": "Off Side",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "bc3678747560bba6"
+    },
+    {
+      "title": "American Hot",
+      "category": "Pass The Pizza",
+      "terms": [
+        "food/pizza"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "89146bc321bf7b29"
+    },
+    {
+      "title": "Chicken & Mushroom",
+      "category": "Pass The Pizza",
+      "terms": [
+        "food/pizza"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "390a617fa155ad59"
+    },
+    {
+      "title": "Full Meat",
+      "category": "Pass The Pizza",
+      "terms": [
+        "food/pizza"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "8034f429fc184fb4"
+    },
+    {
+      "title": "Margherita",
+      "category": "Pass The Pizza",
+      "terms": [
+        "food/pizza"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "20c8f298b4a577b0"
+    },
+    {
+      "title": "Pepperoni",
+      "category": "Pass The Pizza",
+      "terms": [
+        "food/pizza"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "82f951698d39479f"
+    },
+    {
+      "title": "Vegetarian",
+      "category": "Pass The Pizza",
+      "terms": [
+        "food/pizza"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "f45536780569828d"
+    },
+    {
+      "title": "Crispy Chicken Burger",
+      "category": "Star Burgers",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b0807c323f2dbe75"
+    },
+    {
+      "title": "Halloumi Burger",
+      "category": "Star Burgers",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b9778b8f69154aa6"
+    },
+    {
+      "title": "Strikers Smash Burger",
+      "category": "Star Burgers",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "503367457031cb5c"
+    },
+    {
+      "title": "Vegan Burger",
+      "category": "Star Burgers",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "25b61af2b9d256c6"
+    },
+    {
+      "title": "Brownie & Ice Cream",
+      "category": "Sweet Victory",
+      "terms": [
+        "food/desserts",
+        "food/ice-cream"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "1928a740ad831229"
+    },
+    {
+      "title": "Chocolate Fudge Cake",
+      "category": "Sweet Victory",
+      "terms": [
+        "food/cakes",
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "1ecbd8a60dae11aa"
+    },
+    {
+      "title": "Churros with Chocolate Sauce",
+      "category": "Sweet Victory",
+      "terms": [
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "42e3e7491decb3f4"
+    },
+    {
+      "title": "Ice Cream Selection - 3 Scoops",
+      "category": "Sweet Victory",
+      "terms": [
+        "food/desserts",
+        "food/ice-cream"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "fb7c7ee6bfdf5531"
+    },
+    {
+      "title": "Sticky Toffee Pudding",
+      "category": "Sweet Victory",
+      "terms": [
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "76605ffb898d3590"
+    },
+    {
+      "title": "Fish & Chips",
+      "category": "The Main Event",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "8ccbf10846f9a30a"
+    },
+    {
+      "title": "Hot Dog",
+      "category": "The Main Event",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "e70571752435d6e1"
+    },
+    {
+      "title": "Mac & Cheese",
+      "category": "The Main Event",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "14a9141b1e5a7055"
+    },
+    {
+      "title": "Pulled Pork Quesadillas",
+      "category": "The Main Event",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "00b56d182bab3180"
+    }
+  ]
+}
