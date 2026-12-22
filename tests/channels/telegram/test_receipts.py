@@ -5,12 +5,15 @@ Both channels act on ONE order state (FakeActionsDb), so the WhatsApp-vs-Telegra
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.methods import EditMessageText, SendMessage, SendRichMessage
 from aiogram.types import Update
 
 from channels.telegram.bots import build_rest_admin_dispatcher
+from channels.telegram.rest_admin import receipts as receipts_module
 from channels.telegram.rest_admin.order_cards import OrderCards
 from channels.telegram.rest_admin.order_cards.model import OrderRef
 from channels.telegram.rest_admin.receipts import Receipts
@@ -92,9 +95,10 @@ async def test_send_posts_a_receipt_to_every_destination_as_a_reply_to_the_card(
     assert len(store.live()) == 2 and all(r["status"] == "open@13:00" for r in store.live())
 
 
-async def test_print_link_is_sent_and_survives_a_redraw(env, recording_bot):
+async def test_print_link_is_sent_and_survives_a_redraw(env, recording_bot, monkeypatch):
     _, store, session, db, _, _ = env
-    links = PrintLinks("https://agent.example.com", "123456:TEST-token")
+    monkeypatch.setattr(receipts_module, "get_ordelo_app_url_async", AsyncMock(return_value="https://agent.example.com"))
+    links = PrintLinks("123456:TEST-token")
     receipts = Receipts(recording_bot[0], "rest_admin", store=store, print_links=links)
     await receipts.send(DELIVERY, 10)
     await restaurant_actions.ready(ORDER, "delivery", WhatsAppActor(ADA_PHONE))
@@ -104,6 +108,16 @@ async def test_print_link_is_sent_and_survives_a_redraw(env, recording_bot):
     for call in drawn:
         urls = [b["url"] for b in rich_buttons_of(call.rich_message) if "url" in b]
         assert len(urls) == 1 and urls[0].startswith(f"https://agent.example.com/telegram/rest-admin/receipts/delivery/{ORDER}/print?")
+
+
+async def test_receipt_is_still_sent_without_print_when_the_address_lookup_fails(env, recording_bot, monkeypatch):
+    _, store, session, _, _, _ = env
+    monkeypatch.setattr(receipts_module, "get_ordelo_app_url_async", AsyncMock(side_effect=RuntimeError("database down")))
+    receipts = Receipts(recording_bot[0], "rest_admin", store=store, print_links=PrintLinks("123456:TEST-token"))
+    await receipts.send(DELIVERY, 10)
+    sent = all_sends(session)
+    assert len(sent) == 2
+    assert not any("url" in b for call in sent for b in rich_buttons_of(call.rich_message))
 
 
 async def test_snapshot_fake_exposes_direct_disclosure_facts(env):

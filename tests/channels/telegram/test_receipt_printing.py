@@ -14,7 +14,8 @@ from channels.telegram.rest_admin.receipts.printing import LINK_TTL_SECS, PrintL
 from .test_receipt_model import snap
 
 ORDER = OrderRef("ELAS-CEKT-22", "delivery")
-LINKS = PrintLinks("https://agent.example.com", "123456:TEST-token")
+BASE = "https://agent.example.com"
+LINKS = PrintLinks("123456:TEST-token")
 
 
 def parts(url):
@@ -22,8 +23,9 @@ def parts(url):
     return int(query["exp"][0]), query["sig"][0]
 
 
-def test_link_opens_the_print_route_and_is_valid():
-    url = LINKS.url(ORDER)
+@pytest.mark.parametrize("base", [BASE, BASE + "/"])
+def test_link_opens_the_print_route_and_is_valid(base):
+    url = LINKS.url(ORDER, base)
     assert url.startswith("https://agent.example.com/telegram/rest-admin/receipts/delivery/ELAS-CEKT-22/print?exp=")
     assert LINKS.is_valid(ORDER, *parts(url))
     assert "TEST-token" not in url
@@ -31,12 +33,12 @@ def test_link_opens_the_print_route_and_is_valid():
 
 @pytest.mark.parametrize("base", ["", "http://localhost:3100"])
 def test_no_link_without_a_public_https_address(base):
-    assert PrintLinks(base, "123456:TEST-token").url(ORDER) is None
+    assert LINKS.url(ORDER, base) is None
 
 
 def test_link_expires():
     with freeze_time("2026-10-15 12:00:00") as clock:
-        expires, sig = parts(LINKS.url(ORDER))
+        expires, sig = parts(LINKS.url(ORDER, BASE))
         clock.tick(LINK_TTL_SECS - 1)
         assert LINKS.is_valid(ORDER, expires, sig)
         clock.tick(1)
@@ -44,12 +46,12 @@ def test_link_expires():
 
 
 def test_link_is_only_good_for_its_own_order_expiry_and_bot():
-    expires, sig = parts(LINKS.url(ORDER))
+    expires, sig = parts(LINKS.url(ORDER, BASE))
     assert not LINKS.is_valid(OrderRef("ELAS-CEKT-23", "delivery"), expires, sig)
     assert not LINKS.is_valid(OrderRef("ELAS-CEKT-22", "takeaway"), expires, sig)
     assert not LINKS.is_valid(ORDER, expires + 1, sig)
     assert not LINKS.is_valid(ORDER, expires, "é")
-    assert not PrintLinks("https://agent.example.com", "654321:OTHER").is_valid(ORDER, expires, sig)
+    assert not PrintLinks("654321:OTHER").is_valid(ORDER, expires, sig)
 
 
 def test_paper_has_every_item_and_the_full_notes_but_no_customer_details():

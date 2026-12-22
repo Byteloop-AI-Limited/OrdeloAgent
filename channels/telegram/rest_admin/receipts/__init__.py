@@ -28,6 +28,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery
 from loguru import logger
 
+from config.params import get_ordelo_app_url_async
 from utils_common.order_management import customer_contact, restaurant_actions
 from utils_common.order_management.restaurant_actions import TelegramActor
 
@@ -71,8 +72,14 @@ class Receipts:
         self._bot = bot
         self._print_links = print_links  # None = no Print button
 
-    def _print_url(self, order: OrderRef) -> str | None:
-        return self._print_links.url(order) if self._print_links else None
+    async def _print_url(self, order: OrderRef) -> str | None:
+        if self._print_links is None:
+            return None
+        try:
+            return self._print_links.url(order, await get_ordelo_app_url_async())
+        except Exception:
+            logger.exception(f"telegram[{self._bot_key}]: no Print button on {order.order_number}")
+            return None  # the kitchen still needs the receipt
 
     async def printable(self, order: OrderRef, expires: int, signature: str) -> Receipt | None:
         """The receipt behind a Print link. None when the link is not valid or the order is gone."""
@@ -97,7 +104,7 @@ class Receipts:
     async def _send_one(self, order: OrderRef, snap: ReceiptSnapshot, receipt: Receipt, dest) -> bool:
         """Send one destination's copy. True when the status moved on meanwhile. Never raises."""
         try:
-            view = receipt.view(Viewer(dest.phone, shared=dest.tuid is None), self._print_url(order))
+            view = receipt.view(Viewer(dest.phone, shared=dest.tuid is None), await self._print_url(order))
             sent_id = await self._io.send(dest.tcid, view, reply_to=dest.reply_to)
             if sent_id is None:
                 return False  # bot blocked / chat gone: skip this destination
@@ -143,7 +150,7 @@ class Receipts:
                 view, status = gone_view(), "gone"
             else:
                 view = Receipt.from_snapshot(snap).view(
-                    Viewer(row.viewer_phone, row.authorised, shared=row.tuid is None), self._print_url(order)
+                    Viewer(row.viewer_phone, row.authorised, shared=row.tuid is None), await self._print_url(order)
                 )
                 status = snap.status
             edited = await self._io.edit(row, view)

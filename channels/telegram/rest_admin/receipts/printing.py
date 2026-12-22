@@ -26,25 +26,24 @@ LINK_TTL_SECS = 24 * 60 * 60
 
 
 class PrintLinks:
-    def __init__(self, base_url: str, bot_token: str):
-        self._base_url = base_url
+    def __init__(self, bot_token: str):
         self._key = hmac.new(b"ReceiptPrint", bot_token.encode(), hashlib.sha256).digest()
 
     @classmethod
     def for_bot(cls, settings: TgramBotSettings) -> "PrintLinks":
-        return cls(settings.webhook_base_url, settings.bot_token.get_secret_value())
+        return cls(settings.bot_token.get_secret_value())
 
     def _signature(self, order: OrderRef, expires: int) -> str:
         message = f"{order.order_type}\n{order.order_number}\n{expires}"
         return hmac.new(self._key, message.encode(), hashlib.sha256).hexdigest()
 
-    def url(self, order: OrderRef) -> str | None:
+    def url(self, order: OrderRef, base_url: str) -> str | None:
         """The print link, or None without a public https base URL: Telegram would reject the whole message."""
-        if not self._base_url.startswith("https://"):
+        if not base_url.startswith("https://"):
             return None
         expires = int(time.time()) + LINK_TTL_SECS
         return (
-            f"{self._base_url}/telegram/rest-admin/receipts/{order.order_type}/{quote(order.order_number, safe='')}/print"
+            f"{base_url.rstrip('/')}/telegram/rest-admin/receipts/{order.order_type}/{quote(order.order_number, safe='')}/print"
             f"?exp={expires}&sig={self._signature(order, expires)}"
         )
 
