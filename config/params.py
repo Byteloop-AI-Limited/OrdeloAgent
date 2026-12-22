@@ -14,6 +14,7 @@ Functions/Classes
   . is_onboarded_rest_ref - Checks whether a rest_ref is onboarded via canonical resolution
   . get_restaurant_base_url_async - Async DB lookup for restaurant base URL (cached, alias-aware)
   . get_restaurant_webhook_url_async - Constructs full webhook URL dynamically, substituting rest_ref
+  . get_ordelo_app_url_async - This backend's own public base URL (ORDELO_APP_URL, cached)
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
   . ordelo_config (table, ordelo_datamodels/core/ordelo_config.sql): reads, named in code (passed to a query helper)
@@ -217,9 +218,18 @@ def reset_overwatch_list_cache() -> int:
 # %% get_dashboard_app_url_async
 async def get_dashboard_app_url_async(role: DashboardRole) -> str:
     """Return the dashboard base URL for a given role, cached for 1 hour."""
+    return await _get_app_url_async(_ROLE_TO_APP_URL_CONFIG_KEY[role])
+
+
+# %% get_ordelo_app_url_async
+async def get_ordelo_app_url_async() -> str:
+    """Return this backend's own public base URL, cached for 1 hour."""
+    return await _get_app_url_async("ORDELO_APP_URL")
+
+
+async def _get_app_url_async(config_key: str) -> str:
     from config import client_ordelo
 
-    config_key = _ROLE_TO_APP_URL_CONFIG_KEY[role]
     now = time.monotonic()
 
     cached = _APP_URL_CACHE.get(config_key)
@@ -238,7 +248,7 @@ async def get_dashboard_app_url_async(role: DashboardRole) -> str:
     )
     value = resp.data["config_value"]
     _APP_URL_CACHE[config_key] = (value, now + _APP_URL_CACHE_TTL_SECS)
-    logger.debug(f"Fetched app URL for role={role} config_key={config_key}: {value}")
+    logger.debug(f"Fetched app URL for config_key={config_key}: {value}")
     return value
 
 

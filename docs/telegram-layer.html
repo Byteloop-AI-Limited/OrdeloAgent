@@ -453,7 +453,7 @@ const TODO = [
   "Job card (Amendment 6, 2026-12-08): built and tested offline; the SQL was applied live on 2026-12-08 (drift_check clean for its functions). Live Telegram verification (S7) and the code deploy are pending."
 ];
 const CHANGELOG = [
-  {d:"2026-12-22", t:"Kitchen receipts have a Print button while the kitchen has the food. It opens a signed 24-hour print page for tills with their own printer. Needs tgram_rest_admin_webhook_base_url."},
+  {d:"2026-12-22", t:"Kitchen receipts have a Print button while the kitchen has the food. It opens a signed 24-hour print page for tills with their own printer. The link uses ORDELO_APP_URL from ordelo_config."},
   {d:"2026-12-14", t:"Kitchen receipts show a vertical text timeline. The kitchen phase keeps progress collapsed. After handover the timeline is visible and order details fold away. The snapshot supplies pickup and delivery times from the matching dispatch, including after completion (targeted migration pending; no backfill)."},
   {d:"2026-12-12", t:"WhatsApp support phases 3 and 4: Overwatch support cases alert the restaurant-admin bot recipients in plain text; customer delivery-instruction updates are accepted until delivery, including after pickup (14 Dec 2026). The rider agent tries to edit the Telegram card in place and sends a new 📝 Heads up reply with an optional 👍 Got it (ri1), which publishes one customer event. WhatsApp riders get the text reply only."},
   {d:"2026-12-11", t:"Rider job card shows Customer notes: the order's notes minus the kitchen note (delivery instructions and the map-pin warning), on the assigned, confirm and picked-up cards, never on the offer (job_card.rider_note, rider_job_card.read_rider_note). Riders had never received delivery instructions before."},
