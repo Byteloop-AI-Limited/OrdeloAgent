@@ -32,6 +32,7 @@ from config.tgram_setting import REST_ADMIN_BOT_KEY, RIDER_BOT_KEY, TgramBotSett
 from .errors import register_error_handlers
 from .rest_admin.order_cards import OrderCards
 from .rest_admin.receipts import Receipts
+from .rest_admin.receipts.printing import PrintLinks
 from .rest_admin.router import build_router as build_rest_admin_router
 from .rest_admin.scratchpad import build_scratchpad_router
 from .rider.router import build_router as build_rider_router
@@ -83,7 +84,7 @@ def build_registry(entries: Iterable[tuple[TgramBotSettings, Bot]]) -> dict[str,
     for settings, bot in entries:
         is_rest_admin = settings.bot_key == REST_ADMIN_BOT_KEY
         cards = OrderCards(bot, settings.bot_key) if is_rest_admin else None
-        receipts = Receipts(bot, settings.bot_key) if is_rest_admin else None
+        receipts = Receipts(bot, settings.bot_key, print_links=PrintLinks.for_bot(settings)) if is_rest_admin else None
         factory = DISPATCHER_FACTORIES[settings.bot_key]
         dp = factory(settings, cards, receipts) if is_rest_admin else factory(settings)
         registry[settings.bot_key] = TelegramBot(settings=settings, bot=bot, dp=dp, cards=cards, receipts=receipts)

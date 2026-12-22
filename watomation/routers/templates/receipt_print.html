@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if paper %}Receipt {{ paper.order_number }}{% else %}Receipt{% endif %}</title>
+<style>
+  /* No page size: the printer driver knows its paper (58 or 80 mm). Zero page margin also keeps the browser from
+     printing its own header and footer, which would put the signed link on the paper. */
+  @page { margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 3mm 5mm; max-width: 80mm; color: #000; background: #fff;
+         font: 13px/1.35 Arial, Helvetica, sans-serif; overflow-wrap: anywhere; }
+  h1 { margin: 0; font-size: 18px; text-align: center; text-transform: uppercase; }
+  .center { text-align: center; }
+  .big { font-size: 20px; font-weight: bold; }
+  .rule { border-top: 1px dashed #000; margin: 2mm 0; }
+  .row { display: flex; justify-content: space-between; gap: 2mm; break-inside: avoid; }
+  .row span:last-child { white-space: nowrap; }
+  .item { margin-bottom: 1.5mm; font-weight: bold; }
+  .mod { font-weight: normal; padding-left: 4mm; }
+  .total { font-size: 17px; font-weight: bold; }
+  .notes { white-space: pre-line; }
+  button { display: block; width: 100%; margin-top: 6mm; padding: 3mm; font-size: 16px; }
+  @media print { button { display: none; } }
+</style>
+</head>
+<body>
+{% if problem %}
+<p class="center">{{ problem }}</p>
+{% else %}
+<h1>{{ paper.restaurant }}</h1>
+<div class="rule"></div>
+<div class="center">Order number</div>
+<div class="center big">{{ paper.order_number }}</div>
+{% if paper.code is not none %}
+<div class="center">Restaurant code</div>
+<div class="center big">{{ paper.code }}</div>
+{% endif %}
+<div class="center big">{{ paper.kind | upper }}</div>
+<div class="center">{{ paper.time_label }} time: <b>{{ paper.time }}</b></div>
+<div class="rule"></div>
+{% for item in paper["items"] %}
+<div class="item">
+  <div class="row"><span>{{ item.qty }} x {{ item.name }}</span><span>{{ item.total }}</span></div>
+  {% for mod in item.mods %}<div class="mod">- {{ mod }}</div>{% endfor %}
+</div>
+{% endfor %}
+<div class="rule"></div>
+{% if paper.small_order_fee %}<div class="row"><span>Small order fee</span><span>{{ paper.small_order_fee }}</span></div>{% endif %}
+<div class="row total"><span>TOTAL</span><span>{{ paper.total }}</span></div>
+{% if paper.pay_at_restaurant %}<div class="center big">COLLECT {{ paper.total }}</div>{% endif %}
+{% if paper.notes %}
+<div class="rule"></div>
+<b>NOTES</b>
+<div class="notes">{{ paper.notes }}</div>
+{% endif %}
+<div class="rule"></div>
+<div class="center">Printed {{ paper.printed_at }}</div>
+<button type="button" onclick="window.print()">Print</button>
+<script>
+  // Once per tab: a reload, or Chrome restoring its tabs after a restart, must not print the order again.
+  addEventListener("load", () => {
+    if (sessionStorage.getItem(location.href)) return;
+    sessionStorage.setItem(location.href, "printed");
+    window.print();
+  });
+</script>
+{% endif %}
+</body>
+</html>

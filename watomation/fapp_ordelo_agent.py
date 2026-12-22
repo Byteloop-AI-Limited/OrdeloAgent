@@ -43,6 +43,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from config import waba_business_settings, pg_settings, client_ordelo
 from channels.telegram.bots import close_registry, default_registry
 from watomation.routers import pause_hooks, rider_offer_alerts, sweep_hooks, telegram_order_alerts, telegram_webhook, web_hooks
+from watomation.routers import telegram_receipt_print
 from utils_common.web_ordering.common import WebError
 from utils_common.ordelo_wa.keys import ORDELO_WA_APP_KEY, is_peer_namespace
 from ordelo.agents.rider_agent import builder
@@ -177,6 +178,7 @@ app.include_router(wa_location_hooks.router)
 app.include_router(web_hooks.router, prefix="/web")
 app.include_router(telegram_webhook.router)
 app.include_router(telegram_order_alerts.router)
+app.include_router(telegram_receipt_print.router)  # GET print page behind the kitchen receipt's Print button
 app.include_router(rider_offer_alerts.router)
 app.include_router(pause_hooks.router)  # POST /pause-hooks/sweep (job_pause_sweep, R5-R6)
 app.include_router(sweep_hooks.router)  # pg_cron-woken sweeps (ADR 0019)

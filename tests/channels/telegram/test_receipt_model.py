@@ -262,6 +262,27 @@ def test_no_disabled_timeline_buttons_exist_any_more():
     assert rich_buttons_of(view("done", **DONE_AT).rich) == []
 
 
+PRINT_URL = "https://agent.example.com/print"
+
+
+@pytest.mark.parametrize("status", ["open@13:00", "ready@13:00"])
+def test_print_link_sits_between_the_kitchen_actions_and_refresh(status):
+    v = Receipt.from_snapshot(snap(status)).view(Viewer("447700900001"), PRINT_URL)
+    assert [(b.text, b.url) for b in buttons(v)][-2:] == [("🖨 Print", PRINT_URL), ("Refresh status", None)]
+    assert (top_level_buttons(v)[-1]["text"], top_level_buttons(v)[-1]["url"]) == ("🖨 Print", PRINT_URL)
+
+
+@pytest.mark.parametrize("status", ["picked_up", "done", "rider_cancelled", "gone"])
+def test_no_print_link_once_the_kitchen_is_finished(status):
+    v = Receipt.from_snapshot(snap(status)).view(Viewer("447700900001"), PRINT_URL)
+    assert "🖨 Print" not in [b.text for b in buttons(v)] and "🖨 Print" not in rich_text(v.rich)
+
+
+def test_no_print_link_for_a_viewer_without_access():
+    v = Receipt.from_snapshot(snap()).view(Viewer("447700900001", authorised=False), PRINT_URL)
+    assert v.keyboard is None and rich_buttons_of(v.rich) == []
+
+
 # ---- timeline semantics ----------------------------------------------------------------------------------------------------
 
 

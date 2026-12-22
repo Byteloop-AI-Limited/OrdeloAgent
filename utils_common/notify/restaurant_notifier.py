@@ -261,10 +261,13 @@ class _TelegramAdapter:
     def _receipts_for_bot(self):
         if self._receipts is None:  # lazy: importing config builds the bot, and tests never need it
             from channels.telegram.rest_admin.receipts import Receipts
-            from config import rest_admin_bot
+            from channels.telegram.rest_admin.receipts.printing import PrintLinks
+            from config import rest_admin_bot, tgram_rest_admin_settings
             from config.tgram_setting import REST_ADMIN_BOT_KEY
 
-            self._receipts = Receipts(rest_admin_bot, REST_ADMIN_BOT_KEY)
+            self._receipts = Receipts(
+                rest_admin_bot, REST_ADMIN_BOT_KEY, print_links=PrintLinks.for_bot(tgram_rest_admin_settings)
+            )
         return self._receipts
 
     async def send(self, notice: Notice) -> None:

@@ -14,6 +14,7 @@ from channels.telegram.bots import build_rest_admin_dispatcher
 from channels.telegram.rest_admin.order_cards import OrderCards
 from channels.telegram.rest_admin.order_cards.model import OrderRef
 from channels.telegram.rest_admin.receipts import Receipts
+from channels.telegram.rest_admin.receipts.printing import PrintLinks
 from config.tgram_setting import TgramBotSettings
 from utils_common.order_management import restaurant_actions
 from utils_common.order_management.restaurant_actions import WhatsAppActor
@@ -89,6 +90,20 @@ async def test_send_posts_a_receipt_to_every_destination_as_a_reply_to_the_card(
     assert by_chat[222].reply_parameters is None
     assert text_of(by_chat[111]).startswith("🍳 Please start preparing now\nRider found · ready for pickup at 1:00 PM")
     assert len(store.live()) == 2 and all(r["status"] == "open@13:00" for r in store.live())
+
+
+async def test_print_link_is_sent_and_survives_a_redraw(env, recording_bot):
+    _, store, session, db, _, _ = env
+    links = PrintLinks("https://agent.example.com", "123456:TEST-token")
+    receipts = Receipts(recording_bot[0], "rest_admin", store=store, print_links=links)
+    await receipts.send(DELIVERY, 10)
+    await restaurant_actions.ready(ORDER, "delivery", WhatsAppActor(ADA_PHONE))
+    await receipts.refresh(DELIVERY)
+    drawn = all_sends(session) + session.edits
+    assert len(drawn) == 4  # two chats, sent then redrawn
+    for call in drawn:
+        urls = [b["url"] for b in rich_buttons_of(call.rich_message) if "url" in b]
+        assert len(urls) == 1 and urls[0].startswith(f"https://agent.example.com/telegram/rest-admin/receipts/delivery/{ORDER}/print?")
 
 
 async def test_snapshot_fake_exposes_direct_disclosure_facts(env):
