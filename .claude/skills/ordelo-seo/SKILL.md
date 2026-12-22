@@ -45,7 +45,7 @@ python $S sync --from /tmp/seo-menus                       # dry run: database c
 ```
 Prints `database: local|live (host)`, `DRY RUN (nothing written)` and `{"result":"ok","terms":..,"items":..,"areas":..,"drafts":..,"published":..,"stale":..,"skipped":[..]}`. `skipped` lists docs the database refused or a person's edit it kept; `stale` counts restaurant profiles whose published specialities left the menu (flagged for review, the live copy stays). An unchanged repeat run reports zeros. After the owner's go: add `--apply` (live also `--confirm-live`). Failure: `bad_payload` names the problem, fix the data and re-run; a failed sync changes nothing. Menu errors never block menu work.
 
-**5. First release.** Only once, after the SQL is applied, `coverage.json` exists, `check` is clean and the owner has approved the inventory. `python $S sync --from DIR --initial launch-2026-12` is a dry run; with `--apply` it also publishes each valid never-published doc and records the batch, so a retry says `already_released` and cannot overwrite later approvals. Then the owner sets `DISCOVERY_ENABLED` to `'true'`.
+**5. First release.** Only once, after the SQL is applied, `coverage.json` exists, `check` is clean and the owner has approved the inventory. `python $S sync --from DIR --initial launch-2026-12` is a dry run; with `--apply` it also publishes each valid never-published doc and records the batch, so a retry says `already_released` and cannot overwrite later approvals. Done on 22 December 2026 (`launch-2026-12`). `DISCOVERY_ENABLED` is `'true'` from that release and is only an emergency off.
 
 **6. Coverage recheck.** After delivery rules change, new restaurants, or when `check` warns it expired (every 90 days):
 ```
