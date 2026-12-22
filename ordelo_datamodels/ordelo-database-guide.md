@@ -5,14 +5,14 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**190 SQL files · 485 objects** 363 functions · 90 tables · 23 triggers · 9 views · 28 cron jobs
+**191 SQL files · 498 objects** 370 functions · 96 tables · 23 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
 | Folder | Capability | Files | Objects | What it covers |
 |---|---|---:|---:|---|
 | [`core/`](core/) | Core master data | 9 | 22 | Restaurants, customers, riders, menus and the key/value runtime configuration (ordelo_config) that every other area reads. |
-| [`ordering/`](ordering/) | Ordering and web checkout | 23 | 74 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). |
+| [`ordering/`](ordering/) | Ordering and web checkout | 24 | 87 | Creating an order and its items in one transaction (refused on a closed date or for a hidden item by order_intake_block), the columns OrdeloAgent adds to restaurant-agents' food_order, hidden menu items, and the web checkout tables (session draft, idempotency, page tokens, rate limit, payment release, daily audit). Ordelo WhatsApp: the Sales credit row for chat-started orders (ordelo_wa_order), the chat-started link token that subscribes the chat (ordelo_wa_entry), postcode hints (ordelo_wa_hint) and saved details released after a code check (ordelo_wa_profile). Search and food discovery (search_discovery.sql): dish classifications, delivery areas and versioned copy for the public cuisine, dish and area pages. |
 | [`payment/`](payment/) | Payment | 4 | 5 | The payment inbox (payment_event), the at-most-once authorisation step and the alert-only reconciler for paid orders that never started fulfilment. |
 | [`notifications/`](notifications/) | Customer notifications | 9 | 63 | Who hears about an order (subscriptions), what happened (customer events) and one delivery record per event and subscription (outbox). Ordelo WhatsApp progress (ordelo_wa_progress.sql): one-Send invitations, order-to-chat subscriptions, the peer-only order-event queue and order details unlocked by a code. |
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
@@ -259,6 +259,19 @@ Admin dashboard reads and platform helpers.
 | [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_apply` | function | result: applied \| stale \| kitchen_changed \| too_late \| not_found |
 | [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_mark_notified` | function | result: marked \| not_found |
 | [`rider_instruction_update.sql`](ordering/rider_instruction_update.sql) | `rider_instruction_acknowledge` | function | result: acknowledged \| duplicate \| stale \| not_found |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_term` | table | Cuisines and food types ('cuisine/south-indian', 'food/dosa') with search synonyms and a parent. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_item` | table | Which terms a dish belongs to, keyed by restaurant and menu_item_key(title). Never holds a price. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_area` | table | A town's delivery areas with the coverage evidence and whether the area earns its own page. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_doc` | table | Editorial copy: a restaurant profile or a landing page, with one draft and one published version. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_doc_version` | table | Every publication change of a doc (publish, rollback, enable, disable). Append only. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_release` | table | One row per initial release batch, so a retried launch cannot publish over later decisions. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_doc_error` | function | Why this content cannot be published, or NULL when it is valid. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_public` | function | Published fields only, for the website. result: ok \| off. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_doc_set` | function | One audited editorial change with a stale-edit check. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_item_set` | function | A manual classification. Later syncs keep it. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_sync` | function | The ordelo-seo skill's one transaction: terms, items, areas and proposed copy. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_admin` | function | Everything the System Admin queue shows, including drafts, sources and one restaurant's dishes. |
+| [`search_discovery.sql`](ordering/search_discovery.sql) | `discovery_doc_history` | function | A doc's publication history, newest first. |
 | [`web_monitor_run.sql`](ordering/web_monitor_run.sql) | `web_monitor_run` | table | Daily audit ledger: the first worker to claim run_day runs the audit; alert_orders lists what it flagged. |
 | [`web_order_lookup.sql`](ordering/web_order_lookup.sql) | `web_house_key` | function |  |
 | [`web_order_lookup.sql`](ordering/web_order_lookup.sql) | `web_order_lookup` | function |  |

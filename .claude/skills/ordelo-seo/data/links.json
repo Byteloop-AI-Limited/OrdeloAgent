@@ -1,0 +1,9 @@
+{
+  "BNAT": {"name": "Burger Nation", "town": "orpington", "slug": "burger-nation"},
+  "CHAI": {"name": "The Chai Place", "town": "orpington", "slug": "the-chai-place"},
+  "CRDO": {"name": "Crispy Dosa Orpington", "town": "orpington", "slug": "crispy-dosa"},
+  "CRMS": {"name": "Creams Orpington", "town": "orpington", "slug": "creams"},
+  "ELAS": {"name": "Elai Salisbury", "town": "salisbury", "slug": "elai-salisbury"},
+  "SFCS": {"name": "Southern Fried Chicken", "town": "salisbury", "slug": "southern-fried-chicken"},
+  "STRK": {"name": "Strikers Sports Bar", "town": "orpington", "slug": "strikers-sports-bar"}
+}

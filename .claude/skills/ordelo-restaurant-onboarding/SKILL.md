@@ -57,6 +57,10 @@ To refresh or re-price an onboarded menu against Deliveroo (Deliveroo price as t
 sold marked out of stock, new items inserted, missing images copied to `s3://ordelo-restaurants/<ref>/`), use the
 [ordelo-menu-refresh](../ordelo-menu-refresh/SKILL.md) skill.
 
+Once the restaurant's menu table is loaded and the owner has confirmed the menu, run the incremental workflow of the
+[ordelo-seo](../ordelo-seo/SKILL.md) skill (research the profile, classify the dishes, `check`, dry-run `sync`). A failure there never
+blocks onboarding; report it and carry on.
+
 ## Report the outcome
 
 Link the plan, SQL bundle, and changed code. Distinguish generated from executed

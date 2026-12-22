@@ -1,0 +1,234 @@
+{
+  "ELAS": {
+    "short": "Kerala and wider Indian cooking in Salisbury, with dum biryani, dosas and Indo-Chinese dishes.",
+    "full": "Elai in Salisbury describes itself as serving Indian food with a Kerala focus, with Indo-Chinese and English options on the menu too. The Ordelo menu has dum biryanis, Kerala curries such as Kerala Beef Curry and Kuttanadan Duck Curry, dosas and uttapams, naan and other breads, tandoori dishes and vegetable sides. Order from Elai through Ordelo for delivery or collection.",
+    "specialities": [
+      "Masala Dosa",
+      "Kerala Beef Curry",
+      "Kuttanadan Duck Curry",
+      "Malabar Varutharacha Curry (Chicken)",
+      "Chicken Biryani on Bone"
+    ],
+    "meta_title": "Elai Salisbury menu: Indian and Kerala food",
+    "meta_description": "Order Kerala and Indian dishes from Elai in Salisbury, including biryani, dosa and curries, for delivery or collection through Ordelo.",
+    "address": {
+      "street": "Mill Stream Approach",
+      "locality": "Salisbury",
+      "postcode": "SP1 3TA"
+    },
+    "sources": [
+      {
+        "url": "https://elai-salisbury.uk/about-us/",
+        "checked_at": "2026-12-22",
+        "facts": "Own description of Indian food with a Kerala focus, Indo-Chinese and English options; address Mill Stream Approach, Castle Street, SP1 3TA; phone 01722 656 888."
+      },
+      {
+        "url": "https://www.hygienescore.co.uk/business/elai-indian-sp1-3ta",
+        "checked_at": "2026-12-22",
+        "facts": "Lists Elai Indian at The Boathouse, Mill Stream Approach, SP1 3TA (aggregator of FSA data); consistent postcode."
+      }
+    ],
+    "note": "Own site writes the address as Mill Stream Approach, Castle Street; the aggregator as The Boathouse, Mill Stream Approach. Postcode agrees. Deliveroo returned 403, not read.",
+    "cuisines": [
+      "cuisine/indian",
+      "cuisine/indo-chinese",
+      "cuisine/kerala",
+      "cuisine/south-indian"
+    ]
+  },
+  "SFCS": {
+    "short": "Southern Fried Chicken in Salisbury: chicken buckets, wings, fillet sandwiches, wraps and burgers.",
+    "full": "Southern Fried Chicken on Castle Street in Salisbury sells chicken by the piece and in buckets, with hot and flaky wings, chicken strips, fillet sandwiches, wraps and burgers. Sides include fries, loaded fries, coleslaw and BBQ beans. Order through Ordelo for delivery or collection.",
+    "specialities": [
+      "Mixed Bucket",
+      "Mega Meal",
+      "Loaded BBQ Wings",
+      "Cheesy Fillet Meal",
+      "Classic Wrap Meal"
+    ],
+    "meta_title": "Southern Fried Chicken Salisbury menu",
+    "meta_description": "Browse chicken buckets, wings, fillet sandwiches and wraps from Southern Fried Chicken in Salisbury and order for delivery or collection.",
+    "address": {
+      "street": "66 Castle Street",
+      "locality": "Salisbury",
+      "postcode": "SP1 3TS"
+    },
+    "sources": [
+      {
+        "url": "https://southernfriedchicken.com/salisbury/",
+        "checked_at": "2026-12-22",
+        "facts": "Salisbury branch at 66 Castle Street, SP1 3TS, phone 01722433714; menu categories (chicken, bucket, sandwich, wrap, burger meals, piri piri, sides). No prose description."
+      }
+    ],
+    "ai_fallback": true,
+    "note": "The page shows a halal icon; not used in copy. Deliveroo returned 403, not read.",
+    "cuisines": []
+  },
+  "BNAT": {
+    "short": "Hand-pressed Angus beef burgers, crispy chicken fillets and peri-peri grill on Orpington High Street.",
+    "full": "Burger Nation describes itself as a British-born burger restaurant with its home on Orpington High Street. It says its Angus beef patties are hand-pressed, its chicken fillets are freshly breaded to order and its buns are toasted. The Ordelo menu has beef and chicken burgers, smash burgers, peri-peri chicken and grilled wings, Philly cheesesteak sandwiches, wraps, loaded fries, milkshakes and waffles. Order through Ordelo for delivery or collection.",
+    "specialities": [
+      "Classic Plain Smash",
+      "Full Peri-Peri Chicken",
+      "Chicken Philly Cheesesteak Sandwich",
+      "Truffle Loaded Fries",
+      "Oreo Milkshake"
+    ],
+    "meta_title": "Burger Nation Orpington menu: burgers and wings",
+    "meta_description": "Order burgers, smash burgers, peri-peri chicken and loaded fries from Burger Nation in Orpington for delivery or collection through Ordelo.",
+    "address": {
+      "street": "261 High Street",
+      "locality": "Orpington",
+      "postcode": "BR6 0NW"
+    },
+    "sources": [
+      {
+        "url": "https://www.burgernation.uk/",
+        "checked_at": "2026-12-22",
+        "facts": "Own site (rendered in a browser): 261 High Street, Orpington is the home restaurant; hand-pressed Angus beef patties, fillets freshly breaded to order, toasted buns; phone 01689 637476."
+      },
+      {
+        "url": "https://ratings.food.gov.uk/business/1557171/burger-nation-orpington/online-ratings",
+        "checked_at": "2026-12-22",
+        "facts": "Burger Nation listed at 261 High Street, Orpington, BR6 0NW as a restaurant/cafe/canteen."
+      }
+    ],
+    "ai_fallback": false,
+    "note": "The site needs JavaScript. It also states halal certification and a burger-award nomination; both are deliberately not used in copy. Deliveroo returned 403, not read.",
+    "cuisines": []
+  },
+  "CRMS": {
+    "short": "Dessert parlour in Orpington: waffles, crepes, cookie dough, sundaes and shakes.",
+    "full": "Creams in The Walnuts Shopping Centre, Orpington, is a dessert parlour. The menu has waffles and crepes, warm cookie dough, gelato sundaes and scoops, doughnuts, cakes and cheesecake, milkshakes and coffee. Order through Ordelo for delivery or collection.",
+    "specialities": [
+      "The Classic Waffle",
+      "Royale Crepe",
+      "Milk Chocolate Cookie Dough",
+      "Creams Knickerbocker Glory",
+      "Speculoos Waffle"
+    ],
+    "meta_title": "Creams Orpington menu: waffles, crepes, sundaes",
+    "meta_description": "Order waffles, crepes, cookie dough, sundaes and milkshakes from Creams in Orpington for delivery or collection through Ordelo.",
+    "address": {
+      "street": "Unit 75-77 The Walnuts Shopping Centre",
+      "locality": "Orpington",
+      "postcode": "BR6 0TW"
+    },
+    "sources": [
+      {
+        "url": "https://www.creamscafe.com/our-stores/orpington/",
+        "checked_at": "2026-12-22",
+        "facts": "Orpington store at Unit 75-77 The Walnuts Shopping Centre, BR6 0TW, phone 01689 838792; page title calls it a dessert parlour. No other description readable."
+      }
+    ],
+    "ai_fallback": true,
+    "note": "The page title carries a superlative, so it is not reused. Deliveroo not read.",
+    "cuisines": []
+  },
+  "STRK": {
+    "short": "Sports bar in The Walnuts, Orpington, with burgers, pizza, wings and fish and chips.",
+    "full": "Strikers Sports Bar in The Walnuts, Orpington, shows live sport and serves food and drinks. The Ordelo menu covers starters such as wings and loaded nachos, pizzas, burgers, fish and chips, desserts and sides. Order through Ordelo for delivery or collection.",
+    "specialities": [
+      "Strikers Smash Burger",
+      "Pepperoni",
+      "Korean Chicken Wings",
+      "Fish & Chips",
+      "Stadium Loaded Nachos"
+    ],
+    "meta_title": "Strikers Sports Bar Orpington food menu",
+    "meta_description": "Order burgers, pizza, wings and fish and chips from Strikers Sports Bar in Orpington for delivery or collection through Ordelo.",
+    "address": {
+      "street": "40b The Walnuts, High Street",
+      "locality": "Orpington",
+      "postcode": "BR6 0TW"
+    },
+    "sources": [
+      {
+        "url": "https://strikersbar.com/",
+        "checked_at": "2026-12-22",
+        "facts": "Own site: sports bar for live matches, food, drinks and games; food includes starters, burgers, pizza, fish and chips; 40b The Walnuts, High Street, BR6 0TW; phone 01689 637 100."
+      },
+      {
+        "url": "https://camra.org.uk/pubs/strikers-sports-bar-orpington-200525",
+        "checked_at": "2026-12-22",
+        "facts": "CAMRA listing agrees on 40b The Walnuts, High St, Orpington, BR6 0TW; town-centre sports bar with lunch and evening meals."
+      }
+    ],
+    "note": "Own site says vegetarian and vegan options exist; not used in copy. Deliveroo not read.",
+    "cuisines": []
+  },
+  "CHAI": {
+    "short": "South Indian street food and chai in Orpington: biryani, dosa, kothu parotta and samosas.",
+    "full": "The Chai Place on Orpington High Street serves South Indian food and chai. The Ordelo menu has biryanis, dosas, kothu parotta, chaats, kati rolls, samosas, starters such as Chicken 65, Indian sweets, milkshakes and a range of hot drinks. Order through Ordelo for delivery or collection.",
+    "specialities": [
+      "Masala Chai",
+      "Chicken Biryani",
+      "Chicken Kothu Parotta",
+      "Gunpowder Masala Dosa",
+      "Chicken 65",
+      "Samosa Chaat"
+    ],
+    "meta_title": "The Chai Place Orpington menu: South Indian food",
+    "meta_description": "Order biryani, dosa, kothu parotta, chaat and masala chai from The Chai Place in Orpington for delivery or collection through Ordelo.",
+    "address": {
+      "street": "190 High Street",
+      "locality": "Orpington",
+      "postcode": "BR6 0JW"
+    },
+    "sources": [
+      {
+        "url": "https://ratings.food.gov.uk/business/1926008/the-chai-place-orpington/online-ratings",
+        "checked_at": "2026-12-22",
+        "facts": "The Chai Place listed at 190 High Street, Orpington, BR6 0JW as a restaurant/cafe/canteen."
+      },
+      {
+        "url": "https://staycation.co.uk/orpington/restaurants/the-chai-place",
+        "checked_at": "2026-12-22",
+        "facts": "Search snippet only: South Indian menu with biryani, parotta and masala chai (page not opened)."
+      }
+    ],
+    "ai_fallback": true,
+    "note": "https://thechaiplace.uk/ was opened in a browser on 2026-12-22 and shows 'This app isn't live yet' (404), so no owner text exists there. Address rests on the FSA record only.",
+    "cuisines": [
+      "cuisine/indian",
+      "cuisine/indo-chinese",
+      "cuisine/south-indian"
+    ]
+  },
+  "CRDO": {
+    "short": "South Indian restaurant in Orpington: dosas, idli, vada, uttapam, thalis and Indo-Chinese dishes.",
+    "full": "Crispy Dosa in Orpington describes itself as a warm and cosy South Indian spot with generous servings. The Ordelo menu is built around dosas, including rava and ghee roast dosas, with idli, vada, uttapams, chaats, paneer curries, thalis, tandoori breads and Indo-Chinese noodles and fried rice. Order through Ordelo for delivery or collection.",
+    "specialities": [
+      "Masala Dosa",
+      "Mysore Masala Dosa",
+      "Ghee Paper Roast",
+      "Panchavarna Uthappam",
+      "Medhu Vada"
+    ],
+    "meta_title": "Crispy Dosa Orpington menu: South Indian food",
+    "meta_description": "Order dosas, idli, vada, uttapam and curries from Crispy Dosa in Orpington for delivery or collection through Ordelo.",
+    "address": {
+      "street": "273 High Street",
+      "locality": "Orpington",
+      "postcode": "BR6 0NW"
+    },
+    "sources": [
+      {
+        "url": "https://www.crispydosa.com/outlets/crispy-dosa-orpington/",
+        "checked_at": "2026-12-22",
+        "facts": "Own page: 273 Highstreet, Orpington BR6 0NW, phone 01689332664; calls itself a warm and cozy South Indian spot."
+      },
+      {
+        "url": "https://www.hygienescore.co.uk/business/crispy-dosa-br6-0nw",
+        "checked_at": "2026-12-22",
+        "facts": "Aggregator of FSA data lists the business at BR6 0NW."
+      }
+    ],
+    "note": "Deliveroo not read. Crispy Dosa 273 High Street and Burger Nation 261 High Street share the BR6 0NW postcode per their sources; both used as published.",
+    "cuisines": [
+      "cuisine/indian",
+      "cuisine/indo-chinese",
+      "cuisine/south-indian"
+    ]
+  }
+}

@@ -4,6 +4,7 @@ Browser requests arrive through Next.js. Secrets and customer IDs never enter
 browser bodies. Each order status/token operation checks its grant separately.
 
 Database objects (definitions under ordelo_datamodels/; overview: ordelo_datamodels/ordelo-database-guide.md):
+  . discovery_public (fn, ordelo_datamodels/ordering/search_discovery.sql): reads via discovery.published
   . web_order_lookup (fn, ordelo_datamodels/ordering/web_order_lookup.sql): reads via order_lookup
   . web_order_unlock (fn, ordelo_datamodels/ordering/web_order_lookup.sql): writes via order_lookup
   . web_rate_limit (table, ordelo_datamodels/ordering/web_rate_limit.sql): writes (SQL)
@@ -22,6 +23,7 @@ from pydantic import BaseModel, Field
 from aws_setting import agent_env
 from utils_common.web_ordering import (
     availability,
+    discovery,
     enquiries,
     order_access,
     order_lookup,
@@ -386,3 +388,9 @@ async def restaurant_enquiry(body: enquiries.Enquiry, request: Request, backgrou
     if ref:
         background.add_task(enquiries.notify, ref, body)
     return JSONResponse({"ok": True}, headers=PRIVATE)
+
+
+@router.post("/discovery")
+async def discovery_content(body: discovery.DiscoveryRequest):
+    """Published search-discovery content (public data); POST /web/discovery."""
+    return JSONResponse(await discovery.published(body.town, body.rest_ref, body.paths_only), headers=PRIVATE)

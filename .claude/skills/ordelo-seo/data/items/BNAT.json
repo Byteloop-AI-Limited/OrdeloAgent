@@ -1,0 +1,1373 @@
+{
+  "rest_ref": "BNAT",
+  "items": [
+    {
+      "title": "Buffalo Wings (5 Pcs)",
+      "category": "BONELESS CHICKEN BITES",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "d4cd46a0798b9d1e"
+    },
+    {
+      "title": "Chicken Popcorn (10 Pcs)",
+      "category": "BONELESS CHICKEN BITES",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken popcorn",
+      "confidence": 0.9,
+      "review": null,
+      "input": "9a40713eae487372"
+    },
+    {
+      "title": "Chicken Tenders",
+      "category": "BONELESS CHICKEN BITES",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "e68f5b852ba4f691"
+    },
+    {
+      "title": "Crispy Chicken Chunks (6 Pcs)",
+      "category": "BONELESS CHICKEN BITES",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "197daf081dab6721"
+    },
+    {
+      "title": "New Crispy Chicken Fries (8 Pieces)",
+      "category": "BONELESS CHICKEN BITES",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "8f215c082225b77d"
+    },
+    {
+      "title": "Peri-Peri Chicken (5 Pcs)",
+      "category": "BONELESS CHICKEN BITES",
+      "terms": [
+        "food/fried-chicken",
+        "food/peri-peri-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "1e1a0bcf2d486d7a"
+    },
+    {
+      "title": "Choice of Cakes",
+      "category": "CAKES",
+      "terms": [
+        "food/cakes",
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "2392fdd5b5af270b"
+    },
+    {
+      "title": "Matilda Cake",
+      "category": "CAKES",
+      "terms": [
+        "food/cakes",
+        "food/desserts"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "5f28ebd217be161e"
+    },
+    {
+      "title": "Buldak (Very Hot)",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "5b1654879783995e"
+    },
+    {
+      "title": "Cheesy Zinger Stacker",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "cdf862d395019be6"
+    },
+    {
+      "title": "Chick 'N' Doner",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "4afad99b4f463b2e"
+    },
+    {
+      "title": "Chick-A-Boo",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "67becbc46dad23aa"
+    },
+    {
+      "title": "Chicken Parmesan",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "06c12560176ff7e6"
+    },
+    {
+      "title": "Dynamite Dunk",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "868ca4ba2b389865"
+    },
+    {
+      "title": "Korean Hot Honey",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "940e3be8575c057f"
+    },
+    {
+      "title": "Mango & Habanero Grill Burger",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "d4e489b57eedc664"
+    },
+    {
+      "title": "Nashville",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "8c7f5b08676d4f64"
+    },
+    {
+      "title": "Peri-Peri Grill Burger",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers",
+        "food/peri-peri-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "93855e545e2df32a"
+    },
+    {
+      "title": "The Classic Fillet Burger",
+      "category": "CHICKEN BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "8cc55830516834ed"
+    },
+    {
+      "title": "Cheesy Chips",
+      "category": "CHIPS NATION",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "0be2577fd6705658"
+    },
+    {
+      "title": "Diced Potatoes",
+      "category": "CHIPS NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "5e962692224177e5"
+    },
+    {
+      "title": "Peri-Peri Chips",
+      "category": "CHIPS NATION",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "0e4e5e33f143d86b"
+    },
+    {
+      "title": "Plain Chips",
+      "category": "CHIPS NATION",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "4d1f677d04969bc3"
+    },
+    {
+      "title": "Southern Fried Spiral Fries",
+      "category": "CHIPS NATION",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "86340d097b193be9"
+    },
+    {
+      "title": "Sweet Potato Fries",
+      "category": "CHIPS NATION",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "682622f12c2d2660"
+    },
+    {
+      "title": "Waffle-Cut Fries",
+      "category": "CHIPS NATION",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0c91dcfe19f951ce"
+    },
+    {
+      "title": "Bacon Stack",
+      "category": "CLASSIC GOURMET BEEF BURGERS 6OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "5cb8f3a3cd607db3"
+    },
+    {
+      "title": "Bull's Eye BBQ Burger",
+      "category": "CLASSIC GOURMET BEEF BURGERS 6OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "da38b7c531d6674b"
+    },
+    {
+      "title": "Inferno Fiery",
+      "category": "CLASSIC GOURMET BEEF BURGERS 6OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "444c9699e801e5bc"
+    },
+    {
+      "title": "New Yorker",
+      "category": "CLASSIC GOURMET BEEF BURGERS 6OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "e428c20aaa29e124"
+    },
+    {
+      "title": "Original Plain Cheese Burger",
+      "category": "CLASSIC GOURMET BEEF BURGERS 6OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "7d079a742471788b"
+    },
+    {
+      "title": "Truffle",
+      "category": "CLASSIC GOURMET BEEF BURGERS 6OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "236967d7fa5314af"
+    },
+    {
+      "title": "7up 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b93d2b92e9d9781f"
+    },
+    {
+      "title": "Coca Cola Classic 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ef492732d28b9adb"
+    },
+    {
+      "title": "Coca Cola Zero Sugar 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ed6fe85d210b1e76"
+    },
+    {
+      "title": "Diet Coke 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "f9ed9c66dae6dfbe"
+    },
+    {
+      "title": "Fanta Orange 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "821f78378f42f602"
+    },
+    {
+      "title": "Fanta Twist 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "0c8624544ddc0092"
+    },
+    {
+      "title": "Miranda orange",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "5bfc4ebb5d588592"
+    },
+    {
+      "title": "Miranda strawberry",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "c8263cc2e7f8e833"
+    },
+    {
+      "title": "Pepsi",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "15203be1ab4b0496"
+    },
+    {
+      "title": "Rio 330ml",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "4e20b2d41acdd859"
+    },
+    {
+      "title": "Water",
+      "category": "Carbon-nation",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "2a2e58ff93bf765f"
+    },
+    {
+      "title": "Doner Lover Loaded Fries",
+      "category": "DIRTY LOADED FRIES",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "648cf559ca030323"
+    },
+    {
+      "title": "Hangover from BBQ Loaded Fries",
+      "category": "DIRTY LOADED FRIES",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "f2946ed3b80ea15b"
+    },
+    {
+      "title": "Monster Munch Loaded Fries",
+      "category": "DIRTY LOADED FRIES",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "76c7ad0b4951c6c7"
+    },
+    {
+      "title": "Truffle Loaded Fries",
+      "category": "DIRTY LOADED FRIES",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "3bd45d929e15f8e6"
+    },
+    {
+      "title": "What the Cluck Loaded Fries",
+      "category": "DIRTY LOADED FRIES",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "44a4f88cd379309b"
+    },
+    {
+      "title": "2oz Choice of Dips",
+      "category": "Dips",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "58d6d7f0a2a8575d"
+    },
+    {
+      "title": "Cheese Burger (Kids)",
+      "category": "KIDS NATION",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "6562ecf68849feeb"
+    },
+    {
+      "title": "Chicken Nuggets (Kids)",
+      "category": "KIDS NATION",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "288fc25d246cbe14"
+    },
+    {
+      "title": "Chicken Popcorn (Kids)",
+      "category": "KIDS NATION",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken popcorn",
+      "confidence": 0.9,
+      "review": null,
+      "input": "83e9ba54a43b3f59"
+    },
+    {
+      "title": "Chicken Wrap (Kids)",
+      "category": "KIDS NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "chicken wrap",
+      "confidence": 0.9,
+      "review": null,
+      "input": "9cf3a5e0cdc9b7f6"
+    },
+    {
+      "title": "Mac 'N' Cheese (Kids)",
+      "category": "KIDS NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "c3cb0093a2aa9e56"
+    },
+    {
+      "title": "Southern Fried Chicken Burger (Kids)",
+      "category": "KIDS NATION",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "62c5c0affbedad79"
+    },
+    {
+      "title": "Brisket Stack",
+      "category": "LOADED FRIES MAC-N-MEAT",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.5,
+      "review": "mac and cheese stack in a loaded-fries section",
+      "input": "2dd567bf8189b597"
+    },
+    {
+      "title": "Chicken Doner Stack",
+      "category": "LOADED FRIES MAC-N-MEAT",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.5,
+      "review": "mac and cheese stack in a loaded-fries section",
+      "input": "cff9f97df5ccd768"
+    },
+    {
+      "title": "Chicken Stack",
+      "category": "LOADED FRIES MAC-N-MEAT",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.5,
+      "review": "mac and cheese stack in a loaded-fries section",
+      "input": "241efe78b0866a81"
+    },
+    {
+      "title": "Lamb Doner Stack",
+      "category": "LOADED FRIES MAC-N-MEAT",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.5,
+      "review": "mac and cheese stack in a loaded-fries section",
+      "input": "01390a78bda900af"
+    },
+    {
+      "title": "Mince Stack",
+      "category": "LOADED FRIES MAC-N-MEAT",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.5,
+      "review": "mac and cheese stack in a loaded-fries section",
+      "input": "f2c9cdb1a1af27ad"
+    },
+    {
+      "title": "Pulled Beef Smoke Box",
+      "category": "OAK WOOD SMOKED BASKET",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "1b7cc43d03c1fbd2"
+    },
+    {
+      "title": "Smoked Brisket Meal Box",
+      "category": "OAK WOOD SMOKED BASKET",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "47dd5eede64849af"
+    },
+    {
+      "title": "Full Peri-Peri Chicken",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [
+        "food/peri-peri-chicken"
+      ],
+      "variant": "peri-peri chicken",
+      "confidence": 0.95,
+      "review": null,
+      "input": "e912562dc125f14d"
+    },
+    {
+      "title": "Grilled Jumbo King Prawns",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "09759c28d6c3a81c"
+    },
+    {
+      "title": "Half Peri-Peri Chicken",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [
+        "food/peri-peri-chicken"
+      ],
+      "variant": "peri-peri chicken",
+      "confidence": 0.95,
+      "review": null,
+      "input": "a9942665c4ed3bdb"
+    },
+    {
+      "title": "Lamb Loin Chops",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "0fad74f07a9c3e8b"
+    },
+    {
+      "title": "Peri-Peri Grilled Wings (12 Pcs)",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [
+        "food/chicken-wings",
+        "food/peri-peri-chicken"
+      ],
+      "variant": "peri-peri grilled wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "f327a4b94214f2a6"
+    },
+    {
+      "title": "Peri-Peri Grilled Wings (20 Pcs)",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [
+        "food/chicken-wings",
+        "food/peri-peri-chicken"
+      ],
+      "variant": "peri-peri grilled wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "97319fba2568e19b"
+    },
+    {
+      "title": "Peri-Peri Grilled Wings (6 Pcs)",
+      "category": "PERI-PERI CHICKEN & GRILL",
+      "terms": [
+        "food/chicken-wings",
+        "food/peri-peri-chicken"
+      ],
+      "variant": "peri-peri grilled wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "982f9d35765446ac"
+    },
+    {
+      "title": "Chicken Philly Cheese Classic Sandwich",
+      "category": "PHILLY CHEESESTEAK SANDWICHES",
+      "terms": [
+        "food/cheesesteaks",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "ec9d6422d8a6bd4e"
+    },
+    {
+      "title": "Chicken Philly Cheesesteak Sandwich",
+      "category": "PHILLY CHEESESTEAK SANDWICHES",
+      "terms": [
+        "food/cheesesteaks",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "43037da2f7083ed1"
+    },
+    {
+      "title": "Chilly Philly Chicken Sandwich",
+      "category": "PHILLY CHEESESTEAK SANDWICHES",
+      "terms": [
+        "food/cheesesteaks",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "227ee13c52fe5df3"
+    },
+    {
+      "title": "Philly Parmo Chicken Sandwich",
+      "category": "PHILLY CHEESESTEAK SANDWICHES",
+      "terms": [
+        "food/cheesesteaks",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "9f37254a64ffea89"
+    },
+    {
+      "title": "Ribeye Philly Cheesesteak Sandwich",
+      "category": "PHILLY CHEESESTEAK SANDWICHES",
+      "terms": [
+        "food/cheesesteaks",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "9a333ef646d61460"
+    },
+    {
+      "title": "Sticky Philly BBQ Chicken Sandwich",
+      "category": "PHILLY CHEESESTEAK SANDWICHES",
+      "terms": [
+        "food/cheesesteaks",
+        "food/sandwiches"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "97dbbc83775dade1"
+    },
+    {
+      "title": "Big Daddy",
+      "category": "PREMIUM DOUBLE PATTY BURGER 12OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "a93587e48bea59ba"
+    },
+    {
+      "title": "Big Mama",
+      "category": "PREMIUM DOUBLE PATTY BURGER 12OZ",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "1e17d2dbd7452b31"
+    },
+    {
+      "title": "Brisket Burger",
+      "category": "PREMIUM DOUBLE PATTY BURGER 12OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "27c381bfa642b44f"
+    },
+    {
+      "title": "WTF (Where's the Food)",
+      "category": "PREMIUM DOUBLE PATTY BURGER 12OZ",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "2e8b2f73b5bb60c2"
+    },
+    {
+      "title": "Greek Salad",
+      "category": "SALAD NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "97361da3f0caf076"
+    },
+    {
+      "title": "Aero Mint Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "4bb326f1e7b05570"
+    },
+    {
+      "title": "Biscoff Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "cff47df8c89aae14"
+    },
+    {
+      "title": "Chocolate Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "2b759784150e75f0"
+    },
+    {
+      "title": "Ferrero Rocher Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "c47f7b2ddb6ff420"
+    },
+    {
+      "title": "Kinder Bueno Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "a8c6d2e01ad0af32"
+    },
+    {
+      "title": "Maltesers Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "31daf05ac503c15b"
+    },
+    {
+      "title": "Oreo Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "a39bf3562b49b87e"
+    },
+    {
+      "title": "Snickers Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "1ff75800d92a1e55"
+    },
+    {
+      "title": "Strawberry Milkshake",
+      "category": "SHAKES NATION",
+      "terms": [
+        "food/milkshakes"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "8a4e68f7bab7d4cc"
+    },
+    {
+      "title": "Coleslaw",
+      "category": "SIDE NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "1635b25e856135a6"
+    },
+    {
+      "title": "Macaroni Cheese Bites",
+      "category": "SIDE NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "26c30cddf205b93a"
+    },
+    {
+      "title": "Mozzarella Sticks",
+      "category": "SIDE NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "377e05804da6259e"
+    },
+    {
+      "title": "Onion Rings",
+      "category": "SIDE NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "3a070ec9b0e9c260"
+    },
+    {
+      "title": "Spicy Rice",
+      "category": "SIDE NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "445f1ee29cfa91dc"
+    },
+    {
+      "title": "Spicy Wedges",
+      "category": "SIDE NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "271a0370ab1b69d6"
+    },
+    {
+      "title": "American Cowboy Smash",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "afa8acc601e70235"
+    },
+    {
+      "title": "BBQ Smokey Smash",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "e78243a01f8bd1d6"
+    },
+    {
+      "title": "Bacon Stacker Smash",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f9ed53c8985d7971"
+    },
+    {
+      "title": "Classic Plain Smash",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "eb03ca68cbf94484"
+    },
+    {
+      "title": "Double Bacon Jam Smash (award winning burger)",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "1f2d782239fadb39"
+    },
+    {
+      "title": "Incredible Hulk",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "69c96c4571d5beb9"
+    },
+    {
+      "title": "Mexican Drizzle Smash",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "e5e2a65cd9ea5d97"
+    },
+    {
+      "title": "O-V-E-R-D-O-S-E",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "84baccb756fa3f10"
+    },
+    {
+      "title": "TMT - The Meat Talk",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.6,
+      "review": null,
+      "input": "2073012ed509a196"
+    },
+    {
+      "title": "The Gypsy King",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "00928b260d567ebf"
+    },
+    {
+      "title": "Truffle Smash",
+      "category": "SMASH BURGERS",
+      "terms": [
+        "food/burgers",
+        "food/smash-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "e7162d69b4fa1a2c"
+    },
+    {
+      "title": "Tango Ice Blast - Cherry (Large)",
+      "category": "TANGO ICE BLAST",
+      "terms": [],
+      "variant": "tango ice blast cherry",
+      "confidence": 0.95,
+      "review": null,
+      "input": "e98c0ad652832cfa"
+    },
+    {
+      "title": "Tango Ice Blast - Cherry (Small)",
+      "category": "TANGO ICE BLAST",
+      "terms": [],
+      "variant": "tango ice blast cherry",
+      "confidence": 0.95,
+      "review": null,
+      "input": "d91728f4acd9e57e"
+    },
+    {
+      "title": "Tango Ice Blast - Mixed (Large)",
+      "category": "TANGO ICE BLAST",
+      "terms": [],
+      "variant": "tango ice blast mixed",
+      "confidence": 0.95,
+      "review": null,
+      "input": "4cf9e1bbc9942d7f"
+    },
+    {
+      "title": "Tango Ice Blast - Mixed (Small)",
+      "category": "TANGO ICE BLAST",
+      "terms": [],
+      "variant": "tango ice blast mixed",
+      "confidence": 0.95,
+      "review": null,
+      "input": "d6bb51b046e3d1cc"
+    },
+    {
+      "title": "Tango Ice Blast - Raspberry (Large)",
+      "category": "TANGO ICE BLAST",
+      "terms": [],
+      "variant": "tango ice blast raspberry",
+      "confidence": 0.95,
+      "review": null,
+      "input": "b6d37cc5d65ceb46"
+    },
+    {
+      "title": "Tango Ice Blast - Raspberry (Small)",
+      "category": "TANGO ICE BLAST",
+      "terms": [],
+      "variant": "tango ice blast raspberry",
+      "confidence": 0.95,
+      "review": null,
+      "input": "d69b36d74cbceb53"
+    },
+    {
+      "title": "Butter Milk Style",
+      "category": "VEGAN NATION",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "511bc219fec2ecdb"
+    },
+    {
+      "title": "Hot Dog - Vegano",
+      "category": "VEGAN NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "64e8975c8fafe987"
+    },
+    {
+      "title": "Louisiana Vegan Chicken Burger",
+      "category": "VEGAN NATION",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "7473ef47ebc34d87"
+    },
+    {
+      "title": "Moving Mountains",
+      "category": "VEGAN NATION",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "36faafc75ec8c36f"
+    },
+    {
+      "title": "Vegan Cheese Burger",
+      "category": "VEGAN NATION",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "d8ba4c060f73f581"
+    },
+    {
+      "title": "Banana Waffle",
+      "category": "WAFFLES",
+      "terms": [
+        "food/desserts",
+        "food/waffles"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "c980fdd4b24e2737"
+    },
+    {
+      "title": "Plain Waffle",
+      "category": "WAFFLES",
+      "terms": [
+        "food/desserts",
+        "food/waffles"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "3be110de052571ca"
+    },
+    {
+      "title": "Strawberry Waffle",
+      "category": "WAFFLES",
+      "terms": [
+        "food/desserts",
+        "food/waffles"
+      ],
+      "variant": null,
+      "confidence": 0.98,
+      "review": null,
+      "input": "b5254318e6f565c9"
+    },
+    {
+      "title": "Bulls Eye BBQ Wrap",
+      "category": "WRAP NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e40edb7f54f151b0"
+    },
+    {
+      "title": "Chipotle Spicy Wrap",
+      "category": "WRAP NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "9b3640f5de765a52"
+    },
+    {
+      "title": "Creamy Garlic Parmesan Wrap",
+      "category": "WRAP NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "9575651bbbeacd23"
+    },
+    {
+      "title": "Doner Lover Wrap",
+      "category": "WRAP NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "60bbcd9168cf9e66"
+    },
+    {
+      "title": "Korean Hot Honey wrap",
+      "category": "WRAP NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "a76d2fa0031687e0"
+    },
+    {
+      "title": "MYO (Make Your Own)",
+      "category": "WRAP NATION",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.5,
+      "review": "build-your-own meal",
+      "input": "c27f4283380de772"
+    },
+    {
+      "title": "Wrap Nation",
+      "category": "WRAP NATION",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f54e63734a149f53"
+    }
+  ]
+}

@@ -71,7 +71,8 @@ Shell: `source .venv/bin/activate; export PYTHONPATH="$PWD"; envLoad` (see `docs
    BEGIN/COMMIT; the count checks raise and roll back if any row changed since the snapshot - then re-snapshot and rebuild).
 9. **Verify:** re-select the table (counts per group, nothing deleted), every `image_link` returns 200,
    `MENU_API_URL?restaurant_name=<ref>` shows `discounted_price`, and a re-run of compare + build reports 0 updates.
-10. **Commit** scripts, CSVs, SQL and overrides (no images, no secrets); put the Deliveroo run id in the message.
+10. **Search pages:** after the owner has confirmed the apply, run the incremental workflow of the [ordelo-seo](../ordelo-seo/SKILL.md) skill (`seo.py todo`, classify, `check`, dry-run `sync`). A failure there never blocks the menu work; report it and carry on.
+11. **Commit** scripts, CSVs, SQL and overrides (no images, no secrets); put the Deliveroo run id in the message.
 
 ## Notes
 

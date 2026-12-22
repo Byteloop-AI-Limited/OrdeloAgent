@@ -153,6 +153,7 @@ MIGRATION_FILES = [
     # Closures and hidden items (Phases 7-8): the reading rule + editor, the hidden-item table, then the order guard.
     "restaurant_service_hours.sql",
     "menu_item_visibility.sql",
+    "search_discovery.sql",  # plans/ordelo-search-discovery.md: keyed by menu_item_key(), switched by ordelo_config
     "order_intake_guard.sql",
     "create_food_order_with_items.sql",
     "restaurant_mode.sql",

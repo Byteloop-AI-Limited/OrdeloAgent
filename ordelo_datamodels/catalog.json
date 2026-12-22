@@ -9082,6 +9082,153 @@
   },
   {
    "called_by": {
+    "discovery_public": [
+     {
+      "text": "utils_common/web_ordering/discovery.py published() (POST /web/discovery) discovery_doc_set, discovery_item_set, discovery_admin, discovery_doc_history:",
+      "via": "python"
+     },
+     {
+      "text": "restaurant-frontend/app/api/sys-admin/seo/ (System Admin SEO page)",
+      "via": "frontend"
+     }
+    ],
+    "discovery_sync": [
+     {
+      "text": ".claude/skills/ordelo-seo/scripts/seo.py sync",
+      "via": "python"
+     }
+    ]
+   },
+   "cron": [],
+   "folder": "ordering",
+   "header_lines": 69,
+   "lines": 513,
+   "objects": [
+    {
+     "description": "Cuisines and food types ('cuisine/south-indian', 'food/dosa') with search synonyms and a parent.",
+     "kind": "table",
+     "name": "discovery_term",
+     "signature": "discovery_term"
+    },
+    {
+     "description": "Which terms a dish belongs to, keyed by restaurant and menu_item_key(title). Never holds a price.",
+     "kind": "table",
+     "name": "discovery_item",
+     "signature": "discovery_item"
+    },
+    {
+     "description": "A town's delivery areas with the coverage evidence and whether the area earns its own page.",
+     "kind": "table",
+     "name": "discovery_area",
+     "signature": "discovery_area"
+    },
+    {
+     "description": "Editorial copy: a restaurant profile or a landing page, with one draft and one published version.",
+     "kind": "table",
+     "name": "discovery_doc",
+     "signature": "discovery_doc"
+    },
+    {
+     "description": "Every publication change of a doc (publish, rollback, enable, disable). Append only.",
+     "kind": "table",
+     "name": "discovery_doc_version",
+     "signature": "discovery_doc_version"
+    },
+    {
+     "description": "One row per initial release batch, so a retried launch cannot publish over later decisions.",
+     "kind": "table",
+     "name": "discovery_release",
+     "signature": "discovery_release"
+    },
+    {
+     "description": "Why this content cannot be published, or NULL when it is valid.",
+     "kind": "function",
+     "name": "discovery_doc_error",
+     "signature": "discovery_doc_error(p_doc_key text, p_content jsonb) -> text"
+    },
+    {
+     "description": "Published fields only, for the website. result: ok | off.",
+     "kind": "function",
+     "name": "discovery_public",
+     "signature": "discovery_public(p_town text, p_rest_refs text[], p_paths_only boolean) -> jsonb"
+    },
+    {
+     "description": "One audited editorial change with a stale-edit check.",
+     "kind": "function",
+     "name": "discovery_doc_set",
+     "signature": "discovery_doc_set(p_doc_key, p_action, p_expected_revision, p_actor, p_content, p_version) -> jsonb"
+    },
+    {
+     "description": "A manual classification. Later syncs keep it.",
+     "kind": "function",
+     "name": "discovery_item_set",
+     "signature": "discovery_item_set(p_rest_ref, p_item_key, p_terms, p_expected_revision, p_actor) -> jsonb"
+    },
+    {
+     "description": "The ordelo-seo skill's one transaction: terms, items, areas and proposed copy.",
+     "kind": "function",
+     "name": "discovery_sync",
+     "signature": "discovery_sync(p_payload jsonb, p_actor text, p_initial_batch text, p_dry_run boolean) -> jsonb"
+    },
+    {
+     "description": "Everything the System Admin queue shows, including drafts, sources and one restaurant's dishes.",
+     "kind": "function",
+     "name": "discovery_admin",
+     "signature": "discovery_admin(p_rest_ref text) -> jsonb"
+    },
+    {
+     "description": "A doc's publication history, newest first.",
+     "kind": "function",
+     "name": "discovery_doc_history",
+     "signature": "discovery_doc_history(p_doc_key text) -> jsonb"
+    }
+   ],
+   "path": "ordering/search_discovery.sql",
+   "path_line": "ordelo_datamodels/ordering/search_discovery.sql",
+   "requires": [
+    "core/ordelo_config.sql, ordering/menu_item_visibility.sql (menu_item_key)"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "discovery_public:\n  python    utils_common/web_ordering/discovery.py published() (POST /web/discovery)\ndiscovery_doc_set, discovery_item_set, discovery_admin, discovery_doc_history:\n  frontend  restaurant-frontend/app/api/sys-admin/seo/ (System Admin SEO page)\ndiscovery_sync:\n  python    .claude/skills/ordelo-seo/scripts/seo.py sync",
+    "GOTCHAS": "p_actor is the caller's word: the frontend derives it from the session, the skill passes 'skill:ordelo-seo'.\n  A draft last touched by any other actor is a person's work and discovery_sync will not replace it.\nThe function checks shape and references, not prose. Claims are checked by the skill and by the reviewer.",
+    "HOW IT FITS": "The menu tables stay the only source of dishes, prices, photos and availability. The website joins these\n  classifications to the menu it is already showing, by menu_item_key(title), because menu rows are\n  bulk-replaced on refresh and their ids are not durable (the reason menu_item_hidden uses the same key).\nTwo dishes with one title in one restaurant (a meal and its on-its-own version) share a classification.\nA page is served while it is published and enabled. A closed restaurant, a failed menu request or an\n  expired coverage check never removes a page; only an editorial change does.",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE.\nApply before deploying the route and pages that call it. No BEGIN/COMMIT: each statement stands alone.",
+    "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  discovery_public:      ok | off (switch not 'true')\n  discovery_doc_set:     ok (revision, version) | stale (revision) | not_found | bad_action |\n                         invalid (detail) | nothing_to_publish | no_version\n  discovery_item_set:    ok (revision) | stale (revision) | not_found | unknown_term\n  discovery_sync:        ok (counts, skipped) | already_released | bad_payload (detail)\n  discovery_admin:       ok\n  discovery_doc_history: ok\nDOCS  draft NULL = nothing pending. review says why a person should look ('new', 'changed', 'stale: ...').\n  published_version 0 = never published. revision goes up on every change and is the stale-edit check.\nROLL BACK EVERYTHING  set ordelo_config DISCOVERY_ENABLED to 'false': the site drops the pages, links and\n  menu markup within its one-minute cache. Menus and orders are not involved.",
+    "LIVE CHECK": "Applied and verified 22 Dec 2026 (tables, grants, switch 'true', first release batch launch-2026-12).",
+    "OBJECTS": "table  discovery_term\n    Cuisines and food types ('cuisine/south-indian', 'food/dosa') with search synonyms and a parent.\ntable  discovery_item\n    Which terms a dish belongs to, keyed by restaurant and menu_item_key(title). Never holds a price.\ntable  discovery_area\n    A town's delivery areas with the coverage evidence and whether the area earns its own page.\ntable  discovery_doc\n    Editorial copy: a restaurant profile or a landing page, with one draft and one published version.\ntable  discovery_doc_version\n    Every publication change of a doc (publish, rollback, enable, disable). Append only.\ntable  discovery_release\n    One row per initial release batch, so a retried launch cannot publish over later decisions.\nfn     discovery_doc_error(p_doc_key text, p_content jsonb) -> text\n    Why this content cannot be published, or NULL when it is valid.\nfn     discovery_public(p_town text, p_rest_refs text[], p_paths_only boolean) -> jsonb\n    Published fields only, for the website. result: ok | off.\nfn     discovery_doc_set(p_doc_key, p_action, p_expected_revision, p_actor, p_content, p_version) -> jsonb\n    One audited editorial change with a stale-edit check.\nfn     discovery_item_set(p_rest_ref, p_item_key, p_terms, p_expected_revision, p_actor) -> jsonb\n    A manual classification. Later syncs keep it.\nfn     discovery_sync(p_payload jsonb, p_actor text, p_initial_batch text, p_dry_run boolean) -> jsonb\n    The ordelo-seo skill's one transaction: terms, items, areas and proposed copy.\nfn     discovery_admin(p_rest_ref text) -> jsonb\n    Everything the System Admin queue shows, including drafts, sources and one restaurant's dishes.\nfn     discovery_doc_history(p_doc_key text) -> jsonb\n    A doc's publication history, newest first.",
+    "PYTHON MODEL": "none",
+    "REQUIRES": "core/ordelo_config.sql, ordering/menu_item_visibility.sql (menu_item_key)",
+    "SECURITY": "Tables: RLS on, no policies, REVOKE ALL FROM anon, authenticated. Functions: REVOKE ALL FROM PUBLIC, anon,\nauthenticated; granted to service_role. discovery_public never returns drafts, sources, reasons or actors.",
+    "SEE ALSO": "docs/search-discovery.md, ordering/menu_item_visibility.sql, core/menus.sql",
+    "SIDE EFFECTS": "Creates six empty tables and sets ordelo_config DISCOVERY_ENABLED to 'true' when the key is missing. A re-run\n  never turns it back on after an emergency off. Nothing is public until the first discovery_sync publishes docs.",
+    "TESTS": "tests/sql/test_search_discovery_sql.py"
+   },
+   "see_also": [
+    "docs/search-discovery.md, ordering/menu_item_visibility.sql, core/menus.sql"
+   ],
+   "tests": [
+    "tests/sql/test_search_discovery_sql.py"
+   ],
+   "title": "Search and food discovery: dish classifications, delivery areas, and versioned editorial copy for public pages."
+  },
+  {
+   "called_by": {
     "web_monitor_run": [
      {
       "text": "utils_common/web_ordering/monitoring.py: sweep()",
@@ -16091,6 +16238,150 @@
    "line": 396,
    "role": "definition",
    "signature": "delivery_summary_timedout_whook() -> trigger"
+  },
+  "discovery_admin": {
+   "called_by": [],
+   "description": "Everything the System Admin queue shows, including drafts, sources and one restaurant's dishes.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 479,
+   "role": "definition",
+   "signature": "discovery_admin(p_rest_ref text) -> jsonb"
+  },
+  "discovery_area": {
+   "called_by": [],
+   "description": "A town's delivery areas with the coverage evidence and whether the area earns its own page.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 95,
+   "role": "definition",
+   "signature": "discovery_area"
+  },
+  "discovery_doc": {
+   "called_by": [],
+   "description": "Editorial copy: a restaurant profile or a landing page, with one draft and one published version.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 108,
+   "role": "definition",
+   "signature": "discovery_doc"
+  },
+  "discovery_doc_error": {
+   "called_by": [],
+   "description": "Why this content cannot be published, or NULL when it is valid.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 159,
+   "role": "definition",
+   "signature": "discovery_doc_error(p_doc_key text, p_content jsonb) -> text"
+  },
+  "discovery_doc_history": {
+   "called_by": [],
+   "description": "A doc's publication history, newest first.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 495,
+   "role": "definition",
+   "signature": "discovery_doc_history(p_doc_key text) -> jsonb"
+  },
+  "discovery_doc_set": {
+   "called_by": [],
+   "description": "One audited editorial change with a stale-edit check.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 273,
+   "role": "definition",
+   "signature": "discovery_doc_set(p_doc_key, p_action, p_expected_revision, p_actor, p_content, p_version) -> jsonb"
+  },
+  "discovery_doc_version": {
+   "called_by": [],
+   "description": "Every publication change of a doc (publish, rollback, enable, disable). Append only.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 121,
+   "role": "definition",
+   "signature": "discovery_doc_version"
+  },
+  "discovery_item": {
+   "called_by": [],
+   "description": "Which terms a dish belongs to, keyed by restaurant and menu_item_key(title). Never holds a price.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 79,
+   "role": "definition",
+   "signature": "discovery_item"
+  },
+  "discovery_item_set": {
+   "called_by": [],
+   "description": "A manual classification. Later syncs keep it.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 324,
+   "role": "definition",
+   "signature": "discovery_item_set(p_rest_ref, p_item_key, p_terms, p_expected_revision, p_actor) -> jsonb"
+  },
+  "discovery_public": {
+   "called_by": [
+    {
+     "text": "utils_common/web_ordering/discovery.py published() (POST /web/discovery) discovery_doc_set, discovery_item_set, discovery_admin, discovery_doc_history:",
+     "via": "python"
+    },
+    {
+     "text": "restaurant-frontend/app/api/sys-admin/seo/ (System Admin SEO page)",
+     "via": "frontend"
+    }
+   ],
+   "description": "Published fields only, for the website. result: ok | off.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 223,
+   "role": "definition",
+   "signature": "discovery_public(p_town text, p_rest_refs text[], p_paths_only boolean) -> jsonb"
+  },
+  "discovery_release": {
+   "called_by": [],
+   "description": "One row per initial release batch, so a retried launch cannot publish over later decisions.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 131,
+   "role": "definition",
+   "signature": "discovery_release"
+  },
+  "discovery_sync": {
+   "called_by": [
+    {
+     "text": ".claude/skills/ordelo-seo/scripts/seo.py sync",
+     "via": "python"
+    }
+   ],
+   "description": "The ordelo-seo skill's one transaction: terms, items, areas and proposed copy.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "function",
+   "line": 359,
+   "role": "definition",
+   "signature": "discovery_sync(p_payload jsonb, p_actor text, p_initial_batch text, p_dry_run boolean) -> jsonb"
+  },
+  "discovery_term": {
+   "called_by": [],
+   "description": "Cuisines and food types ('cuisine/south-indian', 'food/dosa') with search synonyms and a parent.",
+   "file": "ordering/search_discovery.sql",
+   "folder": "ordering",
+   "kind": "table",
+   "line": 71,
+   "role": "definition",
+   "signature": "discovery_term"
   },
   "dispatch_accept_func": {
    "called_by": [

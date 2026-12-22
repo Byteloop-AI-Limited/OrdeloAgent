@@ -1,0 +1,840 @@
+{
+  "rest_ref": "SFCS",
+  "items": [
+    {
+      "title": "Boneless Bucket",
+      "category": "Bucket Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "ad6def5bdfcc4104"
+    },
+    {
+      "title": "Bucket of 10",
+      "category": "Bucket Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken bucket",
+      "confidence": 0.95,
+      "review": null,
+      "input": "079b4821893e07c5"
+    },
+    {
+      "title": "Bucket of 12",
+      "category": "Bucket Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken bucket",
+      "confidence": 0.95,
+      "review": null,
+      "input": "68ad3549d23250b2"
+    },
+    {
+      "title": "Bucket of 8",
+      "category": "Bucket Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken bucket",
+      "confidence": 0.95,
+      "review": null,
+      "input": "ee33fa1800d69f83"
+    },
+    {
+      "title": "Mixed Bucket",
+      "category": "Bucket Meals",
+      "terms": [
+        "food/chicken-wings",
+        "food/fried-chicken"
+      ],
+      "variant": "mixed bucket",
+      "confidence": 0.9,
+      "review": null,
+      "input": "923484712d52c6a7"
+    },
+    {
+      "title": "Triple Mixed Bucket",
+      "category": "Bucket Meals",
+      "terms": [
+        "food/chicken-wings",
+        "food/fried-chicken"
+      ],
+      "variant": "triple mixed bucket",
+      "confidence": 0.9,
+      "review": null,
+      "input": "d3cede0a0b6f0b54"
+    },
+    {
+      "title": "Arthur's Double with Cheese Meal",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "arthurs double with cheese",
+      "confidence": 0.95,
+      "review": null,
+      "input": "fa34ca904530dcb6"
+    },
+    {
+      "title": "Arthur's Double with Cheese On Its Own",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "arthurs double with cheese",
+      "confidence": 0.95,
+      "review": null,
+      "input": "5d57f0b31cf903c4"
+    },
+    {
+      "title": "Arthur's Single with Cheese Meal",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "arthurs single with cheese",
+      "confidence": 0.95,
+      "review": null,
+      "input": "89504dede783fa77"
+    },
+    {
+      "title": "Arthur's Single with Cheese On Its Own",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "arthurs single with cheese",
+      "confidence": 0.95,
+      "review": null,
+      "input": "795dc7e73d487fbd"
+    },
+    {
+      "title": "Double Rodeo Meal",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "double rodeo",
+      "confidence": 0.95,
+      "review": null,
+      "input": "fae5c3a0f94455dc"
+    },
+    {
+      "title": "Double Rodeo On Its Own",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "double rodeo",
+      "confidence": 0.95,
+      "review": null,
+      "input": "95237f8b92f8ee18"
+    },
+    {
+      "title": "Meatfree V Meal",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "meatfree v",
+      "confidence": 0.9,
+      "review": null,
+      "input": "d96fc41757e41eda"
+    },
+    {
+      "title": "Meatfree V On Its Own",
+      "category": "Burger Meals",
+      "terms": [
+        "food/burgers"
+      ],
+      "variant": "meatfree v",
+      "confidence": 0.9,
+      "review": null,
+      "input": "d4acf5016f0e06d8"
+    },
+    {
+      "title": "10 Hot ‘N’ Flakey Wings",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "hot n flakey wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "9d817d042dbcc498"
+    },
+    {
+      "title": "5 Loaded BBQ Wings",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "loaded bbq wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "42427e32c72b9786"
+    },
+    {
+      "title": "5 Loaded Sweet Chilli Wings",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "loaded sweet chilli wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "68eff4fd15e10299"
+    },
+    {
+      "title": "6 Hot ‘N’ Flakey Wings",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "hot n flakey wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "aa7581a2dc7d8228"
+    },
+    {
+      "title": "Bitesize Bites",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "e09a461bdda42cb9"
+    },
+    {
+      "title": "Hunger Buster",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "9b095f63670059f4"
+    },
+    {
+      "title": "Lite & Mighty",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f8649e0d1785f16e"
+    },
+    {
+      "title": "Mega Meal",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "17e1c79287290ae2"
+    },
+    {
+      "title": "Strip N Dip",
+      "category": "Chicken Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "7283614a1f48f66e"
+    },
+    {
+      "title": "Boneless Combo",
+      "category": "Combo Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "1fd3df630dd2844d"
+    },
+    {
+      "title": "Hot ‘N’ Flakey Wings Combo",
+      "category": "Combo Meals",
+      "terms": [
+        "food/chicken-wings",
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "8f8166e600faf054"
+    },
+    {
+      "title": "Royal Combo",
+      "category": "Combo Meals",
+      "terms": [
+        "food/chicken-wings",
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.85,
+      "review": null,
+      "input": "54aab7615121bf32"
+    },
+    {
+      "title": "Strips Combo",
+      "category": "Combo Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "c36bad7df808b7ff"
+    },
+    {
+      "title": "7up 330ml",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "8ba35a135a78cfb6"
+    },
+    {
+      "title": "Apple & Blackcurrent Fruit Shoot",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "e546babc47731248"
+    },
+    {
+      "title": "Apple Tango",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "4db22fb2246db3eb"
+    },
+    {
+      "title": "Miranda 330Ml",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "acea58f6117d8d5d"
+    },
+    {
+      "title": "Orange Fruit Shoot",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "208165aaf8c502fc"
+    },
+    {
+      "title": "Orange Tango",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "ca57e16c208a2331"
+    },
+    {
+      "title": "Pepsi (1.25L)",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "cb81371c576dc982"
+    },
+    {
+      "title": "Pepsi 330ml",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "b8dfd4d3bb3ecf6b"
+    },
+    {
+      "title": "Pepsi Diet 330ml",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "5c78650dac1680f7"
+    },
+    {
+      "title": "Pepsi Max (1.25L)",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "87558c063f36c9b7"
+    },
+    {
+      "title": "Pepsi Max 330ml",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "91771f7f7dcb05c6"
+    },
+    {
+      "title": "Water Small 500ml",
+      "category": "Drinks",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.95,
+      "review": null,
+      "input": "98959ea675871b32"
+    },
+    {
+      "title": "Burger Bite",
+      "category": "Kids' Meals",
+      "terms": [
+        "food/burgers",
+        "food/chicken-burgers"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "e36cfe4ce740e27f"
+    },
+    {
+      "title": "Chicken Pick",
+      "category": "Kids' Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "2f84d41b0fa636f6"
+    },
+    {
+      "title": "Dinky Dips",
+      "category": "Kids' Meals",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f8dd88868801cf17"
+    },
+    {
+      "title": "1 Piece",
+      "category": "On Their Own",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken pieces",
+      "confidence": 0.95,
+      "review": null,
+      "input": "5c79a06333f9a3c8"
+    },
+    {
+      "title": "2 Pieces",
+      "category": "On Their Own",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken pieces",
+      "confidence": 0.95,
+      "review": null,
+      "input": "de495afb5de781a6"
+    },
+    {
+      "title": "3 Hot 'N' Flakey Wings",
+      "category": "On Their Own",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "hot n flakey wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "6401a80eac7cec98"
+    },
+    {
+      "title": "3 Pieces",
+      "category": "On Their Own",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken pieces",
+      "confidence": 0.95,
+      "review": null,
+      "input": "e946e91df987ec31"
+    },
+    {
+      "title": "4 Strips",
+      "category": "On Their Own",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken strips",
+      "confidence": 0.9,
+      "review": null,
+      "input": "01017f92d7983c4f"
+    },
+    {
+      "title": "6 Strips",
+      "category": "On Their Own",
+      "terms": [
+        "food/fried-chicken"
+      ],
+      "variant": "chicken strips",
+      "confidence": 0.9,
+      "review": null,
+      "input": "18395393aa421a60"
+    },
+    {
+      "title": "Loaded BBQ Wings",
+      "category": "On Their Own",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "loaded bbq wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "5629ef76096215ac"
+    },
+    {
+      "title": "Loaded Sweet Chilli Wings",
+      "category": "On Their Own",
+      "terms": [
+        "food/chicken-wings"
+      ],
+      "variant": "loaded sweet chilli wings",
+      "confidence": 0.95,
+      "review": null,
+      "input": "b8afd73c9994c4dd"
+    },
+    {
+      "title": "6 Mozzarella Sticks",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "44fc9998621dbb99"
+    },
+    {
+      "title": "8 Garlic Mushrooms",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f3b1f598b8d41782"
+    },
+    {
+      "title": "8 Onion Rings",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "f01980394701a2b4"
+    },
+    {
+      "title": "BBQ Beans",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "447f68ccd9ed6003"
+    },
+    {
+      "title": "Cheesy Fries",
+      "category": "On the Side",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.7,
+      "review": null,
+      "input": "c52ce757a7fe7d9c"
+    },
+    {
+      "title": "Coleslaw",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "1d932d1c2c7772b0"
+    },
+    {
+      "title": "Gravy",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "7c89fe11aac01081"
+    },
+    {
+      "title": "Large Fries",
+      "category": "On the Side",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": "fries",
+      "confidence": 0.95,
+      "review": null,
+      "input": "fc0baa59243ec901"
+    },
+    {
+      "title": "Loaded Fries",
+      "category": "On the Side",
+      "terms": [
+        "food/fries",
+        "food/loaded-fries"
+      ],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "a4b358853706db95"
+    },
+    {
+      "title": "Potato Wedges",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.8,
+      "review": null,
+      "input": "daa39599fbbd676c"
+    },
+    {
+      "title": "Signature Sauce",
+      "category": "On the Side",
+      "terms": [],
+      "variant": null,
+      "confidence": 0.9,
+      "review": null,
+      "input": "eba60a43afb91488"
+    },
+    {
+      "title": "Small Fries",
+      "category": "On the Side",
+      "terms": [
+        "food/fries"
+      ],
+      "variant": "fries",
+      "confidence": 0.95,
+      "review": null,
+      "input": "39e03af0c5c0c19f"
+    },
+    {
+      "title": "Bang'n BBQ Fillet Meal",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "bangn bbq fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "971c87447a1d6658"
+    },
+    {
+      "title": "Bang'n BBQ Fillet On Its Own",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "bangn bbq fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "6377fe32e9babf91"
+    },
+    {
+      "title": "Cheesy Fillet Meal",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "cheesy fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "867a04a64816eb9b"
+    },
+    {
+      "title": "Cheesy Fillet On Its Own",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "cheesy fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "311cc393316d6cc8"
+    },
+    {
+      "title": "Hot 'N Classic Fillet Meal",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "hot n classic fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "a85ca8ca95b81a08"
+    },
+    {
+      "title": "Hot 'N Classic Fillet On Its Own",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "hot n classic fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "a6c06791aa2c404d"
+    },
+    {
+      "title": "Royal Fillet Fillet On Its Own",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "royal fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "412c0016c6b70666"
+    },
+    {
+      "title": "Royal Fillet Meal",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "royal fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "6dd2404c38d18530"
+    },
+    {
+      "title": "Sweet Chilli Fillet Meal",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "sweet chilli fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "2aefec7c3f67b17b"
+    },
+    {
+      "title": "Sweet Chilli Fillet On Its Own",
+      "category": "Sandwich Meals",
+      "terms": [
+        "food/fried-chicken",
+        "food/sandwiches"
+      ],
+      "variant": "sweet chilli fillet",
+      "confidence": 0.8,
+      "review": null,
+      "input": "942dddbb9eb5584b"
+    },
+    {
+      "title": "BBQ Wrap Meal",
+      "category": "Wrap Meals",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "bbq wrap",
+      "confidence": 0.95,
+      "review": null,
+      "input": "a5bc26f64a073df2"
+    },
+    {
+      "title": "BBQ Wrap On Its Own",
+      "category": "Wrap Meals",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "bbq wrap",
+      "confidence": 0.95,
+      "review": null,
+      "input": "615dff5d16918462"
+    },
+    {
+      "title": "Classic Wrap Meal",
+      "category": "Wrap Meals",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "classic wrap",
+      "confidence": 0.95,
+      "review": null,
+      "input": "baefd2cd9c687b9a"
+    },
+    {
+      "title": "Classic Wrap On Its Own",
+      "category": "Wrap Meals",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "classic wrap",
+      "confidence": 0.95,
+      "review": null,
+      "input": "0cdb9f0e12817483"
+    },
+    {
+      "title": "Sweet Chilli Wrap Meal",
+      "category": "Wrap Meals",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "sweet chilli wrap",
+      "confidence": 0.95,
+      "review": null,
+      "input": "d5fb8f12c13765f9"
+    },
+    {
+      "title": "Sweet Chilli Wrap On Its Own",
+      "category": "Wrap Meals",
+      "terms": [
+        "food/wraps"
+      ],
+      "variant": "sweet chilli wrap",
+      "confidence": 0.95,
+      "review": null,
+      "input": "65ca39aca3e2e295"
+    }
+  ]
+}
