@@ -171,6 +171,13 @@ curl --fail --request POST \
   'https://rider-agent.example/internal/cache/reset?rest_ref=SFCS'
 ```
 
+The same call also resets the restaurant apps' own caches (ELAS, SFCS, BNAT), because each app keeps its own copy of
+`ordelo_config` for an hour (for example `RESTAURANT_MENU_APP_URL` in the menu link). A full reset posts to all three; with
+`rest_ref=SFCS` only that app is reset; `restaurant_apps=false` skips them. The response lists each app under
+`restaurant_apps` (`ok` or `failed`); a failing app never fails the call. Code: `utils_common/restaurant_app_cache.py`.
+So `SELECT * FROM ordelo_post('ORDELO_APP_URL', '/internal/cache/reset')` is enough after a config change. The ordelo-wa
+peer has no reset route: restart it.
+
 ### `get_restaurant_admins`
 
 Fetches admin phone numbers for a restaurant from `restaurant_master`. Accepts either `rest_ref` or `rest_id`.

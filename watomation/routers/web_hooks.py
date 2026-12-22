@@ -16,12 +16,13 @@ import re
 import secrets
 from datetime import date, datetime, time
 from typing import Literal
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from aws_setting import agent_env
 from utils_common.web_ordering import (
     availability,
+    enquiries,
     order_access,
     order_lookup,
     web_checkout,
@@ -137,12 +138,15 @@ async def address(body: Address):
 @router.post("/orders", status_code=201)
 async def create(
     body: web_checkout.OrderInput,
+    request: Request,
     idempotency_key: str = Header(alias="Idempotency-Key"),
 ):
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,100}", idempotency_key):
         raise WebError("invalid_request", 400)
     try:
-        result = await web_checkout.create(body, idempotency_key)
+        result = await web_checkout.create(
+            body, idempotency_key, apex=request.headers.get("X-Ordelo-Storefront") == "ordelo.app"
+        )
     except WebError as exc:
         if exc.body.get("error") == "stale_preferences":
             return JSONResponse({"detail": exc.body}, status_code=409, headers=PRIVATE)
@@ -374,3 +378,11 @@ async def opening_hours(body: DatedHours):
         body.rest_ref, body.local_date, local_time=body.local_time, instant=body.instant, mode=body.mode
     )
     return JSONResponse(result, headers=PRIVATE)
+
+
+@router.post("/restaurant-enquiries")
+async def restaurant_enquiry(body: enquiries.Enquiry, request: Request, background: BackgroundTasks):
+    ref = await enquiries.submit(body, visitor_hash(request))
+    if ref:
+        background.add_task(enquiries.notify, ref, body)
+    return JSONResponse({"ok": True}, headers=PRIVATE)

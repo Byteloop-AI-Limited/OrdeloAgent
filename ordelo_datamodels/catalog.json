@@ -7129,8 +7129,8 @@
    "called_by": {},
    "cron": [],
    "folder": "notifications",
-   "header_lines": 57,
-   "lines": 238,
+   "header_lines": 67,
+   "lines": 316,
    "objects": [
     {
      "description": "invitation), kind 'full' | 'summary', claimed_at. One row = sent once.",
@@ -7139,7 +7139,13 @@
      "signature": "ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an"
     },
     {
-     "description": "build the payload, or NULL when unpaid or already claimed.",
+     "description": "or NULL when the binding is unknown or the order is unpaid.",
+     "kind": "function",
+     "name": "ordelo_wa_receipt_payload",
+     "signature": "ordelo_wa_receipt_payload(uuid) -> jsonb      internal: build a binding's receipt (writes nothing),"
+    },
+    {
+     "description": "return the payload, or NULL when unpaid or already claimed.",
      "kind": "function",
      "name": "ordelo_wa_receipt_take",
      "signature": "ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and"
@@ -7149,6 +7155,12 @@
      "kind": "function",
      "name": "ordelo_wa_receipt_claim",
      "signature": "ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |"
+    },
+    {
+     "description": "result ok | choose | not_charged | no_access.",
+     "kind": "function",
+     "name": "ordelo_wa_receipt_resend",
+     "signature": "ordelo_wa_receipt_resend(text, text) -> jsonb peer, on request (read-only, any number of times):"
     }
    ],
    "path": "notifications/ordelo_wa_receipt.sql",
@@ -7177,19 +7189,19 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.order_event() ->\n  ordelo_wa_receipt_claim (P2-PEER, pending); graph.py redeem() -> ordelo_wa_redeem_invitation's\n  'receipt' key (P2-PEER, pending).\nsql  notifications/ordelo_wa_progress.sql ordelo_wa_redeem_invitation -> ordelo_wa_receipt_take.\nNo OrdeloAgent Python caller.",
+    "CALLED BY": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.order_event() ->\n  ordelo_wa_receipt_claim (P2-PEER, pending); graph.py redeem() -> ordelo_wa_redeem_invitation's\n  'receipt' key (P2-PEER, pending).\n  support_tools.py resend_receipt() (tool send_receipt) -> ordelo_wa_receipt_resend.\nsql  notifications/ordelo_wa_progress.sql ordelo_wa_redeem_invitation -> ordelo_wa_receipt_take.\nNo OrdeloAgent Python caller.",
     "GOTCHAS": "Payload shape (keys): order_number, restaurant, mode ('delivery' | 'collection'), kind, state\n  (ordelo_wa_progress_state), authorised_at (first payment_authorised event, or NULL), town (checkout\n  storefront slug from web_session_meta, as on the event claim, or NULL; for the Track order URL); kind 'full'\n  adds items [{product_name, quantity, price (unit), modifications (array)}], service_charge,\n  delivery_fee, small_order_fee, final_order_value (the held amount). No discount is stored.\n'Paid' is ordelo_wa_progress_state's rule: payment_status IS DISTINCT FROM 'requires_payment'.\nordelo_wa_issue_invitation accepts only a full grant today, so every invitation receipt is 'full';\n  the invitation does not record its grant, so allowing other grants needs a column there first.\nA paid order already cancelled when the ticket claims still returns 'claimed'; 'state' says so.",
-    "HOW IT FITS": "Payment authorised -> staged order-event ticket -> peer ordelo_wa_order_event_claim -> peer\n  ordelo_wa_receipt_claim(ticket) -> payment receipt sent directly (no model), then the event run.\nInvitation redeemed after payment -> ordelo_wa_redeem_invitation stages no ticket, so it calls\n  ordelo_wa_receipt_take itself and returns the payload under 'receipt'.\nBoth entries INSERT ... ON CONFLICT (order_number) DO NOTHING: the first wins, the other gets nothing.\nKind (owner Q17, OA ADR 0016 / RA ADR 0027 amendments of 8 Dec 2026): 'full' when the binding came\n  from the chat's own ordering link (an ordelo_wa_entry_checkout claim of the order's checkout thread, ADR-0030, and\n  the same destination) or from a redeemed invitation of an order whose page grant (not\n  chat-issued) is 'full' or 'recovered'; otherwise 'summary'.",
+    "HOW IT FITS": "Payment authorised -> staged order-event ticket -> peer ordelo_wa_order_event_claim -> peer\n  ordelo_wa_receipt_claim(ticket) -> payment receipt sent directly (no model), then the event run.\nInvitation redeemed after payment -> ordelo_wa_redeem_invitation stages no ticket, so it calls\n  ordelo_wa_receipt_take itself and returns the payload under 'receipt'.\nBoth entries INSERT ... ON CONFLICT (order_number) DO NOTHING: the first wins, the other gets nothing.\nKind (owner Q17, OA ADR 0016 / RA ADR 0027 amendments of 8 Dec 2026): 'full' when the binding came\n  from the chat's own ordering link (an ordelo_wa_entry_checkout claim of the order's checkout thread, ADR-0030, and\n  the same destination) or from a redeemed invitation of an order whose page grant (not\n  chat-issued) is 'full' or 'recovered'; otherwise 'summary'.\nCustomer asks for the receipt again -> peer ordelo_wa_receipt_resend(sender, order or NULL): only a live\n  binding of that sender, the same kind and payload plus payment_state and paid_at. It neither reads nor\n  writes the once-only row. No order given: the only paid live binding, else 'choose' with order_numbers.\n  'not_charged' = the hold was released, or is being released, so there is nothing to receipt.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE).\n  Apply BEFORE the ordelo_wa_progress.sql that makes ordelo_wa_redeem_invitation call\n  ordelo_wa_receipt_take (plpgsql resolves it only at run time, so the reverse order fails every\n  paid-order redeem until this file is applied). Order: this file, then the P2-PEER code, then\n  ordelo_wa_progress.sql. An older peer ignores 'receipt', so redeem would use up the once-only row.",
     "LIFECYCLE": "receipt: absent -> claimed (once, never updated); deleted only with its food_order.",
-    "LIVE CHECK": "New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table\n  join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.",
-    "OBJECTS": "table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an\n                                  invitation), kind 'full' | 'summary', claimed_at. One row = sent once.\nfn     ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and\n                                  build the payload, or NULL when unpaid or already claimed.\nfn     ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |\n                                  already_sent | not_paid | dropped | missing.",
+    "LIVE CHECK": "ordelo_wa_receipt_payload and ordelo_wa_receipt_resend applied live 22 Dec 2026 09:58 UTC with owner approval.\nNew 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table\n  join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.",
+    "OBJECTS": "table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an\n                                  invitation), kind 'full' | 'summary', claimed_at. One row = sent once.\nfn     ordelo_wa_receipt_payload(uuid) -> jsonb      internal: build a binding's receipt (writes nothing),\n                                  or NULL when the binding is unknown or the order is unpaid.\nfn     ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and\n                                  return the payload, or NULL when unpaid or already claimed.\nfn     ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |\n                                  already_sent | not_paid | dropped | missing.\nfn     ordelo_wa_receipt_resend(text, text) -> jsonb peer, on request (read-only, any number of times):\n                                  result ok | choose | not_charged | no_access.",
     "PYTHON MODEL": "none",
     "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription, ordelo_wa_order_event,\n  ordelo_wa_invitation, ordelo_wa_progress_enabled, ordelo_wa_progress_state), food_order (with\n  final_order_value, service_charge, delivery_fee, small_order_fee), order_item (modifications),\n  restaurant_master, order_access_grant, order_customer_event, ordering/ordelo_wa_entry.sql,\n  ordering/web_order_request.sql.",
-    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role.\n  ordelo_wa_receipt_claim: service_role only (SECURITY DEFINER). ordelo_wa_receipt_take: no role but\n  the owner. The payload never carries the address, notes, recipient, handover code or an /o/ link.",
+    "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role.\n  ordelo_wa_receipt_claim and ordelo_wa_receipt_resend: service_role only (SECURITY DEFINER).\n  ordelo_wa_receipt_payload and ordelo_wa_receipt_take: no role but the owner. The payload never carries the address, notes, recipient, handover code or an /o/ link.",
     "SEE ALSO": "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; docs/ordelo-wa-operations.md;\n  docs/adr/0016-orders-are-found-by-postcode-and-unlocked-by-house.md",
     "SIDE EFFECTS": "none (no pg_cron job; rows live and die with their food_order).",
-    "TESTS": "tests/sql/test_ordelo_wa_receipt_sql.py (every result, full vs summary, privacy, once-only across\n  ticket and redeem, unpaid redeem); tests/sql/test_ordelo_wa_sql.py (grant fence)."
+    "TESTS": "tests/sql/test_ordelo_wa_receipt_sql.py (every result, full vs summary, privacy, once-only across\n  ticket and redeem, unpaid redeem, resend); tests/sql/test_ordelo_wa_sql.py (grant fence)."
    },
    "see_also": [
     "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; docs/ordelo-wa-operations.md;",
@@ -7197,7 +7209,7 @@
    ],
    "tests": [
     "tests/sql/test_ordelo_wa_receipt_sql.py (every result, full vs summary, privacy, once-only across",
-    "ticket and redeem, unpaid redeem); tests/sql/test_ordelo_wa_sql.py (grant fence)."
+    "ticket and redeem, unpaid redeem, resend); tests/sql/test_ordelo_wa_sql.py (grant fence)."
    ],
    "title": "Ordelo WhatsApp payment receipt: at most one receipt per paid web order, claimed by the order-event ticket or the invitation redeem, whichever comes first."
   },
@@ -10265,8 +10277,8 @@
    },
    "cron": [],
    "folder": "platform",
-   "header_lines": 23,
-   "lines": 75,
+   "header_lines": 24,
+   "lines": 76,
    "objects": [
     {
      "description": "POST to <config value of p_config_key> + p_path (+ ?p_query) and return the HTTP status and body; RAISE when the key is missing.",
@@ -10297,7 +10309,7 @@
    "sections": {
     "CALLED BY": "ordelo_post:\n  nothing found (no code, trigger, cron job or other SQL refers to it)",
     "GOTCHAS": "none",
-    "HOW IT FITS": "Usage: SELECT ordelo_post('SFCS_APP_URL', '/some/path', 'key=val&key2=val2');\n  Kept as an operator helper; no function, trigger or cron job calls it on 16 Oct 2026 (triggers build their URLs inline).",
+    "HOW IT FITS": "Usage: SELECT ordelo_post('SFCS_APP_URL', '/some/path', 'key=val&key2=val2');\n  Cache reset: ordelo_post('ORDELO_APP_URL', '/internal/cache/reset') resets the backend and, from 21 Dec 2026, the ELAS, SFCS and BNAT apps too.\n  Kept as an operator helper; no function, trigger or cron job calls it on 16 Oct 2026 (triggers build their URLs inline).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
     "LIVE CHECK": "matches the live database (2026-10-16). No caller found (operator helper).",
@@ -11237,6 +11249,57 @@
     "tests/sql/test_restaurant_customer_disclosure_sql.py"
    ],
    "title": "Restaurant-facing customer disclosure, determined by the order's storefront."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "restaurant_admin",
+   "header_lines": 14,
+   "lines": 71,
+   "objects": [],
+   "path": "restaurant_admin/restaurant_enquiries.sql",
+   "path_line": "",
+   "requires": [
+    "ordering/web_rate_limit.sql, notifications/ordelo_wa_support_case.sql"
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "utils_common/web_ordering/enquiries.py submit()",
+    "GOTCHAS": "Replays within 24 hours are acknowledged without sending another alert.",
+    "HOW IT FITS": "The frontend verifies Turnstile. OrdeloAgent validates and saves, then alerts Overwatch.",
+    "HOW TO RUN": "Apply this file before deploying the authenticated web route.",
+    "LIFECYCLE": "No onboarding, membership, marketing opt-in or CRM state is created.",
+    "LIVE CHECK": "Local change only. Verify before rollout.",
+    "OBJECTS": "restaurant_enquiries, restaurant_enquiry_recipients(), submit_restaurant_enquiry(text,jsonb)",
+    "PYTHON MODEL": "Enquiry",
+    "REQUIRES": "ordering/web_rate_limit.sql, notifications/ordelo_wa_support_case.sql",
+    "SECURITY": "Service only. Contains contact details. No browser table access.",
+    "SEE ALSO": "notifications/ordelo_wa_support_case.sql for the Overwatch recipient lookup.",
+    "SIDE EFFECTS": "One rate counter and at most one enquiry per submission. No external calls.",
+    "TESTS": "tests/sql/test_restaurant_enquiries.py"
+   },
+   "see_also": [
+    "notifications/ordelo_wa_support_case.sql for the Overwatch recipient lookup."
+   ],
+   "tests": [
+    "tests/sql/test_restaurant_enquiries.py"
+   ],
+   "title": ""
   },
   {
    "called_by": {},
@@ -17066,7 +17129,7 @@
    "file": "platform/ordelo_post.sql",
    "folder": "platform",
    "kind": "function",
-   "line": 31,
+   "line": 32,
    "role": "definition",
    "signature": "ordelo_post(p_config_key text, p_path text, p_query text) -> TABLE(status integer, content text)"
   },
@@ -17631,7 +17694,7 @@
    "file": "notifications/ordelo_wa_receipt.sql",
    "folder": "notifications",
    "kind": "table",
-   "line": 58,
+   "line": 68,
    "role": "definition",
    "signature": "ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an"
   },
@@ -17641,17 +17704,37 @@
    "file": "notifications/ordelo_wa_receipt.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 178,
+   "line": 207,
    "role": "definition",
    "signature": "ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |"
   },
-  "ordelo_wa_receipt_take": {
+  "ordelo_wa_receipt_payload": {
    "called_by": [],
-   "description": "build the payload, or NULL when unpaid or already claimed.",
+   "description": "or NULL when the binding is unknown or the order is unpaid.",
    "file": "notifications/ordelo_wa_receipt.sql",
    "folder": "notifications",
    "kind": "function",
-   "line": 74,
+   "line": 84,
+   "role": "definition",
+   "signature": "ordelo_wa_receipt_payload(uuid) -> jsonb      internal: build a binding's receipt (writes nothing),"
+  },
+  "ordelo_wa_receipt_resend": {
+   "called_by": [],
+   "description": "result ok | choose | not_charged | no_access.",
+   "file": "notifications/ordelo_wa_receipt.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 263,
+   "role": "definition",
+   "signature": "ordelo_wa_receipt_resend(text, text) -> jsonb peer, on request (read-only, any number of times):"
+  },
+  "ordelo_wa_receipt_take": {
+   "called_by": [],
+   "description": "return the payload, or NULL when unpaid or already claimed.",
+   "file": "notifications/ordelo_wa_receipt.sql",
+   "folder": "notifications",
+   "kind": "function",
+   "line": 183,
    "role": "definition",
    "signature": "ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and"
   },

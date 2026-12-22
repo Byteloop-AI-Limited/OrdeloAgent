@@ -3,14 +3,19 @@
 -- Ordelo WhatsApp payment receipt: at most one receipt per paid web order, claimed by the order-event ticket or the
 -- invitation redeem, whichever comes first.
 -- =============================================================================================
--- LIVE CHECK    New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table
+-- LIVE CHECK    ordelo_wa_receipt_payload and ordelo_wa_receipt_resend applied live 22 Dec 2026 09:58 UTC with owner approval.
+--               New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table
 --                 join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.
 -- OBJECTS       table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an
 --                                                 invitation), kind 'full' | 'summary', claimed_at. One row = sent once.
+--               fn     ordelo_wa_receipt_payload(uuid) -> jsonb      internal: build a binding's receipt (writes nothing),
+--                                                 or NULL when the binding is unknown or the order is unpaid.
 --               fn     ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and
---                                                 build the payload, or NULL when unpaid or already claimed.
+--                                                 return the payload, or NULL when unpaid or already claimed.
 --               fn     ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |
 --                                                 already_sent | not_paid | dropped | missing.
+--               fn     ordelo_wa_receipt_resend(text, text) -> jsonb peer, on request (read-only, any number of times):
+--                                                 result ok | choose | not_charged | no_access.
 -- REQUIRES      notifications/ordelo_wa_progress.sql (ordelo_wa_subscription, ordelo_wa_order_event,
 --                 ordelo_wa_invitation, ordelo_wa_progress_enabled, ordelo_wa_progress_state), food_order (with
 --                 final_order_value, service_charge, delivery_fee, small_order_fee), order_item (modifications),
@@ -31,18 +36,23 @@
 --                 from the chat's own ordering link (an ordelo_wa_entry_checkout claim of the order's checkout thread, ADR-0030, and
 --                 the same destination) or from a redeemed invitation of an order whose page grant (not
 --                 chat-issued) is 'full' or 'recovered'; otherwise 'summary'.
+--               Customer asks for the receipt again -> peer ordelo_wa_receipt_resend(sender, order or NULL): only a live
+--                 binding of that sender, the same kind and payload plus payment_state and paid_at. It neither reads nor
+--                 writes the once-only row. No order given: the only paid live binding, else 'choose' with order_numbers.
+--                 'not_charged' = the hold was released, or is being released, so there is nothing to receipt.
 -- LIFECYCLE     receipt: absent -> claimed (once, never updated); deleted only with its food_order.
 -- CALLED BY     restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.order_event() ->
 --                 ordelo_wa_receipt_claim (P2-PEER, pending); graph.py redeem() -> ordelo_wa_redeem_invitation's
 --                 'receipt' key (P2-PEER, pending).
+--                 support_tools.py resend_receipt() (tool send_receipt) -> ordelo_wa_receipt_resend.
 --               sql  notifications/ordelo_wa_progress.sql ordelo_wa_redeem_invitation -> ordelo_wa_receipt_take.
 --               No OrdeloAgent Python caller.
 -- PYTHON MODEL  none
 -- SECURITY      RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role.
---                 ordelo_wa_receipt_claim: service_role only (SECURITY DEFINER). ordelo_wa_receipt_take: no role but
---                 the owner. The payload never carries the address, notes, recipient, handover code or an /o/ link.
+--                 ordelo_wa_receipt_claim and ordelo_wa_receipt_resend: service_role only (SECURITY DEFINER).
+--                 ordelo_wa_receipt_payload and ordelo_wa_receipt_take: no role but the owner. The payload never carries the address, notes, recipient, handover code or an /o/ link.
 -- TESTS         tests/sql/test_ordelo_wa_receipt_sql.py (every result, full vs summary, privacy, once-only across
---                 ticket and redeem, unpaid redeem); tests/sql/test_ordelo_wa_sql.py (grant fence).
+--                 ticket and redeem, unpaid redeem, resend); tests/sql/test_ordelo_wa_sql.py (grant fence).
 -- GOTCHAS       Payload shape (keys): order_number, restaurant, mode ('delivery' | 'collection'), kind, state
 --                 (ordelo_wa_progress_state), authorised_at (first payment_authorised event, or NULL), town (checkout
 --                 storefront slug from web_session_meta, as on the event claim, or NULL; for the Track order URL); kind 'full'
@@ -69,11 +79,12 @@ REVOKE ALL ON public.ordelo_wa_receipt FROM PUBLIC, anon, authenticated, service
 
 COMMENT ON TABLE public.ordelo_wa_receipt IS 'One payment receipt per paid web order, sent once to its linked Ordelo chat.';
 
--- Internal: claim the order's receipt for a live binding and build its payload. NULL when the order is unpaid or the
--- receipt was already claimed (by either entry). Callers check the binding first.
-CREATE OR REPLACE FUNCTION public.ordelo_wa_receipt_take (p_subscription_id uuid, p_ticket uuid)
+-- Internal: build a binding's receipt; writes nothing. NULL when the binding is unknown or the order is unpaid.
+-- Callers check that the binding is live first.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_receipt_payload (p_subscription_id uuid)
     RETURNS jsonb
     LANGUAGE plpgsql
+    STABLE
     SECURITY DEFINER
     SET search_path = public
     AS $$
@@ -133,13 +144,6 @@ BEGIN
     ELSE
         'summary'
     END;
-    INSERT INTO ordelo_wa_receipt (order_number, subscription_id, ticket, kind)
-        VALUES (s.order_number, s.id, p_ticket, receipt_kind)
-    ON CONFLICT (order_number)
-        DO NOTHING;
-    IF NOT FOUND THEN
-        RETURN NULL;
-    END IF;
     payload := jsonb_build_object('order_number', f.order_number, 'restaurant', (
             SELECT
                 rm.rest_name
@@ -169,6 +173,31 @@ BEGIN
                 FROM order_item oi
                 WHERE
                     oi.order_id = f.order_id), '[]'::jsonb), 'service_charge', f.service_charge, 'delivery_fee', f.delivery_fee, 'small_order_fee', f.small_order_fee, 'final_order_value', f.final_order_value);
+    END IF;
+    RETURN payload;
+END;
+$$;
+
+-- Internal: claim the order's receipt for a live binding and return its payload. NULL when the order is unpaid or the
+-- receipt was already claimed (by either entry). Callers check the binding first.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_receipt_take (p_subscription_id uuid, p_ticket uuid)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    payload jsonb := ordelo_wa_receipt_payload (p_subscription_id);
+BEGIN
+    IF payload IS NULL THEN
+        RETURN NULL;
+    END IF;
+    INSERT INTO ordelo_wa_receipt (order_number, subscription_id, ticket, kind)
+        VALUES (payload ->> 'order_number', p_subscription_id, p_ticket, payload ->> 'kind')
+    ON CONFLICT (order_number)
+        DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN NULL;
     END IF;
     RETURN payload;
 END;
@@ -230,8 +259,57 @@ $$;
 
 COMMENT ON FUNCTION public.ordelo_wa_receipt_claim (uuid) IS 'Peer: claim the payment receipt for a claimed order-event ticket, at most once per order.';
 
+-- Peer, on request: the receipt of a paid order linked to this sender's chat, as often as asked. Read-only.
+CREATE OR REPLACE FUNCTION public.ordelo_wa_receipt_resend (p_sender text, p_order_number text DEFAULT NULL)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+DECLARE
+    bindings uuid[];
+    orders text[];
+    progress jsonb;
+BEGIN
+    SELECT
+        array_agg(s.id ORDER BY s.order_number),
+        array_agg(s.order_number ORDER BY s.order_number) INTO bindings, orders
+    FROM
+        ordelo_wa_subscription s
+        JOIN food_order f ON f.order_number = s.order_number
+    WHERE
+        s.destination = p_sender
+        AND s.stopped_at IS NULL
+        AND s.expires_at > now()
+        AND f.payment_status IS DISTINCT FROM 'requires_payment'
+        AND (p_order_number IS NULL
+            OR s.order_number = p_order_number)
+        AND ordelo_wa_progress_enabled (s.order_number);
+    IF bindings IS NULL THEN
+        RETURN jsonb_build_object('result', 'no_access');
+    END IF;
+    IF cardinality(bindings) > 1 THEN
+        RETURN jsonb_build_object('result', 'choose', 'order_numbers', to_jsonb (orders));
+    END IF;
+    progress := order_progress (orders[1]);
+    IF progress -> 'payment' ->> 'state' IN ('released', 'release_pending') THEN
+        RETURN jsonb_build_object('result', 'not_charged', 'order_number', orders[1]);
+    END IF;
+    RETURN jsonb_build_object('result', 'ok') || ordelo_wa_receipt_payload (bindings[1]) || jsonb_build_object('payment_state', progress -> 'payment' ->> 'state', 'paid_at', progress -> 'timing' ->> 'payment_captured_at');
+END;
+$$;
+
+COMMENT ON FUNCTION public.ordelo_wa_receipt_resend (text, text) IS 'Peer: the receipt of a paid order linked to this sender, on request; read-only and never touches the once-only row.';
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_receipt_payload (uuid) FROM PUBLIC, anon, authenticated, service_role;
+
 REVOKE ALL ON FUNCTION public.ordelo_wa_receipt_take (uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.ordelo_wa_receipt_claim (uuid) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.ordelo_wa_receipt_claim (uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.ordelo_wa_receipt_resend (text, text) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.ordelo_wa_receipt_resend (text, text) TO service_role;

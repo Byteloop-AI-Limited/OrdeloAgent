@@ -184,9 +184,12 @@ def test_receipt_grants(receipt_db):
     for role in ("anon", "authenticated", "service_role"):
         assert not priv("table", role, "ordelo_wa_receipt", "SELECT"), role
         assert not priv("function", role, "ordelo_wa_receipt_take(uuid,uuid)", "EXECUTE"), role
+        assert not priv("function", role, "ordelo_wa_receipt_payload(uuid)", "EXECUTE"), role
     for role in ("public", "anon", "authenticated"):
         assert not priv("function", role, "ordelo_wa_receipt_claim(uuid)", "EXECUTE"), role
+        assert not priv("function", role, "ordelo_wa_receipt_resend(text,text)", "EXECUTE"), role
     assert priv("function", "service_role", "ordelo_wa_receipt_claim(uuid)", "EXECUTE")
+    assert priv("function", "service_role", "ordelo_wa_receipt_resend(text,text)", "EXECUTE")
     assert receipt_db.execute("SELECT relrowsecurity FROM pg_class WHERE oid='ordelo_wa_receipt'::regclass").fetchone()[0]
 
 
@@ -194,3 +197,73 @@ def test_receipt_carries_the_checkout_town_for_the_order_page(receipt_db):
     receipt_db.execute("INSERT INTO web_session_meta(thread_id, visitor_id, cust_id, rest_ref, mode, town_slug) VALUES ('WEB-R1', 'v', 'c', 'STRK', 'delivery', 'orpington')")
     pay(receipt_db)
     assert bind(receipt_db)["receipt"]["town"] == "orpington"
+
+
+RESEND_KEYS = {"result", "payment_state", "paid_at"}
+
+
+def test_resend_returns_the_same_receipt_every_time_and_leaves_the_once_only_row_alone(receipt_db):
+    pay(receipt_db)
+    first = bind(receipt_db)["receipt"]
+    before = rows(receipt_db)
+    held = call(receipt_db, "receipt_resend", CHAT, ORDER)
+    assert (held["result"], held["payment_state"], held["paid_at"]) == ("ok", "authorised", None)
+    assert {k: v for k, v in held.items() if k not in RESEND_KEYS} == first
+    event(receipt_db, "captured")
+    paid = call(receipt_db, "receipt_resend", CHAT, None)  # the chat's only paid order
+    assert paid["payment_state"] == "captured" and paid["paid_at"]
+    assert paid["order_number"] == ORDER and paid["final_order_value"] == 22.39
+    assert_private(paid)
+    assert rows(receipt_db) == before
+
+
+def test_resend_does_not_use_up_the_automatic_receipt(receipt_db):
+    bind(receipt_db)
+    pay(receipt_db)
+    assert call(receipt_db, "receipt_resend", CHAT, ORDER)["result"] == "ok"
+    assert rows(receipt_db) == []
+    assert call(receipt_db, "receipt_claim", claimed_ticket(receipt_db))["result"] == "claimed"
+
+
+def test_resend_needs_a_live_paid_binding_of_that_sender(receipt_db):
+    no_access = {"result": "no_access"}
+    bind(receipt_db)
+    assert call(receipt_db, "receipt_resend", CHAT, ORDER) == no_access  # unpaid
+    pay(receipt_db)
+    assert call(receipt_db, "receipt_resend", "447700900002", ORDER) == no_access
+    assert call(receipt_db, "receipt_resend", CHAT, "STRK-ZZZZ-99") == no_access
+    assert call(receipt_db, "receipt_resend", None, ORDER) == no_access
+    receipt_db.execute("UPDATE ordelo_wa_subscription SET expires_at = now() - interval '1 minute'")
+    assert call(receipt_db, "receipt_resend", CHAT, ORDER) == no_access
+    receipt_db.execute("UPDATE ordelo_wa_subscription SET expires_at = now() + interval '1 hour', stopped_at = now()")
+    assert call(receipt_db, "receipt_resend", CHAT, ORDER) == no_access
+
+
+def test_resend_keeps_a_summary_chat_without_items_or_prices(receipt_db):
+    direct_binding(receipt_db)
+    pay(receipt_db)
+    got = call(receipt_db, "receipt_resend", CHAT, ORDER)
+    assert got["kind"] == "summary" and set(got) == BASE_KEYS | RESEND_KEYS
+
+
+def test_resend_has_nothing_to_send_once_the_hold_is_released(receipt_db):
+    bind(receipt_db)
+    pay(receipt_db)
+    receipt_db.execute("UPDATE delivery_summary SET status='declined' WHERE order_number=%s", (ORDER,))
+    receipt_db.execute("""INSERT INTO order_customer_event(order_number, event_key, event_type) VALUES
+                          (%s, 'restaurant_declined', 'restaurant_declined'), (%s, 'payment_released', 'payment_released')""",
+                       (ORDER, ORDER))
+    assert call(receipt_db, "receipt_resend", CHAT, ORDER) == {"result": "not_charged", "order_number": ORDER}
+
+
+def test_resend_asks_which_order_when_the_chat_has_several(receipt_db):
+    direct_binding(receipt_db)
+    pay(receipt_db)
+    other = "STRK-SECOND-48"
+    receipt_db.execute("""INSERT INTO food_order SELECT (jsonb_populate_record(f, jsonb_build_object(
+                          'order_id', 'TEST-48', 'order_number', %s::text))).* FROM food_order f WHERE order_number=%s""", (other, ORDER))
+    receipt_db.execute("INSERT INTO delivery_summary(order_number) VALUES (%s)", (other,))
+    receipt_db.execute("""INSERT INTO ordelo_wa_subscription(order_number, destination, expires_at)
+                          VALUES (%s, %s, now() + interval '1 hour')""", (other, CHAT))
+    assert call(receipt_db, "receipt_resend", CHAT, None) == {"result": "choose", "order_numbers": sorted([ORDER, other])}
+    assert call(receipt_db, "receipt_resend", CHAT, ORDER)["order_number"] == ORDER

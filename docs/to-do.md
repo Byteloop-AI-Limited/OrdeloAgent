@@ -3,6 +3,19 @@
 Open items that are known but deliberately not fixed yet. Each entry says where it was found, why it matters and
 what "done" looks like. Remove an entry when it is done and say so in the commit message.
 
+## Customer receipt (built, not released, 22 Dec 2026)
+
+Plan: [`plans/customer-receipt-plan.md`](../plans/customer-receipt-plan.md). Built on `feature/logo-and-receipt` in
+restaurant-frontend, OrdeloAgent and restaurant-agents.
+
+- [ ] **Release the printed receipt.** Built: the order page prints only the receipt, says "paid" only once the card is charged,
+  and never prints the handover code. Done when the frontend is deployed and one real order has been printed from a phone.
+- [ ] **Release the WhatsApp resend.** Built and tested offline. The SQL is live since 22 Dec 2026; deploy
+  `ordelo_agg` next. Done when a linked customer asks for a receipt in the live chat and gets it.
+- [ ] **Check the automatic receipt for very large orders.** It is always sent as a message with a button, which WhatsApp limits to
+  1,024 characters. The new resend falls back to plain text above that; the automatic one (`progress.py`, `graph.py` redeem) does
+  not. Not seen in practice.
+
 ## ELAS runs on the anon key (found 18 Dec 2026)
 
 - [x] **Redeploy ELAS with the service key.** Done 19 Dec 2026 (owner): `elai` `87ea3b8` (both Supabase clients use

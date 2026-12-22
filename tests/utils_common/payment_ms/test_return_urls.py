@@ -72,3 +72,12 @@ def test_order_link_quotes_token() -> None:
 )
 def test_wa_chat_url(rest_ref, link) -> None:
     assert wa_chat_url(rest_ref) == link
+
+
+async def test_apex_checkout_returns_to_original_host(config_values):
+    config_values["RESTAURANT_MENU_APP_URL"] = "https://restaurant.ordelo.app"
+    assert await web_return_urls("STRK-1", "token", basket="abc", apex=True) == {
+        "success_url": "https://ordelo.app/o/token",
+        "cancel_url": "https://ordelo.app/checkout?resume=1&basket=abc&order=STRK-1",
+    }
+    assert (await web_return_urls("STRK-1", "token"))["cancel_url"] == "https://restaurant.ordelo.app/checkout?resume=1"
