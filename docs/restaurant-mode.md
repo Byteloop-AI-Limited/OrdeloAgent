@@ -219,7 +219,7 @@ one restaurant; any other service is `403 not_switchable`, and there is no `forc
 person saw; if the plan changed it answers `409 plan_changed` with the new plan and writes nothing.
 
 Only this route exists. The Environment page and the frontend proxy are not built yet, nothing is deployed and the
-SQL is not applied to the live database, so for now the CLI is the only way to switch. The design is in the
+SQL was applied to live on 23 Dec 2026; until the route and the pages are deployed, the CLI is the only way to switch. The design is in the
 [plan](../plans/2026-12-23-environment-portal.md) and [ADR 0027](adr/0027-environment-control-runs-on-a-fixed-control-host.md) (proposed).
 
 Service routing and restaurant mode are separate. Switching a service to test does not change any restaurant, and a

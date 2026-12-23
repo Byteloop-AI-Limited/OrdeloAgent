@@ -1,6 +1,6 @@
 # Environment control in the System dashboard
 
-**Status:** design agreed by the owner on 23 Dec 2026. Phase 1 is being implemented (section 11.6); nothing is applied or deployed.
+**Status:** design agreed by the owner on 23 Dec 2026. Phase 1 is being implemented (section 11.6); the phase 1 SQL and the two control settings are live since 23 Dec 2026; no code is deployed.
 **Branches:** `feature/ordelo-env-portal` in both repos, from `dev` (BE `149c7b7b`, FE `872ab37`). No worktrees.
 **Implementation:** Claude Sonnet workers, medium effort, through the pi-rex skill (section 11).
 **Owner decisions:** collected in a grilling session on 23 Dec 2026 (section 0).
@@ -378,7 +378,7 @@ The Rex tab running the local servers (`RunServices`) serves both checkouts and 
 
 **Setup, once**
 1. Add the two variables in 4.3 to `FE/.env.local`, then restart the frontend server.
-2. The owner sends `/sysadmin` to the restaurant bot and opens the link on the test host: replace `restaurant.ordelo.app` with `restaurant-test.ordelo.app`, and do not open the original first, because the link works once. A session ends after 1 hour idle or 4 hours in all.
+2. The owner sends `/sysadmin` to the restaurant bot and opens the link on the test host: replace `restaurant.ordelo.app` with `restaurant-test.ordelo.app`, and do not open the original first, because the link works once. The page signs in by itself. Use the agent-chrome profile (Telegram alias `kitchen`), not the Chrome profile "10hith". A session ends after 1 hour idle or 4 hours in all.
 
 **The database is the live one.** The local servers read and write production data. So:
 - new SQL is tested on the throwaway Postgres first (skill `ordelo-sql-test-db`), and applied to live only with the owner's approval (Phase B step 1);
@@ -490,7 +490,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | **R1 to R4** Review | both | Read-only, one per phase | the phase |
 
 - **Order:** start 1A, 1B and 1C together, at most 3 workers at once. Later packages start when their needs are checked, not just reported.
-- **`2A` places all the new sections** in `restaurants/page.tsx`, so 2B and 2C never edit it.
+- **`2A` places `ModeSection`** in `restaurants/page.tsx`. 2B shows its section inside `AdminsSection.tsx` and 2C inside `HoursSection.tsx`, so neither edits the page.
 - **The main chat keeps** the contracts in section 4, SQL grants, live applies, deploys, and any answer to the owner.
 
 ### 11.5 Limits
@@ -503,13 +503,13 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | Phase | State | Notes |
 |---|---|---|
 | Branches | done | Created 23 Dec in both repos |
-| 1 | code done, not live | Waiting for: SQL approval, a signed-in check on the test host. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
+| 1 | done, not deployed | SQL applied to live 23 Dec. Signed-in check on the test host passed: status 1.8 s, stack plan 0.9 s, 403 for view-only services, 409 for a stale plan, no-change apply. **WREN's live address is still to be moved (owner approval not given yet).** Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
 | 1A | done | 88 tests. Read-only on live: status 5 s (was 11.6 s), stack plan 2 s. **Until the SQL is applied, the CLI on this branch cannot switch restaurants.** |
 | 1B | done | SQL 2,085 pass, 2 old failures. Not applied to live. |
 | 1D | done | 23 route tests. Local backend: unknown cookie gives 401 `{"error": ...}`. |
 | 1E | done | Docs and skills. |
 | 1C | done | FE `c06736d`, `10eba5d`. 941 tests. Test host accepts the sign-in POST. |
 | R1 | done | One must-fix (bot tokens in the logs) and four smaller fixes made. Accepted: resets after a crash, the 28 s limit on payout calls, and sign-in origins also allowed for switching. |
-| 2 | not started | |
+| 2 | in progress | 2A, 2B, 2C started 23 Dec; 2D after 2A. |
 | 3 | not started | |
 | 4 | not started | |

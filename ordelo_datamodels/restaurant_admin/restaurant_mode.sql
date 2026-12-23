@@ -2,7 +2,7 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_mode.sql
 -- Project the restaurant mode into the current roster, service hours and city.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 1: new and changed functions only; bodies match this file)
 -- OBJECTS       fn     restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb
 --                   Resolve the current hours for one mode.
 --               fn     restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void

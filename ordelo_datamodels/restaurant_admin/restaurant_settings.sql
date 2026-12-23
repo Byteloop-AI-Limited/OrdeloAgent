@@ -3,7 +3,7 @@
 -- Restaurant-dashboard settings: the audited write path, the acceptance policy (auto-accept + default pickup minutes),
 -- the sys-admin save, change list and undo.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 1: new and changed functions only; bodies match this file)
 -- OBJECTS       table  restaurant_settings_audit
 --                   One row per changed setting: actor, channel, mode, target, old -> new, and its undo.
 --               fn     restaurant_setting_target(p_rest_ref text, p_setting text) -> text

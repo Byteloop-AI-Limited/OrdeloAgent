@@ -2,7 +2,7 @@
 -- ordelo_datamodels/platform/ordelo_env_switch_log.sql
 -- Audit attempted switches of service routing and restaurant mode.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 1: new and changed functions only; bodies match this file)
 -- OBJECTS       table  ordelo_env_switch_log
 --                   Append-only outcome journal of every switch (CLI and System dashboard), keyed by service or restaurant name.
 --               fn     ordelo_env_on_test() -> jsonb

@@ -2,7 +2,7 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_service_hours.sql
 -- Service hours with one-date overrides (closed all day, early close, special hours) and the restaurant-dashboard editor.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 1: new and changed functions only; bodies match this file)
 --               Dashboard writes stay OFF until the readers are deployed: ordelo_config REST_DASHBOARD_HOURS_EDITS (see
 --               GOTCHAS). Owner decision (date overrides): docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
 -- OBJECTS       fn     service_hours_day(p_hours jsonb, p_date date, p_use_dates boolean) -> jsonb
