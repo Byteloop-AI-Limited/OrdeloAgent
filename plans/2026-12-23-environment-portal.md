@@ -515,6 +515,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 2E | done | Docs and skills: BE `50d4b64c`, FE `b1f3b24`. |
 | R2 | done | No wrong-target writes or data loss. Fixed: wrong words after an unclear switch or a failed change log, and the page now locks while a switch runs. Accepted: two people editing one config key (last save wins, audited, can be undone), and internal host names visible to sys-admins. |
 | 2 | done, not deployed | 1,145 tests. Real check on WREN, 23 Dec (owner's OK): saved and undid Sunday hours, live → closed → live, state back as it was. Found and fixed: the form kept the undone value (FE `c24acde`). `WREN_APP_URL` does not answer, so WREN's switches report one failed cache refresh. STRK, 23 Dec 14:00 (owner's OK): live → test → live in 33 seconds; both `ok`, and a before/after snapshot of STRK, its menu, every mode and the test riders differs only in `mode_since`. |
-| 3A, 3B | running | Six tabs do not fit, so Environment and SEO go under a More tab. |
-| 3 | in progress | 3A and 3B, then review R3. |
-| 4 | not started | |
+| 3A, 3B | done | FE `6ffd685`, `dbe7b2b`. Six tabs do not fit, so Environment and SEO are under a More tab; all labels fit at 320 px. |
+| R3 | done | No must-fix; the way back to prod never uses a host that a switch moves. Fixed (FE `c5af0cf`, BE `5c565d28`): wrong words about what `ordelo_api` and `restaurant_frontend` move, a cache retry shown as a switch, unfinished results that another switch could replace, a stale banner, and a lost reply read too early. |
+| 3 | done, not deployed | 1,219 unit tests, 112 browser checks on fixtures. Seen with live data; the stack was planned to test and cancelled. A real service switch is not proven (owner's rule). |
+| 4 | in progress | 4A and 4C running, then 4B, docs for phases 3 and 4, review R4. |
