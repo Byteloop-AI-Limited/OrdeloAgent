@@ -95,7 +95,7 @@ main,aside{min-width:0}.controls>label{flex:1 1 220px;min-width:0}.controls sele
 
 <section class="panel" id="chapter-3" role="tabpanel" aria-labelledby="tab-3" hidden>
 <h2>ordelo_env command builder</h2>
-<p>Targets and values come from <code>config/environments.yaml</code>. Services switch between <code>test</code> and <code>prod</code>; restaurants between <code>live</code>, <code>test</code> and <code>closed</code>.</p>
+<p>Service values come from <code>config/environments.yaml</code>; restaurants are read from the database (the three below are examples). Services switch between <code>test</code> and <code>prod</code>; restaurants between <code>live</code>, <code>test</code> and <code>closed</code>.</p>
 <div class="sim"><div class="grid2"><div>
 <div class="controls"><label>Command<select id="env-cmd"><option>status</option><option selected>plan</option><option>apply</option></select></label>
 <label>--to<select id="env-to"><option>test</option><option>prod</option><option>live</option><option>closed</option></select></label></div>
@@ -251,7 +251,7 @@ function intake(){
 
 // ---------- ordelo_env builder ----------
 const SERVICES={ordelo_api:'https://rider-agent-test.ordelo.app',restaurant_frontend:'https://restaurant-test.ordelo.app',ordelo_wa_api:'https://rest-agent-test.ordelo.app',elas_agent:'https://elas-agg-test.ordelo.app',sfcs_agent:'https://sfcs-agg-test.ordelo.app',wren_agent:'https://wren-agg-test.ordelo.app',waba:'https://rider-agent-test.ordelo.app/',telegram_rider:'…/telegram/rider/webhook',telegram_rest_admin:'…/telegram/rest-admin/webhook'};
-const PROD_MISSING=['wren_agent'];const RESTS={STRK:1,CRDO:1,CHAI:1};const ALIASES={telegram:['telegram_rider','telegram_rest_admin']};
+const PROD_MISSING=[];const RESTS={STRK:1,CRDO:1,CHAI:1};const ALIASES={telegram:['telegram_rider','telegram_rest_admin']};
 $('env-targets').innerHTML='<div class="small">Targets</div>'+['all','telegram',...Object.keys(SERVICES),...Object.keys(RESTS)].map(n=>`<label><input type="checkbox" value="${n}"${n==='STRK'?' checked':''}> ${n}${n==='all'?' (every service)':n==='telegram'?' (alias: both bots)':RESTS[n]!==undefined?' (restaurant)':''}</label>`).join('');
 function envBuild(){
   const cmd=$('env-cmd').value,to=$('env-to').value;const names=[...document.querySelectorAll('#env-targets input:checked')].map(i=>i.value);

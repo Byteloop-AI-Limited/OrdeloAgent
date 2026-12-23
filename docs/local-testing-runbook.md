@@ -217,9 +217,11 @@ python -m ordelo_env apply --to test ordelo_api restaurant_frontend
 python -m ordelo_env status
 ```
 
-Target names and values come from [config/environments.yaml](../config/environments.yaml). Name additional services only if needed (`ordelo_wa_api` for 3101, `telegram` for both bots). `all` expands to services, never restaurants. Do not apply `all` to prod while the WREN prod URL is unset; apply refuses that target. The tool does not switch Meta ingress for the Ordelo WhatsApp peer or the Telegram starter.
+Target names and values come from [config/environments.yaml](../config/environments.yaml). Name additional services only if needed (`ordelo_wa_api` for 3101, `telegram` for both bots). `all` expands to services, never restaurants. The tool does switch the Meta WhatsApp webhooks (`ordelo-backend`, `ordelo_agg_waba`, `elas_waba`) and the two Telegram bot webhooks; they move only when you name them or an alias that contains them (`ordelo_stack` has the first two and both bots). `elas_waba` is in no alias, because it is the live ELAS number. It does not switch the Telegram starter. `wren_agent` uses the ELAS hosts.
 
-**Restaurant mode is separate from URL routing.** A restaurant is `live`, `test` or `closed`, not `prod`. To switch one configured restaurant, for example STRK:
+Apply plans again just before it writes. If anything moved since the plan was shown it writes nothing and says "The plan changed since it was shown"; read the new plan and apply again. Restaurant names (below) are read from the database, so they need `restaurant_mode_options` applied there; service names do not. A System dashboard route for the same switching exists on the backend (`/sys-admin/env`, `docs/restaurant-mode.md` section 5.3); the Environment page that uses it is not built yet, so the CLI is the way to switch.
+
+**Restaurant mode is separate from URL routing.** A restaurant is `live`, `test` or `closed`, not `prod`. To switch one restaurant (any `rest_ref` in the database; one per command; ELAS and CHKS share one WhatsApp number and app, so switch both for an ELAS run), for example STRK:
 
 ```bash
 python -m ordelo_env plan --to test STRK
@@ -268,7 +270,7 @@ python -m ordelo_env status
 
 Restore any changed restaurant separately to its recorded mode (for example `plan --to live STRK` then `apply --to live STRK` only if it started in live). Do not make a test restaurant live just because services are going back to prod. Reconcile any pre-test routes that differ from the configured prod targets. If the tool is unavailable, use the URL-row fallback in section 5 with the recorded production values and verify the returned rows.
 
-Account for the same cache expiry/restart behavior on restoration. Verify production frontend calls and dashboard links use production URLs before stopping local services; otherwise cached consumers may still call the local tunnel. Then stop the local servers with `Ctrl+C`. Stop the tunnel only if you started it for this session and its other mappings are no longer needed.
+The cache resets of a restore run once, after all the URL writes, so they reach the production hosts; if one fails the row shows `reset_failed` and the same `apply` retries only the resets. Account for the same cache expiry/restart behavior on restoration. Verify production frontend calls and dashboard links use production URLs before stopping local services; otherwise cached consumers may still call the local tunnel. Then stop the local servers with `Ctrl+C`. Stop the tunnel only if you started it for this session and its other mappings are no longer needed.
 
 ## Troubleshooting
 

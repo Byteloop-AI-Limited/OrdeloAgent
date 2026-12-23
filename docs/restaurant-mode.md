@@ -47,7 +47,7 @@ through `python -m ordelo_env`.
 | `restaurant_admin.name` | Operator-typed name, used in "accepted by X" labels | `admin_set_name`, `sysadmin_restaurant_save` |
 | `restaurant_tester_membership` | Per-restaurant testers with added/removed history | `admin_tester_add`, `admin_tester_remove` |
 | `restaurant_settings_audit.target`, `mode` | Which value an edit changed (`regular` or `current`) and the mode at the time | `restaurant_setting_change` |
-| `ordelo_env_switch_log` | One row per change attempted by `ordelo_env` | `ordelo_env apply` |
+| `ordelo_env_switch_log` | One row per change `ordelo_env` made (`ok`), plus a `reset_failed` row when its cache resets failed, and one per refused or failed attempt | `ordelo_env apply`, System dashboard route |
 
 Regular memberships hold real admins. Tester memberships are independent and scoped to a restaurant; both retain history. The seed tester for restaurant-admin tests is `447448440754` (ending **754**): the production seed added it to every restaurant present at seed time, and onboarding adds it to each new restaurant. A person row is shared by every restaurant, so a mode switch never touches Telegram links or channels. `admin_memberships()` and `admin_roster_status()` retain their `is_tester` output key, now computed for the requested restaurant.
 
@@ -131,7 +131,7 @@ Other columns of `restaurant_master` (name, address, `auto_accept`, ...) can sti
 An INSERT still works (the onboarding skill uses one). The trigger copies the inserted `service_hours_json` and `city`
 into `regular_hours_json` and `regular_city`, creates one membership per inserted admin in order (and the person rows),
 and projects the inserted mode. The column default is `live`, so always set `mode` in the INSERT. A new restaurant
-is inserted with `mode = 'closed'` and its real admins, hours and city: it takes no orders on any channel. Add a tester with the restaurant-update skill, create the `<rest_ref>_menu` table and add the target to `config/environments.yaml`. Then use `python -m ordelo_env apply --to test <REF>` or `restaurant_set_mode('<REF>', 'test', ...)`. That switch upserts `TEST3100` and moves the
+is inserted with `mode = 'closed'` and its real admins, hours and city: it takes no orders on any channel. Add a tester with the restaurant-update skill, create the `<rest_ref>_menu` table. No registry entry is needed: `python -m ordelo_env` reads its restaurants from the database (`restaurant_mode_options`, section 5.2). Then use `python -m ordelo_env apply --to test <REF>` or `restaurant_set_mode('<REF>', 'test', ...)`. That switch upserts `TEST3100` and moves the
 test riders. Inserting with `mode = 'test'` is not enough: the later `restaurant_set_mode(..., 'test')` returns
 `same_mode` before it adds `TEST3100`. An `ON CONFLICT DO UPDATE` that sets `admins`, hours or city is refused for an existing row; use
 4.1 and 4.2 for re-runs.
@@ -160,15 +160,22 @@ The shared pool exists only in `ordelo_config.test_riders`, a nonempty JSON arra
 
 ### 5.2 `python -m ordelo_env`
 
-The normal way to switch. It reads [config/environments.yaml](../config/environments.yaml) (no secrets, no admins,
-hours or city) and handles two kinds of target:
+The normal way to switch. The rules (plan, apply, audit, resets, drift) live in one module,
+`ordelo_env/switchboard.py`; the CLI (`ordelo_env/cli.py`) and the web route in 5.3 are thin callers of it. Services
+come from [config/environments.yaml](../config/environments.yaml) (no secrets, no admins, hours or city). Restaurants do
+**not** come from the file: they are read from the database, so the CLI needs `restaurant_mode_options` applied there
+(`ordelo_datamodels/restaurant_admin/restaurant_mode.sql`). Until it is applied, restaurant names fail with
+"the restaurant list could not be read" and `status` shows one `restaurants` row with that reason; service names,
+aliases and `all` still work. Targets are of two kinds:
 
 - **services** (`test` | `prod`): `ordelo_config` URL rows (`ordelo_api`, `restaurant_frontend`, `ordelo_wa_api`,
-  `elas_agent`, `sfcs_agent`, `wren_agent`), the WhatsApp Business webhooks (`ordelo-backend`, the Bloop number, formerly `waba`; `ordelo_agg_waba`, the Ordelo Agg number, keys in
-  `restaurant-agents-env`) and the two Telegram bot webhooks (`telegram_rider`, `telegram_rest_admin`; alias `telegram`).
+  `elas_agent`, `sfcs_agent`, `bnat_agent`, `wren_agent`), the WhatsApp Business webhooks (`ordelo-backend`, the Bloop number, formerly `waba`; `ordelo_agg_waba`, the Ordelo Agg number, keys in
+  `restaurant-agents-env`; `elas_waba`, the ELAS number) and the two Telegram bot webhooks (`telegram_rider`, `telegram_rest_admin`; alias `telegram`).
   Alias `local_loop` names the six services the local verification loop needs; alias `ordelo_stack` names the seven services
-  of the owner's usual full switch (`local_loop` plus `ordelo-backend`): `plan|apply --to prod ordelo_stack`, or `--to test` to return. After every change, report a table of the services with their status and values (from `status`);
-- **restaurants** (`live` | `test` | `closed`): configured targets STRK, CRDO and CHAI.
+  of the owner's usual full switch (`local_loop` plus `ordelo-backend`): `plan|apply --to prod ordelo_stack`, or `--to test` to return. After every change, report a table of the services with their status and values (from `status`).
+  `wren_agent` uses the same hosts as `elas_agent` (`elas-agg-test` and `elas-agent.fly.dev`);
+- **restaurants** (`live` | `test` | `closed`): every row of `restaurant_master`, by `rest_ref`. ELAS and CHKS share one
+  WhatsApp number and one restaurant-agents app, so for an ELAS run switch both restaurants (one per command).
 
 ```bash
 python -m ordelo_env status                    # every service and restaurant: actual, expected, since, host, health, drift
@@ -183,17 +190,37 @@ Rules:
 - `status` and `plan` never write.
 - `all` means every **service**, never a restaurant. Restaurants change only when named.
 - `apply` asks before changing more than one thing (`--yes` skips the question).
+- Apply plans again just before it writes and compares that plan with the one it showed. If anything moved in between
+  it writes nothing, prints "The plan changed since it was shown. Nothing was written." with the new plan, and exits 1
+  (`plan_changed`); run it again.
 - An `unknown` actual value is never overwritten without `--force`.
 - Switching a service to test first checks that the test host is healthy.
 - Repeating a successful apply is a no-op (`unchanged`, no audit row). A committed change with failed cache resets can be retried without repeating the write.
 - Each change is applied and reported on its own; the exit code is non-zero if any failed.
-- Every attempted change writes one row to `ordelo_env_switch_log`.
+- Each write appends its `ok` row to `ordelo_env_switch_log` straight after it. Cache resets then run **once, after all
+  writes** of the command (section 6), so on a return to prod they go to the hosts now in force, not to the laptop. A
+  target whose resets fail gets a second row, `reset_failed`.
+- `drift` compares the actual value with the latest *committed* row (`ok` or `reset_failed`), not the latest attempt, so
+  a refused or failed attempt is not drift.
+- `status` reads every target at once, 10 seconds each; a target that cannot be read shows `unknown` and an `error`
+  (the exception class only).
 - For a restaurant, `same_mode` is reported as `unchanged`; `no_members`, `no_testers`, `no_regular_city` and `bad_riders` as failed
   with the reason. After `ok` the tool resets three caches (section 6). A failed reset is reported as `reset_failed`;
   run the same apply again to retry the resets.
 
 The shared rider list lives only in `ordelo_config.test_riders`; stale YAML rider lists are rejected.
-WREN has no production URL in the file, so applying `all` to prod refuses `wren_agent`.
+
+### 5.3 Web route (backend only so far)
+
+The same module is served to the System dashboard by `watomation/routers/sys_admin_env.py`, behind the sys-admin
+session (`require_sys_admin`): `GET /sys-admin/env`, `POST /sys-admin/env/plan` and `POST /sys-admin/env/apply`. The
+audit actor is `sys-admin:<phone>`. The portal may switch only the `ordelo_stack` members (`portal:` in the YAML) and
+one restaurant; any other service is `403 not_switchable`, and there is no `force`. Apply sends back the `plan_id` the
+person saw; if the plan changed it answers `409 plan_changed` with the new plan and writes nothing.
+
+Only this route exists. The Environment page and the frontend proxy are not built yet, nothing is deployed and the
+SQL is not applied to the live database, so for now the CLI is the only way to switch. The design is in the
+[plan](../plans/2026-12-23-environment-portal.md) and [ADR 0027](adr/0027-environment-control-runs-on-a-fixed-control-host.md) (proposed).
 
 Service routing and restaurant mode are separate. Switching a service to test does not change any restaurant, and a
 restaurant in test still uses whatever hosts the services point at. The full local-testing sequence is in the
@@ -208,7 +235,9 @@ The projection queues cache resets with `pg_net` whenever it really changes `adm
 - `<REF>_APP_URL` + `/internal/cache/reset?scope=restaurant_master`, when that key exists (restaurant-agents apps).
 
 `ordelo_env` also calls those two and the frontend's `/api/reset-config-cache` (hours cache, 60 seconds) after a mode
-switch. Service URL changes also invoke the dependent resets after the URL update commits:
+switch. Service URL changes also invoke the dependent resets, but only after **every** write of the command has
+committed, each distinct reset once (`Switchboard._reset_all` in `ordelo_env/switchboard.py`). Earlier the resets ran
+after each service, so on a return to prod the first one still called the laptop and failed:
 
 | Changed configuration | Reset endpoints |
 | --- | --- |
@@ -216,7 +245,7 @@ switch. Service URL changes also invoke the dependent resets after the URL updat
 | `ORDELO_WA_APP_URL` | OrdeloAgent `/internal/cache/reset` |
 | `RESTAURANT_MENU_APP_URL` | Both endpoints |
 
-The backend reset includes the five-minute Ordelo customer API URL cache; the frontend reset includes the rider agent URL, flags and restaurant hours. A failed reset returns `reset_failed` with the individual HTTP outcomes; repeat the same apply to retry without writing the URL again.
+The backend reset includes the five-minute Ordelo customer API URL cache; the frontend reset includes the rider agent URL, flags and restaurant hours. A failed reset returns `reset_failed` with the individual HTTP outcomes (a second audit row follows the `ok` row); repeat the same apply to retry without writing the URL again.
 
 All caches are per process. The resets go to the host the `ordelo_config` row names at that moment: while
 `ORDELO_APP_URL` points at the local tunnel, production OrdeloAgent keeps its cache until it expires.
@@ -263,7 +292,10 @@ transaction rolls back).
 | `create_food_order_with_items` | `ordering/create_food_order_with_items.sql` | `order_service.py`, `web_checkout.py` | `tests/utils_common/order_management/test_order_refusal.py` |
 | `restaurant_admin_label` (prefers `name`) | `restaurant_admin/restaurant_order_decision.sql` | order cards | `tests/sql/test_restaurant_decision_sql.py` |
 | `restaurant_menu_table`, `<ref>_menu` | `ordering/menu_item_visibility.sql`, `core/menus.sql` | `restaurant_set_mode` (TEST3100 item) | `tests/sql/test_restaurant_mode_sql.py` |
-| `ordelo_env_switch_log` | `platform/ordelo_env_switch_log.sql` | `ordelo_env/cli.py` `AuditClient` | `tests/sql/test_ordelo_env_switch_log_sql.py`, `tests/ordelo_env/` |
+| `restaurant_mode_options`, `restaurant_mode_pool_state` | `restaurant_admin/restaurant_mode.sql` | `ordelo_env/adapters/restaurant.py` `RestaurantClient.options` (the CLI's restaurant list; `GET /sys-admin/env`) | `tests/sql/test_restaurant_mode_sql.py` |
+| `ordelo_env_switch_log` | `platform/ordelo_env_switch_log.sql` | `ordelo_env/switchboard.py` `AuditClient` | `tests/sql/test_ordelo_env_switch_log_sql.py`, `tests/ordelo_env/` |
+| `ordelo_env_on_test` | `platform/ordelo_env_switch_log.sql` | none yet (banner and watch come in later phases) | `tests/sql/test_ordelo_env_switch_log_sql.py` |
+| `sysadmin_config_save`, `sysadmin_hours_dates`, `sysadmin_hours_date_save` | `restaurant_admin/restaurant_settings.sql`, `restaurant_admin/restaurant_service_hours.sql` | none yet (the Restaurants page comes in phase 2) | `tests/sql/test_restaurant_settings_sql.py`, `tests/sql/test_restaurant_service_hours_sql.py` |
 
 All new functions are `REVOKE ALL ... FROM PUBLIC, anon, authenticated` and granted to `service_role`. The new tables
 have RLS on with no policies.
@@ -340,4 +372,6 @@ This snapshot predates the 16 December changes; INDI was subsequently removed. D
 | Real admin gets no cards | The restaurant is in test | Expected; switch it to live or closed (they can still link to Telegram meanwhile) |
 | Storefront still shows old hours | Process cache (60 s frontend, 1 h OrdeloAgent) | Re-run the same `ordelo_env apply` to retry resets, or wait |
 | Order refused "not taking orders right now" | closed, or test without `TEST3100`, or `mode_check_failed` | Check `mode`; an Overwatch alert means the check errored |
-| `ordelo_env` shows `drift` | The actual value differs from the last audit row | Someone changed it outside the tool; check before applying |
+| `ordelo_env` shows `drift` | The actual value differs from the last *committed* switch (`ok` or `reset_failed`) | Someone changed it outside the tool; check before applying |
+| "the restaurant list could not be read" | `restaurant_mode_options` is not applied in the database, or the read failed | Apply `restaurant_admin/restaurant_mode.sql` (with approval); services still switch meanwhile |
+| "The plan changed since it was shown" | Something moved between showing and applying | Nothing was written; read the new plan and apply again |

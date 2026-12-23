@@ -29,7 +29,7 @@ In a routing request, **Ordelo backend** means `ordelo_api`. The exact CLI targe
 
 ## Local testing and routing
 
-Follow the [local testing runbook](docs/local-testing-runbook.md) for startup, shell preparation and Cloudflare Tunnel routing. Use `python -m ordelo_env` for service routing and restaurant mode; use the sys-admin page or membership RPCs for the regular admin roster. Direct UPDATEs of the derived restaurant fields are refused.
+Follow the [local testing runbook](docs/local-testing-runbook.md) for startup, shell preparation and Cloudflare Tunnel routing. Use `python -m ordelo_env` for service routing and restaurant mode (all switching rules are in `ordelo_env/switchboard.py`; the CLI and `watomation/routers/sys_admin_env.py` are thin callers; restaurant names come from the database, not the YAML); use the sys-admin page or membership RPCs for the regular admin roster. Direct UPDATEs of the derived restaurant fields are refused.
 
 **Local test hosts (Cloudflare Tunnel).** All services normally run locally in the Rex pane `RunServices`; use these hosts for local testing and verification. Config excerpt and switching steps: [runbook](docs/local-testing-runbook.md).
 
