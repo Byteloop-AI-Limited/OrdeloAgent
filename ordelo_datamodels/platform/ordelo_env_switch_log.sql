@@ -20,7 +20,7 @@
 --               app_url_moved is null while ORDELO_CONTROL_URL is not set.
 -- CALLED BY     ordelo_env/switchboard.py: AuditClient.latest and AuditClient.append.
 --               ordelo_env_on_test: frontend restaurant-frontend/app/sys-admin/_components/OnTestBanner.tsx (server rendered);
---               sql platform/job_env_watch.sql (job_env_watch).
+--               python channels/telegram/env_alerts.py (_read_names); sql platform/job_env_watch.sql (job_env_watch).
 -- PYTHON MODEL  ordelo_env/switchboard.py (service-role audit reader/writer).
 -- SECURITY      RLS enabled; only service_role can insert/select through the app; no update/delete grants.
 --               ordelo_env_on_test: REVOKE ALL FROM PUBLIC, anon, authenticated; execute for service_role only.

@@ -184,6 +184,8 @@ Sources: [WALogger](../config/waba_setting.py), [recipient lookup](../config/par
 
 **Ordelo WhatsApp support cases use a separate path.** The database wakes `/customer-support/overwatch-alert`. The restaurant-admin bot sends plain-text alerts to eligible Overwatch admins on Telegram, not through `WALogger`. The case records Telegram API send counts, not delivery or read receipts. See [support case operations](ordelo-wa-operations.md#12-overwatch-support-cases).
 
+**The environment watch is another separate path (written, not applied, not scheduled, not deployed).** When a service is left on test and its test host stops answering, `job_env_watch` wakes `POST {ORDELO_CONTROL_URL}/env-hooks/watch` on the prod backend, and the restaurant-admin bot sends each eligible Overwatch admin on Telegram a message with a single-use, 30-minute sign-in link to the Environment page: on the 2nd failed check, again about every 30 minutes, and once when it recovers. It does not cover the prod backend being down, or a restaurant left in test mode (the System dashboard banner shows that, with no alert). Rules and timing: [restaurant-mode.md](restaurant-mode.md) section 5.4.
+
 ### Persistence and outcome meanings
 
 | Record | Identity / role | What it does not prove |
@@ -219,6 +221,8 @@ Sources: [WALogger](../config/waba_setting.py), [recipient lookup](../config/par
 | `job_web_price_audit` (`5 * * * *`; POSTs only when `web_monitor_run` has no row for today's London date) | [`ordering/job_web_price_audit.sql`](../ordelo_datamodels/ordering/job_web_price_audit.sql) | `/web-hooks/price-audit` → `monitoring.sweep` | `tests/sql/test_customer_sweep_jobs_sql.py`, `tests/watomation/routers/test_sweep_hooks.py`, `tests/utils_common/web_ordering/test_price_audit_floor.py` |
 
 All three call `app_hook_post` ([`platform/app_hook_post.sql`](../ordelo_datamodels/platform/app_hook_post.sql)); the routes live in `watomation/routers/sweep_hooks.py`.
+
+`job_env_watch` (`*/5 * * * *`, not scheduled yet; see the section above) is not in this table: it posts to `ORDELO_CONTROL_URL`, not through `app_hook_post`.
 
 ### Retry policies are intentionally different
 

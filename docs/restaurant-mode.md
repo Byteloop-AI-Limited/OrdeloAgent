@@ -210,7 +210,7 @@ Rules:
 
 The shared rider list lives only in `ordelo_config.test_riders`; stale YAML rider lists are rejected.
 
-### 5.3 Web route (backend only so far)
+### 5.3 Web route and the Environment page
 
 The same module is served to the System dashboard by `watomation/routers/sys_admin_env.py`, behind the sys-admin
 session (`require_sys_admin`): `GET /sys-admin/env`, `POST /sys-admin/env/plan` and `POST /sys-admin/env/apply`. The
@@ -218,14 +218,63 @@ audit actor is `sys-admin:<phone>`. The portal may switch only the `ordelo_stack
 one restaurant; any other service is `403 not_switchable`, and there is no `force`. Apply sends back the `plan_id` the
 person saw; if the plan changed it answers `409 plan_changed` with the new plan and writes nothing.
 
-The frontend proxy (`restaurant-frontend/app/api/sys-admin/env/*`) and the mode control on the Restaurants page are built;
-the Environment page and the on-test banner are not. The SQL was applied to live on 23 Dec 2026, but no code of this
-branch is deployed, so until release the CLI is the only way to switch on production. The design is in the
+The frontend proxy (`restaurant-frontend/app/api/sys-admin/env/*`), the mode control on the Restaurants page, the
+Environment page (`app/sys-admin/environment`, under the More tab) and the on-test banner on every System page are built.
+The SQL of phases 1 and 2 was applied to live on 23 Dec 2026, but no code of this branch is deployed and the pages are
+reachable only on the test host, so until release the CLI is the only way to switch on production. The design is in the
 [plan](../plans/2026-12-23-environment-portal.md) and [ADR 0027](adr/0027-environment-control-runs-on-a-fixed-control-host.md) (proposed).
+
+The Environment page switches the seven members of `ordelo_stack` (`ordelo_api`, `restaurant_frontend`, `ordelo_wa_api`,
+`ordelo_agg_waba`, `ordelo-backend`, `telegram_rider`, `telegram_rest_admin`), as one stack or one by one, and any
+restaurant. `elas_agent`, `elas_waba`, `sfcs_agent`, `bnat_agent` and `wren_agent` are shown but stay **command line only**
+(the server answers `403 not_switchable`). Only one switch runs at a time: the page locks every other control until the
+result has been read. What the two addresses move:
+
+| Service | Address | What it moves |
+| --- | --- | --- |
+| `ordelo_api` | `ORDELO_APP_URL` | web checkout and order sessions, the portals' own data, and the database triggers, scheduled jobs and hooks |
+| `restaurant_frontend` | `RESTAURANT_MENU_APP_URL` | the base of every link sent out: order pages, the return from payment and portal sign-in |
+
+The page and the route are served by the control host, `ORDELO_CONTROL_URL` (the prod backend, `https://rider-agent.ordelo.app`,
+in `ordelo_config`; no switch moves it), so the way back to prod never goes through a host that a switch moved. The banner
+reads `ordelo_env_on_test()` from the database on the server, so it shows even when both backends are down.
 
 Service routing and restaurant mode are separate. Switching a service to test does not change any restaurant, and a
 restaurant in test still uses whatever hosts the services point at. The full local-testing sequence is in the
 [local testing runbook](local-testing-runbook.md) sections 5 and 7.
+
+### 5.4 The environment watch (written, not applied, not scheduled, not deployed)
+
+While something is on test and its test host stops answering, Overwatch gets a Telegram message that opens the Environment
+page. **Status:** `platform/ordelo_env_watch.sql` and `platform/job_env_watch.sql` are not applied to live, the pg_cron job is
+not scheduled (a separate operator step the owner runs last), and the backend route is not deployed. The frontend part (the
+`?to=environment` sign-in destination) is built and not deployed.
+
+```
+pg_cron job_env_watch (every 5 min, only when due)
+  -> POST {ORDELO_CONTROL_URL}/env-hooks/watch          watomation/routers/env_hooks.py (200 at once, work in the background)
+  -> status of the services on test, health of their test hosts, `down` = on test AND not answering
+  -> env_watch_claim(down)  ->  one Telegram message per recipient through the restaurant-admin bot (channels/telegram/env_alerts.py)
+  -> env_watch_record(ok, failed)
+```
+
+- **Due** when `ordelo_env_on_test()` lists a service, `app_url_moved` is true, or an outage is open. A restaurant in test
+  alone is not due: it needs no test host. No `ORDELO_CONTROL_URL` means a warning and no call.
+- **Alert** on the 2nd failed check in a row. **Repeat** about every 30 minutes (29 minutes or more since the last delivered
+  message, so schedule jitter does not skip a tick), naming what is down at that moment. **One recovery message** on the first
+  all-fine check after an alert was really delivered; no alert delivered means no recovery message. A check the watch could not
+  run counts as neither failed nor fine. Checks closer than 4 minutes count once, and a claim not recorded within 4 minutes is
+  dropped, so a backend that died cannot silence the alert for ever. Delivery is at least once.
+- **Who:** Overwatch admins with a linked Telegram chat (the `ordelo_wa_support_recipients()` rule, plus the Telegram user id).
+- **The link:** each alert carries a personal sign-in link, single use, valid 30 minutes, on `ORDELO_CONTROL_PORTAL_URL`
+  (`https://restaurant.ordelo.app`), ending in `?to=environment` so it opens the Environment page. The sign-in on that host
+  must accept it during a test (frontend `lib/dashboard-activation.ts`). Link previews are off.
+- **Not covered:** the prod backend itself being down (nothing can send the alert or switch from the portal; the CLI still
+  works), and a restaurant left in test mode (the banner shows it; no alert).
+  Also `ORDELO_APP_URL` set by hand to a host that is not in `config/environments.yaml`: it has no health path to probe, so it
+  counts as "could not check" and the banner is the only sign.
+
+Rules, grants and operator SQL (state, reset, drop, the schedule line) are in the headers of the two SQL files.
 
 ## 6. Caches
 
@@ -298,7 +347,9 @@ transaction rolls back).
 | `restaurant_menu_table`, `<ref>_menu` | `ordering/menu_item_visibility.sql`, `core/menus.sql` | `restaurant_set_mode` (TEST3100 item) | `tests/sql/test_restaurant_mode_sql.py` |
 | `restaurant_mode_options`, `restaurant_mode_pool_state` | `restaurant_admin/restaurant_mode.sql` | `ordelo_env/adapters/restaurant.py` `RestaurantClient.options` (the CLI's restaurant list; `GET /sys-admin/env`) | `tests/sql/test_restaurant_mode_sql.py` |
 | `ordelo_env_switch_log` | `platform/ordelo_env_switch_log.sql` | `ordelo_env/switchboard.py` `AuditClient` | `tests/sql/test_ordelo_env_switch_log_sql.py`, `tests/ordelo_env/` |
-| `ordelo_env_on_test` | `platform/ordelo_env_switch_log.sql` | none yet (banner and watch come in later phases) | `tests/sql/test_ordelo_env_switch_log_sql.py` |
+| `ordelo_env_on_test` | `platform/ordelo_env_switch_log.sql` | `job_env_watch` and `env_hooks.py` (watch, not applied); frontend `app/sys-admin/_components/onTest.ts` (the banner) | `tests/sql/test_ordelo_env_switch_log_sql.py` |
+| table `ordelo_env_watch_state`, `env_watch_recipients`, `env_watch_claim`, `env_watch_record` (not applied to live) | `platform/ordelo_env_watch.sql` | `channels/telegram/env_alerts.py` (claim, send, record) through `watomation/routers/env_hooks.py` `POST /env-hooks/watch` | `tests/sql/test_ordelo_env_watch_sql.py`, `tests/channels/telegram/test_env_alerts.py`, `tests/watomation/routers/test_env_hooks.py` |
+| `job_env_watch` (not applied, not scheduled) | `platform/job_env_watch.sql` | none (SQL only: pg_cron every 5 minutes, POSTs `{ORDELO_CONTROL_URL}/env-hooks/watch` only when due) | `tests/sql/test_ordelo_env_watch_sql.py` |
 | `sysadmin_config_save`, `sysadmin_hours_dates`, `sysadmin_hours_date_save` | `restaurant_admin/restaurant_settings.sql`, `restaurant_admin/restaurant_service_hours.sql` | the Restaurants page (`restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/config`, `dates`) | `tests/sql/test_restaurant_settings_sql.py`, `tests/sql/test_restaurant_service_hours_sql.py` |
 
 All new functions are `REVOKE ALL ... FROM PUBLIC, anon, authenticated` and granted to `service_role`. The new tables

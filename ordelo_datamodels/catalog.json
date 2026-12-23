@@ -10466,7 +10466,7 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "ordelo_env/switchboard.py: AuditClient.latest and AuditClient.append.\nordelo_env_on_test: frontend restaurant-frontend/app/sys-admin/_components/OnTestBanner.tsx (server rendered);\nsql platform/job_env_watch.sql (job_env_watch).",
+    "CALLED BY": "ordelo_env/switchboard.py: AuditClient.latest and AuditClient.append.\nordelo_env_on_test: frontend restaurant-frontend/app/sys-admin/_components/OnTestBanner.tsx (server rendered);\npython channels/telegram/env_alerts.py (_read_names); sql platform/job_env_watch.sql (job_env_watch).",
     "GOTCHAS": "The audit insert is not in the same transaction as a switch; the caller surfaces an audit failure.\nThe state of a service in this log is only what ordelo_env recorded: a service changed by hand shows only\nthrough app_url_moved (for the app URL) or not at all.",
     "HOW IT FITS": "Status compares actual state against the latest made change (ok or reset_failed), so a refused attempt is not drift; apply can retry failed cache resets.\nordelo_env_on_test is the one rule for what counts as on test: the System dashboard banner and the watch\n(platform/job_env_watch.sql) both read it. A service is on test when its latest made change (ok or\nreset_failed) is to test; restaurants come from their mode, not from this log.",
     "HOW TO RUN": "Apply before deploying ordelo-env; safe to re-run.",

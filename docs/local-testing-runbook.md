@@ -219,7 +219,7 @@ python -m ordelo_env status
 
 Target names and values come from [config/environments.yaml](../config/environments.yaml). Name additional services only if needed (`ordelo_wa_api` for 3101, `telegram` for both bots). `all` expands to services, never restaurants. The tool does switch the Meta WhatsApp webhooks (`ordelo-backend`, `ordelo_agg_waba`, `elas_waba`) and the two Telegram bot webhooks; they move only when you name them or an alias that contains them (`ordelo_stack` has the first two and both bots). `elas_waba` is in no alias, because it is the live ELAS number. It does not switch the Telegram starter. `wren_agent` uses the ELAS hosts.
 
-Apply plans again just before it writes. If anything moved since the plan was shown it writes nothing and says "The plan changed since it was shown"; read the new plan and apply again. Restaurant names (below) are read from the database, so they need `restaurant_mode_options` applied there; service names do not. A System dashboard route for the same switching exists on the backend (`/sys-admin/env`, `docs/restaurant-mode.md` section 5.3); the Environment page that uses it is not built yet, so the CLI is the way to switch.
+Apply plans again just before it writes. If anything moved since the plan was shown it writes nothing and says "The plan changed since it was shown"; read the new plan and apply again. Restaurant names (below) are read from the database, so they need `restaurant_mode_options` applied there; service names do not. The System dashboard has the same switching: the route `/sys-admin/env` and the Environment page (More tab) for the seven `ordelo_stack` services and any restaurant, one switch at a time (`docs/restaurant-mode.md` section 5.3). It is built but not deployed, so it is reachable only on the test host and the CLI is the way to switch on production. `elas_agent`, `elas_waba`, `sfcs_agent`, `bnat_agent` and `wren_agent` stay command line only.
 
 **Restaurant mode is separate from URL routing.** A restaurant is `live`, `test` or `closed`, not `prod`. To switch one restaurant (any `rest_ref` in the database; one per command; ELAS and CHKS share one WhatsApp number and app, so switch both for an ELAS run), for example STRK:
 
@@ -241,8 +241,10 @@ RETURNING config_key, config_value;
 
 | Key | Consumer / purpose | Test value | Production value |
 | --- | --- | --- | --- |
-| `ORDELO_APP_URL` | Frontend backend calls via `lib/config.ts` | `https://rider-agent-test.ordelo.app` | `https://rider-agent.ordelo.app` |
-| `RESTAURANT_MENU_APP_URL` | OrdeloAgent dashboard links via `config/params.py` | `https://restaurant-test.ordelo.app` | `https://restaurant.ordelo.app` |
+| `ORDELO_APP_URL` (`ordelo_api`) | The backend: web checkout, portal data, database triggers, scheduled jobs and hooks; the frontend reads it via `lib/config.ts` | `https://rider-agent-test.ordelo.app` | `https://rider-agent.ordelo.app` |
+| `RESTAURANT_MENU_APP_URL` (`restaurant_frontend`) | The base of every link sent out (order pages, payment return, portal sign-in), via `config/params.py` | `https://restaurant-test.ordelo.app` | `https://restaurant.ordelo.app` |
+
+`ORDELO_CONTROL_URL` and `ORDELO_CONTROL_PORTAL_URL` (prod backend and prod frontend) are in no switch: the Environment page and the environment watch use them so the way back to prod never goes through a moved host.
 
 **Cache timing:** the database update commits immediately, but consumers may retain old URLs. The frontend caches `ORDELO_APP_URL` for **60 seconds**; OrdeloAgent caches dashboard URLs for **one hour**. Restart the affected local processes to use fresh values immediately. Production consumers can retain their cached values too; allow the relevant expiry or restart affected production processes through their established operating procedure. Running a cache-reset function in a separate Python process does not clear a running server's memory.
 

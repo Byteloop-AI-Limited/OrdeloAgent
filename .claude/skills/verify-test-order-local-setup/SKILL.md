@@ -210,7 +210,7 @@ Before finishing, restore any grants you revoked, stop any `ordelo_wa_subscripti
 
 ### Deployed-code gate (before routing goes back to prod)
 
-Routing back to prod (`ordelo_env apply --to prod local_loop` / `ordelo_stack`) is safe only when each prod host runs code that matches what the other prod hosts send. Deploys are separate: the storefront auto-deploys from `dev`, the backend does not. Before any `--to prod`, and in the report, run the probe with one marker per new contract (a field, route or page text that only the new code has):
+Routing back to prod (`ordelo_env apply --to prod local_loop` / `ordelo_stack`) is safe only when each prod host runs code that matches what the other prod hosts send. Deploys are separate: the storefront auto-deploys from `dev`, the backend does not. This is a check for the agent, not a release gate: no switch depends on it, and going back to prod to end an outage never waits for it. Otherwise, before `--to prod` after a code change, and in the report, run the probe with one marker per new contract (a field, route or page text that only the new code has):
 
 ```zsh
 python $SK/deploy_probe.py check \
