@@ -510,6 +510,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 1E | done | Docs and skills. |
 | 1C | done | FE `c06736d`, `10eba5d`. 941 tests. Test host accepts the sign-in POST. |
 | R1 | done | One must-fix (bot tokens in the logs) and four smaller fixes made. Accepted: resets after a crash, the 28 s limit on payout calls, and sign-in origins also allowed for switching. |
-| 2 | in progress | 2A, 2B, 2C started 23 Dec; 2D after 2A. |
+| 2A, 2B, 2C | done | FE `6c55b5c`, `83dc28a`+, `64db931`. 1,095 tests. Seen on the test host at 375 px and desktop with live data; nothing switched or saved. |
+| 2 | in progress | 2D (config editor) running, then review R2. |
 | 3 | not started | |
 | 4 | not started | |
