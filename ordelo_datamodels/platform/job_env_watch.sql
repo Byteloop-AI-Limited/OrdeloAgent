@@ -2,7 +2,7 @@
 -- ordelo_datamodels/platform/job_env_watch.sql
 -- Every 5 minutes: wake the environment watch on the control host when something is on test or an outage is open.
 -- =============================================================================================
--- LIVE CHECK    not applied yet (environment portal phase 4). The function is applied first; the pg_cron job is NOT scheduled
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 4): the function only. The pg_cron job is NOT scheduled
 --               by applying this file: see OPERATOR STEP at the end. The owner schedules it last.
 -- OBJECTS       fn     job_env_watch() -> boolean
 --                   POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.

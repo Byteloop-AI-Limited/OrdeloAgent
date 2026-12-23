@@ -521,4 +521,4 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 4A, 4B, 4C | done | SQL (`d04651a9`), alert (`3ca5e97a`), sign-in link that opens the Environment page (FE `0fa1832`). |
 | 4E | done | Docs in both repos. |
 | R4 | done | No must-fix. Fixed: a host that comes and goes never alerted and could say "recovered" too early, someone missed by one failed send waited 30 minutes, every call to the open route ran a full check, and the text sent people to the page for services it cannot switch. Accepted: a service that dies during an outage is named at the next repeat, and a service moved by hand (not through `ordelo_env`) is not watched, except the backend address. |
-| 4 | done, not applied, not deployed | A real outage alert is not proven (it needs a service on test). |
+| 4 | SQL applied to live 23 Dec, job not scheduled, not deployed | A real outage alert is not proven (it needs a service on test). |

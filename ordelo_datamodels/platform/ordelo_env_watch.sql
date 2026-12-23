@@ -2,7 +2,7 @@
 -- ordelo_datamodels/platform/ordelo_env_watch.sql
 -- Environment watch: when to alert that a service left on test has no test host, repeat, and say it is over.
 -- =============================================================================================
--- LIVE CHECK    not applied yet (environment portal phase 4, plans/2026-12-23-environment-portal.md section 5.2).
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 4, plans/2026-12-23-environment-portal.md section 5.2).
 -- OBJECTS       table  ordelo_env_watch_state
 --                   One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.
 --               fn     env_watch_recipients() -> jsonb
