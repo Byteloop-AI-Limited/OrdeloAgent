@@ -514,7 +514,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 2D | done | FE `1c2b9ff`. Seen on the test host; each restaurant returns only its own keys. |
 | 2E | done | Docs and skills: BE `50d4b64c`, FE `b1f3b24`. |
 | R2 | done | No wrong-target writes or data loss. Fixed: wrong words after an unclear switch or a failed change log, and the page now locks while a switch runs. Accepted: two people editing one config key (last save wins, audited, can be undone), and internal host names visible to sys-admins. |
-| 2 | done, not deployed | 1,145 tests. Real check on WREN, 23 Dec (owner's OK): saved and undid Sunday hours, live → closed → live, state back as it was. Found and fixed: the form kept the undone value (FE `c24acde`). `WREN_APP_URL` does not answer, so WREN's switches report one failed cache refresh. Still open: live → test → live on STRK, outside its hours, at a time the owner names. |
+| 2 | done, not deployed | 1,145 tests. Real check on WREN, 23 Dec (owner's OK): saved and undid Sunday hours, live → closed → live, state back as it was. Found and fixed: the form kept the undone value (FE `c24acde`). `WREN_APP_URL` does not answer, so WREN's switches report one failed cache refresh. STRK, 23 Dec 14:00 (owner's OK): live → test → live in 33 seconds; both `ok`, and a before/after snapshot of STRK, its menu, every mode and the test riders differs only in `mode_since`. |
 | 3A, 3B | running | Six tabs do not fit, so Environment and SEO go under a More tab. |
 | 3 | in progress | 3A and 3B, then review R3. |
 | 4 | not started | |
