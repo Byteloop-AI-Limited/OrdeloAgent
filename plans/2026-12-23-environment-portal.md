@@ -30,7 +30,7 @@
 | Q9 | How to test (added after the plan was agreed) | **Use the local servers through their Cloudflare hosts. Do not switch any service to test.** If a switch were ever unavoidable, only `ORDELO_APP_URL`. This plan needs none (section 9.2). |
 | Q10 | Who implements | **Subagents through pi-rex: Claude Sonnet, medium effort.** The main chat stays small: it briefs, checks and decides. |
 | Q11 | Prod backend host | **`https://rider-agent.ordelo.app`** is the right one, so it is the control host. |
-| Q12 | WREN | **A test service: `wren_agent` gets the same addresses as `elas_agent`.** |
+| Q12 | WREN | **A test service: `wren_agent` gets the same addresses as `elas_agent`** in the YAML. The live `WREN_APP_URL` is left as it is (owner, 23 Dec: ignore WREN for now). |
 | Q13 | Release (added during phase 1) | **Everything that is deployed goes live. No local environment controls a release.** See 1.5. |
 
 ---
@@ -402,7 +402,7 @@ A restaurant mode switch and any saved hours, date, admin or config change affec
 
 ### Phase B: production, each step approved by the owner
 1. Apply the SQL.
-2. Insert the two control settings. Move `WREN_APP_URL` with `ordelo_env apply wren_agent --to prod --force` (its old address is in no setting any more, so its state reads as unknown).
+2. Insert the two control settings.
 3. Deploy BE.
 4. Check that the prod backend can read every target. `GET /sys-admin/env` must show `ordelo_agg_waba` and `elas_waba` as known. If not, its AWS credentials cannot read `restaurant-agents-env`, and phase 3 waits.
 5. Deploy FE.
@@ -440,7 +440,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | **CHKS cannot enter test** | Its menu table's id sequence is behind. The portal shows the error after the attempt. Fix it separately. |
 
 **Found on the way, not in this plan:**
-- `WREN_APP_URL` points at a dead test host while WREN is live. Settled (Q12): package 1A gives `wren_agent` the ELAS addresses in the YAML; the live value changes in Phase B.
+- `WREN_APP_URL` points at a dead test host while WREN is live. Settled (Q12): package 1A gives `wren_agent` the ELAS addresses in the YAML; the live value is left alone for now.
 - `notebooks/prod_deployment_checker.py` switches services without the audit. Retire it after phase 1.
 - `/internal/cache/reset` and `/restaurant-details/{rest_ref}` have no authentication, and the second returns admin phone numbers.
 
@@ -503,7 +503,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | Phase | State | Notes |
 |---|---|---|
 | Branches | done | Created 23 Dec in both repos |
-| 1 | done, not deployed | SQL applied to live 23 Dec. Signed-in check on the test host passed: status 1.8 s, stack plan 0.9 s, 403 for view-only services, 409 for a stale plan, no-change apply. **WREN's live address is still to be moved (owner approval not given yet).** Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
+| 1 | done, not deployed | SQL applied to live 23 Dec. Signed-in check on the test host passed: status 1.8 s, stack plan 0.9 s, 403 for view-only services, 409 for a stale plan, no-change apply. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
 | 1A | done | 88 tests. Read-only on live: status 5 s (was 11.6 s), stack plan 2 s. **Until the SQL is applied, the CLI on this branch cannot switch restaurants.** |
 | 1B | done | SQL 2,085 pass, 2 old failures. Not applied to live. |
 | 1D | done | 23 route tests. Local backend: unknown cookie gives 401 `{"error": ...}`. |
