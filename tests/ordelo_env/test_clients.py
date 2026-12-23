@@ -1,6 +1,7 @@
 import sys
 from types import ModuleType, SimpleNamespace
 
+import httpx
 import pytest
 
 from ordelo_env.adapters.ordelo_config_url import ConfigClient
@@ -138,6 +139,65 @@ async def test_audit_is_service_client_table_crud_without_an_rpc():
     assert db.calls == [("table", ("ordelo_env_switch_log",), {}), ("insert", (row,), {}), ("execute", (), {})]
 
 
+class FakeAuditTable:
+    """Applies eq / in_ / order / limit in the order they are called, as PostgREST does."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.selected = rows
+
+    def table(self, name):
+        return self
+
+    def select(self, columns):
+        self.selected = list(self.rows)
+        return self
+
+    def eq(self, column, value):
+        self.selected = [row for row in self.selected if row[column] == value]
+        return self
+
+    def in_(self, column, values):
+        self.selected = [row for row in self.selected if row[column] in values]
+        return self
+
+    def order(self, column, desc=False):
+        self.selected = sorted(self.selected, key=lambda row: row[column], reverse=desc)
+        return self
+
+    def limit(self, count):
+        self.selected = self.selected[:count]
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=self.selected)
+
+
+@pytest.mark.asyncio
+async def test_a_run_of_failed_attempts_cannot_hide_the_last_committed_audit_row():
+    rows = [{"id": 1, "target_kind": "service", "name": "ordelo_api", "at": "t1", "to_value": "prod", "result": "ok"}]
+    rows += [
+        {"id": 2 + n, "target_kind": "service", "name": "ordelo_api", "at": f"t{2 + n}", "to_value": "test",
+         "result": "write_rejected"} for n in range(5)
+    ]
+    audit = AuditClient(lambda: FakeAuditTable(rows))
+    assert (await audit.latest("service", "ordelo_api"))["result"] == "write_rejected"
+    committed = await audit.latest("service", "ordelo_api", committed_only=True)
+    assert committed["to_value"] == "prod" and committed["at"] == "t1"
+    assert await audit.latest("service", "other", committed_only=True) is None
+
+
+@pytest.mark.asyncio
+async def test_restaurant_options_calls_the_rpc_and_wants_a_list():
+    db = FakePostgrest()
+    db.data = [{"rest_ref": "STRK", "mode": "live"}]
+    assert await RestaurantClient(lambda: db).options() == db.data
+    assert db.calls == [("rpc", ("restaurant_mode_options", {}), {}), ("execute", (), {})]
+    db.data = {"not": "a list"}
+    with pytest.raises(ValueError):
+        await RestaurantClient(lambda: db).options()
+
+
 @pytest.mark.asyncio
 async def test_config_replacement_compares_old_value_and_restaurant_uses_wrapper(monkeypatch):
     db = FakePostgrest()
@@ -193,3 +253,26 @@ def test_local_loop_alias_names_the_six_loop_services():
     assert env.select(["local_loop"]) == [
         "ordelo_api", "restaurant_frontend", "ordelo_wa_api", "ordelo_agg_waba", "telegram_rider", "telegram_rest_admin",
     ]
+
+
+async def test_the_bot_token_never_reaches_the_logs_when_the_app_logs_at_info(caplog):
+    # httpx logs each request's full URL at INFO, and Telegram's URL holds the token.
+    reply = httpx.Response(200, json={"ok": True, "result": {"url": "https://rider-agent.ordelo.app/x"}})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _request: reply)) as http:
+        client = TelegramClient("rider", http, lambda: {"tgram_rider_bot_token": "123:SECRET", "tgram_rider_webhook_secret": "s"})
+        with caplog.at_level("INFO"):
+            assert await client.get_url() == "https://rider-agent.ordelo.app/x"
+            await http.get("https://other.example/seen")
+    assert "SECRET" not in caplog.text
+    assert "other.example/seen" in caplog.text  # other request lines are kept
+
+
+async def test_waba_settings_are_loaded_once_per_client():
+    service = load_environments().services["ordelo_agg_waba"]
+    graph = FakeGraph([{"whatsapp_business_api_data": {"id": "any"}, "override_callback_uri": service.values["test"]}])
+    env = {"ordelo_wa_waa_phone_id": "10", "ordelo_wa_waa_account_id": "20", "ordelo_wa_waa_verify_token": "v"}
+    loads = []
+    client = WabaClient(service.settings, lambda: loads.append(1) or (env, graph))
+    await client.get_url()
+    await client.get_url()
+    assert loads == [1]

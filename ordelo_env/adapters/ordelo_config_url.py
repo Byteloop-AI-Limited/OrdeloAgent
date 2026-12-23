@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from ..model import Service, origin
-from . import TIMEOUT, Change, HttpClient, Observation, Result, UrlAdapter
+from . import TIMEOUT, Change, HttpClient, Observation, Result, UrlAdapter, reset_target
 
 
 def service_db() -> Any:
@@ -74,13 +74,13 @@ async def reset_cache(
         return {**detail, "result": "failed", "reason": type(exc).__name__}
 
 
-_BACKEND_RESET = ("ORDELO_APP_URL", "/internal/cache/reset")
-_FRONTEND_RESET = ("RESTAURANT_MENU_APP_URL", "/api/reset-config-cache")
+_BACKEND_RESET = reset_target("ORDELO_APP_URL", "/internal/cache/reset")
+_FRONTEND_RESET = reset_target("RESTAURANT_MENU_APP_URL", "/api/reset-config-cache")
 # The restaurant apps (ELAS, SFCS, BNAT) cache RESTAURANT_MENU_APP_URL for an hour; without this reset they keep sending the old
 # menu host after the stack switch (found 21 Dec 2026). Legacy apps have no such route and report a failed reset.
 _MENU_PARAMS = {"scope": "operational_config", "app_ref": "RESTAURANT_MENU"}
 _RESTAURANT_APP_MENU_RESETS = tuple(
-    (key, "/internal/cache/reset", _MENU_PARAMS, True) for key in ("ELAS_APP_URL", "SFCS_APP_URL", "BNAT_APP_URL")
+    reset_target(key, "/internal/cache/reset", _MENU_PARAMS, True) for key in ("ELAS_APP_URL", "SFCS_APP_URL", "BNAT_APP_URL")
 )
 _RESET_TARGETS = {
     "ORDELO_APP_URL": (_FRONTEND_RESET,),
@@ -122,18 +122,9 @@ class ConfigUrlAdapter(UrlAdapter):
         if retry_reset:
             if await self.read_actual() != target:
                 return Result("write_rejected")
-            detail: dict[str, Any] = {"retry": True}
-        else:
-            outcome = await super().apply(target, current=current, actor=actor)
-            if outcome.result != "ok" or self.key not in _RESET_TARGETS:
-                return outcome
-            detail = {}
-        resets = [
-            await reset_cache(
-                self.client, self.http, target[0], target[1], target[2] if len(target) > 2 else {},
-                optional=len(target) > 3 and target[3],
-            )
-            for target in _RESET_TARGETS[self.key]
-        ]
-        detail["resets"] = resets
-        return Result("reset_failed" if any(row["result"] == "failed" for row in resets) else "ok", detail)
+            return Result("ok", {"retry": True}, _RESET_TARGETS.get(self.key, ()))
+        outcome = await super().apply(target, current=current, actor=actor)
+        if outcome.result != "ok":
+            return outcome
+        # The switchboard runs the resets once, after every write.
+        return Result("ok", outcome.detail, _RESET_TARGETS.get(self.key, ()))

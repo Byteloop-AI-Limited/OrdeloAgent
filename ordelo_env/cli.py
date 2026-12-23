@@ -1,7 +1,7 @@
-"""Read, plan and audit individual Ordelo environment changes.
+"""Command line for the switching module: parse, ask, print. Every rule lives in switchboard.py.
 
 Database objects (definitions under ordelo_datamodels/):
-  . ordelo_env_switch_log (platform/ordelo_env_switch_log.sql): AuditClient.latest and append.
+  . ordelo_env_switch_log (platform/ordelo_env_switch_log.sql): through switchboard.AuditClient.
 (end of database objects)
 """
 
@@ -11,185 +11,12 @@ import getpass
 import json
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any, Protocol, TextIO
+from typing import Any, TextIO
 
-from .adapters import Adapter, HttpClient, Observation, Result, health, hostname
-from .adapters.ordelo_config_url import ConfigClient, ConfigUrlAdapter, service_db
-from .adapters.restaurant import RestaurantAdapter, RestaurantClient
-from .adapters.telegram_webhook import TelegramAdapter, TelegramClient
-from .adapters.waba_webhook import WabaAdapter, WabaClient
-from .model import RESTAURANT_STATES, SERVICE_STATES, UNKNOWN, Environments, load_environments, origin
+from .model import SERVICE_STATES, TargetError, load_environments
+from .switchboard import AuditClient, Outcome, Runtime, Switchboard, build_switchboard, declined
 
-
-class AuditStore(Protocol):
-    async def latest(self, kind: str, name: str, *, committed_only: bool = False) -> dict | None: ...
-    async def append(self, row: dict[str, Any]) -> None: ...
-
-
-class AuditClient:
-    def __init__(self, db: Callable[[], Any] = service_db):
-        self.db = db
-
-    async def latest(self, kind: str, name: str, *, committed_only: bool = False) -> dict | None:
-        def read() -> dict | None:
-            query = (
-                self.db().table("ordelo_env_switch_log").select("at,to_value,result")
-                .eq("target_kind", kind).eq("name", name)
-            )
-            if committed_only:
-                query = query.in_("result", ["ok", "reset_failed"])
-            data = query.order("id", desc=True).limit(1).execute().data
-            return data[0] if data else None
-
-        return await asyncio.to_thread(read)
-
-    async def append(self, row: dict[str, Any]) -> None:
-        await asyncio.to_thread(lambda: self.db().table("ordelo_env_switch_log").insert(row).execute())
-
-
-@dataclass(frozen=True)
-class Runtime:
-    adapters: dict[str, Adapter]
-    audit: AuditStore
-    http: HttpClient
-    actor: str
-
-
-def build_runtime(env: Environments, http: HttpClient, actor: str) -> Runtime:
-    config = ConfigClient()
-    mode = RestaurantClient()
-    adapters: dict[str, Adapter] = {}
-    for name, service in env.services.items():
-        match service.kind:
-            case "ordelo_config_url":
-                adapters[name] = ConfigUrlAdapter(service, config, http)
-            case "waba_webhook":
-                adapters[name] = WabaAdapter(service, WabaClient(service.settings))
-            case "telegram_webhook":
-                adapters[name] = TelegramAdapter(service, TelegramClient(service.settings["bot_key"], http))
-            case _:
-                raise ValueError(f"unsupported service kind: {service.kind}")
-    for name, restaurant in env.restaurants.items():
-        adapters[name] = RestaurantAdapter(restaurant, mode, config, http)
-    return Runtime(adapters, AuditClient(), http, actor)
-
-
-def _kind(adapter: Adapter) -> str:
-    return "restaurant" if isinstance(adapter, RestaurantAdapter) else "service"
-
-
-async def _status(names: list[str], runtime: Runtime) -> list[dict]:
-    rows = []
-    checked: dict[tuple[str | None, str], str] = {}
-    for name in names:
-        adapter = runtime.adapters[name]
-        kind = _kind(adapter)
-        observed = await adapter.observe()
-        url = observed.url
-        if isinstance(adapter, RestaurantAdapter):
-            try:
-                url = await adapter.current_url()
-            except Exception:
-                url = None
-        try:
-            last = await runtime.audit.latest(kind, name)
-            audit_status = "ok"
-        except Exception:
-            last, audit_status = None, UNKNOWN
-        expected = last["to_value"] if last else UNKNOWN
-        # A known but unrecognized URL is still evidence of drift. An
-        # unreadable source is not.
-        comparable = observed.actual != UNKNOWN or observed.raw is not None
-        host = hostname(url)
-        probe = url if observed.actual != UNKNOWN or kind == "restaurant" else None
-        health_key = (origin(probe), adapter.health_path)
-        if health_key not in checked:
-            checked[health_key] = await health(runtime.http, probe, adapter.health_path)
-        rows.append({
-            "name": name, "kind": kind, "actual": observed.actual, "expected": expected,
-            "since": last["at"] if last else None, "host": host, "health": checked[health_key],
-            "drift": observed.actual != expected if comparable and expected != UNKNOWN else None,
-            "mode_since": observed.since, "audit": audit_status,
-        })
-    return rows
-
-
-@dataclass(frozen=True)
-class Planned:
-    row: dict[str, Any]
-    current: Observation
-    retry: bool = False
-
-
-async def _plan(names: list[str], target: str, runtime: Runtime, *, force: bool) -> list[Planned]:
-    plan = []
-    for name in names:
-        adapter = runtime.adapters[name]
-        kind = _kind(adapter)
-        observed = await adapter.observe()
-        retry = audit_failed = False
-        try:
-            # Retry a failed reset only while the committed routing or mode still matches.
-            resets_supported = isinstance(adapter, (RestaurantAdapter, ConfigUrlAdapter))
-            last = await runtime.audit.latest(kind, name, committed_only=resets_supported)
-            retry = bool(
-                resets_supported and observed.actual == target and last
-                and last["to_value"] == target and last["result"] == "reset_failed"
-            )
-        except Exception:
-            audit_failed = True
-        changes = await adapter.plan(target, current=observed, retry_reset=retry)
-        row: dict[str, Any] = {
-            "name": name, "kind": kind, "from": observed.actual, "to": target,
-            "changes": [change.action for change in changes],
-            "destination": changes[0].destination if changes else None,
-            "result": "ready",
-        }
-        if audit_failed and (changes or kind == "restaurant"):
-            row["result"] = "audit_unavailable"
-        elif not changes:
-            row["result"] = "unchanged"
-        elif kind == "service" and not changes[0].destination:
-            row["result"] = "target_unconfigured"
-        elif observed.actual == UNKNOWN and not force:
-            row["result"] = "unknown_actual_use_force"
-        elif kind == "service" and target == "test":
-            row["health"] = await health(runtime.http, changes[0].destination, adapter.health_path)
-            if row["health"] != "up":
-                row["result"] = "test_host_unhealthy"
-        plan.append(Planned(row, observed, retry))
-    return plan
-
-
-async def _apply(plan: list[Planned], runtime: Runtime, *, confirmed: bool) -> tuple[list[dict], dict]:
-    rows = []
-    summary = {"done": [], "failed": [], "skipped": []}
-    for item in plan:
-        row = dict(item.row)
-        name = row["name"]
-        if row["result"] == "ready" and not confirmed:
-            row["result"] = "cancelled"
-        elif row["result"] == "ready":
-            try:
-                result = await runtime.adapters[name].apply(
-                    row["to"], current=item.current, actor=runtime.actor, retry_reset=item.retry,
-                )
-            except Exception as exc:
-                result = Result("apply_error", {"reason": type(exc).__name__})
-            row.update(result=result.result, detail=result.detail)
-            try:
-                await runtime.audit.append({
-                    "actor": runtime.actor, "target_kind": row["kind"], "name": name,
-                    "from_value": row["from"], "to_value": row["to"],
-                    "result": result.result, "detail": result.detail,
-                })
-            except Exception:
-                row.update(result="audit_failed", detail={**result.detail, "apply_result": result.result})
-        category = {"ok": "done", "unchanged": "skipped", "cancelled": "skipped"}.get(row["result"], "failed")
-        summary[category].append(name)
-        rows.append(row)
-    return rows, summary
+__all__ = ["AuditClient", "Runtime", "main", "parser", "run"]
 
 
 def _render(rows: list[dict], output: TextIO, *, as_json: bool, summary: dict | None = None) -> None:
@@ -232,38 +59,44 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
+def _render_changed(outcome: Outcome, output: TextIO, error: TextIO, *, as_json: bool) -> None:
+    print("The plan changed since it was shown. Nothing was written. New plan:", file=error)
+    if as_json:
+        print(json.dumps({"result": "plan_changed", "changes": outcome.plan.rows}), file=output)
+    else:
+        _render(outcome.plan.rows, output, as_json=False)
+
+
 async def run(
-    args: argparse.Namespace, names: list[str], runtime: Runtime, *,
-    output: TextIO, error: TextIO, confirm: Callable[[], str],
+    args: argparse.Namespace, board: Switchboard, *,
+    output: TextIO, error: TextIO, confirm: Callable[[], str], actor: str = "ordelo-env",
 ) -> int:
     if args.command == "status":
-        _render(await _status(names, runtime), output, as_json=args.json)
+        _render(await board.status(args.names), output, as_json=args.json)
         return 0
-    plan = await _plan(names, args.to, runtime, force=getattr(args, "force", False))
+    force = getattr(args, "force", False)
+    plan = await board.plan(args.names, args.to, force=force)
     if args.command == "plan":
-        _render([item.row for item in plan], output, as_json=args.json)
+        _render(plan.rows, output, as_json=args.json)
         return 0
     confirmed = True
-    if not args.yes and sum(item.row["result"] == "ready" for item in plan) > 1:
-        _render([item.row for item in plan], error, as_json=args.json)
+    if not args.yes and sum(row["result"] == "ready" for row in plan.rows) > 1:
+        _render(plan.rows, error, as_json=args.json)
         print("Apply these changes? [y/N] ", end="", file=error, flush=True)
         try:
             confirmed = confirm().strip().lower() in ("y", "yes")
         except (EOFError, KeyboardInterrupt):
             confirmed = False
-    rows, summary = await _apply(plan, runtime, confirmed=confirmed)
-    _render(rows, output, as_json=args.json, summary=summary)
-    return int(not confirmed or bool(summary["failed"]))
-
-
-def select_names(args: argparse.Namespace, env: Environments) -> list[str]:
-    names = env.select(args.names, for_status=args.command == "status")
-    if args.command != "status":
-        for name in names:
-            states = RESTAURANT_STATES if name in env.restaurants else SERVICE_STATES
-            if args.to not in states:
-                raise ValueError(f"{name}: {args.to} is not a valid state (choose {' | '.join(states)})")
-    return names
+    # The id of the plan that was shown goes back in, so a change in between writes nothing.
+    outcome = (
+        await board.apply(args.names, args.to, plan_id=plan.id, actor=actor, force=force)
+        if confirmed else declined(plan)
+    )
+    if outcome.result == "plan_changed":
+        _render_changed(outcome, output, error, as_json=args.json)
+        return 1
+    _render(outcome.rows, output, as_json=args.json, summary=outcome.summary)
+    return int(not confirmed or bool(outcome.summary["failed"]))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -271,7 +104,6 @@ def main(argv: list[str] | None = None) -> int:
     args = root.parse_args(argv)
     try:
         env = load_environments()
-        names = select_names(args, env)
     except (OSError, ValueError, KeyError) as exc:
         root.error(str(exc))
 
@@ -279,7 +111,12 @@ def main(argv: list[str] | None = None) -> int:
         from httpx import AsyncClient
 
         async with AsyncClient() as http:
-            runtime = build_runtime(env, http, getpass.getuser())
-            return await run(args, names, runtime, output=sys.stdout, error=sys.stderr, confirm=input)
+            board = build_switchboard(http, env)
+            try:
+                return await run(
+                    args, board, output=sys.stdout, error=sys.stderr, confirm=input, actor=getpass.getuser(),
+                )
+            except TargetError as exc:
+                root.error(str(exc))
 
     return asyncio.run(invoke())

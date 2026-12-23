@@ -398,3 +398,202 @@ def test_guard_does_not_leak_to_later_statements(db):
         assert save(db, {"service_hours_json": PATCH_HOURS, "city": "York"})["result"] == "ok"
         with pytest.raises(psycopg.errors.RaiseException, match="are derived"), db.transaction():
             db.execute("UPDATE public.restaurant_master SET city = 'not allowed' WHERE rest_ref = 'SET1'")
+
+
+# ---- sysadmin_config_save: a restaurant's own <REF>_ config keys ------------------------------------------------------
+# AB and AB_C are look-alikes: every AB_C_ key also starts with AB_, but belongs to AB_C only.
+@pytest.fixture
+def cfg_env(db):
+    def wipe():
+        db.execute("DELETE FROM public.restaurant_settings_audit WHERE rest_ref IN ('AB', 'AB_C')")
+        db.execute("DELETE FROM public.ordelo_config WHERE config_key LIKE 'AB%'")
+        db.execute("DELETE FROM public.restaurant_master WHERE rest_ref IN ('AB', 'AB_C')")
+    wipe()
+    db.execute("INSERT INTO public.restaurant_master (rest_ref, rest_name) VALUES ('AB', 'Ab'), ('AB_C', 'Ab C')")
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('AB_NOTE', 'one'), ('AB_C_NOTE', 'cee'),"
+               " ('ABXNOTE', 'wild'), ('AB_APP_URL', 'https://ab.example'),"
+               " ('AB_DEFAULT_DELIVERY_PICKUP_TIME', '30'), ('AB_DEFAULT_COLLECTION_PICKUP_TIME', '25')")
+    yield db
+    wipe()
+
+
+def cfg_save(db, updates, ref="AB", by=ACTOR):
+    return fetch_one(db, "SELECT public.sysadmin_config_save(%s, %s, %s)", (ref, Jsonb(updates), by))
+
+
+def cfg_value(db, key):
+    row = db.execute("SELECT config_value FROM public.ordelo_config WHERE config_key = %s", (key,)).fetchone()
+    return row[0] if row else "<missing>"
+
+
+def cfg_audit(db, ref="AB"):
+    return db.execute("SELECT setting, setting_key, old_value, new_value, by_who, via FROM public.restaurant_settings_audit"
+                      " WHERE rest_ref = %s ORDER BY id", (ref,)).fetchall()
+
+
+def test_config_save_writes_owned_keys_audited_and_skips_unchanged(cfg_env):
+    db = cfg_env
+    assert cfg_save(db, {"AB_NOTE": "two"}) == {"result": "ok", "changed": ["AB_NOTE"]}
+    assert cfg_value(db, "AB_NOTE") == "two"
+    assert cfg_audit(db) == [("config", "AB_NOTE", "one", "two", ACTOR, "sys-admin")]
+    assert cfg_save(db, {"AB_NOTE": "two"}) == {"result": "ok", "changed": []}
+    assert cfg_save(db, {}) == {"result": "ok", "changed": []}
+    assert len(cfg_audit(db)) == 1
+    assert cfg_save(db, {"AB_NOTE": ""}) == {"result": "ok", "changed": ["AB_NOTE"]}  # an empty string is a value
+    assert cfg_value(db, "AB_NOTE") == ""
+
+
+def test_config_save_look_alike_refs_never_cross(cfg_env):
+    db = cfg_env
+    assert cfg_save(db, {"AB_C_NOTE": "x"}) == {"result": "not_owned", "key": "AB_C_NOTE"}  # AB_C's key, not AB's
+    assert cfg_save(db, {"AB_C_NOTE": "x"}, ref="AB_C") == {"result": "ok", "changed": ["AB_C_NOTE"]}
+    assert cfg_save(db, {"AB_NOTE": "x"}, ref="AB_C") == {"result": "not_owned", "key": "AB_NOTE"}
+    assert cfg_value(db, "AB_NOTE") == "one" and cfg_value(db, "AB_C_NOTE") == "x"
+    assert [r[1] for r in cfg_audit(db, "AB")] == [] and [r[1] for r in cfg_audit(db, "AB_C")] == ["AB_C_NOTE"]
+
+
+@pytest.mark.parametrize("key", ["ABXNOTE", "SET1_NOTE", "AB", "ab_note", "XAB_NOTE", "ORDELO_NOTE"])
+def test_config_save_underscore_is_not_a_wildcard(cfg_env, key):
+    db = cfg_env
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES (%s, 'v') ON CONFLICT DO NOTHING", (key,))
+    try:
+        assert cfg_save(db, {key: "changed"}) == {"result": "not_owned", "key": key}
+        assert cfg_value(db, key) == "v" or key == "ABXNOTE" and cfg_value(db, key) == "wild"
+    finally:
+        db.execute("DELETE FROM public.ordelo_config WHERE config_key = %s AND config_value = 'v'", (key,))
+
+
+@pytest.mark.parametrize("key, owner", [("AB_APP_URL", "AB"), ("ab_app_url", "AB"), ("ORDELO_APP_URL", "AB"), ("AB_C_APP_URL", "AB"),
+                                        ("AB_C_APP_URL", "AB_C")])
+def test_config_save_never_writes_an_app_url(cfg_env, key, owner):
+    db = cfg_env
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES (%s, 'https://keep.example') ON CONFLICT DO NOTHING", (key,))
+    before = cfg_value(db, key)
+    assert cfg_save(db, {key: "https://other.example"}, ref=owner) == {"result": "read_only", "key": key}
+    assert cfg_value(db, key) == before and cfg_audit(db, owner) == []
+    db.execute("DELETE FROM public.ordelo_config WHERE config_key = %s AND config_value = 'https://keep.example'", (key,))
+
+
+def test_config_save_unknown_key_never_inserts(cfg_env):
+    db = cfg_env
+    assert cfg_save(db, {"AB_NEW": "x"}) == {"result": "unknown_key", "key": "AB_NEW"}
+    assert cfg_value(db, "AB_NEW") == "<missing>"
+    db.execute("DELETE FROM public.ordelo_config WHERE config_key = 'AB_DEFAULT_DELIVERY_PICKUP_TIME'")
+    assert cfg_save(db, {"AB_DEFAULT_DELIVERY_PICKUP_TIME": "20"}) == {"result": "unknown_key", "key": "AB_DEFAULT_DELIVERY_PICKUP_TIME"}
+    assert cfg_value(db, "AB_DEFAULT_DELIVERY_PICKUP_TIME") == "<missing>"
+
+
+@pytest.mark.parametrize("updates", [None, [], "x", {"AB_NOTE": 5}, {"AB_NOTE": None}, {"AB_NOTE": ["a"]}, {"AB_NOTE": {"a": 1}}, {"": "x"}])
+def test_config_save_bad_payload(cfg_env, updates):
+    assert cfg_save(cfg_env, updates)["result"] == "bad_payload"
+    assert cfg_value(cfg_env, "AB_NOTE") == "one" and cfg_audit(cfg_env) == []
+
+
+@pytest.mark.parametrize("by", [None, "", "  "])
+def test_config_save_needs_an_actor(cfg_env, by):
+    assert cfg_save(cfg_env, {"AB_NOTE": "x"}, by=by) == {"result": "bad_payload"}
+    assert cfg_value(cfg_env, "AB_NOTE") == "one"
+
+
+def test_config_save_not_found(cfg_env):
+    assert cfg_save(cfg_env, {"NOPE_NOTE": "x"}, ref="NOPE") == {"result": "not_found"}
+
+
+def test_config_save_is_all_or_nothing_and_reports_the_first_bad_key(cfg_env):
+    db = cfg_env
+    assert cfg_save(db, {"AB_NOTE": "new", "AB_NOTEX": "z"}) == {"result": "unknown_key", "key": "AB_NOTEX"}
+    assert cfg_save(db, {"AB_NOTE": "new", "AB_C_NOTE": "z"}) == {"result": "not_owned", "key": "AB_C_NOTE"}
+    assert cfg_save(db, {"AB_NOTE": "new", "AB_DEFAULT_DELIVERY_PICKUP_TIME": "45", "AB_DEFAULT_COLLECTION_PICKUP_TIME": "0"}) == {
+        "result": "bad_minutes", "key": "AB_DEFAULT_COLLECTION_PICKUP_TIME"}
+    assert cfg_save(db, {"AB_NOTE": "new", "AB_APP_URL": "https://x.example"}) == {"result": "read_only", "key": "AB_APP_URL"}
+    assert cfg_value(db, "AB_NOTE") == "one" and cfg_value(db, "AB_DEFAULT_DELIVERY_PICKUP_TIME") == "30"
+    assert cfg_audit(db) == []
+
+
+def test_config_save_sends_pickup_minutes_to_their_own_settings(cfg_env):
+    db = cfg_env
+    assert cfg_save(db, {"AB_DEFAULT_DELIVERY_PICKUP_TIME": " 45 ", "AB_DEFAULT_COLLECTION_PICKUP_TIME": "25", "AB_NOTE": "n"}) == {
+        "result": "ok", "changed": ["AB_DEFAULT_DELIVERY_PICKUP_TIME", "AB_NOTE"]}
+    assert cfg_value(db, "AB_DEFAULT_DELIVERY_PICKUP_TIME") == "45"
+    assert sorted(cfg_audit(db)) == sorted([("delivery_pickup_minutes", None, 30, 45, ACTOR, "sys-admin"),
+                                             ("config", "AB_NOTE", "one", "n", ACTOR, "sys-admin")])
+    assert fetch_one(db, "SELECT minutes FROM public.restaurant_default_pickup_minutes('AB', 'delivery')") == 45
+    # '' inherits the global default, the same as the acceptance editor's NULL
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('DEFAULT_DELIVERY_PICKUP_TIME', '30') ON CONFLICT DO NOTHING")
+    assert cfg_save(db, {"AB_DEFAULT_DELIVERY_PICKUP_TIME": ""}) == {"result": "ok", "changed": ["AB_DEFAULT_DELIVERY_PICKUP_TIME"]}
+    assert cfg_value(db, "AB_DEFAULT_DELIVERY_PICKUP_TIME") == ""
+    assert fetch_one(db, "SELECT inherited FROM public.restaurant_default_pickup_minutes('AB', 'delivery')") is True
+
+
+@pytest.mark.parametrize("value", ["x", "0", "181", "1.5", "045", "-5", "1000", "4 5"])
+def test_config_save_bad_minutes(cfg_env, value):
+    assert cfg_save(cfg_env, {"AB_DEFAULT_COLLECTION_PICKUP_TIME": value}) == {
+        "result": "bad_minutes", "key": "AB_DEFAULT_COLLECTION_PICKUP_TIME"}
+    assert cfg_value(cfg_env, "AB_DEFAULT_COLLECTION_PICKUP_TIME") == "25"
+
+
+@pytest.mark.parametrize("key", ["AB_BOT_TOKEN", "AB_webhook_secret", "AB_PASSWORD", "AB_STRIPE_API_KEY", "AB_APIKEY"])
+def test_config_save_refuses_keys_named_like_a_secret(cfg_env, key):
+    db = cfg_env
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES (%s, 'keep')", (key,))
+    assert cfg_save(db, {key: "x", "AB_NOTE": "new"}) == {"result": "read_only", "key": key}
+    assert cfg_value(db, key) == "keep" and cfg_value(db, "AB_NOTE") == "one" and cfg_audit(db) == []
+
+
+def test_config_save_keeps_pickup_minutes_while_auto_accept_needs_them(cfg_env):
+    db = cfg_env
+    key = "AB_DEFAULT_DELIVERY_PICKUP_TIME"
+    saved = db.execute("DELETE FROM public.ordelo_config WHERE config_key = 'DEFAULT_DELIVERY_PICKUP_TIME' RETURNING config_value").fetchone()
+    try:
+        db.execute("UPDATE public.restaurant_master SET auto_accept = TRUE WHERE rest_ref = 'AB'")
+        assert cfg_save(db, {key: "", "AB_NOTE": "new"}) == {"result": "needs_defaults"}
+        assert cfg_value(db, key) == "30" and cfg_value(db, "AB_NOTE") == "one" and cfg_audit(db) == []
+        db.execute("UPDATE public.restaurant_master SET auto_accept = FALSE WHERE rest_ref = 'AB'")
+        assert cfg_save(db, {key: ""}) == {"result": "ok", "changed": [key]}
+    finally:
+        if saved:
+            db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('DEFAULT_DELIVERY_PICKUP_TIME', %s)", saved)
+
+
+def test_config_change_is_undone_by_the_existing_revert(cfg_env):
+    db = cfg_env
+    assert cfg_save(db, {"AB_NOTE": "two"})["changed"] == ["AB_NOTE"]
+    row = fetch_one(db, "SELECT public.restaurant_settings_changes('AB', 10)")[0]
+    assert (row["setting"], row["setting_key"], row["old_value"], row["new_value"]) == ("config", "AB_NOTE", "one", "two")
+    assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, %s)", (row["id"], ACTOR))["result"] == "ok"
+    assert cfg_value(db, "AB_NOTE") == "one"
+    assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, %s)", (row["id"], ACTOR))["result"] == "already_reverted"
+
+
+def test_config_revert_refuses_a_value_changed_since(cfg_env):
+    db = cfg_env
+    cfg_save(db, {"AB_NOTE": "two"})
+    row = fetch_one(db, "SELECT public.restaurant_settings_changes('AB', 10)")[0]
+    db.execute("UPDATE public.ordelo_config SET config_value = 'by hand' WHERE config_key = 'AB_NOTE'")
+    assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, %s)", (row["id"], ACTOR)) == {"result": "changed_since", "current": "by hand"}
+    assert cfg_value(db, "AB_NOTE") == "by hand"
+
+
+def test_config_revert_never_touches_an_app_url(cfg_env):
+    db = cfg_env
+    audit_id = fetch_one(db, "INSERT INTO public.restaurant_settings_audit (rest_ref, setting, setting_key, old_value, new_value, by_who, via, target, mode)"
+                             " VALUES ('AB', 'config', 'AB_APP_URL', to_jsonb('https://old.example'::text), to_jsonb('https://ab.example'::text),"
+                             " 'operator', 'operator', 'regular', 'live') RETURNING id")
+    assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, %s)", (audit_id, ACTOR)) == {"result": "not_revertible"}
+    assert cfg_value(db, "AB_APP_URL") == "https://ab.example"
+
+
+def test_config_setting_writer_updates_only_and_refuses_app_urls(cfg_env):
+    db = cfg_env
+    for key in ("AB_NEW", "AB_APP_URL"):
+        with pytest.raises(psycopg.errors.InvalidParameterValue), db.transaction():
+            db.execute("SELECT public.restaurant_setting_write('AB', 'config', %s, to_jsonb('x'::text))", (key,))
+    assert cfg_value(db, "AB_NEW") == "<missing>" and cfg_value(db, "AB_APP_URL") == "https://ab.example"
+
+
+def test_config_save_is_service_role_only(cfg_env):
+    fn = "public.sysadmin_config_save(text,jsonb,text)"
+    for role in ("anon", "authenticated"):
+        assert fetch_one(cfg_env, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", (role, fn)) is False
+    assert fetch_one(cfg_env, "SELECT has_function_privilege('service_role', %s, 'EXECUTE')", (fn,)) is True
+    assert fetch_one(cfg_env, "SELECT has_function_privilege('public', %s, 'EXECUTE')", (fn,)) is False

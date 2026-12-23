@@ -248,3 +248,172 @@ def test_dashboard_writers_and_get_use_the_editable_target(db, mode, actor):
         assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, 'sys-admin:x')", (audit[0][0],))["result"] == "ok"
         assert read()["weekly"]["mon"] == ([["00:00", "24:00"]] if current else WEEK["mon"])
         assert fetch_one(db, "SELECT current_setting('ordelo.setting_target', true)") in (None, "")
+
+
+# ---- sys-admin dates: found by rest_ref, the same rules as the restaurant's own editor ---------------------------------
+SYS = "sys-admin:447700900999"
+MARKER = [["00:00", "00:01"]]
+
+
+def gate(db, value="all"):
+    db.execute("INSERT INTO public.ordelo_config VALUES ('REST_DASHBOARD_HOURS_EDITS', %s)"
+               " ON CONFLICT (config_key) DO UPDATE SET config_value = EXCLUDED.config_value", (value,))
+
+
+def sys_dates(db, ref="HRS1"):
+    return fetch_one(db, "SELECT public.sysadmin_hours_dates(%s)", (ref,))
+
+
+def sys_save(db, d, action, intervals=None, from_=None, by=SYS, ref="HRS1"):
+    return fetch_one(db, "SELECT public.sysadmin_hours_date_save(%s, %s, %s, %s, %s, %s)",
+                     (ref, d, action, Jsonb(intervals) if intervals is not None else None, from_, by))
+
+
+def enter_test(db):
+    db.execute("CREATE TABLE IF NOT EXISTS public.hrs1_menu "
+               "(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, availability text, price numeric)")
+    assert fetch_one(db, "SELECT public.admin_tester_add('HRS1', %s, NULL, 'test')", (ADA,))["result"] == "ok"
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', 'test')")["result"] == "ok"
+
+
+def regular(db):
+    return fetch_one(db, "SELECT regular_hours_json FROM public.restaurant_master WHERE rest_ref = 'HRS1'")
+
+
+def hrs_audit(db):
+    return db.execute("SELECT setting, setting_key, by_who, via, target, mode FROM public.restaurant_settings_audit"
+                      " WHERE rest_ref = 'HRS1' ORDER BY id").fetchall()
+
+
+def test_sysadmin_dates_read_shape_gate_and_window(db):
+    today = london_today(db)
+    set_hours(db, {**WEEK, "dates": {"2020-01-01": [], (today + timedelta(days=4)).isoformat(): [["10:00", "14:00"]]}})
+    got = sys_dates(db)
+    assert got == {"result": "ok", "rest_ref": "HRS1", "mode": "live", "target": "regular", "today": today.isoformat(),
+                   "last_date": (today + timedelta(days=90)).isoformat(), "editable": False,
+                   "dates": {(today + timedelta(days=4)).isoformat(): [["10:00", "14:00"]]}}   # past dates are not listed
+    gate(db, "other, hrs1")
+    assert sys_dates(db)["editable"] is True
+    assert sys_dates(db, "NONE") == {"result": "not_found"}
+
+
+def test_sysadmin_dates_agree_with_the_restaurants_own_read(db):
+    gate(db)
+    sid = session(db)
+    set_hours(db, {**WEEK, "dates": {"2020-01-01": [], (london_today(db) + timedelta(days=2)).isoformat(): MARKER}})
+    own, theirs = fetch_one(db, "SELECT public.rest_admin_hours_get(%s)", (sid,)), sys_dates(db)
+    assert all(own[k] == theirs[k] for k in ("mode", "target", "today", "editable", "dates"))
+
+
+def test_sysadmin_save_is_disabled_until_the_gate_lists_the_restaurant(db):
+    d = london_today(db) + timedelta(days=3)
+    for action in ("set", "close", "clear"):
+        assert sys_save(db, d, action, [["10:00", "14:00"]]) == {"result": "disabled"}
+    assert "dates" not in stored(db) and hrs_audit(db) == []
+    gate(db, "HRS1")
+    assert sys_save(db, d, "close")["result"] == "ok"
+
+
+@pytest.mark.parametrize("kwargs, result", [
+    (dict(offset=-1, action="close"), "bad_date"), (dict(offset=91, action="clear"), "bad_date"),
+    (dict(offset=None, action="close"), "bad_date"),
+    (dict(offset=2, action="close", from_="25:00"), "bad_time"), (dict(offset=2, action="close", from_="7pm"), "bad_time"),
+    (dict(offset=2, action="set", intervals=[["14:00", "10:00"]]), "bad_intervals"),
+    (dict(offset=2, action="set", intervals=None), "bad_intervals"), (dict(offset=2, action="set", intervals={"a": 1}), "bad_intervals"),
+    (dict(offset=2, action="set", intervals=[["10:00", "12:00"], ["11:00", "13:00"]]), "bad_intervals"),
+    (dict(offset=2, action="nope"), "bad_payload"), (dict(offset=2, action=None), "bad_payload"),
+    (dict(offset=2, action="close", by=None), "bad_payload"), (dict(offset=2, action="close", by="  "), "bad_payload"),
+    (dict(offset=2, action="close", ref="NONE"), "not_found"),
+])
+def test_sysadmin_save_refusals_write_nothing(db, kwargs, result):
+    gate(db)
+    d = None if kwargs["offset"] is None else london_today(db) + timedelta(days=kwargs["offset"])
+    got = sys_save(db, d, kwargs["action"], kwargs.get("intervals"), kwargs.get("from_"), kwargs.get("by", SYS), kwargs.get("ref", "HRS1"))
+    assert got == {"result": result}
+    assert "dates" not in stored(db) and hrs_audit(db) == []
+
+
+@pytest.mark.parametrize("action, intervals, from_, offset", [
+    ("close", None, None, 3), ("close", None, "17:30", 4), ("close", None, "09:00", 5), ("set", [["10:00", "14:00"]], None, 6),
+    ("set", [], None, 7), ("set", [["18:00", "26:30"]], None, 8),
+])
+def test_sysadmin_save_gives_the_same_result_as_the_restaurants_own_function(db, action, intervals, from_, offset):
+    gate(db)
+    sid = session(db)
+    d = london_today(db) + timedelta(days=offset)
+    if action == "close":
+        own = fetch_one(db, "SELECT public.rest_admin_hours_close_date(%s, %s, %s)", (sid, d, from_))
+    else:
+        own = fetch_one(db, "SELECT public.rest_admin_hours_set_date(%s, %s, %s)", (sid, d, Jsonb(intervals)))
+    own_stored = stored(db)["dates"][d.isoformat()]
+    assert fetch_one(db, "SELECT public.rest_admin_hours_clear_date(%s, %s)", (sid, d))["result"] == "ok"
+    got = sys_save(db, d, action, intervals, from_)
+    assert {k: v for k, v in got.items() if k != "target"} == own and got["target"] == "regular"
+    assert stored(db)["dates"][d.isoformat()] == own_stored
+    assert sys_save(db, d, action, intervals, from_) == {"result": "unchanged"}
+
+
+def test_sysadmin_save_set_close_clear_audit_and_undo_in_live(db):
+    gate(db)
+    d = london_today(db) + timedelta(days=5)
+    assert sys_save(db, d, "set", [["10:00", "14:00"]]) == {"result": "ok", "date": d.isoformat(), "target": "regular",
+                                                            "intervals": [["10:00", "14:00"]]}
+    assert stored(db)["dates"] == {d.isoformat(): [["10:00", "14:00"]]} == regular(db)["dates"]
+    assert sys_dates(db)["dates"] == {d.isoformat(): [["10:00", "14:00"]]}
+    assert sys_save(db, d, "close")["intervals"] == MARKER
+    assert sys_save(db, d, "clear") == {"result": "ok", "date": d.isoformat(), "target": "regular"}
+    assert "dates" not in stored(db) and sys_save(db, d, "clear") == {"result": "unchanged"}
+    assert hrs_audit(db) == [("hours_date", d.isoformat(), SYS, "sys-admin", "regular", "live")] * 3
+    first = db.execute("SELECT id FROM public.restaurant_settings_audit WHERE rest_ref = 'HRS1' ORDER BY id LIMIT 1").fetchone()[0]
+    assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, %s)", (first, SYS))["result"] == "changed_since"  # later edits moved it
+
+
+def test_sysadmin_save_in_closed_mode_edits_the_regular_hours_only(db):
+    gate(db)
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', 'closed')")["result"] == "ok"
+    d = london_today(db) + timedelta(days=5)
+    assert sys_dates(db)["target"] == "regular"
+    assert sys_save(db, d, "close", from_="17:00")["intervals"] == [["12:00", "17:00"]]  # every weekday of WEEK opens at 12:00
+    assert regular(db)["dates"][d.isoformat()] == [["12:00", "17:00"]]
+    assert stored(db) == dict.fromkeys(WEEK, [])                       # the closed-mode hours in force are untouched
+    assert hrs_audit(db)[-1][4:] == ("regular", "closed")
+
+
+def test_sysadmin_save_in_test_changes_only_the_values_in_force_and_discards_them_on_leaving(db):
+    gate(db)
+    enter_test(db)
+    today = london_today(db)
+    d, e = today + timedelta(days=5), today + timedelta(days=6)
+    before_regular = regular(db)
+    got = sys_dates(db)
+    assert (got["mode"], got["target"], got["editable"]) == ("test", "current", True) and got["dates"] == {}
+    assert sys_save(db, d, "set", [["10:00", "14:00"]])["target"] == "current"
+    out = sys_save(db, e, "close", from_="17:30")
+    assert out["intervals"] == [["00:00", "17:30"]]                   # cut from the in-force 24-hour test hours
+    assert regular(db) == before_regular                              # the saved regular hours never moved
+    assert stored(db)["dates"] == {d.isoformat(): [["10:00", "14:00"]], e.isoformat(): [["00:00", "17:30"]]}
+    assert sys_dates(db)["dates"] == stored(db)["dates"] and sys_dates(db)["target"] == "current"
+    assert [r[4:] for r in hrs_audit(db)] == [("current", "test")] * 2
+    # undo works on the audited target while still in test
+    last = db.execute("SELECT max(id) FROM public.restaurant_settings_audit WHERE rest_ref = 'HRS1'").fetchone()[0]
+    assert fetch_one(db, "SELECT public.restaurant_setting_revert(%s, %s)", (last, SYS))["result"] == "ok"
+    assert e.isoformat() not in stored(db)["dates"]
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', 'live')")["result"] == "ok"
+
+
+def test_sysadmin_save_in_test_is_discarded_when_the_restaurant_leaves_test(db):
+    gate(db)
+    enter_test(db)
+    d = london_today(db) + timedelta(days=5)
+    assert sys_save(db, d, "set", [["10:00", "14:00"]])["result"] == "ok"
+    assert fetch_one(db, "SELECT public.restaurant_set_mode('HRS1', 'live')")["result"] == "ok"
+    assert "dates" not in stored(db) and "dates" not in regular(db)
+    assert sys_dates(db)["target"] == "regular" and sys_dates(db)["dates"] == {}
+
+
+def test_sysadmin_hours_functions_are_service_role_only(db):
+    for fn in ("sysadmin_hours_dates(text)", "sysadmin_hours_date_save(text,date,text,jsonb,text,text)",
+               "service_hours_cut_day(jsonb,date,text)", "service_hours_upcoming_dates(jsonb,date)"):
+        for role in ("anon", "authenticated", "public"):
+            assert fetch_one(db, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", (role, "public." + fn)) is False, (role, fn)
+        assert fetch_one(db, "SELECT has_function_privilege('service_role', %s, 'EXECUTE')", ("public." + fn,)) is True

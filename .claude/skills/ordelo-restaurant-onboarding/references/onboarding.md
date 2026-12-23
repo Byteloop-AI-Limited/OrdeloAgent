@@ -156,7 +156,7 @@ not establish that the menu service supports the new restaurant.
 
 ## Backend, frontend and additional channels
 
-- Add `{REF}: {"town": "{town}", "phone": "{public_phone}"}` to `utils_common/web_ordering/common.py::RESTAURANTS` and update `tests/utils_common/web_ordering/test_web_contract.py`. Restaurant-scoped availability rejects unregistered refs; not every `/web/*` route necessarily consults the registry. Register the mode CLI in `config/environments.yaml` and `tests/ordelo_env/test_cli.py`, and menu-manager `internal/storage/repository.go`.
+- Add `{REF}: {"town": "{town}", "phone": "{public_phone}"}` to `utils_common/web_ordering/common.py::RESTAURANTS` and update `tests/utils_common/web_ordering/test_web_contract.py`. Restaurant-scoped availability rejects unregistered refs; not every `/web/*` route necessarily consults the registry. Register it in menu-manager `internal/storage/repository.go`. `python -m ordelo_env` and the System dashboard need no registration: they read restaurants from the database.
 - In sibling `restaurant-frontend/config/restaurants.ts`, add the town if needed
   and restaurant entry with correct `apiName`, `orderApiName`, `towns`, branding,
   `contactPhone` and `webOnly: true` for web-only scope. Keep `towns` empty until the TEST3100 storefront rehearsal or launch; a non-empty `towns` lists it.

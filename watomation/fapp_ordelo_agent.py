@@ -55,6 +55,8 @@ from utils_common.waba_utils.wa_senders import enquire_shift_availability_non_te
 from watomation.routers import (
     rest_admin_auth_session,
     sys_admin_auth_session,
+    sys_admin_env,
+    env_hooks,
     customer_hooks,
     customer_support_hooks,
     delivery_hooks,
@@ -165,6 +167,7 @@ async def custom_404_handler(request: Request, exc: StarletteHTTPException):
 # %% Add routers
 app.include_router(rest_admin_auth_session.router)
 app.include_router(sys_admin_auth_session.router)
+app.include_router(sys_admin_env.router)
 app.include_router(customer_hooks.router, prefix="/customer-hooks")
 app.include_router(customer_support_hooks.router, prefix="/customer-support")
 app.include_router(delivery_hooks.router, prefix="/delivery-hooks")
@@ -182,6 +185,7 @@ app.include_router(telegram_receipt_print.router)  # GET print page behind the k
 app.include_router(rider_offer_alerts.router)
 app.include_router(pause_hooks.router)  # POST /pause-hooks/sweep (job_pause_sweep, R5-R6)
 app.include_router(sweep_hooks.router)  # pg_cron-woken sweeps (ADR 0019)
+app.include_router(env_hooks.router)  # pg_cron-woken environment watch (ADR 0027)
 
 @app.exception_handler(WebError)
 async def web_error_handler(request, exc):

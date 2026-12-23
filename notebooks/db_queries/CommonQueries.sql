@@ -1,6 +1,7 @@
 select * from thread where recipient = '447448440754' order by dtts desc;
-select * from thread where recipient != '447448440754' order by dtts desc;
+select * from thread where recipient not in ('447448440754', '447929843965', '447919202938') order by dtts desc;
 select * from restaurant_master where rest_ref='STRK';
+select * from rider_master;
 -- commit;
 select * from takeaway_summary order by dtts desc;
 lkj;

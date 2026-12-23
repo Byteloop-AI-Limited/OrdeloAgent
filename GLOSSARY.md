@@ -15,6 +15,26 @@ Use these names in operational requests, status reports and handoffs. The `ordel
 
 The Ordelo app URL and rider-waba are independently switched routes on the same service. The name **Ordelo backend** refers to the Ordelo app URL, while the exact CLI target `ordelo-backend` selects rider-waba. For a request to switch **ordelo-customer waba**, **ordelo-agg-waba** or the **Ordelo customer agent**, use `ordelo_wa_api`. When the request explicitly names the Meta webhook, use `ordelo_agg_waba`.
 
+**Service routing**:
+Which host, test or prod, each shared address points to: the app URLs, the WhatsApp webhooks and the Telegram webhooks. It is separate from restaurant mode; one can be on test while the other is not.
+_Avoid_: environment (alone), test mode, restaurant mode
+
+**Ordelo stack**:
+The seven service routes that together make Ordelo run on one side: the Ordelo app URL, the restaurant frontend, the ordelo-customer waba and its Meta webhook, rider-waba and both Telegram bots. The restaurants' own agents are not part of it.
+_Avoid_: all services, everything
+
+**Test host**:
+A public address served from a developer's machine. It stops answering when that machine is off.
+_Avoid_: test server, staging
+
+**Control host**:
+The fixed prod backend from which service routing and restaurant mode are switched and watched. No switch can move it (proposed, [ADR 0027](docs/adr/0027-environment-control-runs-on-a-fixed-control-host.md)).
+_Avoid_: Ordelo app URL (which a switch does move)
+
+**Drift**:
+A service route or restaurant mode that differs from the last switch that took effect. A refused switch is not drift.
+_Avoid_: on test, unhealthy
+
 ## Orders and participants
 
 **Order**:

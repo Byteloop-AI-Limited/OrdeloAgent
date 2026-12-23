@@ -47,10 +47,14 @@ def _secret_loader(settings: dict[str, str]) -> Callable[[], tuple[dict[str, Any
 class WabaClient:
     def __init__(self, settings: dict[str, str], load: Callable | None = None):
         self.settings = settings
+        self._loaded: tuple[dict[str, Any], Any] | None = None
         self.load = load or (_secret_loader(settings) if "secret_name" in settings else _waba_settings)
 
     def _subscription(self) -> tuple[Any, dict[str, Any], str, dict[str, Any]]:
-        env, client = self.load()
+        # Once per WabaClient (one command or web request): each load can read AWS and opens an HTTP client.
+        if self._loaded is None:
+            self._loaded = self.load()
+        env, client = self._loaded
         account = str(env[self.settings["account_id_setting"]])
         phone = str(env[self.settings["phone_id_setting"]])
         if str(client.phone_id) != phone or str(client.business_account_id) != account:

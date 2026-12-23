@@ -2,7 +2,7 @@
 -- ordelo_datamodels/restaurant_admin/restaurant_mode.sql
 -- Project the restaurant mode into the current roster, service hours and city.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 1: new and changed functions only; bodies match this file)
 -- OBJECTS       fn     restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb
 --                   Resolve the current hours for one mode.
 --               fn     restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void
@@ -33,6 +33,10 @@
 --                   Canonical TEST3100 values for mode switches and the one-off normalisation script.
 --               fn     restaurant_set_mode(p_rest_ref text, p_mode text, p_by text DEFAULT NULL) -> jsonb
 --                   Change mode atomically with menu and rider setup.
+--               fn     restaurant_mode_pool_state() -> text
+--                   How the shared test rider pool fares in restaurant_set_mode's checks: ok | bad_pool | missing_riders.
+--               fn     restaurant_mode_options() -> jsonb
+--                   Every restaurant with its mode, member and tester counts, menu flag and the reasons each switch is refused.
 --               fn     restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean
 --                   Check for any item whose product_name is exactly TEST3100.
 --               fn     restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text
@@ -48,15 +52,24 @@
 -- HOW IT FITS   Existing readers still use admins, service_hours_json and city; membership and mode now determine their values.
 -- LIFECYCLE     Mode switch: ok | same_mode | no_members | no_testers | not_found | bad_mode | no_regular_city | bad_riders.
 --               Intake: ok | mode_closed | test_only | mode_check_failed.
+--               restaurant_mode_options (no result string, an array): per restaurant, test_blocked / live_blocked /
+--               closed_blocked list the reasons restaurant_set_mode would refuse that target, in the order it checks them:
+--               no_members | no_testers | bad_riders | no_regular_city, plus no_menu (set_mode raises an error for it).
+--               The restaurant's own mode has an empty list (set_mode says same_mode).
 -- CALLED BY     The five triggers above; order_intake_block and create_food_order_with_items;
 --               ordelo/restaurant_mode.py: set_mode, called by ordelo_env/adapters/restaurant.py
 --               (python -m ordelo_env apply --to live|test|closed <REF>).
--- PYTHON MODEL  ordelo/restaurant_mode.py (restaurant_set_mode wrapper).
+--               restaurant_mode_options: ordelo_env/adapters/restaurant.py RestaurantClient.options (the switchboard and
+--               GET /sys-admin/env in watomation/routers/sys_admin_env.py); restaurant_mode_pool_state: restaurant_mode_options.
+-- PYTHON MODEL  ordelo/restaurant_mode.py (restaurant_set_mode wrapper); ordelo_env/adapters/restaurant.py (options).
 -- SECURITY      No new public or authenticated RPCs; explicit service_role grants on callable entry points.
 -- TESTS         tests/sql/test_restaurant_mode_sql.py, tests/sql/test_order_intake_guard_sql.py,
 --               tests/sql/test_admin_dashboard_sql.py, tests/sql/test_admin_pauses_sql.py
 -- GOTCHAS       Test-mode current edits last until the next mode change. Cache resets are queued after actual changes,
 --               sent after commit, and queue errors never abort a write. p_by is reserved for the operator caller.
+--               restaurant_mode_pool_state repeats restaurant_set_mode's rider-pool checks without the row locks, and
+--               restaurant_mode_options repeats its block rules. Change them together; tests/sql/test_restaurant_mode_sql.py
+--               compares them reason by reason.
 -- SEE ALSO      docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,
 --               plans/restaurant-mode/PLAN.md
 -- =============================================================================================
@@ -436,6 +449,91 @@ BEGIN
 END;
 $$;
 
+-- How the shared test rider pool would fare in restaurant_set_mode's bad_riders checks: 'ok', 'bad_pool' (not a JSON list of
+-- unique, well-formed rider objects; set_mode checks this before the regular city) or 'missing_riders' (a listed rider is not
+-- in rider_master; set_mode checks this after the regular city). Read-only copy of those checks (no row locks); the test that
+-- compares restaurant_mode_options() with restaurant_set_mode() fails if the two ever disagree.
+CREATE OR REPLACE FUNCTION public.restaurant_mode_pool_state ()
+    RETURNS text
+    LANGUAGE plpgsql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_pool jsonb;
+BEGIN
+    BEGIN
+        SELECT config_value::jsonb INTO v_pool FROM ordelo_config WHERE config_key = 'test_riders';
+    EXCEPTION WHEN invalid_text_representation THEN
+        RETURN 'bad_pool';
+    END;
+    IF jsonb_typeof(v_pool) IS DISTINCT FROM 'array' THEN
+        RETURN 'bad_pool';
+    END IF;
+    IF jsonb_array_length(v_pool) = 0 OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v_pool) AS r
+        WHERE jsonb_typeof(r) <> 'object'
+           OR jsonb_typeof(r -> 'rider_id') IS DISTINCT FROM 'string'
+           OR (r ->> 'rider_id') !~ '^[0-9]{1,12}$'
+           OR r ? 'town'
+           OR (r ? 'vehicle_type' AND jsonb_typeof(r -> 'vehicle_type') NOT IN ('null', 'string'))
+           OR (r ->> 'vehicle_type' IS NOT NULL AND (btrim(r ->> 'vehicle_type') = '' OR length(r ->> 'vehicle_type') > 15))
+    ) OR jsonb_array_length(v_pool) <> (
+        SELECT count(DISTINCT r ->> 'rider_id') FROM jsonb_array_elements(v_pool) AS r
+    ) THEN
+        RETURN 'bad_pool';
+    END IF;
+    RETURN CASE WHEN (SELECT count(*) FROM rider_master rm JOIN jsonb_array_elements(v_pool) AS r ON rm.rider_id = r ->> 'rider_id')
+                     = jsonb_array_length(v_pool) THEN 'ok' ELSE 'missing_riders' END;
+END;
+$$;
+
+-- One entry per restaurant for the environment portal: its mode, how many active members and testers it has, whether it
+-- has a menu table, and why each switch would be refused. The reasons are the ones restaurant_set_mode returns, in the
+-- order it checks them (so the first one is the result it would give), plus no_menu, which it raises as an error for test.
+-- The restaurant's own mode has no block list (restaurant_set_mode answers same_mode). Reads only; changes nothing.
+-- Leaving test (to live or closed) also moves the shared riders, so it can be blocked by bad_riders or no_regular_city.
+-- closed_blocked is not in the plan's list: a restaurant in test can go to closed as well as to live.
+CREATE OR REPLACE FUNCTION public.restaurant_mode_options ()
+    RETURNS jsonb
+    LANGUAGE sql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+    WITH base AS (
+        SELECT rm.rest_ref, rm.rest_name, rm.mode, rm.mode_since, rm.regular_city,
+               (SELECT count(*) FROM restaurant_admin_membership m WHERE m.rest_ref = rm.rest_ref AND m.removed_at IS NULL)::int AS members,
+               (SELECT count(*) FROM restaurant_tester_membership t WHERE t.rest_ref = rm.rest_ref AND t.removed_at IS NULL)::int AS testers,
+               restaurant_menu_table (rm.rest_ref) IS NOT NULL AS has_menu,
+               restaurant_mode_pool_state () AS pool
+        FROM restaurant_master rm
+    ), reasons AS (
+        SELECT b.*,
+               -- leaving test needs a real regular city to send the riders to
+               (b.mode = 'test' AND (b.regular_city IS NULL OR lower(b.regular_city) = 'dummy')) AS no_city
+        FROM base b
+    )
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'rest_ref', r.rest_ref, 'rest_name', r.rest_name, 'mode', r.mode, 'mode_since', r.mode_since,
+        'regular_city', r.regular_city, 'members', r.members, 'testers', r.testers, 'has_menu', r.has_menu,
+        'test_blocked', CASE WHEN r.mode = 'test' THEN '[]'::jsonb ELSE
+            (SELECT coalesce(jsonb_agg(x.reason ORDER BY x.n), '[]'::jsonb) FROM (VALUES
+                (1, 'no_testers', r.testers = 0), (2, 'bad_riders', r.pool <> 'ok'), (3, 'no_menu', NOT r.has_menu)
+            ) AS x (n, reason, hit) WHERE x.hit) END,
+        'live_blocked', CASE WHEN r.mode = 'live' THEN '[]'::jsonb ELSE
+            (SELECT coalesce(jsonb_agg(x.reason ORDER BY x.n), '[]'::jsonb) FROM (VALUES
+                (1, 'no_members', r.members = 0), (2, 'bad_riders', r.mode = 'test' AND r.pool = 'bad_pool'),
+                (3, 'no_regular_city', r.no_city), (4, 'bad_riders', r.mode = 'test' AND r.pool = 'missing_riders')
+            ) AS x (n, reason, hit) WHERE x.hit) END,
+        'closed_blocked', CASE WHEN r.mode <> 'test' THEN '[]'::jsonb ELSE
+            (SELECT coalesce(jsonb_agg(x.reason ORDER BY x.n), '[]'::jsonb) FROM (VALUES
+                (1, 'bad_riders', r.pool = 'bad_pool'), (2, 'no_regular_city', r.no_city),
+                (3, 'bad_riders', r.pool = 'missing_riders')
+            ) AS x (n, reason, hit) WHERE x.hit) END
+    ) ORDER BY r.rest_ref), '[]'::jsonb)
+    FROM reasons r
+$$;
+
 -- Shared with payment selection; mirrors order_has_test_item's exact, case-sensitive equality.
 CREATE OR REPLACE FUNCTION public.restaurant_mode_basket_has_test_item (p_items jsonb)
     RETURNS boolean
@@ -472,10 +570,11 @@ REVOKE ALL ON FUNCTION public.restaurant_mode_hours (text, jsonb), public.restau
     public.restaurant_mode_project (text, text), public.restaurant_mode_master_before_fn (), public.restaurant_mode_master_seed_fn (),
     public.restaurant_mode_membership_changed_fn (), public.restaurant_mode_tester_membership_changed_fn (), public.restaurant_mode_queue_reset_fn (),
     public.restaurant_mode_test_item (), public.restaurant_set_mode (text, text, text), public.restaurant_mode_basket_has_test_item (jsonb),
-    public.restaurant_mode_intake (text, jsonb) FROM PUBLIC, anon, authenticated;
+    public.restaurant_mode_intake (text, jsonb), public.restaurant_mode_pool_state (), public.restaurant_mode_options ()
+    FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.restaurant_mode_hours (text, jsonb), public.restaurant_mode_project (text, text),
     public.restaurant_mode_test_item (), public.restaurant_set_mode (text, text, text), public.restaurant_mode_basket_has_test_item (jsonb),
-    public.restaurant_mode_intake (text, jsonb) TO service_role;
+    public.restaurant_mode_intake (text, jsonb), public.restaurant_mode_pool_state (), public.restaurant_mode_options () TO service_role;
 
 COMMENT ON FUNCTION public.restaurant_mode_hours (text, jsonb) IS 'Return the current weekly and date hours for one restaurant mode.';
 COMMENT ON FUNCTION public.restaurant_mode_apply_projection (text, text, text) IS 'Project selected current values, optionally changing mode in the same guarded update.';
@@ -487,6 +586,8 @@ COMMENT ON FUNCTION public.restaurant_mode_tester_membership_changed_fn () IS 'R
 COMMENT ON FUNCTION public.restaurant_mode_queue_reset_fn () IS 'Queue post-commit cache resets on an actual derived restaurant change.';
 COMMENT ON FUNCTION public.restaurant_mode_test_item () IS 'Return the canonical TEST3100 menu values shared with one-off normalisation.';
 COMMENT ON FUNCTION public.restaurant_set_mode (text, text, text) IS 'Atomically switch mode, require testers for test, upsert the normalised TEST3100 and move the shared rider pool on every test entry/exit.';
+COMMENT ON FUNCTION public.restaurant_mode_pool_state () IS 'Read-only check of the shared test rider pool: ok, bad_pool or missing_riders.';
+COMMENT ON FUNCTION public.restaurant_mode_options () IS 'Per restaurant: mode, counts, menu flag and the reasons restaurant_set_mode would refuse each target (read only).';
 COMMENT ON FUNCTION public.restaurant_mode_basket_has_test_item (jsonb) IS 'Whether a basket contains a product_name exactly equal to TEST3100.';
 COMMENT ON FUNCTION public.restaurant_mode_intake (text, jsonb) IS 'Evaluate the restaurant mode for a new order; fail closed on lookup errors.';
 COMMENT ON TRIGGER restaurant_mode_master_before ON public.restaurant_master IS 'Seed regular place and protect derived columns.';

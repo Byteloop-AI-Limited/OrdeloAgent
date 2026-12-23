@@ -213,7 +213,7 @@ For settings changes give before → after, the restaurant's mode, and every not
 |---|---|
 | Read-only lookups, other tables, delete approvals, client rules | [database-operations](../database-operations/SKILL.md) (this skill uses its `_bootstrap.py`) |
 | A restaurant that does not exist yet | [ordelo-restaurant-onboarding](../ordelo-restaurant-onboarding/SKILL.md) |
-| Switch live / test / closed (needed before new admins can link in a test restaurant) | `python -m ordelo_env` - [docs/restaurant-mode.md §5.2](../../../docs/restaurant-mode.md) |
+| Switch live / test / closed (needed before new admins can link in a test restaurant) | `python -m ordelo_env` - [docs/restaurant-mode.md §5.2](../../../docs/restaurant-mode.md). Once released, the owner can also do this, and most changes in this skill, on the System dashboard's Restaurants page; agents keep using the commands. |
 | See how admins did on `/demo` | [rider-survey](../rider-survey/SKILL.md) (restaurant demo report) |
 | Prove a change end to end with a test order or a Telegram link | [verify-test-order-local-setup](../verify-test-order-local-setup/SKILL.md), [telegram-vertification-loop](../telegram-vertification-loop/SKILL.md) |
 | Add an audited admin function later (SQL change) | [ordelo-sql-test-db](../ordelo-sql-test-db/SKILL.md) |
