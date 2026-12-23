@@ -25,11 +25,15 @@
 --                 counting   a check counts when at least 4 minutes (the gap) have passed since the last counted check, so a
 --                              5-minute schedule always counts and two calls seconds apart count once. Any call inside the gap
 --                              returns none and changes nothing.
---                 alert      the 2nd failed check in a row, when no alert has been delivered in this outage.
+--                 clearing   it takes two all-fine checks in a row to clear a failure or end an outage. One lucky answer from a
+--                              host that comes and goes neither restarts the count nor says "recovered".
+--                 alert      the 2nd failed check with no such clearing in between, when no alert has been delivered in this
+--                              outage. So failed, fine, failed alerts.
 --                 repeat     a failed check 29 minutes or more after the last delivered alert or repeat: "every 30 minutes",
 --                              with one minute of slack so that schedule jitter does not push the repeat to the next tick (35).
---                 recovered  the first all-fine check after an alert was really delivered; then the outage is over and a new
---                              one starts again from zero. No alert delivered means no recovered message.
+--                 recovered  the 2nd all-fine check in a row after an alert was really delivered (5 to 10 minutes after the
+--                              fix); then the outage is over and a new one starts again from zero. No alert delivered means
+--                              no recovered message.
 --                 names      the repeat always carries the names that are down at that moment. A service that goes down during
 --                              an outage therefore waits for the next repeat (at most 30 minutes), never longer. It does not
 --                              alert at once: the simplest rule that hides nothing for more than one repeat interval.
@@ -38,7 +42,7 @@
 --                              is dropped by the next claim: a backend that died between claim and record cannot silence the
 --                              alert for ever. Nothing delivered releases the claim at once and the next run tries again.
 -- LIFECYCLE     failed_checks 0 -> 1 -> 2 (alert claimed) -> alert recorded (alerted_at set) -> repeats ->
---               an all-fine check claims recovered -> recovered recorded -> failed_checks 0, alerted_at NULL.
+--               the 2nd all-fine check in a row claims recovered -> recovered recorded -> failed_checks 0, alerted_at NULL.
 --               job_env_watch counts an outage as open while failed_checks > 0 or alerted_at is set, so the run that
 --               sees "all fine" still happens after the service is back on prod.
 -- CALLED BY     env_watch_claim, env_watch_record: channels/telegram/env_alerts.py (OrdeloAgent), through
@@ -55,9 +59,11 @@
 --                 treat that as "nobody could be told" and record 0 delivered (it is retried on the next run).
 --               Delivery is at least once: a backend that sends and dies before env_watch_record sends the same alert again
 --                 after the lease.
+--               A send that reached some people counts as delivered; the backend retries the others once before it records.
 --               env_watch_record has no claim id: it applies to the claim held now. A late record after a newer claim took over
 --                 would be applied to the newer one; the lease (4 minutes) is far longer than a send takes.
---               A service that flaps (down for two checks, up, down for two) alerts and recovers each time.
+--               A service that is down for two checks and then fine for two, again and again, alerts and recovers each time:
+--                 at most two messages per 20 minutes.
 --               Operator SQL is at the end of this file (state, reset, drop).
 -- SEE ALSO      platform/job_env_watch.sql, platform/ordelo_env_switch_log.sql (ordelo_env_on_test),
 --               notifications/ordelo_wa_support_case.sql (same recipient rule), docs/adr/0027-environment-control-runs-on-a-fixed-control-host.md
@@ -69,7 +75,8 @@
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.ordelo_env_watch_state (
     id boolean PRIMARY KEY DEFAULT TRUE CONSTRAINT ordelo_env_watch_state_one_row CHECK (id),
-    failed_checks integer NOT NULL DEFAULT 0, -- failed checks in a row; an all-fine check sets 0
+    failed_checks integer NOT NULL DEFAULT 0, -- failed checks since the last clearing; two all-fine checks in a row set 0
+    fine_checks integer NOT NULL DEFAULT 0, -- all-fine checks in a row; a failed check sets 0
     names text[] NOT NULL DEFAULT '{}', -- down at the last counted failed check
     last_check_at timestamptz, -- the last counted check, failed or fine (the gap runs from here)
     alerted_at timestamptz, -- when the last delivered alert or repeat was claimed; NULL = none delivered in this outage
@@ -135,7 +142,8 @@ COMMENT ON FUNCTION public.env_watch_recipients () IS 'Internal: overwatch admin
 --   recipients is [] when nobody can be told: the caller records 0 delivered, which releases the claim.
 --   p_down NULL, or only blank names: "could not check": returns none and changes nothing. [] = all fine.
 --   Names are trimmed, de-duplicated and sorted.
---   Timing: see HOW IT FITS (4 minute gap and lease, alert on the 2nd failed check, repeat after 29 minutes).
+--   Timing: see HOW IT FITS (4 minute gap and lease, alert on the 2nd failed check, recovered on the 2nd all-fine one,
+--   repeat after 29 minutes).
 --   Concurrency: the single row is locked first, so two callers run one after the other; the second sees the first's
 --   changes (the gap, or the open claim) and gets none.
 --   Writes ordelo_env_watch_state. Reads restaurant_admin and ordelo_config (for the recipients).
@@ -153,6 +161,7 @@ DECLARE
     s public.ordelo_env_watch_state;
     v_down text[];
     v_failed integer;
+    v_fine integer := 0;
     v_action text := 'none';
     v_names text[] := '{}';
     v_none constant jsonb := jsonb_build_object('action', 'none', 'names', '[]'::jsonb, 'recipients', '[]'::jsonb);
@@ -200,11 +209,15 @@ BEGIN
         RETURN v_none;
     END IF;
     IF cardinality(v_down) = 0 THEN
-        -- all fine
-        v_failed := 0;
-        IF s.alerted_at IS NOT NULL THEN
-            v_action := 'recovered';
-            v_names := s.alerted_names;
+        -- all fine: only the 2nd in a row clears the count or ends an outage
+        v_fine := s.fine_checks + 1;
+        v_failed := s.failed_checks;
+        IF v_fine >= 2 THEN
+            v_failed := 0;
+            IF s.alerted_at IS NOT NULL THEN
+                v_action := 'recovered';
+                v_names := s.alerted_names;
+            END IF;
         END IF;
     ELSE
         v_failed := s.failed_checks + 1;
@@ -223,6 +236,7 @@ BEGIN
         public.ordelo_env_watch_state
     SET
         failed_checks = v_failed,
+        fine_checks = v_fine,
         names = v_down,
         last_check_at = now(),
         claim_kind = CASE WHEN v_action = 'none' THEN NULL ELSE v_action END,

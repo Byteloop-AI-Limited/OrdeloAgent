@@ -235,7 +235,7 @@ Neither key is in `environments.yaml`, so no switch can move them.
 
 | File | Change |
 |---|---|
-| `ordelo_datamodels/platform/ordelo_env_watch.sql` **new** | One-row state table and the two `env_watch_` functions. Alert after 2 failed checks in a row, repeat every 30 minutes, one recovery message. Recipients use the same rule as `ordelo_wa_support_recipients()` (`ordelo_wa_support_case.sql:116`), plus `tuid`. |
+| `ordelo_datamodels/platform/ordelo_env_watch.sql` **new** | One-row state table and the two `env_watch_` functions. Alert after 2 failed checks, repeat every 30 minutes, one recovery message. Two fine checks in a row clear a failure or end an outage (changed after R4: a laptop that comes and goes must still alert). Recipients use the same rule as `ordelo_wa_support_recipients()` (`ordelo_wa_support_case.sql:116`), plus `tuid`. |
 | `ordelo_datamodels/platform/job_env_watch.sql` **new** | pg_cron, every 5 minutes. Due when `ordelo_env_on_test()` lists a service, `app_url_moved` is true, or an outage is open. Uses `net.http_post` to `ORDELO_CONTROL_URL`, as `ordelo_wa_support_case.sql` does. Leave `app_hook_post` alone. A missing control URL raises a warning. |
 | `watomation/routers/env_hooks.py` **new** | `POST /env-hooks/watch`: answers 200 and runs the check in the background, like `sweep_hooks.py`. No secret needed: the claim is in SQL, so a forged call only checks early. |
 | `channels/telegram/env_alerts.py` **new** | Status for the names on test, claim, one message per person through the restaurant-admin bot (pattern: `support_alerts.py` `send_alerts`), record. Link previews off. |
@@ -431,7 +431,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | **Prod runs old code when switching back** | Deploy first, then switch back. The portal does not check this (1.5). The probe stays available to agents in the local test skill. |
 | **The hosting request limit is shorter than a stack switch** (assumed about 30 s, not checked) | The final state is always re-read. Measure in phase 1; if a stack switch takes more than 20 s, return at once and poll. |
 | **Prod backend itself is down** | No alert and no portal switching. The CLI still works. Accepted. |
-| **Prod backend hosting** | Its responses suggest AWS App Runner, not a Fly machine that sleeps. Confirm it is never paused before phase 4. |
+| **Prod backend hosting** | Checked 23 Dec: AWS App Runner `OrdeloAgentRunner` (eu-west-2), running, one instance. It does not sleep like a Fly machine, but it can go idle: over 24 hours the active-instance metric read 0 in 7 of 1,377 minutes. With the stack on test it gets little traffic, so work after the 200 may be slowed; the next check, 5 minutes later, wakes it. Expect a late alert at worst, not a missing one. Prove it in phase C step 7. |
 | **Which prod host is right** | Settled (Q11): `rider-agent.ordelo.app`. `ENV_SETUP.md:72` is wrong and is corrected in phase 2. |
 | **Audited config values are stored in the audit table** | Service-role only. Checked 23 Dec: no live restaurant key is named like a secret, and such names are refused. |
 | **The backend stops between a write and the cache resets** (deploy, crash) | The audit says `ok` and no retry is offered; caches expire within the hour. Accepted. Do not deploy during a switch. |
@@ -518,4 +518,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 3A, 3B | done | FE `6ffd685`, `dbe7b2b`. Six tabs do not fit, so Environment and SEO are under a More tab; all labels fit at 320 px. |
 | R3 | done | No must-fix; the way back to prod never uses a host that a switch moves. Fixed (FE `c5af0cf`, BE `5c565d28`): wrong words about what `ordelo_api` and `restaurant_frontend` move, a cache retry shown as a switch, unfinished results that another switch could replace, a stale banner, and a lost reply read too early. |
 | 3 | done, not deployed | 1,219 unit tests, 112 browser checks on fixtures. Seen with live data; the stack was planned to test and cancelled. A real service switch is not proven (owner's rule). |
-| 4 | in progress | 4A and 4C running, then 4B, docs for phases 3 and 4, review R4. |
+| 4A, 4B, 4C | done | SQL (`d04651a9`), alert (`3ca5e97a`), sign-in link that opens the Environment page (FE `0fa1832`). |
+| 4E | done | Docs in both repos. |
+| R4 | done | No must-fix. Fixed: a host that comes and goes never alerted and could say "recovered" too early, someone missed by one failed send waited 30 minutes, every call to the open route ran a full check, and the text sent people to the page for services it cannot switch. Accepted: a service that dies during an outage is named at the next repeat, and a service moved by hand (not through `ordelo_env`) is not watched, except the backend address. |
+| 4 | done, not applied, not deployed | A real outage alert is not proven (it needs a service on test). |

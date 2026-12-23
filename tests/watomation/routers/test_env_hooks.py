@@ -25,6 +25,7 @@ def test_answers_200_and_runs_one_check(client, monkeypatch, body):
         calls.append(1)
         return "none"
 
+    monkeypatch.setattr(env_alerts, "_last_start", None)
     monkeypatch.setattr(env_alerts, "watch", fake_watch)
     r = client.post("/env-hooks/watch", json=body)
     assert r.status_code == 200 and r.json() == {"status": "accepted"}
@@ -47,7 +48,11 @@ def test_sql_not_applied_is_a_clean_200(client, monkeypatch):
     """Deploy order: the code may run before the SQL. The route answers 200 and the check ends with one logged line."""
     real = env_alerts.run_watch
 
+    asked = []
+    monkeypatch.setattr(env_alerts, "_last_start", None)
+
     async def missing(name, args):
+        asked.append(name)
         raise RuntimeError("PGRST202")
 
     async def with_missing_rpc():
@@ -56,3 +61,4 @@ def test_sql_not_applied_is_a_clean_200(client, monkeypatch):
     monkeypatch.setattr(env_alerts, "run_watch", with_missing_rpc)
     r = client.post("/env-hooks/watch")
     assert r.status_code == 200 and r.json() == {"status": "accepted"}
+    assert asked == ["ordelo_env_on_test", "env_watch_claim"]  # the check really ran, and ended at the claim

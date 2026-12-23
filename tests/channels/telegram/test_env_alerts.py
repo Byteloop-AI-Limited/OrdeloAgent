@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
+from aiogram.exceptions import TelegramForbiddenError
 from loguru import logger
 
 from channels.telegram import env_alerts as ea
@@ -15,6 +18,12 @@ from ordelo.dashboard_links import Issued, PortalLink
 
 SECRET_LINK = "https://portal.example/sys-admin/activate/SECRETTOKEN123?to=environment"
 SECRET_TCID = 987654321
+
+
+@pytest.fixture(autouse=True)
+def fresh_process(monkeypatch):
+    monkeypatch.setattr(ea, "_last_start", None)
+    monkeypatch.setattr(ea, "_RETRY_WAIT", 0)
 
 
 class FakeDb:
@@ -235,6 +244,51 @@ async def test_one_failed_send_does_not_stop_the_others():
     assert db.named("env_watch_record") == [{"p_ok": 1, "p_failed": 1}]
 
 
+async def test_someone_not_reached_is_tried_once_more_and_nobody_twice():
+    class OnceDown(FakeBot):
+        tries = 0
+
+        async def send_message(self, **kw):
+            if kw["chat_id"] == SECRET_TCID:
+                self.tries += 1
+                if self.tries == 1:
+                    raise RuntimeError("network")
+            await super().send_message(**kw)
+
+    db = FakeDb(action="alert", names=["telegram_rider"])
+    bot = OnceDown()
+    await run(db, [], bot)
+    assert [m["chat_id"] for m in bot.sent] == [222, SECRET_TCID]
+    assert db.named("env_watch_record") == [{"p_ok": 2, "p_failed": 0}]
+
+
+async def test_a_chat_that_refuses_the_bot_is_not_tried_again():
+    class Blocked(FakeBot):
+        tries = 0
+
+        async def send_message(self, **kw):
+            if kw["chat_id"] == SECRET_TCID:
+                self.tries += 1
+                raise TelegramForbiddenError(method=None, message="blocked")
+            await super().send_message(**kw)
+
+    db = FakeDb(action="alert", names=["telegram_rider"])
+    bot = Blocked()
+    await run(db, [], bot)
+    assert bot.tries == 1 and db.named("env_watch_record") == [{"p_ok": 1, "p_failed": 1}]
+
+
+async def test_a_link_that_hangs_does_not_hold_the_message(monkeypatch):
+    async def hangs(r, origin):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(ea, "_LINK_TIMEOUT", 0.01)
+    db = FakeDb(action="alert", names=["telegram_rider"])
+    bot = FakeBot()
+    await run(db, [], bot, make_link=hangs)
+    assert len(bot.sent) == 2 and "could not make a sign-in link" in bot.sent[0]["text"]
+
+
 async def test_every_send_failing_still_records():
     db = FakeDb(action="repeat", names=["telegram_rider"])
     await run(db, [], FakeBot(fail_for={SECRET_TCID, 222}))
@@ -344,6 +398,19 @@ def test_message_texts():
     assert "mystery_service" in ea.render("alert", ("mystery_service",), None)  # unknown names stay readable
 
 
+def test_a_command_line_only_service_gets_its_command_not_the_page():
+    only = ea.render("alert", ("elas_waba",), "https://p/x")
+    assert only.endswith("Not on the Environment page, switch it back with:\npython -m ordelo_env apply --to prod elas_waba")
+    assert "https://p/x" not in only
+    both = ea.render("alert", ("elas_waba", "ordelo_api"), "https://p/x")
+    assert "apply --to prod elas_waba\nSwitch the rest back to the normal servers on the Environment page.\n\nhttps://p/x\n" in both
+
+
+def test_labels_are_exactly_the_services_the_page_can_switch():
+    env = yaml.safe_load((Path(__file__).parents[3] / "config/environments.yaml").read_text())
+    assert set(ea.LABELS) == set(env["aliases"][env["portal"]])
+
+
 # --- no secrets in logs (point 7) ------------------------------------------------------------
 
 
@@ -403,7 +470,24 @@ async def test_a_second_check_while_one_runs_does_nothing(monkeypatch):
     assert await ea.watch() == "busy"
     gate.set()
     assert await first == "none"
-    assert calls == [1] and ea.busy() is False
+    assert calls == [1] and ea._lock.locked() is False
+
+
+async def test_a_second_check_soon_after_the_first_does_nothing(monkeypatch):
+    calls = []
+
+    async def quick_run():
+        calls.append(1)
+        return "none"
+
+    clock = [1000.0]
+    monkeypatch.setattr(ea, "run_watch", quick_run)
+    monkeypatch.setattr(ea.time, "monotonic", lambda: clock[0])
+    assert await ea.watch() == "none"
+    clock[0] += 119
+    assert ea.busy() is True and await ea.watch() == "busy"
+    clock[0] += 181  # the job's next tick, 300 s after the first
+    assert await ea.watch() == "none" and calls == [1, 1]
 
 
 async def test_the_lock_is_released_after_a_failure(monkeypatch):
@@ -413,4 +497,4 @@ async def test_the_lock_is_released_after_a_failure(monkeypatch):
     monkeypatch.setattr(ea, "run_watch", boom)
     with pytest.raises(RuntimeError):
         await ea.watch()
-    assert ea.busy() is False
+    assert ea._lock.locked() is False

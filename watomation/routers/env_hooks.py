@@ -3,8 +3,8 @@ Thin hook woken by pg_cron for the environment watch (ADR 0019: Postgres owns th
 control host, the prod backend, so a stack left on test cannot send it to the laptop).
     . Answers 200 at once and runs one check in BackgroundTasks. The body is ignored.
     . Open to anyone by design, like the other pg_cron hooks: the claim in SQL (gap, repeat interval, one claim at a time)
-      bounds what a forged call can do. So a call must be cheap: at most one check runs per process, and a call that arrives
-      while one runs returns 200 and does nothing.
+      bounds what a forged call can do. So a call must be cheap: at most one check runs per process and none within 2 minutes of the
+      last start; any other call returns 200 and does nothing.
     . Safe before the SQL is applied or the job is scheduled: the route still answers 200 and the check logs one line.
   Routes:
     . POST /env-hooks/watch -> channels/telegram/env_alerts.watch()

@@ -24,7 +24,11 @@
                                                               unreadable service never hides one that is certainly down
         none down, at least one unreadable                 -> NULL (never [] on a guess: that could declare "recovered")
         none down, none unreadable                         -> []
-    A single failed probe is not debounced here: the SQL already needs two failed checks in a row.
+    A single failed or lucky probe is not debounced here: the SQL needs two failed checks to alert and two fine ones to clear.
+
+    A check costs calls to Meta, Telegram and the database, and the route is open: this process starts at most one check in
+    _MIN_INTERVAL seconds, whatever calls the route. Someone who could not be reached is tried once more in the same run,
+    because the SQL counts a message that reached anyone as delivered.
 
     Record rule: after any action other than none, env_watch_record(ok, failed) is always called: after a send that raised,
     with no recipients (0, 0, logged as an error), and when the task is cancelled (shielded). A claim that itself raised
@@ -53,11 +57,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import time
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import LinkPreviewOptions
 from loguru import logger
 
@@ -65,11 +71,15 @@ from ordelo.dashboard_links import Actor, issue
 from ordelo_env.switchboard import Switchboard, build_switchboard
 
 _SEND_TIMEOUT = 15
+_LINK_TIMEOUT = 15
+_RETRY_WAIT = 3  # seconds before the second try for people the first one did not reach
+_MIN_INTERVAL = 120  # seconds between two checks in this process; the job calls every 300
 _CHECK_TIMEOUT = 60  # all the status reads together; each read has its own 10 s limit
 _ACTIONS = frozenset({"none", "alert", "repeat", "recovered"})
 _CONTROL_PORTAL_KEY = "ORDELO_CONTROL_PORTAL_URL"
 
-# The words a person knows: the same labels as restaurant-frontend components/portal/env/services.ts.
+# The words a person knows: the same labels as restaurant-frontend components/portal/env/services.ts. Exactly the services the
+# Environment page can switch (the `portal` alias of config/environments.yaml); any other service is command line only.
 LABELS = {
     "ordelo_api": "Ordelo backend",
     "restaurant_frontend": "Restaurant site",
@@ -85,6 +95,7 @@ Rpc = Callable[[str, dict], Awaitable[Any]]
 LinkMaker = Callable[["Recipient", str], Awaitable[str | None]]
 
 _lock = asyncio.Lock()  # one check at a time in this process
+_last_start: float | None = None  # time.monotonic() of the last check started here
 
 
 @dataclass(frozen=True)
@@ -224,9 +235,15 @@ def render(action: str, names: tuple[str, ...], link: str | None) -> str:
         "",
         f"Sent to the test server, which is not answering: {_words(names)}.",
         "Orders can be missed until this is fixed.",
-        "Switch it back to the normal servers on the Environment page.",
-        "",
     ]
+    on_page = [name for name in names if name in LABELS]
+    cli_only = [name for name in names if name not in LABELS]
+    if cli_only:
+        lines += ["Not on the Environment page, switch it back with:" if not on_page else "These are not on the Environment page, switch them back with:",
+                  f"python -m ordelo_env apply --to prod {' '.join(cli_only)}"]
+    if not on_page:
+        return "\n".join(lines)
+    lines += [f"Switch {'the rest' if cli_only else 'it'} back to the normal servers on the Environment page.", ""]
     if link:
         lines += [link, "The link is only for you, works once and expires in 30 minutes."]
     elif {"telegram_rest_admin", "restaurant_frontend"} & set(names):
@@ -249,15 +266,18 @@ async def _make_link(r: Recipient, origin: str) -> str | None:
 async def send_all(
     bot: Any, got: Claim, counts: list[int], *, origin: str | None, make_link: LinkMaker = _make_link,
 ) -> None:
-    """One message per recipient. counts = [ok, failed] is filled as it goes, so a cancel still records the truth.
-    One person's failed link or send never stops the others."""
+    """One message per recipient, and one more try for those it did not reach (not for a chat that refuses the bot).
+    counts = [ok, failed] is filled as it goes, so a cancel still records the truth. One person's failed link or send never
+    stops the others."""
     total = len(got.recipients)
-    for i, r in enumerate(got.recipients, 1):
+
+    async def reach(i: int, r: Recipient) -> bool:
+        """True when a second try could help."""
         try:
             link = None
             if got.action != "recovered" and origin:
                 try:
-                    link = await make_link(r, origin)
+                    link = await asyncio.wait_for(make_link(r, origin), _LINK_TIMEOUT)
                 except Exception as exc:
                     logger.warning(f"env watch: no sign-in link for recipient {i} of {total} ({_why(exc)})")
             await asyncio.wait_for(
@@ -268,9 +288,17 @@ async def send_all(
                 timeout=_SEND_TIMEOUT,
             )
             counts[0] += 1
+            return False
         except Exception as exc:  # not the chat id, not the text
-            counts[1] += 1
             logger.error(f"env watch: send failed for recipient {i} of {total} ({_why(exc)})")
+            return not isinstance(exc, (TelegramForbiddenError, TelegramBadRequest))
+
+    again = [(i, r) for i, r in enumerate(got.recipients, 1) if await reach(i, r)]
+    if again:
+        await asyncio.sleep(_RETRY_WAIT)
+        for i, r in again:
+            await reach(i, r)
+    counts[1] = total - counts[0]
 
 
 # --- the run -----------------------------------------------------------------------------------
@@ -320,12 +348,14 @@ async def run_watch(
 
 
 async def watch() -> str:
-    """The background job of the route: skipped when a check is already running in this process."""
-    if _lock.locked():
+    """The background job of the route: skipped when a check is running, or started too recently, in this process."""
+    global _last_start
+    if busy():
         return "busy"
     async with _lock:  # no await between the check and the acquire
+        _last_start = time.monotonic()
         return await run_watch()
 
 
 def busy() -> bool:
-    return _lock.locked()
+    return _lock.locked() or (_last_start is not None and time.monotonic() - _last_start < _MIN_INTERVAL)

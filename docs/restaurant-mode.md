@@ -235,8 +235,8 @@ result has been read. What the two addresses move:
 | `ordelo_api` | `ORDELO_APP_URL` | web checkout and order sessions, the portals' own data, and the database triggers, scheduled jobs and hooks |
 | `restaurant_frontend` | `RESTAURANT_MENU_APP_URL` | the base of every link sent out: order pages, the return from payment and portal sign-in |
 
-The page and the route are served by the control host, `ORDELO_CONTROL_URL` (the prod backend, `https://rider-agent.ordelo.app`,
-in `ordelo_config`; no switch moves it), so the way back to prod never goes through a host that a switch moved. The banner
+The route is served by the control host, `ORDELO_CONTROL_URL` (the prod backend, `https://rider-agent.ordelo.app`), and the page
+by the frontend at `ORDELO_CONTROL_PORTAL_URL` (`https://restaurant.ordelo.app`). Both are in `ordelo_config` and no switch moves them, so the way back to prod never goes through a host that a switch moved. The banner
 reads `ordelo_env_on_test()` from the database on the server, so it shows even when both backends are down.
 
 Service routing and restaurant mode are separate. Switching a service to test does not change any restaurant, and a
@@ -260,12 +260,14 @@ pg_cron job_env_watch (every 5 min, only when due)
 
 - **Due** when `ordelo_env_on_test()` lists a service, `app_url_moved` is true, or an outage is open. A restaurant in test
   alone is not due: it needs no test host. No `ORDELO_CONTROL_URL` means a warning and no call.
-- **Alert** on the 2nd failed check in a row. **Repeat** about every 30 minutes (29 minutes or more since the last delivered
-  message, so schedule jitter does not skip a tick), naming what is down at that moment. **One recovery message** on the first
-  all-fine check after an alert was really delivered; no alert delivered means no recovery message. A check the watch could not
+- **Alert** on the 2nd failed check. One fine check in between does not reset the count, two in a row do. **Repeat** about every 30 minutes (29 minutes or more since the last delivered
+  message, so schedule jitter does not skip a tick), naming what is down at that moment. **One recovery message** on the 2nd
+  all-fine check in a row after an alert was really delivered; no alert delivered means no recovery message. A check the watch could not
   run counts as neither failed nor fine. Checks closer than 4 minutes count once, and a claim not recorded within 4 minutes is
   dropped, so a backend that died cannot silence the alert for ever. Delivery is at least once.
 - **Who:** Overwatch admins with a linked Telegram chat (the `ordelo_wa_support_recipients()` rule, plus the Telegram user id).
+- **Reach:** someone the message did not reach is tried once more in the same run. A service that is command line only gets its
+  `python -m ordelo_env` command in the message, not the link.
 - **The link:** each alert carries a personal sign-in link, single use, valid 30 minutes, on `ORDELO_CONTROL_PORTAL_URL`
   (`https://restaurant.ordelo.app`), ending in `?to=environment` so it opens the Environment page. The sign-in on that host
   must accept it during a test (frontend `lib/dashboard-activation.ts`). Link previews are off.

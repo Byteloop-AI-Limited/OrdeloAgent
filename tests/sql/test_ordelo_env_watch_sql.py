@@ -66,6 +66,12 @@ def state(db):
     return None if row is None else dict(zip(("failed", "alerted", "claim", "names", "alerted_names", "last_ok", "last_failed"), row))
 
 
+def recover(db):
+    """Two all-fine checks in a row; returns the second. The first never says anything."""
+    assert step(db, []) == {"action": "none", "names": [], "recipients": []}
+    return step(db, [])
+
+
 def alerted(db, names=("ordelo_api",)):
     """Drive to a delivered alert: two failed checks, then the record. Returns with no claim held."""
     assert claim(db, list(names))["action"] == "none"
@@ -86,9 +92,16 @@ def test_alert_comes_on_the_second_failed_check_in_a_row_with_names_and_recipien
     assert state(w)["claim"] == "alert"
 
 
-def test_a_fine_check_between_two_failures_starts_the_count_again(w):
+def test_one_fine_check_between_two_failures_does_not_hide_an_outage(w):
     claim(w, ["ordelo_api"])
     assert step(w, [])["action"] == "none"
+    assert state(w)["failed"] == 1
+    assert step(w, ["ordelo_api"])["action"] == "alert"         # a host that comes and goes still alerts
+
+
+def test_two_fine_checks_in_a_row_start_the_count_again(w):
+    claim(w, ["ordelo_api"])
+    assert recover(w)["action"] == "none"
     assert state(w)["failed"] == 0
     assert step(w, ["ordelo_api"])["action"] == "none"
     assert step(w, ["ordelo_api"])["action"] == "alert"
@@ -138,7 +151,7 @@ def test_null_does_not_recover_a_delivered_alert(w):
     alerted(w)
     assert step(w, None)["action"] == "none"
     assert state(w)["alerted"] is True
-    assert step(w, [])["action"] == "recovered"                # an empty list does
+    assert recover(w)["action"] == "recovered"                 # empty lists do
 
 
 def test_only_blank_names_count_as_could_not_check(w):
@@ -168,7 +181,7 @@ def test_repeat_continues_while_the_outage_lasts_and_stops_at_recovery(w):
     advance(w, 30)
     assert claim(w, ["ordelo_api"])["action"] == "repeat"
     assert record(w, 2)["applied"] is True
-    assert step(w, [])["action"] == "recovered"
+    assert recover(w)["action"] == "recovered"
 
 
 def test_a_service_that_goes_down_later_waits_for_the_repeat_and_is_named_then(w):
@@ -189,7 +202,7 @@ def test_a_repeat_names_only_what_is_down_now(w):
 # ---- recovered -------------------------------------------------------------------------------------------------------------
 def test_recovered_comes_once_and_names_what_the_alert_named(w):
     alerted(w, ["ordelo_api", "telegram_rider"])
-    out = step(w, [])
+    out = recover(w)
     assert out["action"] == "recovered" and out["names"] == ["ordelo_api", "telegram_rider"]
     assert out["recipients"] == [{"name": "Olive", "tuid": 9301, "tcid": 14301}]
     assert record(w, 1) == {"result": "recorded", "applied": True, "released": False}
@@ -198,22 +211,40 @@ def test_recovered_comes_once_and_names_what_the_alert_named(w):
     assert step(w, [])["action"] == "none"
 
 
+def test_one_fine_check_during_an_outage_is_not_a_recovery(w):
+    alerted(w)
+    for _ in range(3):                                        # up, down, up, down: never "recovered"
+        assert step(w, [])["action"] == "none"
+        assert step(w, ["ordelo_api"], 4.1)["action"] == "none"
+    assert state(w)["alerted"] is True
+    assert step(w, ["ordelo_api"])["action"] == "repeat"      # and the repeat still comes
+    record(w, 1)
+    assert recover(w)["action"] == "recovered"
+
+
+def test_a_check_that_could_not_run_does_not_break_two_fine_checks(w):
+    alerted(w)
+    assert step(w, [])["action"] == "none"
+    assert step(w, None)["action"] == "none"
+    assert step(w, [])["action"] == "recovered"
+
+
 def test_no_recovered_when_the_alert_was_never_delivered(w):
     claim(w, ["ordelo_api"])
     assert step(w, ["ordelo_api"])["action"] == "alert"
     assert record(w, 0, 1)["released"] is True                  # nobody could be told
-    assert step(w, [])["action"] == "none"                      # so there is nothing to take back
+    assert recover(w)["action"] == "none"                       # so there is nothing to take back
     assert state(w)["failed"] == 0
 
 
 def test_no_recovered_after_one_failed_check_only(w):
     claim(w, ["ordelo_api"])
-    assert step(w, [])["action"] == "none"
+    assert recover(w)["action"] == "none"
 
 
 def test_a_new_outage_after_recovery_needs_two_failed_checks_again(w):
     alerted(w)
-    assert step(w, [])["action"] == "recovered"
+    assert recover(w)["action"] == "recovered"
     record(w, 1)
     assert step(w, ["ordelo_api"])["action"] == "none"
     assert step(w, ["ordelo_api"])["action"] == "alert"
@@ -229,6 +260,8 @@ def test_nothing_delivered_releases_the_claim_and_the_next_run_tries_again(w, ki
     else:
         alerted(w)
         down = ["ordelo_api"] if kind == "repeat" else []
+        if kind == "recovered":
+            step(w, [])                                          # the first all-fine check says nothing
         advance(w, 30)
     first = claim(w, down)
     assert first["action"] == kind

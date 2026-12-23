@@ -10492,8 +10492,8 @@
    "called_by": {},
    "cron": [],
    "folder": "platform",
-   "header_lines": 64,
-   "lines": 311,
+   "header_lines": 70,
+   "lines": 325,
    "objects": [
     {
      "description": "One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.",
@@ -10544,10 +10544,10 @@
    ],
    "sections": {
     "CALLED BY": "env_watch_claim, env_watch_record: channels/telegram/env_alerts.py (OrdeloAgent), through\n  watomation/routers/env_hooks.py POST /env-hooks/watch (service-role RPC).\nenv_watch_recipients: env_watch_claim.\ntable: platform/job_env_watch.sql (job_env_watch reads failed_checks and alerted_at to know an outage is open).",
-    "GOTCHAS": "A forged or repeated call to the route can only cause a check early; the gap, the repeat interval and the single\n  claim in this file bound what it can send. A recipient list that is empty is returned as []: the caller must\n  treat that as \"nobody could be told\" and record 0 delivered (it is retried on the next run).\nDelivery is at least once: a backend that sends and dies before env_watch_record sends the same alert again\n  after the lease.\nenv_watch_record has no claim id: it applies to the claim held now. A late record after a newer claim took over\n  would be applied to the newer one; the lease (4 minutes) is far longer than a send takes.\nA service that flaps (down for two checks, up, down for two) alerts and recovers each time.\nOperator SQL is at the end of this file (state, reset, drop).",
-    "HOW IT FITS": "job_env_watch (every 5 minutes, only when due) -> POST {ORDELO_CONTROL_URL}/env-hooks/watch -> the backend reads\n  the status of the services on test (ordelo_env_on_test), checks their test hosts, then\n  env_watch_claim(down) -> one Telegram message per recipient -> env_watch_record(ok, failed).\ndown is the list of names that are on test AND whose test host did not answer. [] = all fine.\n  NULL = the check itself could not run: it counts as neither failed nor fine.\nRules (all times are database time):\n  counting   a check counts when at least 4 minutes (the gap) have passed since the last counted check, so a\n               5-minute schedule always counts and two calls seconds apart count once. Any call inside the gap\n               returns none and changes nothing.\n  alert      the 2nd failed check in a row, when no alert has been delivered in this outage.\n  repeat     a failed check 29 minutes or more after the last delivered alert or repeat: \"every 30 minutes\",\n               with one minute of slack so that schedule jitter does not push the repeat to the next tick (35).\n  recovered  the first all-fine check after an alert was really delivered; then the outage is over and a new\n               one starts again from zero. No alert delivered means no recovered message.\n  names      the repeat always carries the names that are down at that moment. A service that goes down during\n               an outage therefore waits for the next repeat (at most 30 minutes), never longer. It does not\n               alert at once: the simplest rule that hides nothing for more than one repeat interval.\n  claim      one claim at a time. The row lock lets one of two concurrent callers win; the other sees the\n               gap or the open claim and gets none. A claim that is not recorded within 4 minutes (the lease)\n               is dropped by the next claim: a backend that died between claim and record cannot silence the\n               alert for ever. Nothing delivered releases the claim at once and the next run tries again.",
+    "GOTCHAS": "A forged or repeated call to the route can only cause a check early; the gap, the repeat interval and the single\n  claim in this file bound what it can send. A recipient list that is empty is returned as []: the caller must\n  treat that as \"nobody could be told\" and record 0 delivered (it is retried on the next run).\nDelivery is at least once: a backend that sends and dies before env_watch_record sends the same alert again\n  after the lease.\nA send that reached some people counts as delivered; the backend retries the others once before it records.\nenv_watch_record has no claim id: it applies to the claim held now. A late record after a newer claim took over\n  would be applied to the newer one; the lease (4 minutes) is far longer than a send takes.\nA service that is down for two checks and then fine for two, again and again, alerts and recovers each time:\n  at most two messages per 20 minutes.\nOperator SQL is at the end of this file (state, reset, drop).",
+    "HOW IT FITS": "job_env_watch (every 5 minutes, only when due) -> POST {ORDELO_CONTROL_URL}/env-hooks/watch -> the backend reads\n  the status of the services on test (ordelo_env_on_test), checks their test hosts, then\n  env_watch_claim(down) -> one Telegram message per recipient -> env_watch_record(ok, failed).\ndown is the list of names that are on test AND whose test host did not answer. [] = all fine.\n  NULL = the check itself could not run: it counts as neither failed nor fine.\nRules (all times are database time):\n  counting   a check counts when at least 4 minutes (the gap) have passed since the last counted check, so a\n               5-minute schedule always counts and two calls seconds apart count once. Any call inside the gap\n               returns none and changes nothing.\n  clearing   it takes two all-fine checks in a row to clear a failure or end an outage. One lucky answer from a\n               host that comes and goes neither restarts the count nor says \"recovered\".\n  alert      the 2nd failed check with no such clearing in between, when no alert has been delivered in this\n               outage. So failed, fine, failed alerts.\n  repeat     a failed check 29 minutes or more after the last delivered alert or repeat: \"every 30 minutes\",\n               with one minute of slack so that schedule jitter does not push the repeat to the next tick (35).\n  recovered  the 2nd all-fine check in a row after an alert was really delivered (5 to 10 minutes after the\n               fix); then the outage is over and a new one starts again from zero. No alert delivered means\n               no recovered message.\n  names      the repeat always carries the names that are down at that moment. A service that goes down during\n               an outage therefore waits for the next repeat (at most 30 minutes), never longer. It does not\n               alert at once: the simplest rule that hides nothing for more than one repeat interval.\n  claim      one claim at a time. The row lock lets one of two concurrent callers win; the other sees the\n               gap or the open claim and gets none. A claim that is not recorded within 4 minutes (the lease)\n               is dropped by the next claim: a backend that died between claim and record cannot silence the\n               alert for ever. Nothing delivered releases the claim at once and the next run tries again.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nSafe to apply before the backend has the route; nothing calls these functions until the backend does.",
-    "LIFECYCLE": "failed_checks 0 -> 1 -> 2 (alert claimed) -> alert recorded (alerted_at set) -> repeats ->\nan all-fine check claims recovered -> recovered recorded -> failed_checks 0, alerted_at NULL.\njob_env_watch counts an outage as open while failed_checks > 0 or alerted_at is set, so the run that\nsees \"all fine\" still happens after the service is back on prod.",
+    "LIFECYCLE": "failed_checks 0 -> 1 -> 2 (alert claimed) -> alert recorded (alerted_at set) -> repeats ->\nthe 2nd all-fine check in a row claims recovered -> recovered recorded -> failed_checks 0, alerted_at NULL.\njob_env_watch counts an outage as open while failed_checks > 0 or alerted_at is set, so the run that\nsees \"all fine\" still happens after the service is back on prod.",
     "LIVE CHECK": "not applied yet (environment portal phase 4, plans/2026-12-23-environment-portal.md section 5.2).",
     "OBJECTS": "table  ordelo_env_watch_state\n    One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.\nfn     env_watch_recipients() -> jsonb\n    internal: overwatch admins with a linked Telegram chat, as [{name, tuid, tcid}].\nfn     env_watch_claim(p_down text[]) -> jsonb\n    {action: none | alert | repeat | recovered, names, recipients: [{name, tuid, tcid}]}.\nfn     env_watch_record(p_ok int, p_failed int) -> jsonb\n    {result: recorded, applied, released}. Nothing delivered (p_ok = 0) releases the claim.",
     "PYTHON MODEL": "channels/telegram/env_alerts.py (claim, send, record).",
@@ -16748,7 +16748,7 @@
    "file": "platform/ordelo_env_watch.sql",
    "folder": "platform",
    "kind": "function",
-   "line": 143,
+   "line": 151,
    "role": "definition",
    "signature": "env_watch_claim(p_down text[]) -> jsonb"
   },
@@ -16758,7 +16758,7 @@
    "file": "platform/ordelo_env_watch.sql",
    "folder": "platform",
    "kind": "function",
-   "line": 99,
+   "line": 106,
    "role": "definition",
    "signature": "env_watch_recipients() -> jsonb"
   },
@@ -16768,7 +16768,7 @@
    "file": "platform/ordelo_env_watch.sql",
    "folder": "platform",
    "kind": "function",
-   "line": 256,
+   "line": 270,
    "role": "definition",
    "signature": "env_watch_record(p_ok int, p_failed int) -> jsonb"
   },
@@ -17671,7 +17671,7 @@
    "file": "platform/ordelo_env_watch.sql",
    "folder": "platform",
    "kind": "table",
-   "line": 70,
+   "line": 76,
    "role": "definition",
    "signature": "ordelo_env_watch_state"
   },
