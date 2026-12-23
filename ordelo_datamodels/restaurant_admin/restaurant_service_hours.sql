@@ -25,8 +25,16 @@
 --                   Lock the restaurant and recheck the session before a dashboard hours write.
 --               fn     rest_admin_hours_check(p_rest_ref text, p_date date) -> jsonb
 --                   Shared gate and date-window check for date writes; NULL when allowed, else disabled | bad_date.
+--               fn     service_hours_cut_day(p_hours jsonb, p_date date, p_from text) -> jsonb
+--                   The intervals kept when closing a date from a time: earlier ones, the containing one cut, later ones dropped.
+--               fn     service_hours_upcoming_dates(p_hours jsonb, p_today date) -> jsonb
+--                   The date overrides from a date on, keyed by date.
 --               fn     rest_admin_hours_close_date(p_session_id uuid, p_date date, p_from text) -> jsonb
 --                   Close all day (p_from NULL) or from a local time on one date.
+--               fn     sysadmin_hours_dates(p_rest_ref text) -> jsonb
+--                   Sys-admin read of one restaurant's upcoming date overrides, mode, edit target, last date and edit gate.
+--               fn     sysadmin_hours_date_save(p_rest_ref text, p_date date, p_action text, p_intervals jsonb, p_from text, p_by text) -> jsonb
+--                   Sys-admin set, close or clear of one date override, with the restaurant's own rules, via 'sys-admin'.
 --               fn     rest_admin_hours_set_date(p_session_id uuid, p_date date, p_intervals jsonb) -> jsonb
 --                   Special hours for one date ([] = closed all day).
 --               fn     rest_admin_hours_clear_date(p_session_id uuid, p_date date) -> jsonb
@@ -64,8 +72,15 @@
 --                 rest_admin_hours_close_date / _set_date / _clear_date / _set_weekly:
 --                     ok | disabled (gate off) | bad_date (past or > 90 days) | bad_time | bad_intervals | bad_day |
 --                     unchanged | not_authorised
+--                 sysadmin_hours_dates:          ok (+ rest_ref, mode, target, today, last_date, editable, dates) | not_found
+--                 sysadmin_hours_date_save:      ok (+ date, target, intervals) | unchanged | disabled | bad_date | bad_time |
+--                     bad_intervals | not_found | bad_payload   (p_action: set | close | clear)
 -- CALLED BY     rest_admin_hours_*:
 --                 frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/hours/route.ts)
+--               sysadmin_hours_dates, sysadmin_hours_date_save:
+--                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/dates/route.ts (GET, POST)
+--               service_hours_cut_day: sql rest_admin_hours_close_date(), sysadmin_hours_date_save()
+--               service_hours_upcoming_dates: sql rest_admin_hours_get(), sysadmin_hours_dates()
 --               restaurant_closed_by_override:
 --                 sql       order_intake_block() (ordering/order_intake_guard.sql)
 --               service_hours_day, service_hours_open, service_hours_valid_day, hours_edits_enabled,
@@ -81,6 +96,9 @@
 --                 but shows weekly hours), so deploy the frontend too before enabling.
 --               sysadmin_restaurant_save keeps the editable target's stored "dates" when it replaces weekly hours.
 --               The restaurant lock keeps an early-close calculation on the same mode and schedule as its write.
+--               The sys-admin functions are not a regular admin's edit: in test mode they change only the in-force hours
+--               (target current, discarded when the restaurant leaves test), and the page must say so. They honour the same
+--               gate REST_DASHBOARD_HOURS_EDITS: sysadmin_hours_dates shows editable false and a save answers disabled.
 -- SEE ALSO      ordering/order_intake_guard.sql, restaurant_admin/restaurant_settings.sql
 -- =============================================================================================
 
@@ -263,9 +281,7 @@ BEGIN
         'editable', hours_edits_enabled (a.rest_ref),
         'weekly', (SELECT coalesce(jsonb_object_agg(d, coalesce(v_hours -> d, '[]'::jsonb)), '{}'::jsonb)
                    FROM unnest(ARRAY['mon','tue','wed','thu','fri','sat','sun']) d),
-        'dates', (SELECT coalesce(jsonb_object_agg(k, v ORDER BY k), '{}'::jsonb)
-                  FROM jsonb_each(CASE WHEN jsonb_typeof(v_hours -> 'dates') = 'object' THEN v_hours -> 'dates' ELSE '{}' END) x (k, v)
-                  WHERE k >= to_char(v_today, 'YYYY-MM-DD')));
+        'dates', service_hours_upcoming_dates (v_hours, v_today));
 EXCEPTION
     WHEN invalid_authorization_specification THEN
         RETURN jsonb_build_object('result', 'not_authorised');
@@ -312,6 +328,45 @@ BEGIN
 END;
 $$;
 
+-- "Close from a time": the intervals of that date before p_from ('HH:MM', already validated), the one containing it cut
+-- at p_from, later ones dropped. Shared by the restaurant's own close and the sys-admin close.
+CREATE OR REPLACE FUNCTION public.service_hours_cut_day (p_hours jsonb, p_date date, p_from text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_cut int := split_part(p_from, ':', 1)::int * 60 + split_part(p_from, ':', 2)::int;
+    iv jsonb;
+    s int;
+    e int;
+    v_out jsonb := '[]'::jsonb;
+BEGIN
+    FOR iv IN SELECT jsonb_array_elements(service_hours_day (p_hours, p_date, TRUE)) LOOP
+        s := split_part(iv ->> 0, ':', 1)::int * 60 + split_part(iv ->> 0, ':', 2)::int;
+        e := split_part(iv ->> 1, ':', 1)::int * 60 + split_part(iv ->> 1, ':', 2)::int;
+        IF s < v_cut THEN  -- keep earlier intervals; cut the one containing the time; drop later ones
+            v_out := v_out || jsonb_build_array(jsonb_build_array(iv ->> 0,
+                CASE WHEN e > v_cut THEN p_from ELSE iv ->> 1 END));
+        END IF;
+    END LOOP;
+    RETURN v_out;
+END;
+$$;
+
+-- The date overrides from p_today on, as one object keyed by date. Shared by the restaurant's own read and the sys-admin read.
+CREATE OR REPLACE FUNCTION public.service_hours_upcoming_dates (p_hours jsonb, p_today date)
+    RETURNS jsonb
+    LANGUAGE sql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+    SELECT coalesce(jsonb_object_agg(k, v ORDER BY k), '{}'::jsonb)
+    FROM jsonb_each(CASE WHEN jsonb_typeof(p_hours -> 'dates') = 'object' THEN p_hours -> 'dates' ELSE '{}' END) x (k, v)
+    WHERE k >= to_char(p_today, 'YYYY-MM-DD')
+$$;
+
 CREATE OR REPLACE FUNCTION public.rest_admin_hours_set_date (p_session_id uuid, p_date date, p_intervals jsonb)
     RETURNS jsonb
     LANGUAGE plpgsql
@@ -349,10 +404,6 @@ DECLARE
     a record;
     v_refusal jsonb;
     v_hours jsonb;
-    v_cut int;
-    iv jsonb;
-    s int;
-    e int;
     v_out jsonb := '[]'::jsonb;
 BEGIN
     SELECT * INTO a FROM rest_admin_hours_write_actor (p_session_id);
@@ -364,18 +415,10 @@ BEGIN
         IF p_from !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN
             RETURN jsonb_build_object('result', 'bad_time');
         END IF;
-        v_cut := split_part(p_from, ':', 1)::int * 60 + split_part(p_from, ':', 2)::int;
         SELECT CASE WHEN mode = 'test' AND NOT rest_admin_edits_regular (a.phone, a.rest_ref) THEN service_hours_json
                     ELSE regular_hours_json END
             INTO v_hours FROM restaurant_master WHERE rest_ref = a.rest_ref;
-        FOR iv IN SELECT jsonb_array_elements(service_hours_day (v_hours, p_date, TRUE)) LOOP
-            s := split_part(iv ->> 0, ':', 1)::int * 60 + split_part(iv ->> 0, ':', 2)::int;
-            e := split_part(iv ->> 1, ':', 1)::int * 60 + split_part(iv ->> 1, ':', 2)::int;
-            IF s < v_cut THEN  -- keep earlier intervals; cut the one containing the time; drop later ones
-                v_out := v_out || jsonb_build_array(jsonb_build_array(iv ->> 0,
-                    CASE WHEN e > v_cut THEN p_from ELSE iv ->> 1 END));
-            END IF;
-        END LOOP;
+        v_out := service_hours_cut_day (v_hours, p_date, p_from);
     END IF;
     RETURN rest_admin_hours_set_date (p_session_id, p_date, v_out);
 EXCEPTION
@@ -433,6 +476,113 @@ EXCEPTION
         RETURN jsonb_build_object('result', 'not_authorised');
 END;
 $$;
+
+-- ---------------------------------------------------------------------------------------------
+-- Sys-admin date overrides: the same rules and results as the restaurant's own functions above (same gate, window,
+-- validation and cut helpers), found by rest_ref and recorded with via 'sys-admin'. A sys-admin is not a regular admin,
+-- so in test mode the edit changes only the in-force hours (target 'current', discarded when the restaurant leaves test);
+-- outside test it changes the regular hours (target 'regular'). restaurant_setting_target() is the one rule for the choice.
+-- ---------------------------------------------------------------------------------------------
+-- sysadmin_hours_dates(p_rest_ref) -> {result: ok | not_found, rest_ref, mode, target, today, last_date, editable, dates}
+--   dates: the overrides from today on; last_date: the last date a write accepts. editable is false while the gate
+--   REST_DASHBOARD_HOURS_EDITS does not list the restaurant (the dates are still shown; saves answer disabled).
+CREATE OR REPLACE FUNCTION public.sysadmin_hours_dates (p_rest_ref text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    STABLE
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_mode text;
+    v_target text;
+    v_hours jsonb;
+    v_today date := (now() AT TIME ZONE 'Europe/London')::date;
+BEGIN
+    SELECT mode INTO v_mode FROM restaurant_master WHERE rest_ref = p_rest_ref;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    v_target := restaurant_setting_target (p_rest_ref, 'hours_date');
+    SELECT CASE WHEN v_target = 'current' THEN service_hours_json ELSE regular_hours_json END
+        INTO v_hours FROM restaurant_master WHERE rest_ref = p_rest_ref;
+    RETURN jsonb_build_object(
+        'result', 'ok', 'rest_ref', p_rest_ref, 'mode', v_mode, 'target', v_target, 'today', v_today,
+        'last_date', v_today + 90, 'editable', hours_edits_enabled (p_rest_ref),
+        'dates', service_hours_upcoming_dates (v_hours, v_today));
+END;
+$$;
+
+-- sysadmin_hours_date_save(p_rest_ref, p_date, p_action, p_intervals, p_from, p_by) -> jsonb
+--   p_action 'set' (p_intervals; [] = closed all day), 'close' (all day, or from p_from 'HH:MM') or 'clear' (the weekly hours
+--   apply again). Results: ok | unchanged | disabled | bad_date | bad_time | bad_intervals | not_found | bad_payload. Checked in
+--   that order of the restaurant's own functions: gate and date window first, then the action's input. ok adds date, target
+--   and (not for clear) the stored intervals.
+CREATE OR REPLACE FUNCTION public.sysadmin_hours_date_save (p_rest_ref text, p_date date, p_action text, p_intervals jsonb,
+    p_from text, p_by text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_refusal jsonb;
+    v_target text;
+    v_hours jsonb;
+    v_value jsonb;
+    v_key text;
+BEGIN
+    IF p_action IS NULL OR p_action NOT IN ('set', 'close', 'clear') OR nullif(btrim(p_by), '') IS NULL THEN
+        RETURN jsonb_build_object('result', 'bad_payload');
+    END IF;
+    PERFORM 1 FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    v_refusal := rest_admin_hours_check (p_rest_ref, p_date);
+    IF v_refusal IS NOT NULL THEN
+        RETURN v_refusal;
+    END IF;
+    v_key := to_char(p_date, 'YYYY-MM-DD');
+    v_target := restaurant_setting_target (p_rest_ref, 'hours_date');
+    IF p_action = 'set' THEN
+        v_value := p_intervals;
+    ELSIF p_action = 'close' THEN
+        v_value := '[]'::jsonb;
+        IF p_from IS NOT NULL THEN
+            IF p_from !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN
+                RETURN jsonb_build_object('result', 'bad_time');
+            END IF;
+            SELECT CASE WHEN v_target = 'current' THEN service_hours_json ELSE regular_hours_json END
+                INTO v_hours FROM restaurant_master WHERE rest_ref = p_rest_ref;
+            v_value := service_hours_cut_day (v_hours, p_date, p_from);
+        END IF;
+    END IF;
+    IF p_action <> 'clear' THEN
+        IF v_value = '[]'::jsonb THEN
+            v_value := '[["00:00","00:01"]]'::jsonb;  -- the all-day marker, as the restaurant's own set_date stores it
+        END IF;
+        IF NOT service_hours_valid_day (v_value) THEN
+            RETURN jsonb_build_object('result', 'bad_intervals');
+        END IF;
+    END IF;
+    IF NOT restaurant_setting_change (p_rest_ref, 'hours_date', v_key, v_value, p_by, 'sys-admin', NULL) THEN
+        RETURN jsonb_build_object('result', 'unchanged');
+    END IF;
+    RETURN jsonb_build_object('result', 'ok', 'date', p_date, 'target', v_target)
+        || CASE WHEN p_action = 'clear' THEN '{}'::jsonb ELSE jsonb_build_object('intervals', v_value) END;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.service_hours_cut_day (jsonb, date, text), public.service_hours_upcoming_dates (jsonb, date),
+    public.sysadmin_hours_dates (text), public.sysadmin_hours_date_save (text, date, text, jsonb, text, text)
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.service_hours_cut_day (jsonb, date, text), public.service_hours_upcoming_dates (jsonb, date),
+    public.sysadmin_hours_dates (text), public.sysadmin_hours_date_save (text, date, text, jsonb, text, text)
+    TO service_role;
+
+COMMENT ON FUNCTION public.service_hours_cut_day (jsonb, date, text) IS 'The intervals of one date kept when closing from a time: earlier ones, the containing one cut, later ones dropped.';
+COMMENT ON FUNCTION public.service_hours_upcoming_dates (jsonb, date) IS 'The date overrides of an hours object from a given date on, keyed by date.';
+COMMENT ON FUNCTION public.sysadmin_hours_dates (text) IS 'Sys-admin read of one restaurant''s upcoming date overrides, edit target and edit gate.';
+COMMENT ON FUNCTION public.sysadmin_hours_date_save (text, date, text, jsonb, text, text) IS 'Sys-admin set, close or clear of one date override with the restaurant''s own rules, audited via sys-admin.';
 
 REVOKE ALL ON FUNCTION public.service_hours_day (jsonb, date, boolean), public.service_hours_open (jsonb, timestamptz, boolean),
     public.restaurant_closed_by_override (text, timestamptz), public.service_hours_valid_day (jsonb),

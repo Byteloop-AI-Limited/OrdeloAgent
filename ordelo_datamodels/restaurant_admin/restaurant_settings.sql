@@ -30,6 +30,8 @@
 --                   Sys-admin undo of one change when its mode and target value still match.
 --               fn     sysadmin_restaurant_save(p_rest_ref text, p_payload jsonb, p_by text) -> jsonb
 --                   Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically.
+--               fn     sysadmin_config_save(p_rest_ref text, p_updates jsonb, p_by text) -> jsonb
+--                   Save a restaurant's own <REF>_ ordelo_config keys atomically, audited as setting 'config'.
 -- REQUIRES      core/restaurant_master.sql
 --               core/ordelo_config.sql
 --               admin_dashboard/auth_sessions.sql (rest_admin_session_actor)
@@ -58,6 +60,8 @@
 --                 hours_weekly / mon..sun or -    editable hours -> key, or the whole weekly schedule (excluding dates)
 --                 city / -                        editable city
 --                 menu_hidden / item_key          menu_item_hidden row present                       (ordering/menu_item_visibility.sql)
+--                 config / config_key             ordelo_config.config_value of one existing key (update only, never insert;
+--                                                 never a *_APP_URL key). Written only by sysadmin_config_save.
 --               Order creation reads the policy at creation time (ADR 0001), so a change affects new orders only.
 -- LIFECYCLE     RESULT VOCABULARY (jsonb {result, ...})
 --                 rest_admin_acceptance_get:  ok | not_authorised
@@ -65,6 +69,9 @@
 --                                             ok | stale | bad_minutes | needs_defaults | not_found | not_authorised
 --                 restaurant_setting_revert:  ok | not_found | already_reverted | mode_changed | changed_since | not_revertible
 --                 sysadmin_restaurant_save:    ok | not_found | bad_payload | last_member | bad_phone
+--                 sysadmin_config_save:        ok (+ changed: [keys]) | not_found | bad_payload | not_owned | read_only |
+--                                              unknown_key | bad_minutes   (the refusals add the offending key)
+--                 restaurant_setting_revert also refuses a 'config' change on an *_APP_URL key (not_revertible).
 -- CALLED BY     rest_admin_acceptance_get, rest_admin_acceptance_set:
 --                 frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)
 --               restaurant_acceptance_apply:
@@ -74,9 +81,11 @@
 --                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/changes/ (route.ts, [id]/revert)
 --               sysadmin_restaurant_save:
 --                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/route.ts PATCH
+--               sysadmin_config_save:
+--                 frontend  restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/config/route.ts PATCH
 --               restaurant_setting_change:
 --                 sql       restaurant_acceptance_apply(), restaurant_setting_revert(), sysadmin_restaurant_save(),
---                           rest_admin_hours_*(), rest_admin_menu_*()
+--                           sysadmin_config_save(), rest_admin_hours_*(), rest_admin_menu_*()
 --               restaurant_setting_target:
 --                 sql       restaurant_setting_value(), restaurant_setting_write(), restaurant_setting_change();
 --                           restaurant_setting_revert() and rest_admin_hours_change() (restaurant_service_hours.sql) set
@@ -92,6 +101,10 @@
 --                 that live order-creation function being changed; tests/sql/test_restaurant_settings_sql.py asserts they
 --                 agree for every case. Change both together.
 --               A setting row change locks restaurant_master FOR UPDATE: changes to one restaurant are serialised.
+--               The audit table stores old and new values as typed, so a 'config' change on a key that holds a secret keeps
+--               that value in restaurant_settings_audit and in restaurant_settings_changes(). Owner decision pending.
+--               A restaurant's pickup-minutes key that has no ordelo_config row is unknown_key in sysadmin_config_save (it never
+--               inserts); the restaurant's own acceptance settings create it.
 -- SEE ALSO      restaurant_admin/resolve_initial_restaurant_acceptance.sql, docs/adr/0001-configured-restaurant-auto-accept.md
 --               docs/adr/0018-restaurant-dashboard-settings-are-audited-and-enforced-at-order-creation.md
 --               docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md
@@ -178,6 +191,9 @@ BEGIN
     WHEN 'menu_hidden' THEN
         EXECUTE 'SELECT CASE WHEN EXISTS (SELECT 1 FROM menu_item_hidden WHERE rest_ref = $1 AND item_key = $2)
                  THEN to_jsonb(true) END' INTO v USING p_rest_ref, p_key;
+    WHEN 'config' THEN
+        -- The raw text of one ordelo_config row, as a JSON string; NULL when the row is missing or its value is NULL.
+        SELECT to_jsonb(config_value) INTO v FROM ordelo_config WHERE config_key = p_key;
     ELSE
         RAISE EXCEPTION 'unknown restaurant setting %', p_setting USING ERRCODE = '22023';
     END CASE;
@@ -267,6 +283,15 @@ BEGIN
         ELSE
             EXECUTE 'INSERT INTO menu_item_hidden (rest_ref, item_key) VALUES ($1, $2) ON CONFLICT DO NOTHING'
                 USING p_rest_ref, p_key;
+        END IF;
+    WHEN 'config' THEN
+        -- Update only, never insert; the *_APP_URL keys steer the whole deployment and are never written from here.
+        IF p_key IS NULL OR right(upper(p_key), 8) = '_APP_URL' THEN
+            RAISE EXCEPTION 'config key % cannot be written here', p_key USING ERRCODE = '22023';
+        END IF;
+        UPDATE ordelo_config SET config_value = p_value #>> '{}', updated_at = now() WHERE config_key = p_key;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'unknown config key %', p_key USING ERRCODE = '22023';
         END IF;
     ELSE
         RAISE EXCEPTION 'unknown restaurant setting %', p_setting USING ERRCODE = '22023';
@@ -503,7 +528,8 @@ BEGIN
     ELSIF a.reverted_by IS NOT NULL THEN
         RETURN jsonb_build_object('result', 'already_reverted');
     ELSIF a.setting NOT IN ('auto_accept', 'delivery_pickup_minutes', 'collection_pickup_minutes', 'hours_date',
-                            'hours_weekly', 'city', 'menu_hidden') THEN
+                            'hours_weekly', 'city', 'menu_hidden', 'config')
+        OR (a.setting = 'config' AND right(upper(coalesce(a.setting_key, '')), 8) = '_APP_URL') THEN
         RETURN jsonb_build_object('result', 'not_revertible');
     END IF;
     -- The lock freezes the mode through both read and write, so they use the audited column. Outside test there is
@@ -704,6 +730,85 @@ $$;
 REVOKE ALL ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) TO service_role;
 COMMENT ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) IS 'Save sys-admin restaurant edits atomically against the mode at lock acquisition.';
+
+-- ---------------------------------------------------------------------------------------------
+-- function sysadmin_config_save(p_rest_ref, p_updates, p_by) -> jsonb   (sys-admin)
+--   p_updates: a flat object of config_key -> string value. Results: {result: ok, changed: [keys]} or
+--   not_found | bad_payload | not_owned | read_only | unknown_key | bad_minutes (+ key). All or nothing: every key is checked
+--   before the first write, in key order, and the first refusal is returned.
+--   A key belongs to the restaurant when it starts with '<REST_REF>_' (left() against the prefix: LIKE would treat '_' as a
+--   wildcard) and no longer restaurant ref also owns it (AB_C_x is AB_C's, not AB's). Keys ending in _APP_URL (any case)
+--   are read_only. A key with no ordelo_config row is unknown_key: this never inserts. The two default pickup-minutes keys go
+--   to their own settings (whole minutes 1-180, or '' to inherit the global default, else bad_minutes); every other key is
+--   the audited setting 'config'. Unchanged values write nothing and are not listed in changed. Every change is audited with
+--   via 'sys-admin' and can be undone by restaurant_setting_revert (never an _APP_URL key).
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.sysadmin_config_save (p_rest_ref text, p_updates jsonb, p_by text)
+    RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path = public, pg_temp
+    AS $$
+DECLARE
+    v_ref text;
+    v_prefix text;
+    v_key text;
+    v_val jsonb;
+    v_text text;
+    v_setting text;
+    v_new jsonb;
+    v_changed jsonb := '[]'::jsonb;
+BEGIN
+    IF jsonb_typeof(p_updates) IS DISTINCT FROM 'object' OR nullif(btrim(p_by), '') IS NULL THEN
+        RETURN jsonb_build_object('result', 'bad_payload');
+    END IF;
+    FOR v_key, v_val IN SELECT key, value FROM jsonb_each(p_updates) ORDER BY key LOOP
+        IF v_key = '' OR jsonb_typeof(v_val) <> 'string' THEN
+            RETURN jsonb_build_object('result', 'bad_payload', 'key', v_key);
+        END IF;
+    END LOOP;
+    SELECT rest_ref INTO v_ref FROM restaurant_master WHERE rest_ref = p_rest_ref FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('result', 'not_found');
+    END IF;
+    v_prefix := upper(v_ref) || '_';
+    -- Pass 1 checks every key and writes nothing; pass 2 writes. A returned result does not roll back earlier writes.
+    FOR v_pass IN 1..2 LOOP
+        FOR v_key, v_val IN SELECT key, value FROM jsonb_each(p_updates) ORDER BY key LOOP
+            v_text := v_val #>> '{}';
+            v_setting := CASE v_key WHEN v_prefix || 'DEFAULT_DELIVERY_PICKUP_TIME' THEN 'delivery_pickup_minutes'
+                                    WHEN v_prefix || 'DEFAULT_COLLECTION_PICKUP_TIME' THEN 'collection_pickup_minutes'
+                                    ELSE 'config' END;
+            IF v_pass = 1 THEN
+                IF right(upper(v_key), 8) = '_APP_URL' THEN
+                    RETURN jsonb_build_object('result', 'read_only', 'key', v_key);
+                ELSIF left(v_key, length(v_prefix)) <> v_prefix OR EXISTS (
+                    SELECT 1 FROM restaurant_master o
+                    WHERE o.rest_ref <> v_ref AND length(o.rest_ref) > length(v_ref)
+                      AND left(v_key, length(o.rest_ref) + 1) = upper(o.rest_ref) || '_') THEN
+                    RETURN jsonb_build_object('result', 'not_owned', 'key', v_key);
+                ELSIF NOT EXISTS (SELECT 1 FROM ordelo_config WHERE config_key = v_key) THEN
+                    RETURN jsonb_build_object('result', 'unknown_key', 'key', v_key);
+                ELSIF v_setting <> 'config' AND btrim(v_text) <> ''
+                    AND NOT (btrim(v_text) ~ '^[1-9][0-9]{0,2}$' AND btrim(v_text)::integer <= 180) THEN
+                    RETURN jsonb_build_object('result', 'bad_minutes', 'key', v_key);
+                END IF;
+            ELSE
+                v_new := CASE WHEN v_setting = 'config' THEN v_val
+                              WHEN btrim(v_text) = '' THEN NULL
+                              ELSE to_jsonb(btrim(v_text)::integer) END;
+                IF restaurant_setting_change (v_ref, v_setting, CASE WHEN v_setting = 'config' THEN v_key END, v_new,
+                                              p_by, 'sys-admin', NULL) THEN
+                    v_changed := v_changed || to_jsonb(v_key);
+                END IF;
+            END IF;
+        END LOOP;
+    END LOOP;
+    RETURN jsonb_build_object('result', 'ok', 'changed', v_changed);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.sysadmin_config_save (text, jsonb, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sysadmin_config_save (text, jsonb, text) TO service_role;
+COMMENT ON FUNCTION public.sysadmin_config_save (text, jsonb, text) IS 'Save a restaurant''s own <REF>_ config keys atomically and audited; never an _APP_URL key, never inserts.';
 
 REVOKE ALL ON FUNCTION public.restaurant_setting_target (text, text), public.restaurant_setting_value (text, text, text), public.restaurant_setting_write (text, text, text, jsonb),
     public.restaurant_setting_change (text, text, text, jsonb, text, text, uuid),

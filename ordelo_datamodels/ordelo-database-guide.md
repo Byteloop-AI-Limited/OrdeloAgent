@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**191 SQL files · 498 objects** 370 functions · 96 tables · 23 triggers · 9 views · 28 cron jobs
+**191 SQL files · 506 objects** 378 functions · 96 tables · 23 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -18,13 +18,13 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`delivery/`](delivery/) | Delivery orders | 7 | 14 | The delivery order as fulfilment sees it (delivery_summary), its priced vehicle options and the 5-second job that opens the next option or times the order out. |
 | [`dispatch/`](dispatch/) | Rider dispatch | 14 | 37 | Offering jobs to riders, assigning the first acceptance, the in-flight job, completion and cancellation, and the rider pickup reminder sweep. |
 | [`takeaway/`](takeaway/) | Takeaway (collection) | 3 | 8 | The collection order (takeaway_summary), its creation and the triggers that tell admins and customers about it. |
-| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 18 | 103 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
+| [`restaurant_admin/`](restaurant_admin/) | Restaurant admin actions | 18 | 110 | Rules shared by WhatsApp and Telegram: accept / decline, pickup time, Ready and +10 / +20, the confirmation timeout, receipts and notices (new Telegram ones exclude paused admins). Also the admin roster with overwatch linking, and the restaurant dashboard's audited settings: acceptance policy, closed dates in service hours, My alerts, with sys-admin undo. |
 | [`telegram/`](telegram/) | Telegram layer | 10 | 63 | Admin and rider links, the protected update inbox, order cards, alert destinations, admin pause RPCs and the sent-message ledger. Portal links for the bots are issued by admin_dashboard/auth_sessions.sql. |
 | [`rider_location/`](rider_location/) | Rider location | 7 | 15 | OwnTracks GPS fixes and region events from a pgmq queue, plus correlated on-demand WhatsApp and Telegram location replies. |
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 6 | 22 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
 | [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
-| [`platform/`](platform/) | Platform and operations | 8 | 9 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
+| [`platform/`](platform/) | Platform and operations | 8 | 10 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
 | [`test_support/`](test_support/) | Test support | 12 | 4 | Helpers and harness scripts for resetting and replaying orders. Not part of production flows. |
 | [`_orphans/`](_orphans/) | Orphan candidates | 10 | 25 | Live objects with no caller found in OrdeloAgent, restaurant-frontend or restaurant-agents. Captured exactly as live; keep or drop is an owner decision (docs/to-do.md). |
@@ -487,6 +487,8 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_queue_reset` | trigger | AFTER UPDATE: queue cache resets on an actual derived change. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_test_item` | function | Canonical TEST3100 values for mode switches and the one-off normalisation script. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_set_mode` | function | Change mode atomically with menu and rider setup. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_pool_state` | function | How the shared test rider pool fares in restaurant_set_mode's checks: ok \| bad_pool \| missing_riders. |
+| [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_options` | function | Every restaurant with its mode, member and tester counts, menu flag and the reasons each switch is refused. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_basket_has_test_item` | function | Check for any item whose product_name is exactly TEST3100. |
 | [`restaurant_mode.sql`](restaurant_admin/restaurant_mode.sql) | `restaurant_mode_intake` | function | Allow or refuse a new order according to the current mode. |
 | [`restaurant_order_decision.sql`](restaurant_admin/restaurant_order_decision.sql) | `restaurant_admin_label` | function | Admin label: operator name, Telegram first name, claimed invite name, then masked phone. |
@@ -519,7 +521,11 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_get` | function | Editable weekly hours, upcoming date overrides, current mode, edit target and gate for the session's restaurant. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_write_actor` | function | Lock the restaurant and recheck the session before a dashboard hours write. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_check` | function | Shared gate and date-window check for date writes; NULL when allowed, else disabled \| bad_date. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `service_hours_cut_day` | function | The intervals kept when closing a date from a time: earlier ones, the containing one cut, later ones dropped. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `service_hours_upcoming_dates` | function | The date overrides from a date on, keyed by date. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_close_date` | function | Close all day (p_from NULL) or from a local time on one date. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `sysadmin_hours_dates` | function | Sys-admin read of one restaurant's upcoming date overrides, mode, edit target, last date and edit gate. |
+| [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `sysadmin_hours_date_save` | function | Sys-admin set, close or clear of one date override, with the restaurant's own rules, via 'sys-admin'. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_set_date` | function | Special hours for one date ([] = closed all day). |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_clear_date` | function | Remove a date override: the weekly hours apply again. |
 | [`restaurant_service_hours.sql`](restaurant_admin/restaurant_service_hours.sql) | `rest_admin_hours_set_weekly` | function | Change one weekday's editable hours. |
@@ -536,6 +542,7 @@ Admin dashboard reads and platform helpers.
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_settings_changes` | function | Sys-admin: recent audited changes of one restaurant, newest first. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `restaurant_setting_revert` | function | Sys-admin undo of one change when its mode and target value still match. |
 | [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `sysadmin_restaurant_save` | function | Save weekly hours, city, ordered memberships, names and/or the stale-thread timeout atomically. |
+| [`restaurant_settings.sql`](restaurant_admin/restaurant_settings.sql) | `sysadmin_config_save` | function | Save a restaurant's own <REF>_ ordelo_config keys atomically, audited as setting 'config'. |
 | [`t_admin_awaiting_order.sql`](restaurant_admin/t_admin_awaiting_order.sql) | `t_admin_awaiting_order` | function | Count the admin's real orders (delivery and takeaway) still awaiting Accept / Decline; read-only. |
 | [`tester_membership.sql`](restaurant_admin/tester_membership.sql) | `restaurant_tester_membership` | table | Active and removed per-restaurant tester memberships. |
 | [`tester_membership.sql`](restaurant_admin/tester_membership.sql) | `admin_tester_add` | function | Add a tester, creating a person if needed. |
@@ -715,7 +722,8 @@ Admin dashboard reads and platform helpers.
 | [`fly_config.sql`](platform/fly_config.sql) | `fly_idle_suspend` | function | Suspend each started Fly machine whose agent reports no work and idle_seconds >= p_min_idle_seconds. |
 | [`fly_post.sql`](platform/fly_post.sql) | `fly_post` | function | Call the Fly Machines API action for an app's machine using fly_config; returns the HTTP status and body. |
 | [`job_awsrunner_switch.sql`](platform/job_awsrunner_switch.sql) | `job_awsrunner_switch` | function | Pause or resume both App Runner services; returns true when both calls succeeded. |
-| [`ordelo_env_switch_log.sql`](platform/ordelo_env_switch_log.sql) | `ordelo_env_switch_log` | table | Append-only CLI outcome journal, keyed by service or restaurant name. |
+| [`ordelo_env_switch_log.sql`](platform/ordelo_env_switch_log.sql) | `ordelo_env_switch_log` | table | Append-only outcome journal of every switch (CLI and System dashboard), keyed by service or restaurant name. |
+| [`ordelo_env_switch_log.sql`](platform/ordelo_env_switch_log.sql) | `ordelo_env_on_test` | function | What is on test now: services, restaurants and whether ORDELO_APP_URL moved off ORDELO_CONTROL_URL. |
 | [`ordelo_post.sql`](platform/ordelo_post.sql) | `ordelo_post` | function | POST to <config value of p_config_key> + p_path (+ ?p_query) and return the HTTP status and body; RAISE when the key is missing. |
 
 ### Byteloop agent (`byteloop_agent/`)

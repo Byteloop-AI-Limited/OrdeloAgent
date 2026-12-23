@@ -444,3 +444,127 @@ def test_concurrent_switches_never_mix(db):
         assert place(db, ref='WPCC') == ('live', [BOB, ADA], REGULAR, 'Salisbury')
     finally:
         db.execute("DELETE FROM public.restaurant_master WHERE rest_ref = 'WPCC'")
+
+
+# ---- restaurant_mode_options: the same refusals as restaurant_set_mode, before anyone tries ----------------------------
+def options(db, ref=REF):
+    return next(o for o in fetch_one(db, 'SELECT public.restaurant_mode_options()') if o['rest_ref'] == ref)
+
+
+BLOCKS = {'test': 'test_blocked', 'live': 'live_blocked', 'closed': 'closed_blocked'}
+
+
+def assert_first_reason_is_the_switch_result(db, target, reason, ref=REF):
+    """The first listed reason is exactly what restaurant_set_mode answers, and the refused switch changes nothing."""
+    listed = options(db, ref)[BLOCKS[target]]
+    assert listed and listed[0] == reason, listed
+    before = place(db, ref)
+    # not switch(): that helper adds a tester when entering test, which would hide the refusal
+    assert fetch_one(db, 'SELECT public.restaurant_set_mode(%s, %s, %s)', (ref, target, 'test'))['result'] == reason
+    assert place(db, ref) == before
+
+
+def test_options_shape_counts_and_own_mode(conn):
+    got = options(conn)
+    assert got == {'rest_ref': REF, 'rest_name': REF, 'mode': 'live', 'mode_since': got['mode_since'], 'regular_city': 'Salisbury',
+                   'members': 2, 'testers': 0, 'has_menu': True,
+                   'test_blocked': ['no_testers'], 'live_blocked': [], 'closed_blocked': []}
+    set_tester(conn, ADA)
+    assert options(conn)['testers'] == 1 and options(conn)['test_blocked'] == []
+    assert switch(conn, 'test') == 'ok'
+    assert options(conn)['mode'] == 'test' and options(conn)['test_blocked'] == []  # own mode: same_mode, not a block
+    assert switch(conn, 'test') == 'same_mode'
+    assert options(conn)['live_blocked'] == [] and options(conn)['closed_blocked'] == []
+
+
+def test_options_no_testers_then_clear(conn):
+    assert_first_reason_is_the_switch_result(conn, 'test', 'no_testers')
+    set_tester(conn, ADA)
+    assert options(conn)['test_blocked'] == [] and switch(conn, 'test') == 'ok'
+
+
+def test_options_no_members(conn):
+    seed(conn, 'NOMM', admins=[])
+    assert switch(conn, 'closed', ref='NOMM') == 'ok'
+    assert options(conn, 'NOMM')['members'] == 0
+    assert_first_reason_is_the_switch_result(conn, 'live', 'no_members', ref='NOMM')
+    assert fetch_one(conn, "SELECT public.admin_membership_add('NOMM', %s, NULL, 'test')", (ADA,))['result'] == 'ok'
+    assert options(conn, 'NOMM')['live_blocked'] == [] and switch(conn, 'live', ref='NOMM') == 'ok'
+
+
+@pytest.mark.parametrize('payload', [None, {}, [], [None], [{}], [{'rider_id': 447700900975}], [{'rider_id': 'missing'}],
+                                     [{'rider_id': RIDER}, {'rider_id': RIDER}], [{'rider_id': RIDER, 'vehicle_type': []}],
+                                     [{'rider_id': RIDER, 'vehicle_type': ''}], [{'rider_id': RIDER, 'vehicle_type': 'x' * 16}],
+                                     [{'rider_id': RIDER, 'town': 'Bath'}], [{'rider_id': '447700999998'}]])
+def test_options_bad_riders_for_every_pool_the_switch_refuses(conn, payload):
+    set_tester(conn, ADA)
+    configure_pool(conn, payload)
+    assert options(conn)['test_blocked'] == ['bad_riders']
+    assert_first_reason_is_the_switch_result(conn, 'test', 'bad_riders')
+
+
+@pytest.mark.parametrize('value', [None, 'not json'])
+def test_options_bad_riders_for_a_missing_or_unreadable_pool(conn, value):
+    set_tester(conn, ADA)
+    conn.execute("DELETE FROM public.ordelo_config WHERE config_key = 'test_riders'")
+    if value is not None:
+        conn.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('test_riders', %s)", (value,))
+    assert_first_reason_is_the_switch_result(conn, 'test', 'bad_riders')
+
+
+@pytest.mark.parametrize('bad_city', [None, 'dummy'])
+def test_options_no_regular_city_blocks_leaving_test(conn, bad_city):
+    supplied = riders(conn)
+    assert switch(conn, 'test', supplied) == 'ok'
+    conn.execute('UPDATE public.restaurant_master SET regular_city = %s WHERE rest_ref = %s', (bad_city, REF))
+    assert options(conn)['live_blocked'] == ['no_regular_city'] == options(conn)['closed_blocked']
+    assert_first_reason_is_the_switch_result(conn, 'live', 'no_regular_city')
+    assert_first_reason_is_the_switch_result(conn, 'closed', 'no_regular_city')
+    conn.execute("UPDATE public.restaurant_master SET regular_city = 'Bath' WHERE rest_ref = %s", (REF,))
+    assert options(conn)['live_blocked'] == [] and switch(conn, 'live') == 'ok'
+
+
+def test_options_leaving_test_lists_reasons_in_the_order_the_switch_checks_them(conn):
+    supplied = riders(conn)
+    assert switch(conn, 'test', supplied) == 'ok'
+    conn.execute("UPDATE public.restaurant_master SET regular_city = 'dummy' WHERE rest_ref = %s", (REF,))
+    # a malformed pool is refused before the city is looked at; a rider missing from rider_master only after it
+    configure_pool(conn, [{'rider_id': RIDER}, {'rider_id': RIDER}])
+    assert options(conn)['live_blocked'] == ['bad_riders', 'no_regular_city']
+    assert_first_reason_is_the_switch_result(conn, 'live', 'bad_riders')
+    configure_pool(conn, [{'rider_id': '447700999998'}])
+    assert options(conn)['live_blocked'] == ['no_regular_city', 'bad_riders']
+    assert_first_reason_is_the_switch_result(conn, 'live', 'no_regular_city')
+    configure_pool(conn, supplied)
+    conn.execute("UPDATE public.restaurant_master SET regular_city = 'Bath' WHERE rest_ref = %s", (REF,))
+    assert options(conn)['live_blocked'] == [] and switch(conn, 'live') == 'ok'
+
+
+def test_options_no_menu_is_an_error_in_the_switch(conn):
+    seed(conn, 'NOMN', admins=[ADA])
+    set_tester(conn, ADA, ref='NOMN')
+    got = options(conn, 'NOMN')
+    assert got['has_menu'] is False and got['test_blocked'] == ['no_menu']
+    before = place(conn, 'NOMN')
+    with pytest.raises(psycopg.errors.RaiseException, match='Missing menu table'), conn.transaction():
+        switch(conn, 'test', ref='NOMN')
+    assert place(conn, 'NOMN') == before
+    assert options(conn)['has_menu'] is True and options(conn)['test_blocked'] == ['no_testers']
+
+
+def test_options_lists_every_reason_for_entering_test_and_changes_nothing(conn):
+    seed(conn, 'NOMN', admins=[ADA])
+    configure_pool(conn, [])
+    before = place(conn, 'NOMN')
+    assert options(conn, 'NOMN')['test_blocked'] == ['no_testers', 'bad_riders', 'no_menu']
+    assert place(conn, 'NOMN') == before
+
+
+def test_options_is_read_only_and_service_role_only(conn):
+    assert fetch_one(conn, "SELECT prosecdef FROM pg_proc WHERE proname = 'restaurant_mode_options'") is False
+    for fn in ('restaurant_mode_options()', 'restaurant_mode_pool_state()'):
+        acl = fetch_one(conn, "SELECT array_agg(coalesce(nullif(grantee::regrole::text, '-'), 'public')) FROM"
+                              " (SELECT (aclexplode(proacl)).grantee FROM pg_proc WHERE oid = %s::regprocedure) g", (f'public.{fn}',))
+        assert acl == ['service_role'] or sorted(set(acl) - {'postgres'}) == ['service_role'], acl
+    conn.execute('SET LOCAL ROLE service_role')
+    assert isinstance(fetch_one(conn, 'SELECT public.restaurant_mode_options()'), list)

@@ -175,7 +175,7 @@ All need the sys-admin session (`Authorization: Bearer <cookie>` and `X-Dashboar
 
 | Function | File | Returns |
 |---|---|---|
-| `restaurant_mode_options()` | `restaurant_admin/restaurant_mode.sql` | Array of `{rest_ref, rest_name, mode, mode_since, regular_city, members, testers, has_menu, test_blocked: [], live_blocked: []}`. Reason codes match `restaurant_set_mode` (`no_testers`, `no_members`, `no_regular_city`, `bad_riders`), plus `no_menu`. |
+| `restaurant_mode_options()` | `restaurant_admin/restaurant_mode.sql` | Array of `{rest_ref, rest_name, mode, mode_since, regular_city, members, testers, has_menu, test_blocked: [], live_blocked: [], closed_blocked: []}`; `members` and `testers` are counts. Reason codes match `restaurant_set_mode` (`no_testers`, `no_members`, `no_regular_city`, `bad_riders`), plus `no_menu`. |
 | `ordelo_env_on_test()` | `platform/ordelo_env_switch_log.sql` | `{services: [{name, since, actor}], restaurants: [{rest_ref, since}], app_url_moved}`. A service counts when its latest committed row is `test`. `app_url_moved` catches `ORDELO_APP_URL` being changed outside `ordelo_env`. |
 | `sysadmin_config_save(p_rest_ref, p_updates jsonb, p_by)` | `restaurant_admin/restaurant_settings.sql` | `ok` + `changed`, or `not_found`, `not_owned`, `read_only`, `unknown_key`, `bad_minutes`, `bad_payload` (+ `key`). All or nothing. |
 | `sysadmin_hours_dates(p_rest_ref)` | `restaurant_admin/restaurant_service_hours.sql` | `{result, editable, mode, target, today, last_date, dates}` |
@@ -501,6 +501,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | Branches | done | Created 23 Dec in both repos |
 | 1 | in progress | 1A, 1B, 1C started 23 Dec. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
 | 1A | done | 88 tests. Read-only on live: status 5 s (was 11.6 s), stack plan 2 s. **Until the SQL is applied, the CLI on this branch cannot switch restaurants.** |
+| 1B | done | SQL 2,085 pass, 2 old failures. Not applied to live. |
 | 1C | done | FE `c06736d`, `10eba5d`. 941 tests. Test host accepts the sign-in POST. |
 | 2 | not started | |
 | 3 | not started | |
