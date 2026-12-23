@@ -417,10 +417,13 @@ class Switchboard:
                     row["detail"] = {**row["detail"], "apply_result": final}
             elif failed:
                 saved = await self._append(row, actor, final, row["detail"])
-                if row["result"] != "audit_failed":
-                    row["result"] = final if saved else "audit_failed"
-                    if not saved:
-                        row["detail"] = {**row["detail"], "apply_result": final}
+                # A row whose first audit failed stays audit_failed, but must still say that its reset failed.
+                if not saved:
+                    row["result"] = "audit_failed"
+                elif row["result"] != "audit_failed":
+                    row["result"] = final
+                if row["result"] == "audit_failed":
+                    row["detail"] = {**row["detail"], "apply_result": final}
 
 
 def build_switchboard(http: HttpClient, env: Environments | None = None) -> Switchboard:

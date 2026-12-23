@@ -167,7 +167,8 @@ async def test_if_the_ok_row_cannot_be_saved_the_resets_still_run_and_the_failur
     s.http.post_results["https://restaurant.ordelo.app/api/reset-config-cache"] = 503
     outcome = await apply(s, ["ordelo_api"], "test")
     assert outcome.rows[0]["result"] == "audit_failed" and outcome.summary["failed"] == ["ordelo_api"]
-    assert outcome.rows[0]["detail"]["apply_result"] == "ok"
+    # The failed reset must not hide behind the failed change log.
+    assert outcome.rows[0]["detail"]["apply_result"] == "reset_failed"
     assert outcome.rows[0]["detail"]["resets"][0]["result"] == "failed"
     assert len(s.http.posts) == 1
 
