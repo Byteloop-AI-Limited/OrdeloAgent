@@ -511,6 +511,9 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 1C | done | FE `c06736d`, `10eba5d`. 941 tests. Test host accepts the sign-in POST. |
 | R1 | done | One must-fix (bot tokens in the logs) and four smaller fixes made. Accepted: resets after a crash, the 28 s limit on payout calls, and sign-in origins also allowed for switching. |
 | 2A, 2B, 2C | done | FE `6c55b5c`, `83dc28a`+, `64db931`. 1,095 tests. Seen on the test host at 375 px and desktop with live data; nothing switched or saved. |
-| 2 | in progress | 2D (config editor) running, then review R2. |
+| 2D | done | FE `1c2b9ff`. Seen on the test host; each restaurant returns only its own keys. |
+| 2E | done | Docs and skills: BE `50d4b64c`, FE `b1f3b24`. |
+| R2 | done | No wrong-target writes or data loss. Fixed: wrong words after an unclear switch or a failed change log, and the page now locks while a switch runs. Accepted: two people editing one config key (last save wins, audited, can be undone), and internal host names visible to sys-admins. |
+| 2 | done, not deployed | 1,142 tests. Still open: a real save and a real mode switch, on a restaurant the owner names. |
 | 3 | not started | |
 | 4 | not started | |
