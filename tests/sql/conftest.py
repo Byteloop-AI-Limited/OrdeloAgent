@@ -196,6 +196,8 @@ MIGRATION_FILES = [
     # No-rider webhook dedupe (ELAS-GKSH-28, 2026-12-11): standalone table + RPC.
     "delivery_hook_claim.sql",
     "ordelo_env_switch_log.sql",
+    "ordelo_env_watch.sql",  # environment portal phase 4: the watch state and claim (reads the support recipients above)
+    "job_env_watch.sql",
 ]
 
 

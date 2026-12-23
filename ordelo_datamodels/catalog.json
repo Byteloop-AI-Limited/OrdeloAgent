@@ -579,6 +579,7 @@
  },
  "cron_notes": [
   "job_close_thread() has no pg_cron job (agent_threads/job_close_thread.sql).",
+  "job_env_watch() has no pg_cron job (platform/job_env_watch.sql).",
   "job_payment_init_reconciler() has no pg_cron job (payment/job_payment_init_reconciler.sql).",
   "job_restaurant_confirmation_timeout() has no pg_cron job (restaurant_admin/job_restaurant_confirmation_timeout.sql).",
   "t_housekeeping() has no pg_cron job (telegram/t_housekeeping.sql)."
@@ -10356,6 +10357,73 @@
    "title": "Pause or resume the AWS App Runner services (elaib, ordelo) through a Supabase Edge Function (cron jobs INACTIVE)."
   },
   {
+   "called_by": {
+    "job_env_watch": [
+     {
+      "text": "'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)",
+      "via": "cron"
+     }
+    ]
+   },
+   "cron": [],
+   "folder": "platform",
+   "header_lines": 33,
+   "lines": 113,
+   "objects": [
+    {
+     "description": "POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.",
+     "kind": "function",
+     "name": "job_env_watch",
+     "signature": "job_env_watch() -> boolean"
+    }
+   ],
+   "path": "platform/job_env_watch.sql",
+   "path_line": "ordelo_datamodels/platform/job_env_watch.sql",
+   "requires": [
+    "platform/ordelo_env_switch_log.sql (ordelo_env_on_test), platform/ordelo_env_watch.sql (ordelo_env_watch_state),",
+    "core/ordelo_config.sql (ORDELO_CONTROL_URL), extension pg_net (net.http_post)."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "job_env_watch:\n  cron      'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)",
+    "GOTCHAS": "No ORDELO_CONTROL_URL: a WARNING is raised on every run and nothing is posted.\npg_net posts after the transaction commits and gives no answer here, so the function returns true for \"queued\",\n  not \"accepted\". A lost or refused POST changes no state; the next run, 5 minutes later, tries again.\nThe local test server has no pg_cron and no pg_net: tests/sql/conftest.py stands in for both.",
+    "HOW IT FITS": "pg_cron every 5 minutes -> job_env_watch() -> due when ordelo_env_on_test() lists a service, or app_url_moved\n  is true, or an outage is open (ordelo_env_watch_state: failed_checks > 0 or alerted_at set) ->\n  POST {ORDELO_CONTROL_URL}/env-hooks/watch -> the backend checks the test hosts and calls env_watch_claim.\nA restaurant in test mode alone is not due: it needs no test host.\nThe POST goes to the control host (the prod backend, fixed), not to ORDELO_APP_URL, so a stack left on test\ncannot send the watch to the laptop (ADR 0027). app_hook_post is not used for that reason.",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent. No BEGIN/COMMIT. Safe to apply before the backend has the route:\nnothing runs until the schedule is created, and a 404 from the route changes no state (the next run tries again).",
+    "LIFECYCLE": "none: this job keeps no state; the state is in ordelo_env_watch_state.",
+    "LIVE CHECK": "not applied yet (environment portal phase 4). The function is applied first; the pg_cron job is NOT scheduled\nby applying this file: see OPERATOR STEP at the end. The owner schedules it last.",
+    "OBJECTS": "fn     job_env_watch() -> boolean\n    POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.",
+    "PYTHON MODEL": "watomation/routers/env_hooks.py: POST /env-hooks/watch; channels/telegram/env_alerts.py",
+    "REQUIRES": "platform/ordelo_env_switch_log.sql (ordelo_env_on_test), platform/ordelo_env_watch.sql (ordelo_env_watch_state),\ncore/ordelo_config.sql (ORDELO_CONTROL_URL), extension pg_net (net.http_post).",
+    "SECURITY": "SECURITY DEFINER with a pinned search_path; PUBLIC, anon and authenticated revoked; EXECUTE for service_role only.\nThe POST carries no secret: the route is open, and the claim in SQL bounds what a forged call can do.",
+    "SEE ALSO": "platform/ordelo_env_watch.sql, platform/ordelo_env_switch_log.sql, docs/adr/0027-environment-control-runs-on-a-fixed-control-host.md,\ndocs/adr/0019-scheduled-work-is-owned-by-pg-cron.md",
+    "SIDE EFFECTS": "At most one pg_net POST per run, none when nothing is due. Writes nothing.",
+    "TESTS": "tests/sql/test_ordelo_env_watch_sql.py"
+   },
+   "see_also": [
+    "platform/ordelo_env_watch.sql, platform/ordelo_env_switch_log.sql, docs/adr/0027-environment-control-runs-on-a-fixed-control-host.md,",
+    "docs/adr/0019-scheduled-work-is-owned-by-pg-cron.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_env_watch_sql.py"
+   ],
+   "title": "Every 5 minutes: wake the environment watch on the control host when something is on test or an outage is open."
+  },
+  {
    "called_by": {},
    "cron": [],
    "folder": "platform",
@@ -10398,7 +10466,7 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "ordelo_env/switchboard.py: AuditClient.latest and AuditClient.append.\nordelo_env_on_test: frontend restaurant-frontend/app/sys-admin/_components/OnTestBanner.tsx (server rendered);\nsql platform/job_env_watch.sql (job_env_watch, env_watch_claim).",
+    "CALLED BY": "ordelo_env/switchboard.py: AuditClient.latest and AuditClient.append.\nordelo_env_on_test: frontend restaurant-frontend/app/sys-admin/_components/OnTestBanner.tsx (server rendered);\nsql platform/job_env_watch.sql (job_env_watch).",
     "GOTCHAS": "The audit insert is not in the same transaction as a switch; the caller surfaces an audit failure.\nThe state of a service in this log is only what ordelo_env recorded: a service changed by hand shows only\nthrough app_url_moved (for the app URL) or not at all.",
     "HOW IT FITS": "Status compares actual state against the latest made change (ok or reset_failed), so a refused attempt is not drift; apply can retry failed cache resets.\nordelo_env_on_test is the one rule for what counts as on test: the System dashboard banner and the watch\n(platform/job_env_watch.sql) both read it. A service is on test when its latest made change (ok or\nreset_failed) is to test; restaurants come from their mode, not from this log.",
     "HOW TO RUN": "Apply before deploying ordelo-env; safe to re-run.",
@@ -10419,6 +10487,84 @@
     "tests/sql/test_ordelo_env_switch_log_sql.py, tests/ordelo_env/test_switchboard.py, tests/ordelo_env/test_cli.py."
    ],
    "title": "Audit attempted switches of service routing and restaurant mode."
+  },
+  {
+   "called_by": {},
+   "cron": [],
+   "folder": "platform",
+   "header_lines": 64,
+   "lines": 311,
+   "objects": [
+    {
+     "description": "One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.",
+     "kind": "table",
+     "name": "ordelo_env_watch_state",
+     "signature": "ordelo_env_watch_state"
+    },
+    {
+     "description": "internal: overwatch admins with a linked Telegram chat, as [{name, tuid, tcid}].",
+     "kind": "function",
+     "name": "env_watch_recipients",
+     "signature": "env_watch_recipients() -> jsonb"
+    },
+    {
+     "description": "{action: none | alert | repeat | recovered, names, recipients: [{name, tuid, tcid}]}.",
+     "kind": "function",
+     "name": "env_watch_claim",
+     "signature": "env_watch_claim(p_down text[]) -> jsonb"
+    },
+    {
+     "description": "{result: recorded, applied, released}. Nothing delivered (p_ok = 0) releases the claim.",
+     "kind": "function",
+     "name": "env_watch_record",
+     "signature": "env_watch_record(p_ok int, p_failed int) -> jsonb"
+    }
+   ],
+   "path": "platform/ordelo_env_watch.sql",
+   "path_line": "ordelo_datamodels/platform/ordelo_env_watch.sql",
+   "requires": [
+    "notifications/ordelo_wa_support_case.sql (ordelo_wa_support_recipients), restaurant_admin/admin_roster.sql",
+    "(restaurant_admin, is_overwatch). platform/ordelo_env_switch_log.sql is needed by job_env_watch.sql, not by this file."
+   ],
+   "role": "definition",
+   "section_order": [
+    "LIVE CHECK",
+    "OBJECTS",
+    "REQUIRES",
+    "HOW TO RUN",
+    "SIDE EFFECTS",
+    "HOW IT FITS",
+    "LIFECYCLE",
+    "CALLED BY",
+    "PYTHON MODEL",
+    "SECURITY",
+    "TESTS",
+    "GOTCHAS",
+    "SEE ALSO"
+   ],
+   "sections": {
+    "CALLED BY": "env_watch_claim, env_watch_record: channels/telegram/env_alerts.py (OrdeloAgent), through\n  watomation/routers/env_hooks.py POST /env-hooks/watch (service-role RPC).\nenv_watch_recipients: env_watch_claim.\ntable: platform/job_env_watch.sql (job_env_watch reads failed_checks and alerted_at to know an outage is open).",
+    "GOTCHAS": "A forged or repeated call to the route can only cause a check early; the gap, the repeat interval and the single\n  claim in this file bound what it can send. A recipient list that is empty is returned as []: the caller must\n  treat that as \"nobody could be told\" and record 0 delivered (it is retried on the next run).\nDelivery is at least once: a backend that sends and dies before env_watch_record sends the same alert again\n  after the lease.\nenv_watch_record has no claim id: it applies to the claim held now. A late record after a newer claim took over\n  would be applied to the newer one; the lease (4 minutes) is far longer than a send takes.\nA service that flaps (down for two checks, up, down for two) alerts and recovers each time.\nOperator SQL is at the end of this file (state, reset, drop).",
+    "HOW IT FITS": "job_env_watch (every 5 minutes, only when due) -> POST {ORDELO_CONTROL_URL}/env-hooks/watch -> the backend reads\n  the status of the services on test (ordelo_env_on_test), checks their test hosts, then\n  env_watch_claim(down) -> one Telegram message per recipient -> env_watch_record(ok, failed).\ndown is the list of names that are on test AND whose test host did not answer. [] = all fine.\n  NULL = the check itself could not run: it counts as neither failed nor fine.\nRules (all times are database time):\n  counting   a check counts when at least 4 minutes (the gap) have passed since the last counted check, so a\n               5-minute schedule always counts and two calls seconds apart count once. Any call inside the gap\n               returns none and changes nothing.\n  alert      the 2nd failed check in a row, when no alert has been delivered in this outage.\n  repeat     a failed check 29 minutes or more after the last delivered alert or repeat: \"every 30 minutes\",\n               with one minute of slack so that schedule jitter does not push the repeat to the next tick (35).\n  recovered  the first all-fine check after an alert was really delivered; then the outage is over and a new\n               one starts again from zero. No alert delivered means no recovered message.\n  names      the repeat always carries the names that are down at that moment. A service that goes down during\n               an outage therefore waits for the next repeat (at most 30 minutes), never longer. It does not\n               alert at once: the simplest rule that hides nothing for more than one repeat interval.\n  claim      one claim at a time. The row lock lets one of two concurrent callers win; the other sees the\n               gap or the open claim and gets none. A claim that is not recorded within 4 minutes (the lease)\n               is dropped by the next claim: a backend that died between claim and record cannot silence the\n               alert for ever. Nothing delivered releases the claim at once and the next run tries again.",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nSafe to apply before the backend has the route; nothing calls these functions until the backend does.",
+    "LIFECYCLE": "failed_checks 0 -> 1 -> 2 (alert claimed) -> alert recorded (alerted_at set) -> repeats ->\nan all-fine check claims recovered -> recovered recorded -> failed_checks 0, alerted_at NULL.\njob_env_watch counts an outage as open while failed_checks > 0 or alerted_at is set, so the run that\nsees \"all fine\" still happens after the service is back on prod.",
+    "LIVE CHECK": "not applied yet (environment portal phase 4, plans/2026-12-23-environment-portal.md section 5.2).",
+    "OBJECTS": "table  ordelo_env_watch_state\n    One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.\nfn     env_watch_recipients() -> jsonb\n    internal: overwatch admins with a linked Telegram chat, as [{name, tuid, tcid}].\nfn     env_watch_claim(p_down text[]) -> jsonb\n    {action: none | alert | repeat | recovered, names, recipients: [{name, tuid, tcid}]}.\nfn     env_watch_record(p_ok int, p_failed int) -> jsonb\n    {result: recorded, applied, released}. Nothing delivered (p_ok = 0) releases the claim.",
+    "PYTHON MODEL": "channels/telegram/env_alerts.py (claim, send, record).",
+    "REQUIRES": "notifications/ordelo_wa_support_case.sql (ordelo_wa_support_recipients), restaurant_admin/admin_roster.sql\n(restaurant_admin, is_overwatch). platform/ordelo_env_switch_log.sql is needed by job_env_watch.sql, not by this file.",
+    "SECURITY": "RLS on, no policies; table and functions revoked from PUBLIC, anon, authenticated (and the table from\nservice_role too); EXECUTE for service_role only. The functions are SECURITY DEFINER with a pinned\nsearch_path, so service_role needs no table access. The names are service names only: no phone, link or secret.",
+    "SEE ALSO": "platform/job_env_watch.sql, platform/ordelo_env_switch_log.sql (ordelo_env_on_test),\nnotifications/ordelo_wa_support_case.sql (same recipient rule), docs/adr/0027-environment-control-runs-on-a-fixed-control-host.md",
+    "SIDE EFFECTS": "Creates the state table and its single row (on the first claim). The functions write that row; they send nothing.",
+    "TESTS": "tests/sql/test_ordelo_env_watch_sql.py"
+   },
+   "see_also": [
+    "platform/job_env_watch.sql, platform/ordelo_env_switch_log.sql (ordelo_env_on_test),",
+    "notifications/ordelo_wa_support_case.sql (same recipient rule), docs/adr/0027-environment-control-runs-on-a-fixed-control-host.md"
+   ],
+   "tests": [
+    "tests/sql/test_ordelo_env_watch_sql.py"
+   ],
+   "title": "Environment watch: when to alert that a service left on test has no test host, repeat, and say it is over."
   },
   {
    "called_by": {
@@ -16596,6 +16742,36 @@
    "role": "definition",
    "signature": "enquire_shift_availability() -> boolean"
   },
+  "env_watch_claim": {
+   "called_by": [],
+   "description": "{action: none | alert | repeat | recovered, names, recipients: [{name, tuid, tcid}]}.",
+   "file": "platform/ordelo_env_watch.sql",
+   "folder": "platform",
+   "kind": "function",
+   "line": 143,
+   "role": "definition",
+   "signature": "env_watch_claim(p_down text[]) -> jsonb"
+  },
+  "env_watch_recipients": {
+   "called_by": [],
+   "description": "internal: overwatch admins with a linked Telegram chat, as [{name, tuid, tcid}].",
+   "file": "platform/ordelo_env_watch.sql",
+   "folder": "platform",
+   "kind": "function",
+   "line": 99,
+   "role": "definition",
+   "signature": "env_watch_recipients() -> jsonb"
+  },
+  "env_watch_record": {
+   "called_by": [],
+   "description": "{result: recorded, applied, released}. Nothing delivered (p_ok = 0) releases the claim.",
+   "file": "platform/ordelo_env_watch.sql",
+   "folder": "platform",
+   "kind": "function",
+   "line": 256,
+   "role": "definition",
+   "signature": "env_watch_record(p_ok int, p_failed int) -> jsonb"
+  },
   "fake_delivery_dispatch_whook": {
    "called_by": [
     {
@@ -17004,6 +17180,21 @@
    "line": 44,
    "role": "definition",
    "signature": "job_customer_outbox_sweep() -> boolean"
+  },
+  "job_env_watch": {
+   "called_by": [
+    {
+     "text": "'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)",
+     "via": "cron"
+    }
+   ],
+   "description": "POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.",
+   "file": "platform/job_env_watch.sql",
+   "folder": "platform",
+   "kind": "function",
+   "line": 44,
+   "role": "definition",
+   "signature": "job_env_watch() -> boolean"
   },
   "job_null_or_outdated_location": {
    "called_by": [
@@ -17473,6 +17664,16 @@
    "line": 35,
    "role": "definition",
    "signature": "ordelo_env_switch_log"
+  },
+  "ordelo_env_watch_state": {
+   "called_by": [],
+   "description": "One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.",
+   "file": "platform/ordelo_env_watch.sql",
+   "folder": "platform",
+   "kind": "table",
+   "line": 70,
+   "role": "definition",
+   "signature": "ordelo_env_watch_state"
   },
   "ordelo_post": {
    "called_by": [

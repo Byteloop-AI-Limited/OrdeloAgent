@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**191 SQL files · 506 objects** 378 functions · 96 tables · 23 triggers · 9 views · 28 cron jobs
+**193 SQL files · 511 objects** 382 functions · 97 tables · 23 triggers · 9 views · 28 cron jobs
 
 ## Capability map
 
@@ -24,7 +24,7 @@ The SQL under `ordelo_datamodels/` is organised by capability. Each file starts 
 | [`availability/`](availability/) | Rider shifts and availability pauses | 3 | 9 | WhatsApp rider shifts and mandatory-end pauses for riders and restaurant admins (from the bots or the restaurant dashboard). is_paused() computes availability from the clock; job_pause_sweep() only closes expired rows and asks the app to send ends-soon and back-on messages (ADR 0013). |
 | [`agent_threads/`](agent_threads/) | Agent threads | 6 | 22 | Reading LangGraph checkpoints and closing idle conversation threads (OrdeloAgent and restaurant-agents). |
 | [`admin_dashboard/`](admin_dashboard/) | Admin dashboard | 6 | 27 | Portal-link sessions for the rider portal, restaurant dashboard and system dashboard (issued only through SQL mints that check authority; access re-checked on every request; ADR 0017), the order views behind the restaurant dashboard, its operational report with decision milestones, and the rider payout report. Sales views with exclusive credit: Ordelo WhatsApp orders count for Ordelo, not the fulfilling restaurant. |
-| [`platform/`](platform/) | Platform and operations | 8 | 10 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
+| [`platform/`](platform/) | Platform and operations | 10 | 15 | HTTP helpers, cron housekeeping and the Fly.io / AWS App Runner switches. |
 | [`byteloop_agent/`](byteloop_agent/) | Byteloop agent | 2 | 4 | Tables and vector search used by the separate Byteloop agent. |
 | [`test_support/`](test_support/) | Test support | 12 | 4 | Helpers and harness scripts for resetting and replaying orders. Not part of production flows. |
 | [`_orphans/`](_orphans/) | Orphan candidates | 10 | 25 | Live objects with no caller found in OrdeloAgent, restaurant-frontend or restaurant-agents. Captured exactly as live; keep or drop is an owner decision (docs/to-do.md). |
@@ -722,8 +722,13 @@ Admin dashboard reads and platform helpers.
 | [`fly_config.sql`](platform/fly_config.sql) | `fly_idle_suspend` | function | Suspend each started Fly machine whose agent reports no work and idle_seconds >= p_min_idle_seconds. |
 | [`fly_post.sql`](platform/fly_post.sql) | `fly_post` | function | Call the Fly Machines API action for an app's machine using fly_config; returns the HTTP status and body. |
 | [`job_awsrunner_switch.sql`](platform/job_awsrunner_switch.sql) | `job_awsrunner_switch` | function | Pause or resume both App Runner services; returns true when both calls succeeded. |
+| [`job_env_watch.sql`](platform/job_env_watch.sql) | `job_env_watch` | function | POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued. |
 | [`ordelo_env_switch_log.sql`](platform/ordelo_env_switch_log.sql) | `ordelo_env_switch_log` | table | Append-only outcome journal of every switch (CLI and System dashboard), keyed by service or restaurant name. |
 | [`ordelo_env_switch_log.sql`](platform/ordelo_env_switch_log.sql) | `ordelo_env_on_test` | function | What is on test now: services, restaurants and whether ORDELO_APP_URL moved off ORDELO_CONTROL_URL. |
+| [`ordelo_env_watch.sql`](platform/ordelo_env_watch.sql) | `ordelo_env_watch_state` | table | One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends. |
+| [`ordelo_env_watch.sql`](platform/ordelo_env_watch.sql) | `env_watch_recipients` | function | internal: overwatch admins with a linked Telegram chat, as [{name, tuid, tcid}]. |
+| [`ordelo_env_watch.sql`](platform/ordelo_env_watch.sql) | `env_watch_claim` | function | {action: none \| alert \| repeat \| recovered, names, recipients: [{name, tuid, tcid}]}. |
+| [`ordelo_env_watch.sql`](platform/ordelo_env_watch.sql) | `env_watch_record` | function | {result: recorded, applied, released}. Nothing delivered (p_ok = 0) releases the claim. |
 | [`ordelo_post.sql`](platform/ordelo_post.sql) | `ordelo_post` | function | POST to <config value of p_config_key> + p_path (+ ?p_query) and return the HTTP status and body; RAISE when the key is missing. |
 
 ### Byteloop agent (`byteloop_agent/`)
@@ -864,6 +869,7 @@ Live schedule and state were read from `cron.job` on 2026-12-07 (GMT). The SQL s
 Job-style functions with no schedule in either source:
 
 - job_close_thread() has no pg_cron job (agent_threads/job_close_thread.sql).
+- job_env_watch() has no pg_cron job (platform/job_env_watch.sql).
 - job_payment_init_reconciler() has no pg_cron job (payment/job_payment_init_reconciler.sql).
 - job_restaurant_confirmation_timeout() has no pg_cron job (restaurant_admin/job_restaurant_confirmation_timeout.sql).
 - t_housekeeping() has no pg_cron job (telegram/t_housekeeping.sql).
