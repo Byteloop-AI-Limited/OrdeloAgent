@@ -11,13 +11,16 @@ Dashboard magic links for every portal (rider, restaurant admin, sys-admin), for
                                       once per restaurant (membership re-checked per mint); an alias restaurant
                                       (CHKS -> ELAS) gets no separate link when its canonical restaurant is listed
         issue("sys_admin", actor)  -> sys_admin_dashboard_mint(p_tuid, p_phone, p_token_hash)
+                                      optional origin= (an HTTPS origin used instead of the configured one) and
+                                      to="environment" (adds ?to=environment); sys_admin only
     . Actor: exactly one of tuid (Telegram from_user.id, linked by a verified contact share) or wa_phone (WhatsApp wa_id,
       verified by Meta). Never a phone typed by a user.
     . Links are single-use, valid 30 minutes, and open a non-consuming page that POSTs to activate (restaurant-frontend
       lib/dashboard-activation.ts), so link previews cannot use them up.
     . Never log a URL, token or full phone.
     . Called by: channels/telegram/rider/dashboard.py (/my_jobs, /portal), channels/telegram/rest_admin/manage.py (/manage),
-      channels/telegram/rest_admin/sysadmin.py (/sysadmin, System dashboard button), watomation/on_message_wa_handler.py
+      channels/telegram/rest_admin/sysadmin.py (/sysadmin, System dashboard button), channels/telegram/env_alerts.py
+      (outage alert: origin and to), watomation/on_message_wa_handler.py
       (WhatsApp /login, /sysadmin)
     . Uses client_ordelo_service (the RPCs are service-role only); Supabase REST is synchronous, so asyncio.to_thread.
   Classes/Functions:
@@ -109,13 +112,17 @@ def _actor_args(actor: Actor) -> dict:
     return {"p_tuid": actor.tuid, "p_phone": actor.wa_phone}
 
 
-async def _origin(portal: Portal) -> str:
-    base = (await get_dashboard_app_url_async(portal)).rstrip("/")
+def _checked_origin(base: str, portal: str) -> str:
+    base = base.rstrip("/")
     parsed = urlsplit(base)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.query or parsed.fragment or parsed.path not in ("", "/")):
         raise ValueError(f"{portal} dashboard requires a configured HTTPS origin")
     return base
+
+
+async def _origin(portal: Portal) -> str:
+    return _checked_origin(await get_dashboard_app_url_async(portal), portal)
 
 
 def _token() -> tuple[str, str]:
@@ -140,9 +147,19 @@ async def access(actor: Actor) -> PortalAccess:
     )
 
 
-async def issue(portal: Portal, actor: Actor) -> Issued:
-    """Mint the portal's link(s) for this actor. Raises only when the store or the configured origin is unavailable."""
-    base = await _origin(portal)
+_LANDING = frozenset({"environment"})  # pages a sys-admin link may open after sign-in
+
+
+async def issue(portal: Portal, actor: Actor, *, origin: str | None = None, to: str | None = None) -> Issued:
+    """Mint the portal's link(s) for this actor. Raises only when the store or the configured origin is unavailable.
+
+    `origin` and `to` are for sys_admin only (the environment alert must open the fixed control portal, not the routed
+    site): origin replaces the configured one after the same HTTPS checks; `to` adds `?to=<page>`."""
+    if (origin is not None or to is not None) and portal != "sys_admin":
+        raise ValueError("origin and to are for the sys_admin portal only")
+    if to is not None and to not in _LANDING:
+        raise ValueError("unknown landing page")
+    base = await _origin(portal) if origin is None else _checked_origin(origin, portal)
     if portal == "rider":
         if actor.tuid is None:
             return Issued("not_allowed")  # rider links are issued to the linked Telegram account only
@@ -152,7 +169,8 @@ async def issue(portal: Portal, actor: Actor) -> Issued:
     if portal == "sys_admin":
         token, hashed = _token()
         result = _checked(await _rpc("sys_admin_dashboard_mint", {**_actor_args(actor), "p_token_hash": hashed}))
-        return Issued(result, (PortalLink("Open system dashboard", base + _PATHS[portal] + token),) if result == "ok" else ())
+        url = base + _PATHS[portal] + token + (f"?to={to}" if to else "")
+        return Issued(result, (PortalLink("Open system dashboard", url),) if result == "ok" else ())
     if portal != "rest_admin":
         raise ValueError(f"unknown portal {portal!r}")
     acc = await access(actor)
