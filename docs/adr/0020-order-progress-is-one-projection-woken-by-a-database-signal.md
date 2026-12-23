@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 8 Dec 2026 (owner decisions Q10b, Q13 to Q15 in the grilling session). It becomes Accepted when phases P3 and P4 of [`plans/ordelo-wa-conversation/agent-run-order-events.md`](../../plans/ordelo-wa-conversation/agent-run-order-events.md) are live-checked.
+Accepted. Proposed 8 Dec 2026 (owner decisions Q10b, Q13 to Q15). The change signal (P3) and the shared projection (P4) are on production: a read-only check on 23 Dec 2026 found all eight `order_progress_changed` triggers, and `ordelo_wa_progress_state` and `ordelo_wa_status` both call `order_progress`.
 
 ## Context
 

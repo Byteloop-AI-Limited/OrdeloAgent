@@ -2,7 +2,7 @@
 
 Source review: 7 October 2026, current OrdeloAgent working tree. This is a code-based explanation, not a live database or deployment audit. The separate proposal is a design snapshot from 30 September; the accepted plan contains later owner decisions and release reports. Its production claims are historical reports, not independently verified here.
 
-Companion: [interactive playground](web-ordering-playground.html), [architecture map](web-ordering-architecture.html), [separate proposal](../plans/ordelo-agg-plan-cc-proposal.md), [accepted plan](../plans/ordelo-agg-plan-cc.md).
+Companion: [interactive playground](web-ordering-playground.html), [architecture map](web-ordering-architecture.html). The separate proposal and the accepted plan are in git history (`761bdf30`): `plans/ordelo-agg-plan-cc-proposal.md`, `plans/ordelo-agg-plan-cc.md`. Open launch checks: [to-do](to-do.md#web-ordering-launch-checks).
 
 ## Start here
 
@@ -247,7 +247,7 @@ The proposal asks how to build a stronger public-ordering foundation. The later 
 | R4 | Secure WhatsApp handoff and aggregator attachment | Phase 6; deferred |
 | R5 | Later identity/catalogue/experience improvements | Remaining recommendations and phase 7; deferred |
 
-This mapping explains intent, not completion of every proposal phase. Source: [accepted plan releases](../plans/ordelo-agg-plan-cc.md), [ADR-0003](adr/0003-web-orders-never-reach-restaurant-apps.md), [ADR-0004](adr/0004-web-payments-use-existing-payment-service-contract.md), [ADR-0005](adr/0005-web-orders-use-synthetic-keys-and-no-contact.md).
+This mapping explains intent, not completion of every proposal phase. Source: the accepted plan's releases, [ADR-0003](adr/0003-web-orders-never-reach-restaurant-apps.md), [ADR-0004](adr/0004-web-payments-use-existing-payment-service-contract.md), [ADR-0005](adr/0005-web-orders-use-synthetic-keys-and-no-contact.md).
 
 ## Modules and contracts
 

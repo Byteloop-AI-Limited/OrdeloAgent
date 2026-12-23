@@ -1,7 +1,7 @@
 -- MIGRATION (history; do not edit the statements below)
 -- Applied to live: 2026-10-27 (owner-confirmed)
 -- Current definitions now live in: dispatch/job_rider_offer_alerts.sql (job); dispatch/rider_offer_alert.sql (column comments)
--- Purpose: rider offer reminders r3 (plans/rider-dispatch-alerts-plan.md, section 12).
+-- Purpose: rider offer reminders r3.
 --          A Decline with nobody having accepted NO LONGER restarts the other riders' reminders (r2 behaviour removed).
 --          Every offer is seeded ONCE, when it first becomes open: 7 reminders at offer time + each offset.
 --          Accept-then-decline before pickup is unchanged and still gives a complete reset: dispatch_cancel_before_pickup()

@@ -14,7 +14,7 @@ single unfiltered statement can rewrite every restaurant, and ADR 0023 already m
 `admins`, `service_hours_json` and `city`. That is why this skill writes only through database functions that take one
 `rest_ref`, and why the script has no way to write a table directly.
 
-Design and decisions: [plans/restaurant-update-skill-plan.md](../../../plans/restaurant-update-skill-plan.md).
+Design and decisions: [original plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/restaurant-update-skill-plan.md) (git history).
 Function contracts and code map: [references/rpc-contracts.md](references/rpc-contracts.md).
 
 ## The rules, and why

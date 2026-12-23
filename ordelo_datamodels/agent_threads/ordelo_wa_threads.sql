@@ -2,7 +2,7 @@
 -- ordelo_datamodels/agent_threads/ordelo_wa_threads.sql
 -- Ordelo WhatsApp peer (ORDELO_WA) conversation threads: one active thread per chat, allocated atomically.
 -- =============================================================================================
--- LIVE CHECK    New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Original allocator applied 7 Dec 2026.
+-- LIVE CHECK    New in the conversational release (S0/S1). Original allocator applied 7 Dec 2026.
 --               Destination resolution applied and verified live 8 Dec 2026.
 --               Checkout grace (ordelo_wa_checkout_grace_minutes, ordelo_wa_thread_close_due) applied live 14 Dec 2026 ~18:05 UTC.
 -- OBJECTS       index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.
@@ -55,7 +55,7 @@
 --               It does not close an idle thread: the idle/consent flow owns closing (a plain elapsed-time rollover here
 --                 would skip the consent opportunity).
 -- SEE ALSO      agent_threads/rider_threads.sql; agent_threads/job_close_thread.sql;
---               plans/ordelo-wa-conversation/agent-and-threads.md (Thread ownership, reuse and SQL)
+--               docs/ordelo-wa-operations.md (Thread resolution and retention)
 -- =============================================================================================
 
 CREATE UNIQUE INDEX IF NOT EXISTS thread_ordelo_wa_active_recipient_uq ON public.thread (recipient)

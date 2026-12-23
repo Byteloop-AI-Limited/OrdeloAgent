@@ -2,8 +2,8 @@
 -- ordelo_datamodels/ordering/rider_instruction_update.sql
 -- Customer delivery-instruction updates (from the Ordelo WhatsApp chat) and the rider's optional acknowledgement.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (plans/ordelo-wa-support-release, phase 4). The restaurant-app part and the Failed Delivery late rule
---               (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0) are not applied to live yet.
+-- LIVE CHECK    New 2026-12 (WhatsApp support release, phase 4). The restaurant-app part and the Failed Delivery late rule
+--               (restaurant-agents ADRs 0036 and 0038) are live since 2026-12-21.
 -- OBJECTS       table  rider_instruction_update
 --                          One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time,
 --                          applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket.

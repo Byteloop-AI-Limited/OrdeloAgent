@@ -5,9 +5,6 @@
 -- LIVE CHECK    applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);
 --               restaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).
 --               Restaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.
---               PENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the
---               changed bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file
---               (and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.
 -- OBJECTS       table  t_survey
 --                   One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.
 --               table  t_survey_recipient
@@ -63,7 +60,7 @@
 --                 sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.
 --               Rider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).
 --               --remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.
---               Guided demo (kind 'guided_demo', plans/telegram-rider-demo-plan.md): /demo -> t_survey_run_start (upserts the survey,
+--               Guided demo (kind 'guided_demo', docs/telegram-surveys.md section 10): /demo -> t_survey_run_start (upserts the survey,
 --                 abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer
 --                 (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are
 --                 never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug

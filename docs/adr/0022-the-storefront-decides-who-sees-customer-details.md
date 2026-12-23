@@ -23,7 +23,7 @@ their callback payloads, the `/manage` rest-admin dashboard, printed receipts an
   restaurant and go to the rider instead: the rider job card shows the order's notes minus the kitchen note
   (`ordelo/rider_messaging/job_card.py` `rider_note`). Before 11 December 2026 nothing on the rider side read
   `food_order.notes`, so the kitchen receipt had been the only path for delivery instructions (history in
-  `plans/storefront-privacy-alerts-live-orders/STATUS.md`);
+  the [release report](../releases/verify-storefront-privacy-alerts-live-orders-2026-12-11.md));
 - a collection is handed over against the **order number** alone; the collection confirmation code stays an
   internal number because customers are never shown it.
 

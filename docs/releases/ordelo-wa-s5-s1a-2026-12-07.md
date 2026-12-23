@@ -1,6 +1,6 @@
 # Ordelo WhatsApp: S5 web-order opt-in and S1a saved details, 7 December 2026
 
-**Result:** S5 and S1a are built across the three repos and their SQL is live, with every new switch off. S1a passed a live local rehearsal (STRK, `?via=wa`, test mode, back to `off`). S5 has isolated and offline evidence only; its live rehearsal needs the owner's go to set `ORDELO_WA_WEB_OPTIN_MODE` to `test`. Nothing is deployed and nothing is committed by the agent. Owner decisions: [decisions.md](../../plans/ordelo-whatsapp-aggregator/decisions.md) (S5 mechanics, S1a mechanics, live SQL).
+**Result:** S5 and S1a are built across the three repos and their SQL is live, with every new switch off. S1a passed a live local rehearsal (STRK, `?via=wa`, test mode, back to `off`). S5 has isolated and offline evidence only; its live rehearsal needs the owner's go to set `ORDELO_WA_WEB_OPTIN_MODE` to `test`. Nothing is deployed and nothing is committed by the agent. Owner decisions: [decisions.md](../ordelo-wa-decisions.md) (S5 mechanics, S1a mechanics, live SQL).
 
 ## What changed
 
@@ -93,7 +93,7 @@ Leftovers: STRK-DXDW-26 ends at `pickup_confirmed` (collection, Ready not presse
 
 ## Update 12:40 UTC: chat-started orders get updates by default
 
-Owner requirement: customers who start in the Ordelo chat are subscribed by default, without pressing **Get updates on WhatsApp**, and a forwarded link must not send updates to the original shopper. The design and its residual risk are in [decisions](../../plans/ordelo-whatsapp-aggregator/decisions.md#owner-decision--7-december-2026--chat-started-orders-get-updates-by-default). SQL `ordering/ordelo_wa_entry.sql` was applied ~12:25 UTC (new objects only). Commits: OrdeloAgent `34d791d`, restaurant-agents `1994f37`, restaurant-frontend `5c2c0ba`.
+Owner requirement: customers who start in the Ordelo chat are subscribed by default, without pressing **Get updates on WhatsApp**, and a forwarded link must not send updates to the original shopper. The design and its residual risk are in [decisions](../ordelo-wa-decisions.md#owner-decision--7-december-2026--chat-started-orders-get-updates-by-default). SQL `ordering/ordelo_wa_entry.sql` was applied ~12:25 UTC (new objects only). Commits: OrdeloAgent `34d791d`, restaurant-agents `1994f37`, restaurant-frontend `5c2c0ba`.
 
 | Evidence | Result |
 | --- | --- |

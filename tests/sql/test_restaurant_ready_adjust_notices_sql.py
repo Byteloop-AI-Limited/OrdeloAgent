@@ -2,7 +2,7 @@
 
 Covers Ready (shared, first tap per dispatch wins), adjust pickup (relative, 'unchanged' writes nothing), the Telegram
 wrappers (D14), the receipt status keys, snapshot, send/take/stale functions, the refresh job, plain notices and grants.
-Skipped without ORDELO_TEST_DB_URI. Plan: plans/telegram-phase-7-8-kitchen-actions-and-notices.md section 6.1.
+Skipped without ORDELO_TEST_DB_URI.
 """
 
 from __future__ import annotations

@@ -415,7 +415,7 @@ Principal source checks: `on_callback_wa_handler.dispatch_response`,
 
 ## Amendment - 15 October 2026 (step-1 restaurant-admin scaffold)
 
-Decided while planning [the scaffold](../../plans/telegram-rest-admin-scaffold-plan.md);
+Decided while planning the restaurant-admin bot;
 the sections above are otherwise unchanged.
 
 - **Settings file and keys.** The settings module is `config/tgram_setting.py`
@@ -460,8 +460,7 @@ the sections above are otherwise unchanged.
 
 ## Amendment 2 - 15 October 2026 (restaurant-admin order alerts, phases 2-5)
 
-Decided in the second grilling session of
-[the plan](../../plans/telegram-rest-admin-scaffold-plan.md) (decisions D11-D27).
+Decided in the second planning session for the restaurant-admin bot (decisions D11-D27).
 It supersedes "Ingress in step 1" above where they differ.
 
 - **At-most-once inbox (D21).** Every update is claimed in `t_inbox` by

@@ -5,5 +5,5 @@ Restaurant-admin adapter of the guided demo engine (/demo on the restaurant bot,
     . render.py      bubbles: real builders' output under a demo banner, every OrderAction turned into a dm1 DemoTap (pure, no config)
     . guard.py       awaiting_order(tuid): is a real order still waiting for Accept or Decline? (t_admin_awaiting_order)
     . router.py      RestaurantAdapter and build_demo_router(): mounted by channels/telegram/rest_admin/router.py before the text fallback
-    . Plan: plans/telegram-restaurant-demo-plan.md. Importing the package imports nothing heavy.
+    . Docs: docs/telegram-surveys.md section 10. Importing the package imports nothing heavy.
 """

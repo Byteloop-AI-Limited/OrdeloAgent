@@ -129,7 +129,7 @@ and `grep -rn "sourceLink(" app components lib` in the storefront.
 ## 5. Docs and ADR (same change)
 
 - `restaurant-agents/docs/adr/0029-ordelo-peer-conversation-follows-sfcs-agent-pattern.md`: add **Amendment (owner, 15 December 2026)** after line 71: explicit restaurant order asks open the restaurant page (D1-D3, D7); the website still owns restaurant choice in every other case.
-- `OrdeloAgent/plans/ordelo-wa-conversation/GLOSSARY.md`: add **Restaurant menu link**: the Open menu CTA for one named restaurant, `/town/<town>/<restaurant_slug>?via=wa&entry=…`.
+- `OrdeloAgent/GLOSSARY.md` ("Ordelo WhatsApp chat"): add **Restaurant menu link**: the Open menu CTA for one named restaurant, `/town/<town>/<restaurant_slug>?via=wa&entry=…`.
 - `OrdeloAgent/docs/ordelo-wa-operations.md`: one line under the shopping link section noting the restaurant destination and the deploy order.
 - Update the `storefront.py` and `links.py` module docstrings.
 

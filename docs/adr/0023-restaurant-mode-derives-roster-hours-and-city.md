@@ -6,7 +6,7 @@ status: accepted and applied 12 Dec 2026
 
 Superseded in part by [ADR 0024](0024-testers-are-per-restaurant-and-the-rider-pool-moves-on-every-switch.md) for tester scope and rider moves (pending rollout).
 
-16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop (plans/remove-web-ordering-gates.md).
+16 Dec 2026: `{REF}_WEB_ORDERING_PAUSED` and `webOrderingEnabled` were removed; mode `closed` is the per-restaurant stop.
 
 Accepted and applied to the live database on 12 December 2026. How it works and how to apply settings now:
 [docs/restaurant-mode.md](../restaurant-mode.md). The decision came from an owner grilling session
@@ -186,12 +186,12 @@ alerts for it, cannot sign in to its dashboard, and cannot link Telegram through
   switch files and `prod_deployment_checker.py` are retired, not changed.
 - The storefront needs one fix for `closed`: `serviceHoursToOpeningHours` returns null for a schedule with no
   windows and `useAvailability` treats null as open 24/7, so the badge would say open (INDI's `{}` already does).
-  Plan: `restaurant-frontend/docs/restaurant-mode-plan.md`.
+  See the "Restaurants page" notes in restaurant-frontend `CLAUDE.md`.
 - Switching does not undo what testing left behind: messages already sent, Telegram links, `pauses` rows, dashboard
   sessions and legacy claimed invites.
 - Direct writes are refused **from the first live apply** (owner, 12 Dec 2026): no compat mode and no config switch.
   The old production sys-admin page is unused and refuses saves until the new frontend ships; frontend and backend go
-  live together. Implementation plan: `plans/restaurant-mode/PLAN.md` (decisions P5-P17).
+  live together. [Implementation plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/restaurant-mode/PLAN.md) (decisions P5-P17).
 - Rollout (owner, 12 Dec 2026): all database changes and the first fill are built and rehearsed locally, then applied
   to live in **one** transaction that checks every live restaurant's `admins`, hours and city against a baseline
   before `COMMIT`. Fix forward; no rollback script. Then the frontend and Python changes, the `ordelo-env` tool, and

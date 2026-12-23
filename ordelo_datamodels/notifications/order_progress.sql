@@ -3,10 +3,10 @@
 -- Order progress: one projection for the order page and the Ordelo chat (P4), and the database change signal that
 -- wakes the chat at commit (P3).
 -- =============================================================================================
--- LIVE CHECK    Changed 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0): state 'failed', payment never
---                 'refunded'. That change is NOT yet applied live.
---               New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P3, P4). NOT yet applied live.
---                 Apply this file BEFORE notifications/ordelo_wa_progress.sql (its ordelo_wa_progress_state adapter
+-- LIVE CHECK    Changed 2026-12 (restaurant-agents ADR 0038): state 'failed', payment never 'refunded'. Live since
+--                 2026-12-21.
+--               New 8 Dec 2026 (ADR 0020, P3 and P4). Live: functions and all 8 triggers checked 2026-12-23.
+--                 When re-applying, run this file BEFORE notifications/ordelo_wa_progress.sql (its ordelo_wa_progress_state adapter
 --                 calls order_progress), and run the cutover guard at the end of this file in between (0 rows).
 -- OBJECTS       fn     order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status
 --                                                (page, 14 values), payment, cancel_reason, pickup_time, confirmation,
@@ -102,7 +102,7 @@
 CREATE OR REPLACE FUNCTION public.order_progress(p_order_number text, p_at timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 WITH milestone AS (
-    -- Latest accurate customer milestone from committed facts only (plans/ordelo-wa-conversation/order-updates.md).
+    -- Latest accurate customer milestone from committed facts only (ADR 0020).
     -- Release needs a completed release job or release evidence, never the cancel attempt; capture needs its event.
     -- 'rider' (current dispatch) makes a reassignment a new snapshot even when the gap was never staged.
     WITH facts AS (

@@ -2,7 +2,7 @@
 -- ordelo_datamodels/platform/app_hook_post.sql
 -- The one way SQL wakes OrdeloAgent: POST JSON to {ORDELO_APP_URL}<path> with a timeout (ADR 0019).
 -- =============================================================================================
--- LIVE CHECK    not applied yet (plans/telegram-rider-invite-alert-schedule.md).
+-- LIVE CHECK    live (checked 2026-12-23; ADR 0019).
 -- OBJECTS       fn     app_hook_post(p_path text, p_payload jsonb, p_timeout_secs integer) -> integer
 --                   POST p_payload to ORDELO_APP_URL + p_path; return the HTTP status, NULL when the call failed. Never raises.
 -- REQUIRES      core/ordelo_config.sql

@@ -4,7 +4,7 @@
 -- invitation redeem, whichever comes first.
 -- =============================================================================================
 -- LIVE CHECK    ordelo_wa_receipt_payload and ordelo_wa_receipt_resend applied live 22 Dec 2026 09:58 UTC with owner approval.
---               New 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table
+--               New 8 Dec 2026 (receipt in the chat, P2; restaurant-agents ADR 0027). Live by 8 Dec 2026; the claim-table
 --                 join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.
 -- OBJECTS       table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an
 --                                                 invitation), kind 'full' | 'summary', claimed_at. One row = sent once.

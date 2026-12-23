@@ -1,4 +1,4 @@
-"""Isolated-database tests for takeaway collection completion (plans/ordelo-wa-conversation/agent-run-order-events.md P5).
+"""Isolated-database tests for takeaway collection completion (ADR 0020, P5).
 
 Covers restaurant_order_collected() and t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql), the receipt
 snapshot's can_collect / completed_at, and the pg_cron fallback job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql).

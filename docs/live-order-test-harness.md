@@ -6,7 +6,7 @@ Before manually deleting or resetting an order's workflow rows, call `ordelo_wa_
 restaurant-admin journey on WhatsApp **and** Telegram with your own phone, without a real customer, restaurant or rider.
 Use it for any change that touches the order card, the kitchen receipt, Ready / +10 / +20, rider pickup alerts, the
 restaurant notices (auto-accept, delivered, feedback), dispatch or the restaurant webhooks. Written for Phases 7-8 of the
-Telegram bot ([plan](../plans/telegram-phase-7-8-kitchen-actions-and-notices.md)); older, smaller sibling:
+Telegram bot ([plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/telegram-phase-7-8-kitchen-actions-and-notices.md)); older, smaller sibling:
 `test_support/test_create_t_order_alerts.sql` (order card only).
 
 Run it **one stage at a time** in the Supabase SQL editor. Every stage can be repeated; STAGE 0 wipes earlier STRK test

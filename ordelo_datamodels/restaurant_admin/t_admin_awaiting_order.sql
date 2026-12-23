@@ -3,7 +3,7 @@
 -- Restaurant demo guard: does this admin have a real order waiting for Accept / Decline right now?
 -- =============================================================================================
 -- LIVE CHECK    applied to live 10 Dec 2026 (service_role only; anon/authenticated denied). New with the restaurant demo
---               (plans/telegram-restaurant-demo-plan.md section 6). Needs restaurant_admin/admin_roster.sql and telegram/t_order_alerts.sql.
+--               (ADR 0021). Needs restaurant_admin/admin_roster.sql and telegram/t_order_alerts.sql.
 -- OBJECTS       fn     t_admin_awaiting_order(p_tuid bigint) -> jsonb
 --                   Count the admin's real orders (delivery and takeaway) still awaiting Accept / Decline; read-only.
 -- REQUIRES      restaurant_admin/admin_roster.sql (restaurant_admin, admin_roster)

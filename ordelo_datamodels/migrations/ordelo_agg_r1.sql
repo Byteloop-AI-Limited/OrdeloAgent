@@ -13,7 +13,7 @@
 -- The feature files above are the current truth; this file only records the one-off change.
 
 -- ===========================================================================
--- ordelo-agg R1 migrations (R1a + R1b)            plans/ordelo-agg-plan-cc.md
+-- ordelo-agg R1 migrations (R1a + R1b)            docs/web-ordering-playground.md
 -- ===========================================================================
 -- Run manually, top to bottom, in one session (D31). Every statement is
 -- idempotent and additive, so re-running the file is safe.

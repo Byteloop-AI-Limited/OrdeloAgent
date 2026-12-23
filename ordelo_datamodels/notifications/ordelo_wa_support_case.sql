@@ -2,8 +2,8 @@
 -- ordelo_datamodels/notifications/ordelo_wa_support_case.sql
 -- Customer support cases from WhatsApp (Ordelo chat and restaurant apps): one open case per order (or chat) and category.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (plans/ordelo-wa-support-release, phase 3). The restaurant-app part and 'refused_delivery' (restaurant-agents
---               plans/elas-move-and-delivery-support.md, OA-0) are not applied to live yet.
+-- LIVE CHECK    New 2026-12 (WhatsApp support release, phase 3). The restaurant-app part and 'refused_delivery' (restaurant-agents
+--               ADR 0036) are live since 2026-12-21.
 -- OBJECTS       table  ordelo_wa_support_case
 --                          One row per escalation: case_key, order_number (NULL for a chat with no order), destination,
 --                          category, summary, status open|closed, reminder clock, the one-time alert ticket, delivery counters.

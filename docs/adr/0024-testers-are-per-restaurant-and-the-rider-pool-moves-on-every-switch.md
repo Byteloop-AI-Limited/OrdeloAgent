@@ -1,5 +1,5 @@
 ---
-status: accepted; implementation pending production rollout
+status: accepted; live since 16 Dec 2026
 ---
 
 # ADR 0024: Testers are per restaurant and the rider pool moves on every switch
@@ -10,4 +10,4 @@ The single pool in `ordelo_config.test_riders` moves on **every** test entry and
 
 Every entry upserts a £50 `TEST3100` item. Live menus hide it, but the owner chose to retain live intake acceptance of a crafted TEST3100 basket, which selects test payment. Deployment of the related backend, SQL and data scripts remains subject to owner approval and the ordered plan; no live rollout is implied by this decision.
 
-See [restaurant-mode.md](../restaurant-mode.md), [test-orders.md](../test-orders.md), and [the implementation plan](../../plans/2026-12-16-test-mode-testers-test-item-rider-pool.md).
+See [restaurant-mode.md](../restaurant-mode.md), [test-orders.md](../test-orders.md), and [the implementation plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/2026-12-16-test-mode-testers-test-item-rider-pool.md).

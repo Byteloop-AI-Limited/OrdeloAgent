@@ -1,4 +1,4 @@
-"""Validate survey-backed simulated offer definitions; see plans/telegram-rider-sim-offer.md.
+"""Validate survey-backed simulated offer definitions; see docs/telegram-surveys.md ("Simulated offers").
 
 The fixed question is consumed by t_survey_respond via ordelo_surveys.storage.
 Rendering lives in render.py. No database or bot access occurs here.

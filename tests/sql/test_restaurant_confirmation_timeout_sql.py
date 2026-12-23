@@ -1,7 +1,7 @@
 """Isolated-database tests for the confirmation timeout policy and job.
 
 Files under test: ordelo_datamodels/restaurant_admin/restaurant_confirmation_policy.sql and
-restaurant_admin/process_restaurant_confirmation.sql (plans/restaurant-confirmation-timeout-action-plan.md).
+restaurant_admin/process_restaurant_confirmation.sql (ADR 0014).
 Covers: policy defaults and per-restaurant / global precedence, silence=decline (auto_decline + declined, delivery and
 takeaway), silence=accept unchanged, an accepted-without-pickup order always times out as 'restaurant_timedout',
 the timeout minutes, the 15-second pickup grace after an accept (migrations/restaurant_accept_pickup_grace.sql), and that the

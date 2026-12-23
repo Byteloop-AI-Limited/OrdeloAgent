@@ -2,7 +2,7 @@
 -- Applied to live: 2026-11-16 (owner-confirmed)
 -- Current definitions now live in: restaurant_admin/restaurant_confirmation_policy.sql, restaurant_admin/process_restaurant_confirmation.sql,
 --          delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, delivery/process_delivery.sql, telegram/t_order_alerts.sql
--- Purpose: restaurant confirmation timeout action (plans/restaurant-confirmation-timeout-action-plan.md).
+-- Purpose: restaurant confirmation timeout action (ADR 0014).
 --          {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION = 'decline' makes a never-answered order 'auto_decline' + status 'declined'
 --          instead of being auto-accepted. One shared policy function; the rider-search clock now starts when the order became
 --          dispatchable (affects every restaurant). No table, index or constraint change ('auto_decline' is already allowed).

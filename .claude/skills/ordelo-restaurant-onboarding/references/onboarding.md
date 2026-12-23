@@ -10,7 +10,7 @@ Read the relevant files before preparing a new restaurant:
 
 | Source | Use |
 | --- | --- |
-| `plans/onboard-chai-plan.md` | CHAI decisions and status; distinguish restaurant-specific choices from reusable mechanisms. |
+| [CHAI onboarding plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/onboard-chai-plan.md) (git history) | CHAI decisions and status; distinguish restaurant-specific choices from reusable mechanisms. |
 | `docs/onboarding-web-only-restaurant.md` | Current reusable runbook and execution facts. |
 | `notebooks/db_queries/restaurant_queries/onboarding_chai/` | Worked bundle: 00 preflight, 01 config, 02 closed INSERT, menu capture/mirror/seed/verify, 03 test, 04 live, 99 rollback. CRDO is a historical secondary example. |
 | `onboarding_crms/result_export.json` in that folder | Historical query output, not current database state or an instruction to restore those keys. |

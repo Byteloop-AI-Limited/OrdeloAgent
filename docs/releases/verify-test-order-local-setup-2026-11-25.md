@@ -1,6 +1,6 @@
 # Local test order run — 25 November 2026
 
-Verified the storefront-controls changes ([plan](../../plans/web-storefront-controls-and-audit.md)) on the local setup with
+Verified the storefront-controls changes ([plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/web-storefront-controls-and-audit.md)) on the local setup with
 TEST3100 orders at Strikers (STRK), simulated payment and Telegram Web. Branch `feature/bnat-price-fix`, tip `7399f77`.
 Times are UK time. The method is now the
 [verify-test-order-local-setup skill](../../.claude/skills/verify-test-order-local-setup/SKILL.md).

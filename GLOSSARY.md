@@ -484,6 +484,81 @@ A recorded transition in the rider's position relative to a defined area.
 A link to the rider's reported position for a delivery.
 _Avoid_: order page link
 
+## Ordelo WhatsApp chat
+
+Owner decisions behind these terms: [docs/ordelo-wa-decisions.md](docs/ordelo-wa-decisions.md). See also **Chat thread**, **Linked order**, **Order progress** and **Order page link**.
+
+**Ordelo chat**:
+The conversation with Ordelo's own WhatsApp number (app key `ORDELO_WA`), separate from any restaurant's WhatsApp service.
+_Avoid_: restaurant chat, aggregator agent
+
+**Shopping link**:
+A link from the Ordelo chat to the storefront. Anyone who opens it, including someone it was forwarded to, starts their own order. It remembers which chat it was sent to, never who opens it, and gives no access to existing orders. An eligible delivery checkout started from it can fill in that chat's saved delivery address.
+_Avoid_: order-update invitation, order page link
+
+**Chat-started order**:
+An order placed from a shopping link. It is credited to Ordelo and its updates go to the chat that received the link, unless the buyer unticks that at checkout. Every eligible checkout during the link's 24 hours claims it.
+_Avoid_: WhatsApp order (that means a restaurant-chat order)
+
+**Linked chat**:
+The Ordelo chat that receives an order's updates. An order gets one by being chat-started, or when someone holding the full order page sends an order-update invitation.
+_Avoid_: any chat holding a link
+
+**Progress update**:
+A message about where an order is, with no address, items, money, contact numbers, codes or tracking links.
+
+**Order-update invitation**:
+A one-use message issued from a page with full access to an order. Sending it links the sending chat to that order for progress updates. Opening it does nothing, and it never changes Sales credit.
+_Avoid_: shopping link, order page link
+
+**Inbound sender claim**:
+The number a received message says it comes from. On its own it proves neither control of that number nor permission to see saved or private information.
+
+**Chat code check**:
+Ordelo sends a short code to the chat and the customer types it on the web page. Passing it proves that the person at the page controls that chat, for one purpose.
+_Avoid_: login, identity check
+
+**Order details in chat**:
+Items, total and the restaurant's phone number for one order, sent to its linked chat only once access is proved.
+_Avoid_: progress update
+
+**Postcode hint**:
+A postcode typed or pinned in the Ordelo chat and pre-filled on the storefront for the customer to confirm. It is never saved.
+
+**Saved delivery address**:
+An address the customer chose to keep for later Ordelo orders. It is offered only when its postcode matches the checkout's, and only to a checkout that claimed a shopping link sent to that chat or passed a chat code check. Using another address once does not replace it.
+_Avoid_: customer master, profile import
+
+**Fulfilment restaurant**:
+The restaurant that supplies the menu and does the kitchen work. It keeps the order on its Orders report and keeps its cut, but gets no Sales credit for a chat-started order.
+_Avoid_: credited business
+
+**Credited business**:
+The one business that receives an order's Sales count and item gross: Ordelo for a chat-started order, otherwise the restaurant. It changes reporting only, not payments or the restaurant's cut.
+_Avoid_: fulfilment restaurant
+
+**Marketing consent**:
+A customer's explicit choice about promotional WhatsApp messages from Ordelo. It is independent of any order's updates.
+
+**Retained thread**:
+A chat thread kept open because a paid order linked to it is not yet delivered, collected or cancelled. The idle cap overrides it.
+
+**Chat with an order in progress**:
+A phone number whose current Ordelo chat thread is a retained thread. It is decided from the chat's own state, not from order rows. A shopping link sent to such a chat cannot start a new order.
+_Avoid_: active order, open order
+
+**Idle period**:
+Minutes without activity after which a thread that is not retained can close (`ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES`).
+
+**Idle cap**:
+24 hours without activity. The thread closes even if it is retained, without a notice, because WhatsApp's reply window has passed.
+
+**Order-only thread**:
+A chat thread started by an order update in which the customer has not written. It closes without the inactivity notice.
+
+**Inactivity notice**:
+The fixed message sent when an idle thread that the customer wrote in is closed.
+
 ## Onboarding and reporting
 
 **Restaurant onboarding**:

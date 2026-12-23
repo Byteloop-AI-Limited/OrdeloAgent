@@ -1,4 +1,4 @@
-"""wa_location.sql wa_location_demand (plans/ordelo-wa-rider-location) on isolated Postgres.
+"""wa_location.sql wa_location_demand on isolated Postgres.
 
 The one rider-location decision shared by WaLocation.request (customer, restaurant_admin) and the chat RPC (ordelo_wa):
 every result, the requester rules (unchanged for customer and restaurant_admin), the 5-minute fresh reuse from any source,

@@ -1,6 +1,6 @@
 # The order page also tracks WhatsApp orders
 
-Status: accepted 8 October 2026. The OrdeloAgent change merged on 12 October 2026. Amends the web-only scope of D34 in `plans/ordelo-agg-plan-cc.md`. [ADR 0003](0003-web-orders-never-reach-restaurant-apps.md) and [ADR 0005](0005-web-orders-use-synthetic-keys-and-no-contact.md) still hold.
+Status: accepted 8 October 2026. The OrdeloAgent change merged on 12 October 2026. Amends the web ordering plan, which had limited the order page to web orders. [ADR 0003](0003-web-orders-never-reach-restaurant-apps.md) and [ADR 0005](0005-web-orders-use-synthetic-keys-and-no-contact.md) still hold.
 
 The customer order page (`/town/<town>/orders/<N>`) was web-only. A WhatsApp customer had no way to see rider status except by asking in the chat. The status derivation (`customer_order_view.derive()`) already works for any order that has `food_order`, summary, dispatch and `order_customer_event` rows, so the page now serves WhatsApp orders too.
 

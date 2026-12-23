@@ -2,7 +2,7 @@
 
 # R1b and R2: manual verification guide
 
-Use this with [the implementation notes](/Users/basavaraj/bloop/OrdeloAgent/docs/releases/ordelo-agg-r1b-2026-10-02.md), [the plan](/Users/basavaraj/bloop/OrdeloAgent/plans/ordelo-agg-plan-cc.md) (§18 and §22), and [the local testing runbook](/Users/basavaraj/bloop/OrdeloAgent/docs/local-testing-runbook.md).
+Use this with [the implementation notes](/Users/basavaraj/bloop/OrdeloAgent/docs/releases/ordelo-agg-r1b-2026-10-02.md), the plan (§18 and §22; git history (`761bdf30`), `plans/ordelo-agg-plan-cc.md`), and [the local testing runbook](/Users/basavaraj/bloop/OrdeloAgent/docs/local-testing-runbook.md).
 
 R1b is implemented in the local checkout. Deployment, the BNAT customer-message comparison, and the actual R2 Stripe test remain pending. The previous verification left shared configuration unchanged. Re-read configuration before starting; the observations in the implementation notes are a snapshot.
 

@@ -94,11 +94,11 @@ MIGRATION_FILES = [
     "tester_membership.sql",
     "admin_membership.sql",
     "restaurant_order_decision.sql",
-    # Confirmation timeout policy (plans/restaurant-confirmation-timeout-action-plan.md): the policy function before the job that calls it.
+    # Confirmation timeout policy (ADR 0014): the policy function before the job that calls it.
     "restaurant_confirmation_policy.sql",
     "process_restaurant_confirmation.sql",
     "t_order_alerts.sql",
-    # Restaurant demo guard (plans/telegram-restaurant-demo-plan.md section 6): reads t_order_card_status, so after t_order_alerts.sql.
+    # Restaurant demo guard (ADR 0021): reads t_order_card_status, so after t_order_alerts.sql.
     "t_admin_awaiting_order.sql",
     # Order close time (plans/web-customer-contact §5.2): a trigger on both summary stand-ins.
     "order_closed_at.sql",
@@ -133,7 +133,7 @@ MIGRATION_FILES = [
     "job_pause_sweep.sql",
     # Rider bot phases R2-R4: thread per dispatch (the thread table itself comes from minimal_schema.sql).
     "rider_threads.sql",
-    # Rider cancel: the race-safe cancel RPC and the reason RPCs (plans/telegram-rider-cancel-job-card-plan.md S1, S3).
+    # Rider cancel: the race-safe cancel RPC and the reason RPCs (ADR 0011 Amendment 6).
     "dispatch_cancel_before_pickup.sql",
     "rider_cancel_reason.sql",
     # Rider bot phases R5-R6: shift rule, WhatsApp-only shift question, admin pauses, Telegram location source.
@@ -141,7 +141,7 @@ MIGRATION_FILES = [
     "enquire_shift_availability.sql",
     "t_admin_pauses.sql",
     "wa_location.sql",
-    "ordelo_wa_rider_location.sql",  # plans/ordelo-wa-rider-location: the chat as a rider-location requester
+    "ordelo_wa_rider_location.sql",  # the chat as a rider-location requester
     "web_order_request.sql",
     "order_access_grant.sql",
     "web_order_lookup.sql",
@@ -168,7 +168,7 @@ MIGRATION_FILES = [
     # The projection must exist when Postgres validates the chat adapter's SQL body.
     "order_progress.sql",
     "ordelo_wa_progress.sql",
-    # OA-0 (restaurant-agents plans/elas-move-and-delivery-support.md): the installed status CHECKs of minimal_schema.sql are the
+    # OA-0 (restaurant-agents ADR 0038): the installed status CHECKs of minimal_schema.sql are the
     # old ones on purpose, so this migration is tested as an upgrade.
     "migrations/2026-12-delivery-failed-status.sql",
     "payment_event.sql",

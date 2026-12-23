@@ -2,8 +2,8 @@
 -- ordelo_datamodels/takeaway/job_takeaway_auto_collected.sql
 -- Every 5 minutes: mark web takeaways that are still ready 2 hours after ready_at as collected (channel 'auto').
 -- =============================================================================================
--- LIVE CHECK    NEW 2026-12-08 (plans/ordelo-wa-conversation/agent-run-order-events.md P5, owner decision Q16): not applied live yet.
---               Apply restaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected) first.
+-- LIVE CHECK    NEW 2026-12-08 (P5, owner decision Q16). Live and scheduled (checked 2026-12-23).
+--               When re-applying, run restaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected) first.
 -- OBJECTS       fn     job_takeaway_auto_collected() -> integer
 --                   Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many.
 --               cron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected()

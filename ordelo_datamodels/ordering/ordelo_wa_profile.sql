@@ -91,7 +91,7 @@
 --                 house_number, street, town, postcode (never instructions or coordinates; the address step
 --                 recomputes the pin). Legacy customer_master rows are never read or written.
 -- SEE ALSO      notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; restaurant-agents docs/adr 0031;
---                 plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);
+--                 docs/ordelo-wa-decisions.md (S1a mechanics);
 --                 docs/ordelo-wa-operations.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_profile (

@@ -1,6 +1,6 @@
 # Ordelo WhatsApp conversation accuracy verification
 
-8 December 2026. This run covers the timing, welcome and shopping-location slice. [Implementation plan](../../plans/ordelo-wa-conversation/whatsapp-conversation-accuracy.md)
+8 December 2026. This run covers the timing, welcome and shopping-location slice. [Implementation plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-conversation/whatsapp-conversation-accuracy.md)
 
 ## V0 · Routing and test prerequisites
 

@@ -23,4 +23,4 @@ The first checkout attempt inherited two Curry Chips from the storefront basket 
 
 The four added cron jobs are active. `job_rider_invite_alerts`, `job_customer_outbox_sweep` and `job_web_lifecycle_sweep` run every minute. `job_web_price_audit` runs at minute five each hour. The remaining jobs matched the pre-rollout list.
 
-Both simulated orders reached their intended final state, and the original two-item basket was restored. The shared URLs still point to the local test tunnels. Restore routing when local testing ends, following the timing in the [rollout plan](../../plans/telegram-rider-invite-alert-schedule.md#7-production-rollout-and-rollback).
+Both simulated orders reached their intended final state, and the original two-item basket was restored. The shared URLs still point to the local test tunnels. Restore routing when local testing ends, following the timing in the [rollout plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/telegram-rider-invite-alert-schedule.md#7-production-rollout-and-rollback).

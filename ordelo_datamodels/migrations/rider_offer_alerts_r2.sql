@@ -1,7 +1,7 @@
 -- MIGRATION (history; do not edit the statements below)
 -- Applied to live: 2026-10-27 (owner-confirmed).
 -- Current definitions now live in: dispatch/rider_offer_alert.sql (table, indexes), dispatch/job_rider_offer_alerts.sql (job)
--- Purpose: rider offer reminders r2 (plans/rider-dispatch-alerts-plan.md, section 11).
+-- Purpose: rider offer reminders r2.
 --          (1) Restart on Decline: when another offer of the same order is declined, every still-open Telegram offer of that
 --              order starts its reminders again from "reminder 1 of 7" (now +10 ... +120 s). Each later decline restarts again.
 --          (2) One overwatch escalation per dispatch ROUND (the first dispatch, and each re-offer after a cancel before pickup,

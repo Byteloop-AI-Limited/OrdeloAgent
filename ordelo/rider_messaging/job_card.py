@@ -5,7 +5,7 @@ channels/telegram/rest_admin/receipts/model.py). Callers read the dispatch (orde
 and call job_card_view(); adapters (ordelo/rider_messaging/{telegram,whatsapp,fake}.py) only render the view.
 
 Text is written once in WhatsApp style (*bold*); the Telegram adapter converts it to HTML.
-Phases (plans/telegram-rider-cancel-job-card-plan.md section 3.3): assigned, confirm, picked_up, cancelled, reason_given,
+Phases (ADR 0011 Amendment 6): assigned, confirm, picked_up, cancelled, reason_given,
 delivered, failed. The assigned text is byte-identical to the delivery instructions sent before this module existed.
 
 Customer notes for the rider: rider_note() keeps food_order.notes minus the leading kitchen note (web checkout writes

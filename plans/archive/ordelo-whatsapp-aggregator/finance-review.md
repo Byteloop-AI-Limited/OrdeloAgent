@@ -1,6 +1,6 @@
 # F1 - separately scheduled finance review
 
-5 December 2026. Planning only; local static evidence, no database/provider execution or application changes. Companion to the [all-phases plan](all-phases.md#f1-separately-scheduled-finance-review) and [owner decision register](../../ordelo-whatsapp-aggregator/decisions.md).
+5 December 2026. Planning only; local static evidence, no database/provider execution or application changes. Companion to the [all-phases plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/archive/ordelo-whatsapp-aggregator/all-phases.md#f1-separately-scheduled-finance-review) and [owner decision register](../../../docs/ordelo-wa-decisions.md).
 
 ## Accepted boundary and schedule
 
@@ -8,7 +8,7 @@ Owner: “1, keep the current payments. The payments will go to same entity. The
 
 **F1 is a separately scheduled review after primary J3, not a prerequisite for existing collection or primary J3 beyond normal payment/quote/capture compatibility.** Review order-time economics, reporting and applicable cancellation/refund reconciliation. This phase makes no settlement change. Finance-owner approval of review findings closes F1; any later economic or settlement implementation requires its own scoped decision.
 
-Keep four axes separate: operational `rest_ref=SFCS` and prefix in `SFCS-ASDF-20`; J3 reporting credit exclusively Ordelo; customer WhatsApp sender exclusively Ordelo; existing payment configuration/economics unchanged. Ordinary web plus later J4/Ben retains its existing credit and origin. **S2 groups current order counts and the existing defined sales Gross once by reporting credit**, with J3 exclusively credited to Ordelo; this is not deferred to F1. Restaurant-cut, payee and revenue interpretation remain independent financial measures reviewed in F1. Subscription changes never create another sale. See [S2 roadmap](all-phases.md#s2-scoped-shopping-and-atomic-order-creation) and [S5 attribution boundary](opt-in-plan.md#final-owner-decision-and-trust-boundary).
+Keep four axes separate: operational `rest_ref=SFCS` and prefix in `SFCS-ASDF-20`; J3 reporting credit exclusively Ordelo; customer WhatsApp sender exclusively Ordelo; existing payment configuration/economics unchanged. Ordinary web plus later J4/Ben retains its existing credit and origin. **S2 groups current order counts and the existing defined sales Gross once by reporting credit**, with J3 exclusively credited to Ordelo; this is not deferred to F1. Restaurant-cut, payee and revenue interpretation remain independent financial measures reviewed in F1. Subscription changes never create another sale. See [S2 roadmap](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/archive/ordelo-whatsapp-aggregator/all-phases.md#s2-scoped-shopping-and-atomic-order-creation) and [S5 attribution boundary](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/archive/ordelo-whatsapp-aggregator/opt-in-plan.md#final-owner-decision-and-trust-boundary).
 
 ## What the inspected source establishes
 
