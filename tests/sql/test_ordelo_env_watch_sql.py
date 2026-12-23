@@ -476,15 +476,12 @@ def test_no_control_url_warns_and_does_nothing(j):
     assert calls(j) == []
 
 
-# ---- the schedule is an operator step ---------------------------------------------------------------------------------------
-def test_applying_the_job_file_does_not_schedule_it_and_the_marked_statement_does(j):
-    assert j.execute("SELECT count(*) FROM cron.job WHERE jobname = 'job_env_watch'").fetchone()[0] == 0
-    text = migration_sql("job_env_watch.sql")
-    assert "OPERATOR STEP" in text
-    stmt = next(ln for ln in text.splitlines() if "SELECT cron.schedule('job_env_watch'" in ln).split("--", 2)[-1].strip()
-    j.execute(stmt)
-    assert j.execute("SELECT schedule, command FROM cron.job WHERE jobname = 'job_env_watch'").fetchone() == (
-        "*/5 * * * *", "SELECT public.job_env_watch()")
+# ---- the schedule ------------------------------------------------------------------------------------------------------------
+def test_applying_the_job_file_schedules_it_every_five_minutes(j):
+    j.execute("DELETE FROM cron.job WHERE jobname = 'job_env_watch'")
+    j.execute(migration_sql("job_env_watch.sql"))
+    assert j.execute("SELECT schedule, command FROM cron.job WHERE jobname = 'job_env_watch'").fetchall() == [
+        ("*/5 * * * *", "SELECT public.job_env_watch()")]
 
 
 # ---- security and re-applying ------------------------------------------------------------------------------------------------

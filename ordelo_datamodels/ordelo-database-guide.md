@@ -5,7 +5,7 @@
 
 The SQL under `ordelo_datamodels/` is organised by capability. Each file starts with a fixed header (live check, objects, how to run, side effects, how it fits, lifecycle, callers, Python model, security, tests, gotchas, see also). The file is the authority; this guide only indexes it.
 
-**193 SQL files · 511 objects** 382 functions · 97 tables · 23 triggers · 9 views · 28 cron jobs
+**193 SQL files · 511 objects** 382 functions · 97 tables · 23 triggers · 9 views · 29 cron jobs
 
 ## Capability map
 
@@ -845,6 +845,7 @@ Live schedule and state were read from `cron.job` on 2026-12-07 (GMT). The SQL s
 | `job_awsrunner_switch_resume` | 0 6 * * * | inactive | 0 6 * * * | `SELECT job_awsrunner_switch('resume');` | Resume the Ordelo and elaib AWS App Runner services through the management Edge Function. | [`platform/job_awsrunner_switch.sql`](platform/job_awsrunner_switch.sql) |
 | `job_create_dispatch` | 5 seconds | active | 5 seconds | `SELECT public.job_create_dispatch()` | Create the next batch of offers for every open delivery option, or time the vehicle type out; returns what it did. | [`dispatch/job_create_dispatch.sql`](dispatch/job_create_dispatch.sql) |
 | `job_customer_outbox_sweep` | * * * * * | active | * * * * * | `SELECT public.job_customer_outbox_sweep()` | POST /customer-hooks/outbox-sweep every run; true when the app answered 2xx. | [`notifications/job_customer_outbox_sweep.sql`](notifications/job_customer_outbox_sweep.sql) |
+| `job_env_watch` | — | — | */5 * * * * | `SELECT public.job_env_watch()` | POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued. | [`platform/job_env_watch.sql`](platform/job_env_watch.sql) |
 | `job_fly_idle_suspend` | */15 * * * * | active | — | `SELECT public.fly_idle_suspend()` | Suspend each started Fly machine whose agent reports no work and idle_seconds >= p_min_idle_seconds. | [`platform/fly_config.sql`](platform/fly_config.sql) |
 | `job_null_or_outdated_location` | * * * * * | inactive | * * * * * | `SELECT public.job_null_or_outdated_location()` | POST live jobs whose rider location is missing or stale to the null-or-outdated-location hook; returns whether it posted. | [`rider_location/job_null_or_outdated_location.sql`](rider_location/job_null_or_outdated_location.sql) |
 | `job_ordelo_wa_entry_purge` | 23 * * * * | active | 23 * * * * | `SELECT public.ordelo_wa_entry_purge()` | Ordelo WhatsApp auto-updates: a shopping link's opaque entry token links the orders it leads to back to the chat. | [`ordering/ordelo_wa_entry.sql`](ordering/ordelo_wa_entry.sql) |
@@ -869,7 +870,6 @@ Live schedule and state were read from `cron.job` on 2026-12-07 (GMT). The SQL s
 Job-style functions with no schedule in either source:
 
 - job_close_thread() has no pg_cron job (agent_threads/job_close_thread.sql).
-- job_env_watch() has no pg_cron job (platform/job_env_watch.sql).
 - job_payment_init_reconciler() has no pg_cron job (payment/job_payment_init_reconciler.sql).
 - job_restaurant_confirmation_timeout() has no pg_cron job (restaurant_admin/job_restaurant_confirmation_timeout.sql).
 - t_housekeeping() has no pg_cron job (telegram/t_housekeeping.sql).

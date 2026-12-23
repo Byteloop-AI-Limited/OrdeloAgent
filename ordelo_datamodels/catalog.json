@@ -82,6 +82,15 @@
    "schedule": "* * * * *"
   },
   {
+   "active": true,
+   "command": "SELECT public.job_env_watch()",
+   "file": "platform/job_env_watch.sql",
+   "function": "job_env_watch",
+   "job": "job_env_watch",
+   "line": 95,
+   "schedule": "*/5 * * * *"
+  },
+  {
    "active": false,
    "command": "SELECT public.job_null_or_outdated_location()",
    "file": "rider_location/job_null_or_outdated_location.sql",
@@ -335,6 +344,18 @@
     "purpose": "POST /customer-hooks/outbox-sweep every run; true when the app answered 2xx."
    },
    {
+    "command": "SELECT public.job_env_watch()",
+    "file": "platform/job_env_watch.sql",
+    "file_active": true,
+    "file_schedule": "*/5 * * * *",
+    "function": "job_env_watch",
+    "job": "job_env_watch",
+    "line": 95,
+    "live_active": null,
+    "live_schedule": null,
+    "purpose": "POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued."
+   },
+   {
     "command": "SELECT public.fly_idle_suspend()",
     "file": "platform/fly_config.sql",
     "file_active": null,
@@ -579,7 +600,6 @@
  },
  "cron_notes": [
   "job_close_thread() has no pg_cron job (agent_threads/job_close_thread.sql).",
-  "job_env_watch() has no pg_cron job (platform/job_env_watch.sql).",
   "job_payment_init_reconciler() has no pg_cron job (payment/job_payment_init_reconciler.sql).",
   "job_restaurant_confirmation_timeout() has no pg_cron job (restaurant_admin/job_restaurant_confirmation_timeout.sql).",
   "t_housekeeping() has no pg_cron job (telegram/t_housekeeping.sql)."
@@ -10360,15 +10380,25 @@
    "called_by": {
     "job_env_watch": [
      {
-      "text": "'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)",
+      "text": "'job_env_watch' */5 * * * *",
       "via": "cron"
      }
     ]
    },
-   "cron": [],
+   "cron": [
+    {
+     "active": true,
+     "command": "SELECT public.job_env_watch()",
+     "file": "platform/job_env_watch.sql",
+     "function": "job_env_watch",
+     "job": "job_env_watch",
+     "line": 95,
+     "schedule": "*/5 * * * *"
+    }
+   ],
    "folder": "platform",
    "header_lines": 33,
-   "lines": 113,
+   "lines": 109,
    "objects": [
     {
      "description": "POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.",
@@ -10400,12 +10430,12 @@
     "SEE ALSO"
    ],
    "sections": {
-    "CALLED BY": "job_env_watch:\n  cron      'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)",
+    "CALLED BY": "job_env_watch:\n  cron      'job_env_watch' */5 * * * *",
     "GOTCHAS": "No ORDELO_CONTROL_URL: a WARNING is raised on every run and nothing is posted.\npg_net posts after the transaction commits and gives no answer here, so the function returns true for \"queued\",\n  not \"accepted\". A lost or refused POST changes no state; the next run, 5 minutes later, tries again.\nThe local test server has no pg_cron and no pg_net: tests/sql/conftest.py stands in for both.",
     "HOW IT FITS": "pg_cron every 5 minutes -> job_env_watch() -> due when ordelo_env_on_test() lists a service, or app_url_moved\n  is true, or an outage is open (ordelo_env_watch_state: failed_checks > 0 or alerted_at set) ->\n  POST {ORDELO_CONTROL_URL}/env-hooks/watch -> the backend checks the test hosts and calls env_watch_claim.\nA restaurant in test mode alone is not due: it needs no test host.\nThe POST goes to the control host (the prod backend, fixed), not to ORDELO_APP_URL, so a stack left on test\ncannot send the watch to the laptop (ADR 0027). app_hook_post is not used for that reason.",
-    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent. No BEGIN/COMMIT. Safe to apply before the backend has the route:\nnothing runs until the schedule is created, and a 404 from the route changes no state (the next run tries again).",
+    "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent. No BEGIN/COMMIT. It also (re)creates the pg_cron job.\nSafe before the backend has the route: a 404 changes no state (the next run tries again).",
     "LIFECYCLE": "none: this job keeps no state; the state is in ordelo_env_watch_state.",
-    "LIVE CHECK": "applied to live 2026-12-23 (environment portal phase 4): the function only. The pg_cron job is NOT scheduled\nby applying this file: see OPERATOR STEP at the end. The owner schedules it last.",
+    "LIVE CHECK": "applied to live 2026-12-23 (environment portal phase 4); the pg_cron job at the end of\nthis file was scheduled the same day, after the backend and frontend were deployed.",
     "OBJECTS": "fn     job_env_watch() -> boolean\n    POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.",
     "PYTHON MODEL": "watomation/routers/env_hooks.py: POST /env-hooks/watch; channels/telegram/env_alerts.py",
     "REQUIRES": "platform/ordelo_env_switch_log.sql (ordelo_env_on_test), platform/ordelo_env_watch.sql (ordelo_env_watch_state),\ncore/ordelo_config.sql (ORDELO_CONTROL_URL), extension pg_net (net.http_post).",
@@ -17184,7 +17214,7 @@
   "job_env_watch": {
    "called_by": [
     {
-     "text": "'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)",
+     "text": "'job_env_watch' */5 * * * *",
      "via": "cron"
     }
    ],

@@ -503,7 +503,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | Phase | State | Notes |
 |---|---|---|
 | Branches | done | Created 23 Dec in both repos |
-| 1 | done, not deployed | SQL applied to live 23 Dec. Signed-in check on the test host passed: status 1.8 s, stack plan 0.9 s, 403 for view-only services, 409 for a stale plan, no-change apply. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
+| 1 | live | SQL applied to live 23 Dec. Signed-in check on the test host passed: status 1.8 s, stack plan 0.9 s, 403 for view-only services, 409 for a stale plan, no-change apply. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
 | 1A | done | 88 tests. Read-only on live: status 5 s (was 11.6 s), stack plan 2 s. **Until the SQL is applied, the CLI on this branch cannot switch restaurants.** |
 | 1B | done | SQL 2,085 pass, 2 old failures. Not applied to live. |
 | 1D | done | 23 route tests. Local backend: unknown cookie gives 401 `{"error": ...}`. |
@@ -514,11 +514,12 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 2D | done | FE `1c2b9ff`. Seen on the test host; each restaurant returns only its own keys. |
 | 2E | done | Docs and skills: BE `50d4b64c`, FE `b1f3b24`. |
 | R2 | done | No wrong-target writes or data loss. Fixed: wrong words after an unclear switch or a failed change log, and the page now locks while a switch runs. Accepted: two people editing one config key (last save wins, audited, can be undone), and internal host names visible to sys-admins. |
-| 2 | done, not deployed | 1,145 tests. Real check on WREN, 23 Dec (owner's OK): saved and undid Sunday hours, live → closed → live, state back as it was. Found and fixed: the form kept the undone value (FE `c24acde`). `WREN_APP_URL` does not answer, so WREN's switches report one failed cache refresh. STRK, 23 Dec 14:00 (owner's OK): live → test → live in 33 seconds; both `ok`, and a before/after snapshot of STRK, its menu, every mode and the test riders differs only in `mode_since`. |
+| 2 | live | 1,145 tests. Real check on WREN, 23 Dec (owner's OK): saved and undid Sunday hours, live → closed → live, state back as it was. Found and fixed: the form kept the undone value (FE `c24acde`). `WREN_APP_URL` does not answer, so WREN's switches report one failed cache refresh. STRK, 23 Dec 14:00 (owner's OK): live → test → live in 33 seconds; both `ok`, and a before/after snapshot of STRK, its menu, every mode and the test riders differs only in `mode_since`. |
 | 3A, 3B | done | FE `6ffd685`, `dbe7b2b`. Six tabs do not fit, so Environment and SEO are under a More tab; all labels fit at 320 px. |
 | R3 | done | No must-fix; the way back to prod never uses a host that a switch moves. Fixed (FE `c5af0cf`, BE `5c565d28`): wrong words about what `ordelo_api` and `restaurant_frontend` move, a cache retry shown as a switch, unfinished results that another switch could replace, a stale banner, and a lost reply read too early. |
-| 3 | done, not deployed | 1,219 unit tests, 112 browser checks on fixtures. Seen with live data; the stack was planned to test and cancelled. A real service switch is not proven (owner's rule). |
+| 3 | live | 1,219 unit tests, 112 browser checks on fixtures. Seen with live data; the stack was planned to test and cancelled. A real service switch is not proven (owner's rule). |
 | 4A, 4B, 4C | done | SQL (`d04651a9`), alert (`3ca5e97a`), sign-in link that opens the Environment page (FE `0fa1832`). |
 | 4E | done | Docs in both repos. |
 | R4 | done | No must-fix. Fixed: a host that comes and goes never alerted and could say "recovered" too early, someone missed by one failed send waited 30 minutes, every call to the open route ran a full check, and the text sent people to the page for services it cannot switch. Accepted: a service that dies during an outage is named at the next repeat, and a service moved by hand (not through `ordelo_env`) is not watched, except the backend address. |
-| 4 | SQL applied to live 23 Dec, job not scheduled, not deployed | A real outage alert is not proven (it needs a service on test). |
+| 4 | live | A real outage alert is not proven (it needs a service on test). |
+| Release | done 23 Dec | Backend 15:12 (PR #104), frontend 15:21 (PR #50). Production reads all 12 services. `REST_DASHBOARD_HOURS_EDITS` = STRK, CRDO, CHAI, CRMS (this also lets those restaurants' own admins edit hours). `job_env_watch` scheduled, first run 15:35. |
