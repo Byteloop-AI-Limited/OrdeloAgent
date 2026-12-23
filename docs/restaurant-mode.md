@@ -218,8 +218,9 @@ audit actor is `sys-admin:<phone>`. The portal may switch only the `ordelo_stack
 one restaurant; any other service is `403 not_switchable`, and there is no `force`. Apply sends back the `plan_id` the
 person saw; if the plan changed it answers `409 plan_changed` with the new plan and writes nothing.
 
-Only this route exists. The Environment page and the frontend proxy are not built yet, nothing is deployed and the
-SQL was applied to live on 23 Dec 2026; until the route and the pages are deployed, the CLI is the only way to switch. The design is in the
+The frontend proxy (`restaurant-frontend/app/api/sys-admin/env/*`) and the mode control on the Restaurants page are built;
+the Environment page and the on-test banner are not. The SQL was applied to live on 23 Dec 2026, but no code of this
+branch is deployed, so until release the CLI is the only way to switch on production. The design is in the
 [plan](../plans/2026-12-23-environment-portal.md) and [ADR 0027](adr/0027-environment-control-runs-on-a-fixed-control-host.md) (proposed).
 
 Service routing and restaurant mode are separate. Switching a service to test does not change any restaurant, and a
@@ -273,7 +274,10 @@ transaction rolls back).
   no windows was read as "open 24/7". `lib/storefront/useAvailability.ts` computes `open = !closed && (alwaysOpen || openByHours)`, so a closed restaurant
   shows "Closed" and checkout is blocked in the page (the database refuses anyway).
 - The sys-admin page shows the mode, the regular and in-force hours and city, the ordered admins (from
-  `admin_memberships`) with names, and "Recent changes" with undo.
+  `admin_memberships`) with names, and "Recent changes" with undo. The built, not yet deployed version also has the live / test / closed
+  control, test admins, closed dates and special hours, and a config editor for the restaurant's own keys (`_APP_URL`
+  read-only, secrets never shown). Closed dates stay off until `REST_DASHBOARD_HOURS_EDITS` lists the restaurant. The CLI
+  stays the documented path for agents.
 - Frontend and backend must be deployed together. The old production sys-admin page writes `admins` directly, which is
   now refused.
 
@@ -295,7 +299,7 @@ transaction rolls back).
 | `restaurant_mode_options`, `restaurant_mode_pool_state` | `restaurant_admin/restaurant_mode.sql` | `ordelo_env/adapters/restaurant.py` `RestaurantClient.options` (the CLI's restaurant list; `GET /sys-admin/env`) | `tests/sql/test_restaurant_mode_sql.py` |
 | `ordelo_env_switch_log` | `platform/ordelo_env_switch_log.sql` | `ordelo_env/switchboard.py` `AuditClient` | `tests/sql/test_ordelo_env_switch_log_sql.py`, `tests/ordelo_env/` |
 | `ordelo_env_on_test` | `platform/ordelo_env_switch_log.sql` | none yet (banner and watch come in later phases) | `tests/sql/test_ordelo_env_switch_log_sql.py` |
-| `sysadmin_config_save`, `sysadmin_hours_dates`, `sysadmin_hours_date_save` | `restaurant_admin/restaurant_settings.sql`, `restaurant_admin/restaurant_service_hours.sql` | none yet (the Restaurants page comes in phase 2) | `tests/sql/test_restaurant_settings_sql.py`, `tests/sql/test_restaurant_service_hours_sql.py` |
+| `sysadmin_config_save`, `sysadmin_hours_dates`, `sysadmin_hours_date_save` | `restaurant_admin/restaurant_settings.sql`, `restaurant_admin/restaurant_service_hours.sql` | the Restaurants page (`restaurant-frontend/app/api/sys-admin/restaurants/[rest_ref]/config`, `dates`) | `tests/sql/test_restaurant_settings_sql.py`, `tests/sql/test_restaurant_service_hours_sql.py` |
 
 All new functions are `REVOKE ALL ... FROM PUBLIC, anon, authenticated` and granted to `service_role`. The new tables
 have RLS on with no policies.
