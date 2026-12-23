@@ -2,6 +2,7 @@ select * from ordelo_config where config_key like '%_APP_URL';
 select * from ordelo_config where config_key like 'RESTAURANT_MENU%';
 select * from ordelo_config where config_key like '%TIMEOUT%';
 
+select * from restaurant_master where rest_ref in ('ELAS', 'BNAT', 'SFCS', 'STRK');
 select * from ordelo_config where config_key like '%ORDELO%APP%';
 select * from ordelo_config where config_key like '%MENU%';
 select * from ordelo_config where config_key like '%WA_APP%';
