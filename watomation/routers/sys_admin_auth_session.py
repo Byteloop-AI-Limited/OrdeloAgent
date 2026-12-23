@@ -43,8 +43,9 @@ from config import client_ordelo, client_ordelo_service, logger
 async def require_sys_admin(
     authorization: str | None = Header(default=None),
     x_dashboard_user_agent: str | None = Header(default=None),
-):
-    """Validate the actual sys-admin browser credential forwarded by the server proxy."""
+) -> str:
+    """Validate the actual sys-admin browser credential forwarded by the server proxy.
+    Returns the principal id (the phone, without a leading +). Other callers ignore it."""
     if not authorization or not authorization.startswith("Bearer ") or not x_dashboard_user_agent:
         raise HTTPException(status_code=401, detail="sys_admin_session_required")
     cookie = authorization[7:]
@@ -54,7 +55,8 @@ async def require_sys_admin(
             .eq("cookie_hash", _sha256_hex(cookie)).maybe_single().execute())
     except Exception:
         raise HTTPException(status_code=503, detail="session_store_unavailable") from None
-    row = response.data or {}
+    # maybe_single() gives no response at all (None) when no session matches the cookie.
+    row = (response.data if response is not None else None) or {}
     now = datetime.now(timezone.utc)
     def timestamp(name):
         try:
@@ -68,6 +70,8 @@ async def require_sys_admin(
         or row.get("bound_ua_hash") != _sha256_hex(x_dashboard_user_agent)):
         raise HTTPException(status_code=401, detail="sys_admin_session_required")
     await _ensure_sys_admin(row["principal_id"])
+    # The phone of the signed-in person, for audit actors such as "sys-admin:<phone>".
+    return row["principal_id"].lstrip("+")
 
 
 router = APIRouter(prefix="/sys-admin", tags=["sys_admin"], dependencies=[Depends(require_sys_admin)])

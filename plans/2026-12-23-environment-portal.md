@@ -502,6 +502,7 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | 1 | in progress | 1A, 1B, 1C started 23 Dec. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
 | 1A | done | 88 tests. Read-only on live: status 5 s (was 11.6 s), stack plan 2 s. **Until the SQL is applied, the CLI on this branch cannot switch restaurants.** |
 | 1B | done | SQL 2,085 pass, 2 old failures. Not applied to live. |
+| 1D | done | 23 route tests. Local backend: unknown cookie gives 401 `{"error": ...}`. |
 | 1C | done | FE `c06736d`, `10eba5d`. 941 tests. Test host accepts the sign-in POST. |
 | 2 | not started | |
 | 3 | not started | |

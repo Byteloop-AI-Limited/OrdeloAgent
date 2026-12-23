@@ -176,3 +176,53 @@ async def test_update_paid_status_reports_skipped_rows(patch_supabase_client) ->
     assert result.updated_count == 1
     assert result.dispatch_ids_updated == [101]
     assert result.dispatch_ids_skipped == [102]
+
+
+class _SessionQuery:
+    """The auth_sessions query chain; `result` is what execute() gives (None = no row, as maybe_single does)."""
+
+    def __init__(self, result):
+        self.result = result
+
+    def select(self, *_):
+        return self
+
+    def eq(self, *_):
+        return self
+
+    def maybe_single(self):
+        return self
+
+    def execute(self):
+        return self.result
+
+
+async def test_unknown_cookie_is_401_not_500(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    for result in (None, SimpleNamespace(data=None)):
+        monkeypatch.setattr(sas, "client_ordelo_service", SimpleNamespace(table=lambda _, r=result: _SessionQuery(r)))
+        with pytest.raises(HTTPException) as exc:
+            await sas.require_sys_admin(authorization="Bearer nobody", x_dashboard_user_agent="Browser")
+        assert (exc.value.status_code, exc.value.detail) == (401, "sys_admin_session_required")
+
+
+async def test_require_sys_admin_returns_the_principal_phone(monkeypatch) -> None:
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    now = datetime.now(timezone.utc)
+    row = {
+        "principal_id": "+447700900101", "role": "sys_admin", "revoked": False, "activated_at": now.isoformat(),
+        "hard_expires_at": (now + timedelta(hours=2)).isoformat(), "last_seen_at": now.isoformat(),
+        "bound_ua_hash": sas._sha256_hex("Browser"),
+    }
+    data = SimpleNamespace(data=row)
+    monkeypatch.setattr(sas, "client_ordelo_service", SimpleNamespace(table=lambda _: _SessionQuery(data)))
+
+    async def allowed(principal):
+        return principal
+
+    monkeypatch.setattr(sas, "_ensure_sys_admin", allowed)
+    phone = await sas.require_sys_admin(authorization="Bearer cookie", x_dashboard_user_agent="Browser")
+    assert phone == "447700900101"
