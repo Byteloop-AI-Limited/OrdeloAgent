@@ -15,7 +15,7 @@ from ordelo_env.adapters.restaurant import RestaurantAdapter
 from ordelo_env.model import (
     BadState, NotSwitchable, RestaurantsUnavailable, Service, TooManyRestaurants, UnknownTarget, load_environments,
 )
-from ordelo_env.switchboard import Outcome, Switchboard, build_switchboard
+from ordelo_env.switchboard import READS_AT_ONCE, Outcome, Switchboard, build_switchboard
 
 pytestmark = pytest.mark.asyncio
 
@@ -218,6 +218,23 @@ async def test_one_slow_read_does_not_block_the_others_and_shows_only_a_class_na
     assert rows["ordelo_api"]["error"] is None and rows["ordelo_api"]["actual"] == "prod"
     assert rows["STRK"]["actual"] == "test"
     assert "SECRET123" not in json.dumps(rows)
+
+
+async def test_status_leaves_threads_for_the_live_app():
+    s = Scenario()
+    running = peak = 0
+
+    async def slow(*a, **kw):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.02)
+        running -= 1
+        return "prod", "t"
+
+    s.mode.read_mode = slow
+    await s.board.status(["STRK", "CRDO", "CHAI", "CRMS", "ELAS", "CHKS"])
+    assert peak == READS_AT_ONCE
 
 
 async def test_status_reads_all_targets_concurrently():

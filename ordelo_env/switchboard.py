@@ -11,7 +11,7 @@ here prints, and nothing reads the command line.
   . `build_switchboard(http, env=None)` is the one public builder. The web route builds it
     per request with its own `httpx.AsyncClient`; nothing is shared between requests.
     The CLI builds it once per command. Building touches no settings, so `--help` stays offline.
-  . `status(names=None)` reads every target at once (10 s each) and compares with the audit.
+  . `status(names=None)` reads a few targets at a time (10 s limit each) and compares with the audit.
   . `plan(names, to, force=False)` returns a `Plan` and writes nothing.
   . `apply(names, to, plan_id=, actor=, force=False)` plans again and compares ids first. A
     mismatch writes nothing and returns `Outcome("plan_changed")` with the new plan.
@@ -65,6 +65,8 @@ __all__ = [
 ]
 
 STATUS_TIMEOUT = 10.0
+# Reads use the event loop's shared threads, which the live app also needs for its own database calls.
+READS_AT_ONCE = 4
 COMMITTED = ["ok", "reset_failed"]
 
 
@@ -166,6 +168,7 @@ class Switchboard:
         self._options: list[dict[str, Any]] | None = None
         self._options_error: str | None = None
         self._restaurant_adapters: dict[str, Adapter] = {}
+        self._reads = asyncio.Semaphore(READS_AT_ONCE)
 
     # --- restaurants (from the database) -------------------------------------------------
 
@@ -239,7 +242,8 @@ class Switchboard:
 
         async def one(name: str) -> dict:
             try:
-                return await asyncio.wait_for(self._status_row(name, probes), self.status_timeout)
+                async with self._reads:  # the time limit starts when the read does
+                    return await asyncio.wait_for(self._status_row(name, probes), self.status_timeout)
             except Exception as exc:
                 return {
                     "name": name, "kind": self._kind(name), "actual": UNKNOWN, "expected": UNKNOWN, "since": None,
@@ -332,7 +336,11 @@ class Switchboard:
                     row["result"] = "test_host_unhealthy"
             return _Planned(row, observed, retry)
 
-        return list(await asyncio.gather(*(one(name) for name in names)))
+        async def limited(name: str) -> _Planned:
+            async with self._reads:
+                return await one(name)
+
+        return list(await asyncio.gather(*(limited(name) for name in names)))
 
     # --- apply ---------------------------------------------------------------------------
 

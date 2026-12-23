@@ -1,12 +1,21 @@
 """Read and set a single Telegram Bot API webhook, without registering other bots."""
 
 import asyncio
+import logging
 import os
 from collections.abc import Callable
 from typing import Any
 
 from ..model import Service
 from . import HttpClient, Observation, UrlAdapter, WebhookStore
+
+
+def _without_bot_urls(record: logging.LogRecord) -> bool:
+    return "api.telegram.org" not in record.getMessage()
+
+
+# Telegram puts the bot token in the URL, and httpx logs every URL at INFO. The web app runs at INFO, so drop those lines.
+logging.getLogger("httpx").addFilter(_without_bot_urls)
 
 
 def _settings() -> dict[str, Any]:

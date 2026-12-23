@@ -179,7 +179,7 @@ async def test_partly_failed_switch_is_still_200(h):
     reply = await _apply(h, ["ordelo_stack"], "test", plan["plan_id"])
     body = reply.json()
     assert reply.status_code == 200
-    assert body["summary"]["failed"] == [h.stack_service] or h.stack_service in body["summary"]["failed"]
+    assert body["summary"]["failed"] == [h.stack_service]
     assert "sensitive client message" not in reply.text
 
 

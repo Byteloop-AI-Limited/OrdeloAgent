@@ -1,6 +1,7 @@
 import sys
 from types import ModuleType, SimpleNamespace
 
+import httpx
 import pytest
 
 from ordelo_env.adapters.ordelo_config_url import ConfigClient
@@ -252,3 +253,26 @@ def test_local_loop_alias_names_the_six_loop_services():
     assert env.select(["local_loop"]) == [
         "ordelo_api", "restaurant_frontend", "ordelo_wa_api", "ordelo_agg_waba", "telegram_rider", "telegram_rest_admin",
     ]
+
+
+async def test_the_bot_token_never_reaches_the_logs_when_the_app_logs_at_info(caplog):
+    # httpx logs each request's full URL at INFO, and Telegram's URL holds the token.
+    reply = httpx.Response(200, json={"ok": True, "result": {"url": "https://rider-agent.ordelo.app/x"}})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _request: reply)) as http:
+        client = TelegramClient("rider", http, lambda: {"tgram_rider_bot_token": "123:SECRET", "tgram_rider_webhook_secret": "s"})
+        with caplog.at_level("INFO"):
+            assert await client.get_url() == "https://rider-agent.ordelo.app/x"
+            await http.get("https://other.example/seen")
+    assert "SECRET" not in caplog.text
+    assert "other.example/seen" in caplog.text  # other request lines are kept
+
+
+async def test_waba_settings_are_loaded_once_per_client():
+    service = load_environments().services["ordelo_agg_waba"]
+    graph = FakeGraph([{"whatsapp_business_api_data": {"id": "any"}, "override_callback_uri": service.values["test"]}])
+    env = {"ordelo_wa_waa_phone_id": "10", "ordelo_wa_waa_account_id": "20", "ordelo_wa_waa_verify_token": "v"}
+    loads = []
+    client = WabaClient(service.settings, lambda: loads.append(1) or (env, graph))
+    await client.get_url()
+    await client.get_url()
+    assert loads == [1]

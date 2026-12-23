@@ -532,6 +532,29 @@ def test_config_save_bad_minutes(cfg_env, value):
     assert cfg_value(cfg_env, "AB_DEFAULT_COLLECTION_PICKUP_TIME") == "25"
 
 
+@pytest.mark.parametrize("key", ["AB_BOT_TOKEN", "AB_webhook_secret", "AB_PASSWORD", "AB_STRIPE_API_KEY", "AB_APIKEY"])
+def test_config_save_refuses_keys_named_like_a_secret(cfg_env, key):
+    db = cfg_env
+    db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES (%s, 'keep')", (key,))
+    assert cfg_save(db, {key: "x", "AB_NOTE": "new"}) == {"result": "read_only", "key": key}
+    assert cfg_value(db, key) == "keep" and cfg_value(db, "AB_NOTE") == "one" and cfg_audit(db) == []
+
+
+def test_config_save_keeps_pickup_minutes_while_auto_accept_needs_them(cfg_env):
+    db = cfg_env
+    key = "AB_DEFAULT_DELIVERY_PICKUP_TIME"
+    saved = db.execute("DELETE FROM public.ordelo_config WHERE config_key = 'DEFAULT_DELIVERY_PICKUP_TIME' RETURNING config_value").fetchone()
+    try:
+        db.execute("UPDATE public.restaurant_master SET auto_accept = TRUE WHERE rest_ref = 'AB'")
+        assert cfg_save(db, {key: "", "AB_NOTE": "new"}) == {"result": "needs_defaults"}
+        assert cfg_value(db, key) == "30" and cfg_value(db, "AB_NOTE") == "one" and cfg_audit(db) == []
+        db.execute("UPDATE public.restaurant_master SET auto_accept = FALSE WHERE rest_ref = 'AB'")
+        assert cfg_save(db, {key: ""}) == {"result": "ok", "changed": [key]}
+    finally:
+        if saved:
+            db.execute("INSERT INTO public.ordelo_config (config_key, config_value) VALUES ('DEFAULT_DELIVERY_PICKUP_TIME', %s)", saved)
+
+
 def test_config_change_is_undone_by_the_existing_revert(cfg_env):
     db = cfg_env
     assert cfg_save(db, {"AB_NOTE": "two"})["changed"] == ["AB_NOTE"]

@@ -70,7 +70,7 @@
 --                 restaurant_setting_revert:  ok | not_found | already_reverted | mode_changed | changed_since | not_revertible
 --                 sysadmin_restaurant_save:    ok | not_found | bad_payload | last_member | bad_phone
 --                 sysadmin_config_save:        ok (+ changed: [keys]) | not_found | bad_payload | not_owned | read_only |
---                                              unknown_key | bad_minutes   (the refusals add the offending key)
+--                                              unknown_key | bad_minutes   (these add the offending key) | needs_defaults
 --                 restaurant_setting_revert also refuses a 'config' change on an *_APP_URL key (not_revertible).
 -- CALLED BY     rest_admin_acceptance_get, rest_admin_acceptance_set:
 --                 frontend  restaurant-frontend/lib/rest-admin-rpc.ts (app/api/rest-admin/settings/acceptance/route.ts)
@@ -101,8 +101,8 @@
 --                 that live order-creation function being changed; tests/sql/test_restaurant_settings_sql.py asserts they
 --                 agree for every case. Change both together.
 --               A setting row change locks restaurant_master FOR UPDATE: changes to one restaurant are serialised.
---               The audit table stores old and new values as typed, so a 'config' change on a key that holds a secret keeps
---               that value in restaurant_settings_audit and in restaurant_settings_changes(). Owner decision pending.
+--               The audit table stores old and new values as typed, so sysadmin_config_save refuses (read_only) a key whose name
+--               says it holds a secret (token, secret, password, credential, API key). Never store one under another name.
 --               A restaurant's pickup-minutes key that has no ordelo_config row is unknown_key in sysadmin_config_save (it never
 --               inserts); the restaurant's own acceptance settings create it.
 -- SEE ALSO      restaurant_admin/resolve_initial_restaurant_acceptance.sql, docs/adr/0001-configured-restaurant-auto-accept.md
@@ -734,11 +734,12 @@ COMMENT ON FUNCTION public.sysadmin_restaurant_save (text, jsonb, text) IS 'Save
 -- ---------------------------------------------------------------------------------------------
 -- function sysadmin_config_save(p_rest_ref, p_updates, p_by) -> jsonb   (sys-admin)
 --   p_updates: a flat object of config_key -> string value. Results: {result: ok, changed: [keys]} or
---   not_found | bad_payload | not_owned | read_only | unknown_key | bad_minutes (+ key). All or nothing: every key is checked
+--   not_found | bad_payload | not_owned | read_only | unknown_key | bad_minutes (+ key), or needs_defaults (auto-accept is on
+--   and the change would leave no default pickup minutes: order creation would then fail). All or nothing: every key is checked
 --   before the first write, in key order, and the first refusal is returned.
 --   A key belongs to the restaurant when it starts with '<REST_REF>_' (left() against the prefix: LIKE would treat '_' as a
 --   wildcard) and no longer restaurant ref also owns it (AB_C_x is AB_C's, not AB's). Keys ending in _APP_URL (any case)
---   are read_only. A key with no ordelo_config row is unknown_key: this never inserts. The two default pickup-minutes keys go
+--   and keys named like a secret are read_only. A key with no ordelo_config row is unknown_key: this never inserts. The two default pickup-minutes keys go
 --   to their own settings (whole minutes 1-180, or '' to inherit the global default, else bad_minutes); every other key is
 --   the audited setting 'config'. Unchanged values write nothing and are not listed in changed. Every change is audited with
 --   via 'sys-admin' and can be undone by restaurant_setting_revert (never an _APP_URL key).
@@ -779,7 +780,8 @@ BEGIN
                                     WHEN v_prefix || 'DEFAULT_COLLECTION_PICKUP_TIME' THEN 'collection_pickup_minutes'
                                     ELSE 'config' END;
             IF v_pass = 1 THEN
-                IF right(upper(v_key), 8) = '_APP_URL' THEN
+                IF right(upper(v_key), 8) = '_APP_URL'
+                    OR v_key ~* '(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY)' THEN
                     RETURN jsonb_build_object('result', 'read_only', 'key', v_key);
                 ELSIF left(v_key, length(v_prefix)) <> v_prefix OR EXISTS (
                     SELECT 1 FROM restaurant_master o
@@ -803,7 +805,20 @@ BEGIN
             END IF;
         END LOOP;
     END LOOP;
+    -- The same guard as restaurant_acceptance_apply, for the same reason.
+    IF (v_changed ? (v_prefix || 'DEFAULT_DELIVERY_PICKUP_TIME') OR v_changed ? (v_prefix || 'DEFAULT_COLLECTION_PICKUP_TIME'))
+        AND restaurant_setting_value (v_ref, 'auto_accept', NULL) = 'true'::jsonb
+        AND ((SELECT minutes FROM restaurant_default_pickup_minutes (v_ref, 'delivery')) IS NULL
+             OR (SELECT minutes FROM restaurant_default_pickup_minutes (v_ref, 'takeaway')) IS NULL) THEN
+        RAISE EXCEPTION 'needs_defaults' USING ERRCODE = 'P0001';
+    END IF;
     RETURN jsonb_build_object('result', 'ok', 'changed', v_changed);
+EXCEPTION
+    WHEN raise_exception THEN
+        IF SQLERRM = 'needs_defaults' THEN
+            RETURN jsonb_build_object('result', 'needs_defaults');  -- the block's writes are rolled back
+        END IF;
+        RAISE;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.sysadmin_config_save (text, jsonb, text) FROM PUBLIC, anon, authenticated;

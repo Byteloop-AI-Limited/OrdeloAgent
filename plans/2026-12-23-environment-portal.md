@@ -168,7 +168,9 @@ All need the sys-admin session (`Authorization: Bearer <cookie>` and `X-Dashboar
 | `POST /sys-admin/env/apply` | `{names, to, plan_id}` | `200 {rows, summary}`, or `409 {error: "plan_changed", plan_id, rows}` with nothing written |
 
 - `names` accepts `ordelo_stack`, a stack member or one `rest_ref`.
-- Errors: `400 bad_target`, `401 sys_admin_session_required`, `403 not_switchable`, `409 plan_changed`, `503 session_store_unavailable`.
+- Errors: `400 bad_target`, `401 sys_admin_session_required`, `403 not_switchable`, `409 plan_changed`, `422 validation_error`, `500 apply_failed`, `503 session_store_unavailable`, `503 restaurants_unavailable`.
+- FE adds `unknown_outcome: true` when an apply gets no reply, an unreadable one or a server error. The page must then re-read the status, not say "failed".
+- `restaurants_error` in the GET is text when the restaurant list could not be read, otherwise null.
 - A partly failed switch is still 200. The rows say which part failed.
 
 ### 4.2 SQL
@@ -177,7 +179,7 @@ All need the sys-admin session (`Authorization: Bearer <cookie>` and `X-Dashboar
 |---|---|---|
 | `restaurant_mode_options()` | `restaurant_admin/restaurant_mode.sql` | Array of `{rest_ref, rest_name, mode, mode_since, regular_city, members, testers, has_menu, test_blocked: [], live_blocked: [], closed_blocked: []}`; `members` and `testers` are counts. Reason codes match `restaurant_set_mode` (`no_testers`, `no_members`, `no_regular_city`, `bad_riders`), plus `no_menu`. |
 | `ordelo_env_on_test()` | `platform/ordelo_env_switch_log.sql` | `{services: [{name, since, actor}], restaurants: [{rest_ref, since}], app_url_moved}`. A service counts when its latest committed row is `test`. `app_url_moved` catches `ORDELO_APP_URL` being changed outside `ordelo_env`. |
-| `sysadmin_config_save(p_rest_ref, p_updates jsonb, p_by)` | `restaurant_admin/restaurant_settings.sql` | `ok` + `changed`, or `not_found`, `not_owned`, `read_only`, `unknown_key`, `bad_minutes`, `bad_payload` (+ `key`). All or nothing. |
+| `sysadmin_config_save(p_rest_ref, p_updates jsonb, p_by)` | `restaurant_admin/restaurant_settings.sql` | `ok` + `changed`, or `not_found`, `not_owned`, `read_only`, `unknown_key`, `bad_minutes`, `bad_payload` (+ `key`), `needs_defaults`. All or nothing. Keys named like a secret are `read_only`. |
 | `sysadmin_hours_dates(p_rest_ref)` | `restaurant_admin/restaurant_service_hours.sql` | `{result, editable, mode, target, today, last_date, dates}` |
 | `sysadmin_hours_date_save(p_rest_ref, p_date, p_action, p_intervals, p_from, p_by)` | same | `p_action`: `set`, `close`, `clear`. Results: `ok`, `unchanged`, `disabled`, `bad_date`, `bad_time`, `bad_intervals`, `not_found`, `bad_payload` |
 | `env_watch_claim(p_down text[])` | `platform/ordelo_env_watch.sql` (new) | `{action: none / alert / repeat / recovered, names, recipients: [{name, tuid, tcid}]}` |
@@ -431,7 +433,9 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | **Prod backend itself is down** | No alert and no portal switching. The CLI still works. Accepted. |
 | **Prod backend hosting** | Its responses suggest AWS App Runner, not a Fly machine that sleeps. Confirm it is never paused before phase 4. |
 | **Which prod host is right** | Settled (Q11): `rider-agent.ordelo.app`. `ENV_SETUP.md:72` is wrong and is corrected in phase 2. |
-| **Audited config values are stored in the audit table** | Service-role only. Check the restaurant keys for tokens before phase 1 ships; make any that hold one read-only. |
+| **Audited config values are stored in the audit table** | Service-role only. Checked 23 Dec: no live restaurant key is named like a secret, and such names are refused. |
+| **The backend stops between a write and the cache resets** (deploy, crash) | The audit says `ok` and no retry is offered; caches expire within the hour. Accepted. Do not deploy during a switch. |
+| **The audit actor holds a full phone number** | Overwatch may see it. Mask it wherever phases 3 and 4 show it. |
 | **Closed dates on ELAS, CHKS, SFCS and BNAT** | Code that handles dates is in `restaurant-agents`; whether it is deployed is not confirmed. Keep them off until it is. |
 | **CHKS cannot enter test** | Its menu table's id sequence is behind. The portal shows the error after the attempt. Fix it separately. |
 
@@ -499,12 +503,13 @@ Steps 5 and 7 switch services to test, which the owner has ruled out for now. St
 | Phase | State | Notes |
 |---|---|---|
 | Branches | done | Created 23 Dec in both repos |
-| 1 | in progress | 1A, 1B, 1C started 23 Dec. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
+| 1 | code done, not live | Waiting for: SQL approval, a signed-in check on the test host. Failures that were there before: BE 8 (one in `test_cli.py`), SQL 2, FE 0. |
 | 1A | done | 88 tests. Read-only on live: status 5 s (was 11.6 s), stack plan 2 s. **Until the SQL is applied, the CLI on this branch cannot switch restaurants.** |
 | 1B | done | SQL 2,085 pass, 2 old failures. Not applied to live. |
 | 1D | done | 23 route tests. Local backend: unknown cookie gives 401 `{"error": ...}`. |
 | 1E | done | Docs and skills. |
 | 1C | done | FE `c06736d`, `10eba5d`. 941 tests. Test host accepts the sign-in POST. |
+| R1 | done | One must-fix (bot tokens in the logs) and four smaller fixes made. Accepted: resets after a crash, the 28 s limit on payout calls, and sign-in origins also allowed for switching. |
 | 2 | not started | |
 | 3 | not started | |
 | 4 | not started | |
