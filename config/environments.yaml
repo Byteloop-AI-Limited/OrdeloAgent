@@ -39,8 +39,10 @@ services:
   wren_agent:
     kind: ordelo_config_url
     config_key: WREN_APP_URL
-    test: https://wren-agg-test.ordelo.app
-    prod: null  # TODO(owner): confirm the deployed WREN URL; the legacy switch has no prod value.
+    # WREN is a test service on the same hosts as elas_agent (owner decision, 23 Dec 2026).
+    test: https://elas-agg-test.ordelo.app
+    prod: https://elas-agent.fly.dev
+    health_path: /docs
   ordelo-backend:
     # The Bloop number's webhook (rider/main WhatsApp; formerly `waba`).
     kind: waba_webhook
@@ -98,27 +100,5 @@ aliases:
   # Never add elas_agent or elas_waba to an alias: ELAS shares port 3101 with the peer and BNAT.
   ordelo_stack: [ordelo-backend, ordelo_agg_waba, telegram_rider, telegram_rest_admin, ordelo_api, restaurant_frontend, ordelo_wa_api]
 
-restaurants:
-  # The shared rider pool lives in ordelo_config.test_riders.
-  STRK:
-    kind: restaurant
-    rest_ref: STRK
-  CRDO:
-    kind: restaurant
-    rest_ref: CRDO
-  CHAI:
-    kind: restaurant
-    rest_ref: CHAI
-  CRMS:
-    kind: restaurant
-    rest_ref: CRMS
-  BNAT:
-    kind: restaurant
-    rest_ref: BNAT
-  # ELAS and CHKS share one WhatsApp number and one app; switch both for an ELAS run.
-  ELAS:
-    kind: restaurant
-    rest_ref: ELAS
-  CHKS:
-    kind: restaurant
-    rest_ref: CHKS
+# The alias the web portal may switch as a whole. Restaurants are read from the database (restaurant_mode_options).
+portal: ordelo_stack

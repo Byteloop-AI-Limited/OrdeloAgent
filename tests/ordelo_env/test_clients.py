@@ -138,6 +138,65 @@ async def test_audit_is_service_client_table_crud_without_an_rpc():
     assert db.calls == [("table", ("ordelo_env_switch_log",), {}), ("insert", (row,), {}), ("execute", (), {})]
 
 
+class FakeAuditTable:
+    """Applies eq / in_ / order / limit in the order they are called, as PostgREST does."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.selected = rows
+
+    def table(self, name):
+        return self
+
+    def select(self, columns):
+        self.selected = list(self.rows)
+        return self
+
+    def eq(self, column, value):
+        self.selected = [row for row in self.selected if row[column] == value]
+        return self
+
+    def in_(self, column, values):
+        self.selected = [row for row in self.selected if row[column] in values]
+        return self
+
+    def order(self, column, desc=False):
+        self.selected = sorted(self.selected, key=lambda row: row[column], reverse=desc)
+        return self
+
+    def limit(self, count):
+        self.selected = self.selected[:count]
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=self.selected)
+
+
+@pytest.mark.asyncio
+async def test_a_run_of_failed_attempts_cannot_hide_the_last_committed_audit_row():
+    rows = [{"id": 1, "target_kind": "service", "name": "ordelo_api", "at": "t1", "to_value": "prod", "result": "ok"}]
+    rows += [
+        {"id": 2 + n, "target_kind": "service", "name": "ordelo_api", "at": f"t{2 + n}", "to_value": "test",
+         "result": "write_rejected"} for n in range(5)
+    ]
+    audit = AuditClient(lambda: FakeAuditTable(rows))
+    assert (await audit.latest("service", "ordelo_api"))["result"] == "write_rejected"
+    committed = await audit.latest("service", "ordelo_api", committed_only=True)
+    assert committed["to_value"] == "prod" and committed["at"] == "t1"
+    assert await audit.latest("service", "other", committed_only=True) is None
+
+
+@pytest.mark.asyncio
+async def test_restaurant_options_calls_the_rpc_and_wants_a_list():
+    db = FakePostgrest()
+    db.data = [{"rest_ref": "STRK", "mode": "live"}]
+    assert await RestaurantClient(lambda: db).options() == db.data
+    assert db.calls == [("rpc", ("restaurant_mode_options", {}), {}), ("execute", (), {})]
+    db.data = {"not": "a list"}
+    with pytest.raises(ValueError):
+        await RestaurantClient(lambda: db).options()
+
+
 @pytest.mark.asyncio
 async def test_config_replacement_compares_old_value_and_restaurant_uses_wrapper(monkeypatch):
     db = FakePostgrest()

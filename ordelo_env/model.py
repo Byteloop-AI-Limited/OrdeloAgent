@@ -1,5 +1,6 @@
 """Non-secret service destinations and restaurant targets."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -37,29 +38,71 @@ class Restaurant:
     rest_ref: str
 
 
+class TargetError(ValueError):
+    """A target name that cannot be switched or read. `code` is the stable reason for callers."""
+
+    code = "bad_target"
+
+
+class UnknownTarget(TargetError):
+    pass
+
+
+class TooManyRestaurants(TargetError):
+    pass
+
+
+class BadState(TargetError):
+    """The state asked for does not exist for that kind of target."""
+
+
+class NotSwitchable(TargetError):
+    code = "not_switchable"
+
+
+class RestaurantsUnavailable(TargetError):
+    """The restaurant list could not be read; service names still work."""
+
+    code = "restaurants_unavailable"
+
+
 @dataclass(frozen=True)
 class Environments:
     services: dict[str, Service]
-    restaurants: dict[str, Restaurant]
     aliases: dict[str, list[str]]
+    portal: str  # the alias the web portal may switch as a whole
 
-    def select(self, names: list[str], *, for_status: bool = False) -> list[str]:
+    @property
+    def stack(self) -> list[str]:
+        return list(self.aliases[self.portal])
+
+    def names_a_service(self, supplied: str) -> bool:
+        """True when the name needs no restaurant list: all, an alias or a service."""
+        name = supplied.lower()
+        return name == "all" or name in self.aliases or name in self.services
+
+    def select(
+        self, names: list[str], restaurants: Collection[str] = (), *, for_status: bool = False,
+        restaurants_error: str | None = None,
+    ) -> list[str]:
         if not names:
-            return [*self.services, *self.restaurants] if for_status else []
+            return [*self.services, *restaurants] if for_status else []
         selected: list[str] = []
         for supplied in names:
-            name = supplied.upper() if supplied.upper() in self.restaurants else supplied.lower()
+            name = supplied.upper() if supplied.upper() in restaurants else supplied.lower()
             if name == "all":
                 selected.extend(self.services)
             elif name in self.aliases:
                 selected.extend(self.aliases[name])
-            elif name in self.services or name in self.restaurants:
+            elif name in self.services or name in restaurants:
                 selected.append(name)
+            elif restaurants_error:
+                raise RestaurantsUnavailable(f"{supplied}: not a service, and {restaurants_error}")
             else:
-                raise ValueError(f"unknown target: {supplied}")
-        restaurants = [name for name in selected if name in self.restaurants]
-        if not for_status and len(restaurants) > 1:
-            raise ValueError("name at most one restaurant per command")
+                raise UnknownTarget(f"unknown target: {supplied}")
+        chosen = [name for name in selected if name in restaurants]
+        if not for_status and len(chosen) > 1:
+            raise TooManyRestaurants("name at most one restaurant per command")
         return list(dict.fromkeys(selected))
 
 
@@ -67,6 +110,8 @@ def load_environments(path: Path = DEFAULT_FILE) -> Environments:
     import yaml
 
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if "restaurants" in document:
+        raise ValueError("restaurants come from the database (restaurant_mode_options); remove them from the YAML")
     settings_for = {
         "ordelo_config_url": ("config_key",),
         "waba_webhook": ("account_id_setting", "phone_id_setting"),
@@ -92,15 +137,11 @@ def load_environments(path: Path = DEFAULT_FILE) -> Environments:
         if ("secret_name" in settings) != ("token_setting" in settings):
             raise ValueError(f"{name}: secret_name and token_setting go together")
         services[name] = Service(kind, values, health_path, settings)
-    restaurants = {}
-    for name, row in document["restaurants"].items():
-        if row["kind"] != "restaurant" or row["rest_ref"] != name:
-            raise ValueError(f"{name}: restaurant entry must match rest_ref")
-        if "riders" in row:
-            raise ValueError(f"{name}: riders belong in ordelo_config.test_riders, not YAML")
-        restaurants[name] = Restaurant(row["rest_ref"])
     aliases = document.get("aliases", {})
     for name, targets in aliases.items():
         if name in services or name == "all" or not targets or any(target not in services for target in targets):
             raise ValueError(f"{name}: aliases may only name services")
-    return Environments(services, restaurants, aliases)
+    portal = document["portal"]
+    if portal not in aliases:
+        raise ValueError(f"portal: {portal} is not an alias")
+    return Environments(services, aliases, portal)

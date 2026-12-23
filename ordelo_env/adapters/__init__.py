@@ -26,6 +26,8 @@ class Observation:
     since: str | None = None
     # An opaque comparison token for an ordelo_config conditional update.
     raw: str | None = field(default=None, repr=False)
+    # Class name of the exception that made a read fail. Never its text: it can hold a URL or a token.
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -35,9 +37,29 @@ class Change:
 
 
 @dataclass(frozen=True)
+class ResetTarget:
+    """One cache reset a write needs. The switchboard runs these once, after every write."""
+
+    key: str  # ordelo_config key holding the host to call
+    path: str
+    params: tuple[tuple[str, str], ...] = ()
+    optional: bool = False  # skipped when the key has no value
+
+    @property
+    def identity(self) -> tuple[str, str, tuple[tuple[str, str], ...]]:
+        return self.key, self.path, self.params
+
+
+def reset_target(key: str, path: str, params: dict[str, str] | None = None, optional: bool = False) -> ResetTarget:
+    return ResetTarget(key, path, tuple(sorted((params or {}).items())), optional)
+
+
+@dataclass(frozen=True)
 class Result:
     result: str
     detail: dict[str, Any] = field(default_factory=dict)
+    # Resets to run after all writes, only when `result` is "ok".
+    resets: tuple[ResetTarget, ...] = ()
 
 
 async def health(http: HttpClient, url: str | None, path: str) -> str:
@@ -96,8 +118,8 @@ class UrlAdapter(Adapter):
                     return Observation(state, url, raw=raw)
             # Show only the origin of an unrecognized URL, never its path/query.
             return Observation(url=origin(raw), raw=raw)
-        except Exception:
-            return Observation()
+        except Exception as exc:
+            return Observation(error=type(exc).__name__)
 
     async def plan(
         self, target: str, *, current: Observation | None = None, retry_reset: bool = False

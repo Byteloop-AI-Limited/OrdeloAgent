@@ -3,6 +3,7 @@
 Database objects (definitions under ordelo_datamodels/):
   . restaurant_master (core/restaurant_master.sql): RestaurantClient.read_mode.
   . restaurant_set_mode (restaurant_admin/restaurant_mode.sql): RestaurantClient.set_mode via ordelo.restaurant_mode.
+  . restaurant_mode_options (restaurant_admin/restaurant_mode.sql): RestaurantClient.options.
 (end of database objects)
 """
 
@@ -11,8 +12,8 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from ..model import RESTAURANT_STATES, UNKNOWN, Restaurant
-from . import Adapter, Change, HttpClient, Observation, Result
-from .ordelo_config_url import ConfigReader, reset_cache, service_db
+from . import Adapter, Change, HttpClient, Observation, Result, reset_target
+from .ordelo_config_url import ConfigReader, service_db
 
 
 class ModeClient(Protocol):
@@ -20,9 +21,23 @@ class ModeClient(Protocol):
     async def set_mode(self, ref: str, mode: str, actor: str) -> Result: ...
 
 
+class RestaurantLister(Protocol):
+    async def options(self) -> list[dict[str, Any]]: ...
+
+
 class RestaurantClient:
     def __init__(self, db: Callable[[], Any] = service_db):
         self.db = db
+
+    async def options(self) -> list[dict[str, Any]]:
+        """Every restaurant with its mode and limits (contract: plan section 4.2)."""
+        def read() -> list[dict[str, Any]]:
+            data = self.db().rpc("restaurant_mode_options", {}).execute().data
+            if not isinstance(data, list):
+                raise ValueError("restaurant_mode_options did not return a list")
+            return data
+
+        return await asyncio.to_thread(read)
 
     async def read_mode(self, ref: str) -> tuple[str, str | None]:
         def read() -> tuple[str, str | None]:
@@ -55,8 +70,8 @@ class RestaurantAdapter(Adapter):
     async def observe(self) -> Observation:
         try:
             mode, since = await self.mode.read_mode(self.restaurant.rest_ref)
-        except Exception:
-            mode, since = UNKNOWN, None
+        except Exception as exc:
+            return Observation(error=type(exc).__name__)
         return Observation(mode if mode in RESTAURANT_STATES else UNKNOWN, since=since)
 
     async def current_url(self) -> str | None:
@@ -89,10 +104,9 @@ class RestaurantAdapter(Adapter):
                 return Result("unchanged", detail)
             if outcome.result != "ok":
                 return Result(outcome.result, detail)
-        resets = [
-            await reset_cache(self.config, self.http, "ORDELO_APP_URL", "/internal/cache/reset", {"rest_ref": ref}),
-            await reset_cache(self.config, self.http, f"{ref}_APP_URL", "/internal/cache/reset", {"scope": "restaurant_master"}, optional=True),
-            await reset_cache(self.config, self.http, "RESTAURANT_MENU_APP_URL", "/api/reset-config-cache", {}),
-        ]
-        detail["resets"] = resets
-        return Result("reset_failed" if any(row["result"] == "failed" for row in resets) else "ok", detail)
+        # The switchboard runs these once, after every write.
+        return Result("ok", detail, (
+            reset_target("ORDELO_APP_URL", "/internal/cache/reset", {"rest_ref": ref}),
+            reset_target(f"{ref}_APP_URL", "/internal/cache/reset", {"scope": "restaurant_master"}, optional=True),
+            reset_target("RESTAURANT_MENU_APP_URL", "/api/reset-config-cache"),
+        ))
