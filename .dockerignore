@@ -1,37 +1,51 @@
-# Python cache and bytecode
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
+# Everything not listed here is copied into the production image (Dockerfile: COPY . /app).
+# A pattern without a leading **/ matches only at the top of the repo, so use **/ for names that can appear in any folder.
+
+# Secrets. Production gets its settings from App Runner variables and AWS Secrets Manager, never from a file.
+**/.env
+**/.env.*
+**/.env_*
+**/*.env
+**/*env*.json
+**/*.pem
+**/*.key
+
+# Personal tool settings
+**/settings.local.json
+**/config.local.json
+
+# Python cache, test and build output
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache/
+**/.ruff_cache/
+.coverage
+build/
+temp_store.pkl
 
 # Virtual environments
-venv/
-env/
-.venv/
+**/venv/
+**/env/
+**/.venv/
 
 # Git
 .git/
 .gitignore
 
-# Environment files
-.env
-.env_*
-*.env
-
 # Logs
-*.log
-nohup.out
+**/*.log
+**/nohup.out
 
-# Notebooks and test cache
+# Notebooks and tests
 notebooks/
-*.ipynb
-.pytest_cache/
+**/*.ipynb
 tests/
 
-# OS files
-.DS_Store
-Thumbs.db
-
-# Windsurf and IDE
+# OS and editor files
+**/.DS_Store
+**/Thumbs.db
 .windsurf/
 .vscode/
+**/.understand-anything/tmp/
