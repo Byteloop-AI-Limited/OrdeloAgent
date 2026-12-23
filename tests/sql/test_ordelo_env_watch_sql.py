@@ -11,7 +11,7 @@ import threading
 import psycopg
 import pytest
 
-from tests.sql.conftest import URI, _connect, migration_sql
+from tests.sql.conftest import _connect, migration_sql
 
 pytestmark = pytest.mark.usefixtures("sql_env")
 
