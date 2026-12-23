@@ -2,14 +2,14 @@
 -- ordelo_datamodels/platform/job_env_watch.sql
 -- Every 5 minutes: wake the environment watch on the control host when something is on test or an outage is open.
 -- =============================================================================================
--- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 4): the function only. The pg_cron job is NOT scheduled
---               by applying this file: see OPERATOR STEP at the end. The owner schedules it last.
+-- LIVE CHECK    applied to live 2026-12-23 (environment portal phase 4); the pg_cron job at the end of
+--               this file was scheduled the same day, after the backend and frontend were deployed.
 -- OBJECTS       fn     job_env_watch() -> boolean
 --                   POST {ORDELO_CONTROL_URL}/env-hooks/watch when due; true when the POST was queued.
 -- REQUIRES      platform/ordelo_env_switch_log.sql (ordelo_env_on_test), platform/ordelo_env_watch.sql (ordelo_env_watch_state),
 --               core/ordelo_config.sql (ORDELO_CONTROL_URL), extension pg_net (net.http_post).
--- HOW TO RUN    Supabase SQL editor, whole file. Idempotent. No BEGIN/COMMIT. Safe to apply before the backend has the route:
---               nothing runs until the schedule is created, and a 404 from the route changes no state (the next run tries again).
+-- HOW TO RUN    Supabase SQL editor, whole file. Idempotent. No BEGIN/COMMIT. It also (re)creates the pg_cron job.
+--               Safe before the backend has the route: a 404 changes no state (the next run tries again).
 -- SIDE EFFECTS  At most one pg_net POST per run, none when nothing is due. Writes nothing.
 -- HOW IT FITS   pg_cron every 5 minutes -> job_env_watch() -> due when ordelo_env_on_test() lists a service, or app_url_moved
 --                 is true, or an outage is open (ordelo_env_watch_state: failed_checks > 0 or alerted_at set) ->
@@ -19,7 +19,7 @@
 --               cannot send the watch to the laptop (ADR 0027). app_hook_post is not used for that reason.
 -- LIFECYCLE     none: this job keeps no state; the state is in ordelo_env_watch_state.
 -- CALLED BY     job_env_watch:
---                 cron      'job_env_watch' */5 * * * * (not scheduled until the operator step below is run)
+--                 cron      'job_env_watch' */5 * * * *
 -- PYTHON MODEL  watomation/routers/env_hooks.py: POST /env-hooks/watch; channels/telegram/env_alerts.py
 -- SECURITY      SECURITY DEFINER with a pinned search_path; PUBLIC, anon and authenticated revoked; EXECUTE for service_role only.
 --               The POST carries no secret: the route is open, and the claim in SQL bounds what a forged call can do.
@@ -92,15 +92,11 @@ GRANT EXECUTE ON FUNCTION public.job_env_watch () TO service_role;
 
 COMMENT ON FUNCTION public.job_env_watch () IS 'Every 5 minutes: POST ORDELO_CONTROL_URL/env-hooks/watch only when a service is on test, ORDELO_APP_URL moved, or an outage is open.';
 
+-- pg_cron job 'job_env_watch': runs every 5 minutes, active on live.
+SELECT cron.schedule('job_env_watch', '*/5 * * * *', 'SELECT public.job_env_watch()');
+
 -- ---------------------------------------------------------------------------------------------
--- OPERATOR STEP (separate from applying this file; the owner runs it LAST, after the backend route is deployed and checked)
---   Everything above is safe to apply early. The schedule is commented out on purpose. To start the watch run:
---
---     -- pg_cron job 'job_env_watch': runs every 5 minutes, active on live.
---     SELECT cron.schedule('job_env_watch', '*/5 * * * *', 'SELECT public.job_env_watch()');
---
---   After scheduling, remove the comment marks from the two lines above (keep the annotation line exactly as written) so that
---   the file matches live, and run python scripts/datamodels/drift_check.py.
+-- Operator SQL (not part of applying this file)
 --   Inspect:    SELECT jobid, jobname, schedule, active FROM cron.job WHERE jobname = 'job_env_watch';
 --               SELECT status, start_time, return_message FROM cron.job_run_details
 --                 WHERE jobid = (SELECT jobid FROM cron.job WHERE jobname = 'job_env_watch') ORDER BY start_time DESC LIMIT 10;
