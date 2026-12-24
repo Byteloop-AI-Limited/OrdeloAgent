@@ -1,5 +1,5 @@
 """
-Telegram rider offer reminders (plans/rider-dispatch-alerts-plan.md, D1-D8).
+Telegram rider offer reminders (docs/delivery_process.md).
     . remind(dispatch_id, n, of) -> str  send a fresh copy of one unanswered Telegram offer with "⏰ Still open · reminder n of
       of", move delivery_dispatch.channel_msg_ref to it, delete the previous copy, and redraw the new copy if the job was
       decided meanwhile. Outcome (logs/tests): sent | skipped:<reason> | closed:<reason> | stale | failed

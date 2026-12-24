@@ -1,6 +1,6 @@
 # ADR 0016: Find orders by postcode and unlock by house
 
-Status: accepted, 2026-11-17. Supersedes D6's phone fallback and Q14 in plans/ordelo-agg-plan-cc.md.
+Status: accepted, 2026-11-17. Supersedes the web ordering plan's status-only fallback of order number plus phone (D6), which could not work because web orders collected no phone, and its open question about replacing it (Q14).
 
 Customers can find a restaurant's web orders by the postcode they ordered for: seven days, every status, newest first, at most ten. The restaurant selector groups all web restaurants by town and defaults to the saved location's town.
 

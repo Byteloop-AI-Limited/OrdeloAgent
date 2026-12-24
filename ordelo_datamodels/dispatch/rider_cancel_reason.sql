@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/rider_cancel_reason.sql
 -- The reasons a rider can give for cancelling an assigned job, and the RPC that records the one they chose.
 -- =============================================================================================
--- LIVE CHECK    matched live 2026-12-08 (drift_check, applied that day; plans/telegram-rider-cancel-job-card-plan.md D4, D5). Seed row not inserted: the function default is used.
+-- LIVE CHECK    matched live 2026-12-08 (drift_check, applied that day; ADR 0011 Amendment 6). Seed row not inserted: the function default is used.
 -- OBJECTS       fn     rider_cancel_reasons() -> jsonb
 --                   The reasons in display order, from ordelo_config RIDER_CANCEL_REASONS, else the default list.
 --               fn     rider_cancel_reason_set(p_dispatch_id bigint, p_rider_id text, p_code text) -> jsonb

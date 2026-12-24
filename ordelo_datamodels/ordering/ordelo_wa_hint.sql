@@ -26,7 +26,7 @@
 -- TESTS         tests/sql/test_ordelo_wa_hint_sql.py
 -- GOTCHAS       A forwarded link pre-fills the same postcode for whoever opens it, and nothing more. No switch
 --                 (owner, 7 Dec 2026): live from deploy.
--- SEE ALSO      ordering/ordelo_wa_profile.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S6)
+-- SEE ALSO      ordering/ordelo_wa_profile.sql; docs/ordelo-wa-decisions.md (S6)
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_hint (
     token_hash bytea PRIMARY KEY,

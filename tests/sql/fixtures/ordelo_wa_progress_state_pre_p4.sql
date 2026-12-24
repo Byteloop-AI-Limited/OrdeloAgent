@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION public.ordelo_wa_progress_state (p_order_number text)
     STABLE
     SET search_path = public
     AS $$
-    -- Latest accurate customer milestone from committed facts only (plans/ordelo-wa-conversation/order-updates.md).
+    -- Latest accurate customer milestone from committed facts only (ADR 0020).
     -- Release needs a completed release job or release evidence, never the cancel attempt; capture needs its event.
     -- 'rider' (current dispatch) makes a reassignment a new snapshot even when the gap was never staged.
     WITH facts AS (

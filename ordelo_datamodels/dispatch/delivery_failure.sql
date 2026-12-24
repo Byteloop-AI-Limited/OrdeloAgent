@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/delivery_failure.sql
 -- Failed Delivery: operations record that a collected order was not delivered, and the follow-up work is tracked once.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, section 4.4). Not applied to live yet.
+-- LIVE CHECK    New 2026-12 (restaurant-agents ADR 0038). Live since 2026-12-21.
 -- OBJECTS       table  delivery_failure
 --                          One row per failed order: who recorded it and why, plus the progress of the four follow-up steps
 --                          (customer released, customer told, rider thread closed, rider told) and the alerts already raised.

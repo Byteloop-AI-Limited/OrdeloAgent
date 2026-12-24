@@ -2,7 +2,7 @@
 Ordelo WhatsApp aggregator (ORDELO_WA) contracts, S0.1.
 
 Pure, unwired contracts for the Ordelo WhatsApp peer app
-(plans/archive/ordelo-whatsapp-aggregator/technical-implementation.md). Nothing in
+(docs/ordelo-wa-operations.md). Nothing in
 production imports this package yet; S1 wires it behind flags.
 
 Modules:

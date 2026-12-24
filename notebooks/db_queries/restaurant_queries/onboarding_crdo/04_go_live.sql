@@ -1,4 +1,4 @@
--- Worked example: CRDO is already live. Review the launch gates in plans/onboard-crdo-plan.md:
+-- Worked example: CRDO is already live. Review the launch gates in docs/onboarding-web-only-restaurant.md:
 -- test orders, payment and payout mapping, rider coverage, admin alerts, menu and discount audit.
 -- Review regular memberships with admin_memberships('CRDO'); live refuses no_members.
 -- Review the confirmation timeout separately. Obtain approval before changing mode.

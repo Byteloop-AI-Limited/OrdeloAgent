@@ -1,6 +1,6 @@
 # Verify: rider location in the Ordelo WhatsApp chat (14 December 2026)
 
-Live run of the chat's `share_rider_location` ([plan](../../plans/ordelo-wa-rider-location/PLAN.md), [operations §14](../ordelo-wa-operations.md)) on the local setup: OrdeloAgent on 3100 and the ordelo-wa peer on 3101, routed through the test hosts. Rider lohithNwg (Telegram), the `Ordelo Agg` chat in WhatsApp Web, and the owner tapping **📍 Share current location** on their phone. Confirmation codes and invitation tokens are left out.
+Live run of the chat's `share_rider_location` ([plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-rider-location/PLAN.md), [operations §14](../ordelo-wa-operations.md)) on the local setup: OrdeloAgent on 3100 and the ordelo-wa peer on 3101, routed through the test hosts. Rider lohithNwg (Telegram), the `Ordelo Agg` chat in WhatsApp Web, and the owner tapping **📍 Share current location** on their phone. Confirmation codes and invitation tokens are left out.
 
 ## Code under test
 

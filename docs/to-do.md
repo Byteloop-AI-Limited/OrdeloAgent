@@ -3,15 +3,63 @@
 Open items that are known but deliberately not fixed yet. Each entry says where it was found, why it matters and
 what "done" looks like. Remove an entry when it is done and say so in the commit message.
 
-## Customer receipt (built, not released, 22 Dec 2026)
+## Carried over from finished plans (added 23 Dec 2026)
 
-Plan: [`plans/customer-receipt-plan.md`](../plans/customer-receipt-plan.md). Built on `feature/logo-and-receipt` in
-restaurant-frontend, OrdeloAgent and restaurant-agents.
+What was still open in plans that are otherwise done. The plans are in git history (`761bdf30`).
+
+### Open to the public
+
+- [ ] **URGENT: `GET /restaurant-details/<REST_REF>` needs no sign-in and returns admin phone numbers.** Confirmed on
+  production on 23 Dec 2026 (`watomation/fapp_ordelo_agent.py`). Done when it needs a service key or a sys-admin session,
+  or no longer returns `admins`. Check its callers first.
+- [ ] **`POST /internal/cache/reset` and `/restaurant-base-url-cache/reset` need no sign-in** (same file). Anyone can make the
+  app reload its configuration. Restaurant apps and the environment switch call them, so agree one key with those callers.
+
+### Environment control
+
+- [ ] **Delete `notebooks/prod_deployment_checker.py`.** It switches services without the audit. ADR 0023 calls it retired,
+  but the file is still there.
+- [ ] **`wren_agent` points at a test host that no longer runs.** Set its live value or remove the target.
+
+### Web ordering launch checks
+
+- [ ] **Keep private links out of logs.** `/o/<token>` opens an order. Mask it in the ingress, Amplify and backend access logs, then
+  check that a real token does not appear in any of them.
+- [ ] **Mobile accessibility.** Lighthouse score of 90 or more on the town, menu, checkout and order pages.
+- [ ] **Monitoring.** Decide which web-order failures raise an alert and who gets it. `job_web_price_audit` runs, but no
+  destination for its alerts was agreed.
+- [ ] **Prove one web collection capture on a real payment**, from order to captured charge.
+- [ ] **Require contact details at checkout.** `WEB_CONTACT_REQUIRED` is an environment setting that is off unless set, and
+  while it is off an order without a name and phone is accepted (ADR 0025). Confirm the deployed storefront sends both, then set it.
+- [ ] **Business and legal details** on the site: confirm the trading name, address and contact shown to customers.
+
+### Ordelo WhatsApp chat: ideas agreed but not built
+
+- [ ] **Overwatch takeover.** A support alert links to the conversation in the System dashboard. An authorised person reads it,
+  takes over and replies from there, and Ordelo sends the reply into the chat. The assistant stays quiet until they hand back.
+- [ ] **Customer asks the rider to call.** Ask "Yes, share my number" or "No, thanks" first. On yes, share the number with the
+  assigned rider only, after rechecking the customer, order and rider. Never put it in the order notes, show it to the
+  restaurant or keep it in the assistant's history. Silence means no. Never promise a call. Consent covers that rider only:
+  ask again if the order moves to another rider.
+- [ ] **Approximate arrival time.** After pickup, work it out from a fresh rider location. Say how old the location is, never
+  promise a time, and say nothing if the location is stale or the lookup is slow. `utils_common/maps_service/address_resolver.py`
+  is synchronous with no timeout, so it needs both fixed first.
+- [ ] **Rider questions to the customer, and replies back**, through the existing agent threads.
+- [ ] **Message a customer after 24 hours.** WhatsApp needs an approved template once the reply window closes; there is none, so
+  updates stop. The customer must send a new invitation from the order page.
+- [ ] **Reopen the same basket from a new menu link.** Each new `?via=wa` link starts an empty basket, so a customer who asks for
+  the menu again loses their items. Carry the earlier basket key in the link.
+- [ ] **Membership and restaurant settlement** are designed but not built:
+  [plan](../plans/ordelo-wa-conversation/README.md).
+
+## Customer receipt (22 Dec 2026)
+
+How it works: [operations section 15](ordelo-wa-operations.md).
 
 - [ ] **Release the printed receipt.** Built: the order page prints only the receipt, says "paid" only once the card is charged,
   and never prints the handover code. Done when the frontend is deployed and one real order has been printed from a phone.
-- [ ] **Release the WhatsApp resend.** Built and tested offline. The SQL is live since 22 Dec 2026; deploy
-  `ordelo_agg` next. Done when a linked customer asks for a receipt in the live chat and gets it.
+- [ ] **Check the WhatsApp resend live.** The SQL is live since 22 Dec 2026 and the Fly app was released later that day (v17),
+  after the receipt commits. Done when a linked customer asks for a receipt in the live chat and gets it.
 - [ ] **Check the automatic receipt for very large orders.** It is always sent as a message with a button, which WhatsApp limits to
   1,024 characters. The new resend falls back to plain text above that; the automatic one (`progress.py`, `graph.py` redeem) does
   not. Not seen in practice.
@@ -38,8 +86,7 @@ restaurant-frontend, OrdeloAgent and restaurant-agents.
 
 ## ELAS delivery ELAS-BCFR-20: confirmation code not checked (found 20 Dec 2026)
 
-The fixes are on the branch `feature/elas-move-delivery-support` (plan: restaurant-agents
-`plans/elas-move-and-delivery-support.md`). **Status 21 Dec 2026:** the SQL is applied to production (11:26 GMT; the Failed Delivery switch was removed later that day and applied the same way) and all four restaurant-agents apps run the branch on Fly (`elas-agent` v1, `sfcs-agent` v15, `bnat-agent` v16, `ordelo-wa-agent` v16). OrdeloAgent on port 3100 runs the branch from a laptop checkout; `restaurant.ordelo.app` still runs the old storefront. `ELAS_APP_URL` and the ELAS WhatsApp callback point at `elas-agent.fly.dev`. Live run report: `docs/releases/2026-12-21-elas-live-run-report.md`.
+The fixes were built on `feature/elas-move-delivery-support`. Decisions are in restaurant-agents ADRs 0036 to 0038. **Status 21 Dec 2026:** the SQL is applied to production (11:26 GMT; the Failed Delivery switch was removed later that day and applied the same way) and all four restaurant-agents apps run the branch on Fly (`elas-agent` v1, `sfcs-agent` v15, `bnat-agent` v16, `ordelo-wa-agent` v16). OrdeloAgent on port 3100 runs the branch from a laptop checkout; `restaurant.ordelo.app` still runs the old storefront. `ELAS_APP_URL` and the ELAS WhatsApp callback point at `elas-agent.fly.dev`. Live run report: `docs/releases/2026-12-21-elas-live-run-report.md`.
 
 - [x] **The rider agent must check a confirmation code whenever the rider sends one.** Done and checked live 21 Dec 2026 (ELAS-VJTW-22: a bare restaurant code, then 77 and 44, reached the verify tool; the payment capture was recorded): a bare
   one- to three-digit reply reaches the verify tool in code (D15). Original finding: rider thread
@@ -66,7 +113,9 @@ The fixes are on the branch `feature/elas-move-delivery-support` (plan: restaura
 - [ ] **CHKS cannot enter test mode.** `chks_menu`'s id sequence (6) is behind the largest id (49), so the mode switch's menu step fails. My failed switches on 21 Dec 2026 moved the sequence; CHKS itself is `live`. Done when the sequence is set past the largest id (owner declined this on 21 Dec 2026). The false drift this once caused in `ordelo_env status` is fixed in code: drift now compares with the last committed switch, so a failed attempt is not drift (applies once the code is deployed).
 - [ ] **Two `next dev` servers (ports 3000 and 3001) share one `.next` folder** and overwrite each other's chunks (404s, "Verifying session…"). Give one of them its own `distDir`, or run only one.
 - [ ] **Old menu links stay valid.** Checkout opened from an earlier menu link works without a confirmed address (found 21 Dec 2026, S4). Done when the order page refuses a link whose address card was never confirmed or was replaced.
-- [ ] **Legacy ELAS `/details` returned 500 and the legacy app has no cache-reset route.** Moot after the cutover to `elas-agent`; delete the legacy app after the 48-hour watch.
+- [ ] **Delete the legacy ELAS app** (App Runner `elas-agg`). The 48-hour watch after the cutover to `elas-agent` has passed. Its `/details` returned 500 and it has no cache-reset route.
+- [ ] **Old open chats in the legacy ELAS app were not closed.** Restaurant-agents ADR 0037 says the cutover closes them. Count them first; the owner must approve the exact count before any write.
+- [ ] **`elas-agent` never idles.** `fly_config` lists only `bnat-agent` and `sfcs-agent` (checked 23 Dec 2026), so `fly_idle_suspend()` skips it. Done when a row is added, or the owner decides it should always run.
 - [ ] **Abandoned non-final ELAS and CHKS orders:** 15 from Feb to Aug 2026 plus the unpaid test draft ELAS-VJTW-21. Decide whether to close them; nothing was deleted.
 - [ ] **Drift check, 21 Dec 2026** (local run without pgvector; ACL differences are PG17 noise): none of the 31 functions changed by this release differs from live. Older drift remains: `job_rider_offer_alerts` body differs (live vs file; not touched by this release), `restaurant_admin.is_tester` (added by `migrations/restaurant_mode_p1.sql`, in no table file), cron `job_t_order_alerts` and `job_fly_idle_suspend` unscheduled in files, `job_pause_sweep` schedule (live `*/5`), and the 11:00 vs 12:00 enquiry jobs. The 16 live objects with no file are the orphan S1 `ordelo_wa_*` objects already listed under the WhatsApp section (owner decision needed before any drop).
 - [ ] **Typed yes is judged by the model.** The address-confirmation guard is relaxed against plan line 76 on purpose (D6: "ok" is not a confirmation; a plain "yes" or "yes please" is). Revisit if a stray yes ever confirms an address.
@@ -97,9 +146,9 @@ The owner planned this and chose not to build it yet. The full plan is in
 
 ## Database findings (live check, 16 Oct 2026)
 
-Found while organising `ordelo_datamodels/` (plan: [`plans/ordelo-database-organisation-plan.md`](../plans/ordelo-database-organisation-plan.md),
-evidence: [`plans/ordelo-database-gate1-review.md`](../plans/ordelo-database-gate1-review.md) section B). The owner chose to
-record these as follow-ups; the organisation work documents them but does not change live behaviour.
+Found while organising `ordelo_datamodels/`. The owner chose to record these as follow-ups; the organisation work
+documents them but does not change live behaviour. The full review of 16 Oct is in git history (`761bdf30`),
+`plans/ordelo-database-gate1-review.md`.
 
 - [ ] **URGENT: rotate the Fly tokens.** The `fly_config` lock-down is live (checked 23 Nov 2026: RLS on, anon and
   authenticated get 42501, `fly_idle_suspend()` and `job_fly_idle_suspend` at `*/15` active), but before that the anon key
@@ -107,8 +156,8 @@ record these as follow-ups; the organisation work documents them but does not ch
   replaced (`fly tokens create deploy -a <app>`, update the row and `updated_at`, revoke the old token in Fly).
 
 - [ ] **Schedule `job_payment_init_reconciler`.** `migrations/ordelo_agg_r1.sql` says to run it every 2 minutes, but
-  `cron.job` has no such job, so payment-init reconciliation is not running. Done when the job is scheduled (or the
-  owner records that it is intentionally off) and the job's SQL file shows the live schedule.
+  `cron.job` has no such job (still so on 23 Dec 2026), so payment-init reconciliation is not running. The owner deferred
+  it on 1 Oct 2026 ("not wanted yet"). Done when the job is scheduled, or the owner decides to drop it, and its SQL file says so.
 - [ ] **Schedule `t_housekeeping`.** Telegram inbox and sent-message retention (`tgram_inbox_retention_days`,
   `tgram_ledger_retention_days`) never runs. Done when the job runs nightly and `telegram/t_housekeeping.sql` shows it.
 - [ ] **Create the `t_invites` phone-normalise trigger.** The function `t_invites_normalize_phone()` is live but the
@@ -132,6 +181,7 @@ record these as follow-ups; the organisation work documents them but does not ch
   which have never received a row.
 - [ ] **Decide on the orphan candidates** listed in `ordelo_datamodels/_orphans/` (live objects with no caller anywhere):
   keep, or drop with explicit approval.
+- [ ] **Replace scattered `.table()` calls with one wrapper module per capability** (CLAUDE.md, database rule 3).
 - [ ] **Rotate the Supabase database password.** A fragment appeared in local tool output during the live check (not
   sent anywhere).
 
@@ -154,8 +204,8 @@ Not fixed by that plan unless a phase says so.
   Deferred by D48; Telegram does not make it worse.
 - [ ] **Rename `wa_location*`** to channel-neutral names now that Telegram locations are built (R5: `receive_current_location`, with `receive_whatsapp_location` kept as an alias). Cosmetic; touches many files.
 - [ ] **Retire the location wire-source mapping.** Telegram locations are stored as `telegram_current` but sent to restaurant-agents as `whatsapp_current` (`wire_source()` in `ordelo_datamodels/wa_location_pymodels.py`), because its callback validates exactly two values. Done when restaurant-agents accepts `telegram_current` and the mapping is removed.
-- [ ] **Admin roster P2 and P3.** P1 is built (roster, contact-share link, `/channels`, sys-admin UI) but unapplied. P2 flips `WHATSAPP_FOLLOWS_CHANNELS` and makes `whatsapp_phones()` honour channels (linking stops WhatsApp). P3 deletes the TRANSITION invite fallbacks and retires `t_invites`. Plan: `plans/restaurant-admin-roster-onboarding-plan.md`.
-- [ ] **Admin membership changes are not in the settings audit** (15 Dec 2026). `admin_membership_add/remove/reorder` and `admin_set_name` keep only `added_by` / `removed_by` on the membership row and write no `restaurant_settings_audit` row (`p_by` is "reserved" in the person functions). Tester RPCs separately retain `added_by` / `removed_by` in `restaurant_tester_membership`; this item remains open for regular memberships and person edits. The ordelo-restaurant-update skill accepts this for now and reports before/after itself. An audited operator wrapper would be a SQL change (plan: `plans/restaurant-update-skill-plan.md`, D6).
+- [ ] **Admin roster P2 and P3.** P1 is live (roster, contact-share link, `/channels`, sys-admin UI). P2 flips `WHATSAPP_FOLLOWS_CHANNELS` and makes `whatsapp_phones()` honour channels (linking stops WhatsApp). P3 deletes the TRANSITION invite fallbacks and retires `t_invites`. Plan: `plans/restaurant-admin-roster-onboarding-plan.md`.
+- [ ] **Admin membership changes are not in the settings audit** (15 Dec 2026). `admin_membership_add/remove/reorder` and `admin_set_name` keep only `added_by` / `removed_by` on the membership row and write no `restaurant_settings_audit` row (`p_by` is "reserved" in the person functions). Tester RPCs separately retain `added_by` / `removed_by` in `restaurant_tester_membership`; this item remains open for regular memberships and person edits. The ordelo-restaurant-update skill accepts this for now and reports before/after itself. An audited operator wrapper would be a SQL change.
 - [ ] **The last unpaused admin cannot pause alerts** (D52). The guard checks the roster in force: active memberships in `live` or `closed`, the restaurant's testers in `test` after rollout. `/off` is refused if no other rostered admin would remain unpaused. Manage regular memberships in the sys-admin page or via the membership RPCs; adding a regular member does not change the test roster.
 - [ ] **Bring the pause sweep onto its planned schedule.** Live `job_pause_sweep` is active at `*/5 * * * *` (confirmed 23 Oct); `availability/job_pause_sweep.sql` targets `* * * * *`. Apply the whole job file when the owner wants one-minute messages, then verify `cron.job.schedule`, `command` and `active`. The five-minute schedule only delays reminder and back-on messages; `is_paused()` still changes availability on time.
 - [ ] **Pause taps and the inbox review.** `rp1:` / `ap1:` taps use `process_once` (so a redelivered tap cannot restart a break after `/on`); include them in the inbox review below.
@@ -276,12 +326,10 @@ Rollback, if needed after deploy:
 
 ## Web storefront launch (24 Nov 2026)
 
-Active work is tracked in [Web storefront controls and audit alignment](../plans/web-storefront-controls-and-audit.md).
-
-- [ ] **Remove `webOrderingEnabled` and `{REST}_WEB_ORDERING_PAUSED` (code done locally 16 Dec 2026; not committed or
-  deployed).** Mode `closed` is the only per-restaurant stop. New restaurants are inserted `closed`, then switched to
-  `test` once the menu exists. Left: commit, deploy backend then frontend, then delete the 3 pause rows (approval needed).
-  Plan: [remove-web-ordering-gates](../plans/remove-web-ordering-gates.md).
+- [ ] **Remove `webOrderingEnabled` and `{REST}_WEB_ORDERING_PAUSED` (code merged; the rows
+  remain).** Mode `closed` is the only per-restaurant stop. New restaurants are inserted `closed`, then switched to
+  `test` once the menu exists. Left: delete the three unused `ordelo_config` rows for CHAI, CRDO
+  and ELAS (seen on 23 Dec 2026; the delete needs the owner's approval).
 
 - [ ] **Prepare Strikers for real orders after the test period.** The owner is using STRK for testing.
   Keep its storefront, `dummy` rider town and `TEST3100` item available for that work. At commercial cutover,
@@ -318,7 +366,7 @@ Evidence is in the [25 November report](releases/verify-test-order-local-setup-2
 
 ## Moving SQL hook calls to `app_hook_post()` (added 27 Nov 2026)
 
-Decided in [the scheduling plan](../plans/telegram-rider-invite-alert-schedule.md). `platform/app_hook_post.sql` is the
+Decided in [the scheduling plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/telegram-rider-invite-alert-schedule.md). `platform/app_hook_post.sql` is the
 one place that reads `ORDELO_APP_URL`, applies the fallback and timeout, and POSTs to an OrdeloAgent hook. Only the new
 jobs from that plan use it at first. Move each function below the next time it is edited, not as one bulk change. Done
 for a function when its inline `ORDELO_APP_URL` lookup, slash trim and `http_post` are replaced by `app_hook_post()`,
@@ -375,7 +423,7 @@ order behind `claim_delivery_hook()` (`delivery/delivery_hook_claim.sql`). Still
 
 ## Customer notifier sweeps: move SQL-only steps out of Python (added 27 Nov 2026)
 
-Phase 2 of [the scheduling plan](../plans/telegram-rider-invite-alert-schedule.md) uses **option B**. pg_cron
+Phase 2 of [the scheduling plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/telegram-rider-invite-alert-schedule.md) uses **option B**. pg_cron
 replaced the `lifespan` loop (`customer_notifier.run_sweeper`, now deleted), but the Python sweeps stay as they are and
 `job_customer_outbox_sweep` / `job_web_lifecycle_sweep` wake the app **every minute, even with nothing due**. This is a temporary exception to the "POST only when
 something is due" rule in `agents.md`. Each minute adds one HTTP request and one sweep.
@@ -400,7 +448,7 @@ something is due" rule in `agents.md`. Each minute adds one HTTP request and one
   Remove `p_chat_thread_id` from `ordelo_wa_entry_create` and `ordelo_wa_redeem_invitation` and drop each old signature
   in the same transaction so PostgREST resolves the named arguments. Review archived A6(a)/(b) and claimed-checkout
   wording when revising old plans. The stale job already documents `thread.retain_thread` as a legacy field. The
-  current contract is in the [thread resolution and retention plan](../plans/ordelo-wa-conversation/thread-resolution-and-retention.md).
+  current contract is in the [thread resolution and retention plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-conversation/thread-resolution-and-retention.md).
 
 - ~~**Apply before the first ORDELO_WA thread exists.**~~ Done 7 Dec 2026 (~16:40 UTC, before the first peer thread at 17:07 UTC): both selectors applied live; cron still calls only `job_terminate_stale_active_threads_new` (the old shim stays inactive). `agent_threads/job_close_thread.sql` and the `_new` selector in `agent_threads/job_terminate_stale_active_threads.sql` now exclude agent `ORDELO_WA` and `ORDELO_WA-` thread ids. Neither change is applied to live. Until then the Python guard in `delivery_hooks.close_threads()` skips peer threads, and the stale selector's four-character `restaurant_master` join already drops them. Apply both, then run `python scripts/datamodels/drift_check.py`.
 - ~~**Rider thread SQL has no agent predicate.**~~ Done 7 Dec 2026: `rider_thread_describe`/`_touch`/`_close` exclude the ORDELO_WA namespace (applied live; `tests/sql/test_rider_threads_sql.py`). `rider_thread_touch` / `rider_thread_describe` (`agent_threads/rider_threads.sql`) look threads up by exact id only. Peer ids never reach them today (only rider dispatch ids are passed), but add an explicit namespace check before any caller can pass an arbitrary id.
@@ -419,7 +467,7 @@ something is due" rule in `agents.md`. Each minute adds one HTTP request and one
 
 ## Storefront customer privacy (ADR 0022, added 11 Dec 2026)
 
-Plan and ledger: [`plans/storefront-privacy-alerts-live-orders/`](../plans/storefront-privacy-alerts-live-orders/STATUS.md).
+Ledger: [STATUS.md](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/storefront-privacy-alerts-live-orders/STATUS.md).
 
 - [ ] **Deploy the rider notes before production routing.** Ordelo restaurants now see the kitchen note only (live since
   11 Dec 2026), and delivery instructions go to the rider job card (`ordelo/rider_messaging/job_card.py` `rider_note`).
@@ -454,7 +502,7 @@ the same change. The items below are older and unrelated; the owner decides whet
 
 ## WhatsApp customer support run (wa-support phase 0, 12 Dec 2026)
 
-Found while planning and reviewing the WhatsApp customer support release (`plans/ordelo-wa-support-release/`). Recorded,
+Found while planning and reviewing the WhatsApp customer support release. Recorded,
 not fixed live.
 
 - [ ] **A stale WhatsApp offer Decline starts the cancel flow.** `ordelo/dispatch_actions.py` (the Decline branch, about
@@ -530,7 +578,7 @@ not fixed live.
 
 ## Rider location in the Ordelo WhatsApp chat: accepted gaps (added 14 Dec 2026)
 
-Owner-accepted when the feature shipped (`plans/ordelo-wa-rider-location/PLAN.md` section 7; operations: `docs/ordelo-wa-operations.md` section 14).
+Owner-accepted when the feature shipped (operations: `docs/ordelo-wa-operations.md` section 14).
 
 - A rider prompt that fails after the chat said "I've asked your rider" is not followed up. The request is marked `failed`, which frees the cooldown and does not count toward the 2-prompt cap; the customer's next ask prompts again.
 - A lost pg_net POST to `/customer-support/rider-location` leaves the row pending with its prompt time, so asks coalesce for up to 5 minutes before the next one prompts again.

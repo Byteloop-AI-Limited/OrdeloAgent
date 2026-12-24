@@ -100,7 +100,7 @@ CHAI's legend, from the PDF: CE celery, C crustaceans, E egg, F fish, G gluten, 
 | `.claude/skills/ordelo-restaurant-onboarding/SKILL.md`, `references/onboarding.md:48-53` | intake list | require a restaurant-supplied allergen legend and per-item allergens, stored as keys in `allergens`, never in `description`; add `allergenCodes` to the frontend config step |
 | `.claude/skills/ordelo-menu-refresh/SKILL.md` | Deliveroo re-pricing | never overwrite `allergens` from Deliveroo; new items get `NULL` until the owner confirms |
 | `docs/onboarding-web-only-restaurant.md:9-56` | web-only runbook | an allergens step and a launch check (legend visible) |
-| `plans/onboard-chai-plan.md` | CHAI history | note the move from description text to the column |
+| [CHAI onboarding plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/onboard-chai-plan.md) | CHAI history | note the move from description text to the column |
 
 ## 4. Phases
 

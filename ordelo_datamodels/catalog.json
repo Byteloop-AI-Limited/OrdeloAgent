@@ -2107,7 +2107,7 @@
    ],
    "sections": {
     "CALLED BY": "job_close_thread:\n  none      (watomation/routers/delivery_hooks.py: close_threads() is the route it would POST to)",
-    "GOTCHAS": "The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).\nORDELO_WA peer threads (agent 'ORDELO_WA', id 'ORDELO_WA-<uuid>') are excluded: the payload has no agent, and\n  close_threads() would otherwise inactivate every thread for that phone and send the operations goodbye.\n  close_threads() also refuses them (plans/ordelo-whatsapp-aggregator). The peer app owns their expiry.",
+    "GOTCHAS": "The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).\nORDELO_WA peer threads (agent 'ORDELO_WA', id 'ORDELO_WA-<uuid>') are excluded: the payload has no agent, and\n  close_threads() would otherwise inactivate every thread for that phone and send the operations goodbye.\n  close_threads() also refuses them (docs/ordelo-wa-decisions.md). The peer app owns their expiry.",
     "HOW IT FITS": "Agent threads (the LangGraph conversation per WhatsApp user and agent):\n  thread (owned by restaurant-agents) maps (recipient, agent) to a LangGraph thread_id; the checkpoint tables are\n  written by LangGraph's AsyncPostgresSaver. OrdeloAgent reads the latest state for debugging and closes idle threads:\n    job_close_thread()                       idle OrdeloAgent threads -> POST /delivery-hooks/close-threads\n    job_terminate_stale_active_threads_new() idle restaurant threads  -> POST <REST>_APP_URL/thread-hooks/<rest>/terminate-stale-active-threads\n                                             (restaurant-agents), per restaurant, every minute\n    get_latest_state(_by_thread)()           read a thread's latest checkpoint as JSON (debug endpoints, rider agent)\n  job_close_thread(): active threads whose last_access_dtts is older than ordelo_config THREAD_INACTIVE_TIME_INTERVAL\n  minutes (default 5) -> POST /delivery-hooks/close-threads. No pg_cron job and no Python caller (checked live 2026-12-08);\n  delivery_hooks.close_threads is the route it would POST to.\nRider dispatch threads (ORDELO-dispatch-<id>, since R2 of docs/adr/0012-rider-threads-follow-dispatch-assignments.md) are in the same payload;\n  if scheduled, close_threads() would close exactly that thread (rider_thread_close, agent_threads/rider_threads.sql) and say\n  goodbye on the job's channel (WhatsApp or Telegram). Other threads close as before. Since 2026-12-08 no rider thread\n  waits for a cancel reason: a cancel closes its thread at once (dispatch/rider_cancel_reason.sql).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
@@ -2291,18 +2291,18 @@
     "HOW IT FITS": "Inbound turns allocate and touch via the peer GraphRunner. Order sends resolve the\nsubscription's destination with the same allocator and lock, without touching an existing thread.\nThe peer writes the LangGraph checkpoint after allocation.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (CREATE ... IF NOT EXISTS / OR REPLACE).\nThe index build takes a brief SHARE lock on thread: apply with SET LOCAL lock_timeout = '3s'.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_thread_for_turn: created | resumed (+ thread_id) | invalid (recipient not 7-15 digits)\n                             | malformed (an active ORDELO_WA row with a non-canonical id: fail closed)\n  ordelo_wa_thread_current:  active (+ thread_id) | none | invalid\n  ordelo_wa_thread_close:    closed | not_active (+ thread_id)\ncreated -> active (each qualifying inbound turn touches last_access_dtts) -> closed. A closed thread is\n  never reopened: the next turn creates a new one.",
-    "LIVE CHECK": "New in the conversational release (plans/ordelo-wa-conversation, S0/S1). Original allocator applied 7 Dec 2026.\nDestination resolution applied and verified live 8 Dec 2026.\nCheckout grace (ordelo_wa_checkout_grace_minutes, ordelo_wa_thread_close_due) applied live 14 Dec 2026 ~18:05 UTC.",
+    "LIVE CHECK": "New in the conversational release (S0/S1). Original allocator applied 7 Dec 2026.\nDestination resolution applied and verified live 8 Dec 2026.\nCheckout grace (ordelo_wa_checkout_grace_minutes, ordelo_wa_thread_close_due) applied live 14 Dec 2026 ~18:05 UTC.",
     "OBJECTS": "index  thread_ordelo_wa_active_recipient_uq   at most one active ORDELO_WA row per recipient.\nfn     ordelo_wa_thread_for_turn(p_recipient text, p_touch boolean) -> jsonb\n    Resume the chat's active peer thread or create one; optionally mark the turn as activity.\nfn     ordelo_wa_thread_for_destination(p_recipient text) -> jsonb\n    Resolve the current thread for an outbound claim without touching it.\nfn     ordelo_wa_thread_current(p_recipient text) -> jsonb\n    The chat's active peer thread under the same lock, without creating or touching anything.\nfn     ordelo_wa_thread_close(p_thread_id text) -> jsonb\n    Close exactly this peer thread (never another agent's row, never every thread of the phone).\nfn     ordelo_wa_stale_minutes() -> integer\n    Idle minutes before a peer thread is stale: ordelo_config ORDELO_WA_STALE_ACTIVE_THREADS_MINUTES\n    (integer 1-1440), else 10.\nfn     ordelo_wa_checkout_grace_minutes() -> integer  checkout grace (0-30, default 15).\nfn     ordelo_wa_thread_close_due(text, text) -> boolean  shared idle and checkout deadline.",
     "PYTHON MODEL": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/runner.py (ThreadDatabase)",
     "REQUIRES": "ordering/ordelo_wa_entry.sql, notifications/ordelo_wa_progress.sql, food_order;\nordelo_config (ordelo_wa_stale_minutes); notifications/ordelo_wa_consent.sql (a touching turn supersedes a pending marketing prompt).\nrestaurant-agents: public.thread, with recipient varchar(15)\n  (restaurant-agents packages/restaurant-agent-runtime/.../thread_management/thread_recipient_width.sql).",
     "SECURITY": "All functions: REVOKE ALL FROM PUBLIC, anon, authenticated, service_role. Only the owner role used by the\n  peer's direct DSN executes them. No REST exposure.",
-    "SEE ALSO": "agent_threads/rider_threads.sql; agent_threads/job_close_thread.sql;\nplans/ordelo-wa-conversation/agent-and-threads.md (Thread ownership, reuse and SQL)",
+    "SEE ALSO": "agent_threads/rider_threads.sql; agent_threads/job_close_thread.sql;\ndocs/ordelo-wa-operations.md (Thread resolution and retention)",
     "SIDE EFFECTS": "none when applied (index and functions only; no row is written).",
     "TESTS": "tests/sql/test_ordelo_wa_stale_threads_sql.py; tests/sql/test_ordelo_wa_threads_sql.py; tests/sql/test_ordelo_wa_order_event_sql.py\nrestaurant-agents apps/ordelo_agg/tests/test_conversation.py"
    },
    "see_also": [
     "agent_threads/rider_threads.sql; agent_threads/job_close_thread.sql;",
-    "plans/ordelo-wa-conversation/agent-and-threads.md (Thread ownership, reuse and SQL)"
+    "docs/ordelo-wa-operations.md (Thread resolution and retention)"
    ],
    "tests": [
     "tests/sql/test_ordelo_wa_stale_threads_sql.py; tests/sql/test_ordelo_wa_threads_sql.py; tests/sql/test_ordelo_wa_order_event_sql.py",
@@ -4926,7 +4926,7 @@
     "HOW IT FITS": "Operator (database-operations skill) -> delivery_record_failed -> this row.\n  /customer-hooks/outbox-sweep (every minute) and the operator command -> reconcile_failed_deliveries():\n    delivery_failure_pending -> POST {app}/rider-event-hooks/{ref}/delivery-failed (WhatsApp orders)\n      -> the restaurant app reads delivery_failure_get, releases the customer, claims and sends the notice\n      -> its answer 'not_retained' -> delivery_failure_mark(.., 'customer_released')\n    -> claim the rider notice, run the rider agent once, close its thread -> delivery_failure_mark(.., 'rider_closed')\n    -> delivery_failure_claim_alerts -> Overwatch.\n  The order page and the Ordelo chat read order_progress (state 'failed') and need nothing from here.\nA web order has no restaurant-app chat (ADR 0003): its customer steps are 'not_applicable' from the start.\nThe customer event's webhook_type is 'delivery-failed-recorded', which no app route has, on purpose: the notifier\n  then marks its outbox row 'skipped' and the only sender stays the sweep above.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nApply migrations/2026-12-delivery-failed-status.sql first (the installed CHECKs reject 'failed').\nRecording is always available to operators (no switch; the ordelo_config row DELIVERY_FAILED_ENABLED is no longer read).",
     "LIFECYCLE": "notice: pending -> claimed -> sent | failed; not_applicable is final. Claimed is never handed out again.\ncustomer_released_at and rider_closed_at are set once. Rows are kept (deleted only with their dispatch).",
-    "LIVE CHECK": "New 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, section 4.4). Not applied to live yet.",
+    "LIVE CHECK": "New 2026-12 (restaurant-agents ADR 0038). Live since 2026-12-21.",
     "OBJECTS": "table  delivery_failure\n           One row per failed order: who recorded it and why, plus the progress of the four follow-up steps\n           (customer released, customer told, rider thread closed, rider told) and the alerts already raised.\nfn     delivery_record_failed(p_order_number text, p_dispatch_id bigint, p_reason text, p_operator text) -> jsonb\n           result: recorded | already_failed | already_completed | not_picked_up | invalid. Operators only.\nfn     delivery_failure_row(p_failure delivery_failure) -> jsonb\n           internal: the row as the RPCs return it (never the operator).\nfn     delivery_failure_get(p_order_number text) -> jsonb\n           result: found | not_found\nfn     delivery_failure_pending(p_limit integer) -> jsonb\n           array of rows with unfinished steps, each with the delivery summary, rider and rider thread.\nfn     delivery_failure_mark(p_event_key text, p_step text) -> jsonb\n           result: marked | already_marked | not_found\nfn     delivery_failure_claim_notice(p_event_key text, p_notice text) -> jsonb\n           result: claimed | already_claimed | not_found. At most one 'claimed' per notice, ever.\nfn     delivery_failure_finish_notice(p_event_key text, p_notice text, p_ok boolean) -> jsonb\n           result: finished | not_found\nfn     delivery_failure_claim_alerts() -> jsonb\n           array of stuck steps a person must look at; each is returned once.",
     "PYTHON MODEL": "utils_common/notify/failed_delivery.py; restaurant-agents delivery_failure.py",
     "REQUIRES": "dispatch/delivery_dispatch.sql, delivery/delivery_detail.sql, delivery/delivery_summary.sql (status 'failed'),\ndispatch/delivery_inflight.sql, dispatch/rider_pickup_alert.sql, core/ordelo_config.sql, food_order,\nnotifications/order_customer_event.sql.",
@@ -5120,7 +5120,7 @@
     "HOW IT FITS": "Delivery order journey (statuses in delivery_summary.status unless noted):\n  1 create   /payment-hooks/payment-complete -> init_delivery() inserts the summary:\n             'restaurant_unconfirmed', or 'unassigned' with a pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_restaurant_updates -> POST /delivery-hooks/restaurant-confirmation-request -> admins asked\n             (WhatsApp buttons; Telegram cards via job_t_order_alerts). restaurant_order_decide() records accept /\n             decline ('declined' is terminal); restaurant_order_set_pickup() sets pickup_time and 'unassigned'.\n             process_restaurant_confirmation() (cron 10 s) marks unanswered orders 'restaurant_timedout'; Python then\n             sets a default pickup time and 'unassigned'.\n  3 options  process_delivery() (cron 5 s) adds delivery_detail rows, one vehicle type at a time by delivery_option rank,\n             and marks the summary 'timedout' when every vehicle type timed out (trigger -> /delivery-hooks/delivery-timedout).\n  4 offers   job_create_dispatch() (cron 5 s) inserts delivery_dispatch offers for available riders\n             (trigger -> /delivery-hooks/delivery-dispatch -> WhatsApp offer to each rider).\n  5 assign   a rider taps Accept (dispatch 'accepted'); job_assign_dispatch() (cron 5 s) gives the order to the first\n             acceptance: dispatch/detail/summary 'assigned' + delivery_inflight row\n             (trigger -> /delivery-hooks/delivery-inflight-graph-init starts the rider agent; other riders told they missed it).\n  6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,\n             dispatch_complete_func() marks everything 'completed' and removes the inflight row.\n  Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.\n  Called by the rider agent tool cancel_delivery_before_pickup (ordelo/agents/rider_agent.py) after the rider taps Yes;\n  the reason comes later, as a button (dispatch/rider_cancel_reason.sql).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "only allowed while the dispatch is 'assigned' (returns 'cannot cancel; dispatch status is ...' otherwise).\nThe status check is inside the UPDATE (row lock), so a pickup that commits first makes the cancel refuse.",
-    "LIVE CHECK": "matched live 2026-12-08 (drift_check, after applying the status check inside the UPDATE, plans/telegram-rider-cancel-job-card-plan.md D7a).",
+    "LIVE CHECK": "matched live 2026-12-08 (drift_check, after applying the status check inside the UPDATE, ADR 0011 Amendment 6).",
     "OBJECTS": "fn     dispatch_cancel_before_pickup(p_dispatch_id bigint) -> text\n    Roll back an assigned, not-yet-collected dispatch and reopen the order for a fresh dispatch round; returns a message.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -5191,7 +5191,7 @@
     "HOW IT FITS": "Delivery order journey (statuses in delivery_summary.status unless noted):\n  1 create   /payment-hooks/payment-complete -> init_delivery() inserts the summary:\n             'restaurant_unconfirmed', or 'unassigned' with a pickup time when the restaurant auto-accepts.\n  2 confirm  trigger_restaurant_updates -> POST /delivery-hooks/restaurant-confirmation-request -> admins asked\n             (WhatsApp buttons; Telegram cards via job_t_order_alerts). restaurant_order_decide() records accept /\n             decline ('declined' is terminal); restaurant_order_set_pickup() sets pickup_time and 'unassigned'.\n             process_restaurant_confirmation() (cron 10 s) marks unanswered orders 'restaurant_timedout'; Python then\n             sets a default pickup time and 'unassigned'.\n  3 options  process_delivery() (cron 5 s) adds delivery_detail rows, one vehicle type at a time by delivery_option rank,\n             and marks the summary 'timedout' when every vehicle type timed out (trigger -> /delivery-hooks/delivery-timedout).\n  4 offers   job_create_dispatch() (cron 5 s) inserts delivery_dispatch offers for available riders\n             (trigger -> /delivery-hooks/delivery-dispatch -> WhatsApp offer to each rider).\n  5 assign   a rider taps Accept (dispatch 'accepted'); job_assign_dispatch() (cron 5 s) gives the order to the first\n             acceptance: dispatch/detail/summary 'assigned' + delivery_inflight row\n             (trigger -> /delivery-hooks/delivery-inflight-graph-init starts the rider agent; other riders told they missed it).\n  6 deliver  rider agent: pickup code check ('pickedup'), dispatch_cancel_before_pickup() re-offers the order,\n             dispatch_complete_func() marks everything 'completed' and removes the inflight row.\n  Around it: job_rider_pickup_alerts() reminders, kitchen Ready / +10 / +20 (restaurant_admin/), Telegram receipts.\n  Called by the rider agent tool terminate_delivery_job after the customer's code is verified\n  (ordelo/agents/rider_agent.py), and by the WhatsApp /test utility.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "Changed 2026-12 (plans/elas-move-and-delivery-support.md in restaurant-agents, section 4.4): guarded, first outcome wins. Applied 2026-12-21.",
+    "LIVE CHECK": "Changed 2026-12 (restaurant-agents ADR 0038): guarded, first outcome wins. Applied 2026-12-21.",
     "OBJECTS": "fn     dispatch_complete_func(p_dispatch_id bigint) -> text\n    Complete the delivery for a dispatch_id, once: completed | already_completed | already_failed | not_active.",
     "PYTHON MODEL": "none",
     "REQUIRES": "none",
@@ -5525,12 +5525,12 @@
     "PYTHON MODEL": "ordelo/offer_reminders.py: SupabaseOfferReminderStore",
     "REQUIRES": "dispatch/rider_offer_alert.sql; core/ordelo_config.sql",
     "SECURITY": "RLS enabled; PUBLIC, anon and authenticated revoked; service role only.",
-    "SEE ALSO": "dispatch/delivery_dispatch.sql; plans/rider-dispatch-alerts-plan.md",
+    "SEE ALSO": "dispatch/delivery_dispatch.sql; docs/delivery_process.md",
     "SIDE EFFECTS": "Seeds and updates checkpoints; may POST reminders and escalations.",
     "TESTS": "tests/sql/test_rider_offer_alerts_sql.py; tests/ordelo/test_offer_reminders.py"
    },
    "see_also": [
-    "dispatch/delivery_dispatch.sql; plans/rider-dispatch-alerts-plan.md"
+    "dispatch/delivery_dispatch.sql; docs/delivery_process.md"
    ],
    "tests": [
     "tests/sql/test_rider_offer_alerts_sql.py; tests/ordelo/test_offer_reminders.py"
@@ -5747,7 +5747,7 @@
     "HOW IT FITS": "Delivery order journey, stage 6 'deliver' (see dispatch/dispatch_cancel_before_pickup.sql): a cancel reason is\noptional and comes after dispatch_cancel_before_pickup(); the rider thread is already closed, so a reason tap\nneeds no agent. Telegram shows the reasons as buttons on the job card, WhatsApp as a list message.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE. No BEGIN/COMMIT: each statement stands alone.\nApply it before deploying the code that calls it (ordelo/cancel_reasons.py).",
     "LIFECYCLE": "reason_for_decline: NULL (= not given) -> a reason label. A real label is final. A legacy 'not given%' value\n(written by rider_thread_open on older cancels) may be overwritten.",
-    "LIVE CHECK": "matched live 2026-12-08 (drift_check, applied that day; plans/telegram-rider-cancel-job-card-plan.md D4, D5). Seed row not inserted: the function default is used.",
+    "LIVE CHECK": "matched live 2026-12-08 (drift_check, applied that day; ADR 0011 Amendment 6). Seed row not inserted: the function default is used.",
     "OBJECTS": "fn     rider_cancel_reasons() -> jsonb\n    The reasons in display order, from ordelo_config RIDER_CANCEL_REASONS, else the default list.\nfn     rider_cancel_reason_set(p_dispatch_id bigint, p_rider_id text, p_code text) -> jsonb\n    Record the rider's chosen reason (its label) on the cancelled dispatch; first reason wins.\nconfig RIDER_CANCEL_REASONS (ordelo_config row; JSON object code -> label; optional, seed below)",
     "PYTHON MODEL": "ordelo/cancel_reasons.py (CancelReason, ReasonOutcome)",
     "REQUIRES": "core/ordelo_config.sql\ndispatch/delivery_dispatch.sql\nagent_threads/rider_threads.sql (sets delivery_dispatch.thread_id)",
@@ -5836,12 +5836,12 @@
     "PYTHON MODEL": "ordelo/offer_reminders.py: SupabaseOfferReminderStore",
     "REQUIRES": "dispatch/delivery_dispatch.sql, availability/pauses.sql, core/customer_master.sql",
     "SECURITY": "RLS enabled; PUBLIC, anon and authenticated revoked; service role only.",
-    "SEE ALSO": "dispatch/delivery_dispatch.sql; plans/rider-dispatch-alerts-plan.md",
+    "SEE ALSO": "dispatch/delivery_dispatch.sql; docs/delivery_process.md",
     "SIDE EFFECTS": "Stores checkpoints and message references.",
     "TESTS": "tests/sql/test_rider_offer_alerts_sql.py; tests/ordelo/test_offer_reminders.py"
    },
    "see_also": [
-    "dispatch/delivery_dispatch.sql; plans/rider-dispatch-alerts-plan.md"
+    "dispatch/delivery_dispatch.sql; docs/delivery_process.md"
    ],
    "tests": [
     "tests/sql/test_rider_offer_alerts_sql.py; tests/ordelo/test_offer_reminders.py"
@@ -6369,12 +6369,12 @@
      "restaurant_admin/restaurant_confirmation_policy.sql, restaurant_admin/process_restaurant_confirmation.sql,",
      "delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, delivery/process_delivery.sql, telegram/t_order_alerts.sql"
     ],
-    "purpose": "restaurant confirmation timeout action (plans/restaurant-confirmation-timeout-action-plan.md). {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION = 'decline' makes a never-answered order 'auto_decline' + status 'declined' instead of being auto-accepted. One shared policy function; the rider-search clock now starts when the order became dispatchable (affects every restaurant). No table, index or constraint change ('auto_decline' is already allowed). Nothing changes for a restaurant with no action key, except the rider-search clock. Requires: nothing else. Apply BEFORE deploying the code that calls restaurant_confirmation_policy()."
+    "purpose": "restaurant confirmation timeout action (ADR 0014). {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION = 'decline' makes a never-answered order 'auto_decline' + status 'declined' instead of being auto-accepted. One shared policy function; the rider-search clock now starts when the order became dispatchable (affects every restaurant). No table, index or constraint change ('auto_decline' is already allowed). Nothing changes for a restaurant with no action key, except the rider-search clock. Requires: nothing else. Apply BEFORE deploying the code that calls restaurant_confirmation_policy()."
    },
    "objects": [],
    "path": "migrations/restaurant_confirmation_timeout_action.sql",
    "role": "migration",
-   "title": "restaurant confirmation timeout action (plans/restaurant-confirmation-timeout-action-plan.md). {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION = 'decline' makes a never-answered order 'auto_decline' + status 'declined' instead of being auto-accepted. One shared policy function; the rider-search clock now starts when the order became dispatchable (affects every restaurant). No table, index or constraint change ('auto_decline' is already allowed). Nothing changes for a restaurant with no action key, except the rider-search clock. Requires: nothing else. Apply BEFORE deploying the code that calls restaurant_confirmation_policy()."
+   "title": "restaurant confirmation timeout action (ADR 0014). {REF}_RESTAURANT_CONFIRMATION_TIMEOUT_ACTION = 'decline' makes a never-answered order 'auto_decline' + status 'declined' instead of being auto-accepted. One shared policy function; the rider-search clock now starts when the order became dispatchable (affects every restaurant). No table, index or constraint change ('auto_decline' is already allowed). Nothing changes for a restaurant with no action key, except the rider-search clock. Requires: nothing else. Apply BEFORE deploying the code that calls restaurant_confirmation_policy()."
   },
   {
    "cron": [],
@@ -6460,12 +6460,12 @@
     "current": [
      "dispatch/rider_offer_alert.sql, dispatch/job_rider_offer_alerts.sql"
     ],
-    "purpose": "Telegram rider offer reminders. A job offer that a Telegram rider has not answered is sent again (fresh copy, previous copy deleted) at RIDER_OFFER_ALERT_OFFSETS_SECS seconds after the offer ('10,20,30,45,60,90,120'), until any rider of the order accepts, the order leaves 'unassigned', or the rider can no longer take it (declined, paused, off shift, inactive, on another job, no Telegram chat). Overwatch is told once per order when nobody has accepted by the last offset. Plan: plans/rider-dispatch-alerts-plan.md."
+    "purpose": "Telegram rider offer reminders. A job offer that a Telegram rider has not answered is sent again (fresh copy, previous copy deleted) at RIDER_OFFER_ALERT_OFFSETS_SECS seconds after the offer ('10,20,30,45,60,90,120'), until any rider of the order accepts, the order leaves 'unassigned', or the rider can no longer take it (declined, paused, off shift, inactive, on another job, no Telegram chat). Overwatch is told once per order when nobody has accepted by the last offset. See docs/delivery_process.md."
    },
    "objects": [],
    "path": "migrations/rider_offer_alerts.sql",
    "role": "migration",
-   "title": "Telegram rider offer reminders. A job offer that a Telegram rider has not answered is sent again (fresh copy, previous copy deleted) at RIDER_OFFER_ALERT_OFFSETS_SECS seconds after the offer ('10,20,30,45,60,90,120'), until any rider of the order accepts, the order leaves 'unassigned', or the rider can no longer take it (declined, paused, off shift, inactive, on another job, no Telegram chat). Overwatch is told once per order when nobody has accepted by the last offset. Plan: plans/rider-dispatch-alerts-plan.md."
+   "title": "Telegram rider offer reminders. A job offer that a Telegram rider has not answered is sent again (fresh copy, previous copy deleted) at RIDER_OFFER_ALERT_OFFSETS_SECS seconds after the offer ('10,20,30,45,60,90,120'), until any rider of the order accepts, the order leaves 'unassigned', or the rider can no longer take it (declined, paused, off shift, inactive, on another job, no Telegram chat). Overwatch is told once per order when nobody has accepted by the last offset. See docs/delivery_process.md."
   },
   {
    "cron": [],
@@ -6477,12 +6477,12 @@
     "current": [
      "dispatch/rider_offer_alert.sql (table, indexes), dispatch/job_rider_offer_alerts.sql (job)"
     ],
-    "purpose": "rider offer reminders r2 (plans/rider-dispatch-alerts-plan.md, section 11). (1) Restart on Decline: when another offer of the same order is declined, every still-open Telegram offer of that order starts its reminders again from \"reminder 1 of 7\" (now +10 ... +120 s). Each later decline restarts again. (2) One overwatch escalation per dispatch ROUND (the first dispatch, and each re-offer after a cancel before pickup, delivery_summary.redispatch_dtts), instead of one per order. A decline does not move a round's escalation. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. Requires: migrations/rider_offer_alerts.sql applied (2026-10-27)."
+    "purpose": "rider offer reminders r2. (1) Restart on Decline: when another offer of the same order is declined, every still-open Telegram offer of that order starts its reminders again from \"reminder 1 of 7\" (now +10 ... +120 s). Each later decline restarts again. (2) One overwatch escalation per dispatch ROUND (the first dispatch, and each re-offer after a cancel before pickup, delivery_summary.redispatch_dtts), instead of one per order. A decline does not move a round's escalation. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. Requires: migrations/rider_offer_alerts.sql applied (2026-10-27)."
    },
    "objects": [],
    "path": "migrations/rider_offer_alerts_r2.sql",
    "role": "migration",
-   "title": "rider offer reminders r2 (plans/rider-dispatch-alerts-plan.md, section 11). (1) Restart on Decline: when another offer of the same order is declined, every still-open Telegram offer of that order starts its reminders again from \"reminder 1 of 7\" (now +10 ... +120 s). Each later decline restarts again. (2) One overwatch escalation per dispatch ROUND (the first dispatch, and each re-offer after a cancel before pickup, delivery_summary.redispatch_dtts), instead of one per order. A decline does not move a round's escalation. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. Requires: migrations/rider_offer_alerts.sql applied (2026-10-27)."
+   "title": "rider offer reminders r2. (1) Restart on Decline: when another offer of the same order is declined, every still-open Telegram offer of that order starts its reminders again from \"reminder 1 of 7\" (now +10 ... +120 s). Each later decline restarts again. (2) One overwatch escalation per dispatch ROUND (the first dispatch, and each re-offer after a cancel before pickup, delivery_summary.redispatch_dtts), instead of one per order. A decline does not move a round's escalation. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. Requires: migrations/rider_offer_alerts.sql applied (2026-10-27)."
   },
   {
    "cron": [],
@@ -6494,12 +6494,12 @@
     "current": [
      "dispatch/job_rider_offer_alerts.sql (job); dispatch/rider_offer_alert.sql (column comments)"
     ],
-    "purpose": "rider offer reminders r3 (plans/rider-dispatch-alerts-plan.md, section 12). A Decline with nobody having accepted NO LONGER restarts the other riders' reminders (r2 behaviour removed). Every offer is seeded ONCE, when it first becomes open: 7 reminders at offer time + each offset. Accept-then-decline before pickup is unchanged and still gives a complete reset: dispatch_cancel_before_pickup() deletes the order's other offers and job_create_dispatch() inserts brand-new offers (new dispatch_ids), which are first-time offers, so each gets the full schedule from zero, and a new overwatch round starts (redispatch_dtts). Kept from r2: one overwatch escalation per dispatch round. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. No table or index change. Requires: migrations/rider_offer_alerts.sql (r1) and migrations/rider_offer_alerts_r2.sql (r2) applied (2026-10-27)."
+    "purpose": "rider offer reminders r3. A Decline with nobody having accepted NO LONGER restarts the other riders' reminders (r2 behaviour removed). Every offer is seeded ONCE, when it first becomes open: 7 reminders at offer time + each offset. Accept-then-decline before pickup is unchanged and still gives a complete reset: dispatch_cancel_before_pickup() deletes the order's other offers and job_create_dispatch() inserts brand-new offers (new dispatch_ids), which are first-time offers, so each gets the full schedule from zero, and a new overwatch round starts (redispatch_dtts). Kept from r2: one overwatch escalation per dispatch round. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. No table or index change. Requires: migrations/rider_offer_alerts.sql (r1) and migrations/rider_offer_alerts_r2.sql (r2) applied (2026-10-27)."
    },
    "objects": [],
    "path": "migrations/rider_offer_alerts_r3.sql",
    "role": "migration",
-   "title": "rider offer reminders r3 (plans/rider-dispatch-alerts-plan.md, section 12). A Decline with nobody having accepted NO LONGER restarts the other riders' reminders (r2 behaviour removed). Every offer is seeded ONCE, when it first becomes open: 7 reminders at offer time + each offset. Accept-then-decline before pickup is unchanged and still gives a complete reset: dispatch_cancel_before_pickup() deletes the order's other offers and job_create_dispatch() inserts brand-new offers (new dispatch_ids), which are first-time offers, so each gets the full schedule from zero, and a new overwatch round starts (redispatch_dtts). Kept from r2: one overwatch escalation per dispatch round. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. No table or index change. Requires: migrations/rider_offer_alerts.sql (r1) and migrations/rider_offer_alerts_r2.sql (r2) applied (2026-10-27)."
+   "title": "rider offer reminders r3. A Decline with nobody having accepted NO LONGER restarts the other riders' reminders (r2 behaviour removed). Every offer is seeded ONCE, when it first becomes open: 7 reminders at offer time + each offset. Accept-then-decline before pickup is unchanged and still gives a complete reset: dispatch_cancel_before_pickup() deletes the order's other offers and job_create_dispatch() inserts brand-new offers (new dispatch_ids), which are first-time offers, so each gets the full schedule from zero, and a new overwatch round starts (redispatch_dtts). Kept from r2: one overwatch escalation per dispatch round. No dispatch logic changes: job_create_dispatch, job_assign_dispatch, process_delivery and dispatch_cancel_before_pickup are not touched. No table or index change. Requires: migrations/rider_offer_alerts.sql (r1) and migrations/rider_offer_alerts_r2.sql (r2) applied (2026-10-27)."
   },
   {
    "cron": [],
@@ -6852,21 +6852,21 @@
    "sections": {
     "CALLED BY": "ordelo_wa_dual_stop: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py Progress.reply().\nordelo_wa_marketing_withdraw: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py\n  Progress.withdraw_marketing().\nordelo_wa_consent_due, _issue, _sent, _choose: restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/\n  conversation.py ConversationStore (consent_due(), consent_issue(), consent_sent(), consent()),\n  over the peer's direct pool.",
     "GOTCHAS": "No restaurant, customer_master or cust_rest_map row is read or written: a restaurant Yes gives no Ordelo\n  permission and an Ordelo choice changes no restaurant preference.\n'unsubscribe', 'stop updates', 'cancel updates' stay order-progress-only (ordelo_wa_stop), per ADR-0028.",
-    "HOW IT FITS": "Bare STOP -> peer Progress.reply(\"stop\") -> ordelo_wa_dual_stop (REST, service_role). Legacy: kept for\n  already-issued STOP cards (retire-stop-plan.md step 2.3); no new STOP cards are issued.\nMarketing withdrawal (\"no more offers\") -> peer withdraw_marketing tool -> Progress.withdraw_marketing()\n  -> ordelo_wa_marketing_withdraw (REST, service_role), no confirmation card, ack after the write.\nIdle close (later slice) -> ordelo_wa_consent_due -> ordelo_wa_consent_issue -> peer sends the Yes/No card\n  -> ordelo_wa_consent_sent. Tap -> pywa CallbackButtonHandler -> peer consent.ConsentCallback ->\n  ConversationStore.consent() -> ordelo_wa_consent_choose and the deterministic close event on the same\n  connection, one transaction; the acknowledgement is sent only after commit.\nEvery function takes pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || sender, 0)), the\n  same lock as the thread allocator, so STOP, a tap and a new inbound turn are serialised per chat.",
+    "HOW IT FITS": "Bare STOP -> peer Progress.reply(\"stop\") -> ordelo_wa_dual_stop (REST, service_role). Legacy: kept for\n  already-issued STOP cards (restaurant-agents ADR-0035); no new STOP cards are issued.\nMarketing withdrawal (\"no more offers\") -> peer withdraw_marketing tool -> Progress.withdraw_marketing()\n  -> ordelo_wa_marketing_withdraw (REST, service_role), no confirmation card, ack after the write.\nIdle close (later slice) -> ordelo_wa_consent_due -> ordelo_wa_consent_issue -> peer sends the Yes/No card\n  -> ordelo_wa_consent_sent. Tap -> pywa CallbackButtonHandler -> peer consent.ConsentCallback ->\n  ConversationStore.consent() -> ordelo_wa_consent_choose and the deterministic close event on the same\n  connection, one transaction; the acknowledgement is sent only after commit.\nEvery function takes pg_advisory_xact_lock(hashtextextended('ordelo_wa_thread:' || sender, 0)), the\n  same lock as the thread allocator, so STOP, a tap and a new inbound turn are serialised per chat.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent. New table only.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  ordelo_wa_dual_stop:      stopped (+ subscriptions: n stopped now) | invalid\n  ordelo_wa_marketing_withdraw: withdrawn (+ already: suppressed before this call) | invalid\n  ordelo_wa_consent_due:    due | suppressed | settled | cooldown_no | cooldown_attempt | invalid\n  ordelo_wa_consent_issue:  issued (+ generation) | no_thread | suppressed | settled | cooldown_no |\n                            cooldown_attempt | invalid\n  ordelo_wa_consent_choose: yes | no (+ thread_id closed) | stale | invalid\nchoice: NULL (never answered) -> true | false (decided_at). A No re-asks after 30 days; an unanswered\n  prompt suppresses asking for 30 days from the attempt. STOP sets suppressed_at, which never expires and\n  overrides an earlier Yes. Silence, purchases, invitations and order proof never write a choice.\nprompt: issued (generation n) -> consumed by the first valid tap | superseded (new prompt, new inbound\n  activity, STOP) | expired (prompt_expires_at). Every change bumps generation.",
-    "LIVE CHECK": "New in the conversational release (plans/ordelo-wa-conversation/marketing-consent.md, ADR-0028).\nApplied to live 7 Dec 2026.",
+    "LIVE CHECK": "New in the conversational release (restaurant-agents ADR-0028).\nApplied to live 7 Dec 2026.",
     "OBJECTS": "table  ordelo_wa_marketing_consent       one row per exact 7-15 digit sender: choice, STOP, pending prompt.\nfn     ordelo_wa_dual_stop(p_sender text) -> jsonb\n    Bare STOP: suppress Ordelo marketing and stop every live order-progress subscription, atomically.\nfn     ordelo_wa_marketing_withdraw(p_sender text) -> jsonb\n    \"No more offers\": suppress Ordelo marketing only; order updates, receipts and tracking untouched.\nfn     ordelo_wa_consent_due(p_sender text) -> jsonb\n    Whether an idle close may ask (due) or must close without a card (suppressed/settled/cooldown).\nfn     ordelo_wa_consent_issue(p_sender, p_thread_id, p_yes_hash, p_no_hash, p_ttl_minutes) -> jsonb\n    Record a new prompt for the chat's exact active thread (supersedes any earlier prompt).\nfn     ordelo_wa_consent_sent(p_sender text, p_generation bigint, p_message_id text) -> boolean\n    Bind the provider message id of the prompt actually sent (the callback context must match it).\nfn     ordelo_wa_consent_choose(p_sender text, p_token_hash bytea, p_context_id text) -> jsonb\n    A tapped button: store Yes/No and close exactly the prompt's original thread, or 'stale'.",
     "PYTHON MODEL": "restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/consent.py (ConsentData)",
     "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription); restaurant-agents public.thread.\nagent_threads/ordelo_wa_threads.sql (applied after this file) clears a pending prompt on new activity.",
     "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated, service_role. ordelo_wa_dual_stop:\n  SECURITY DEFINER, service_role only (the peer's REST client, like ordelo_wa_stop); likewise\n  ordelo_wa_marketing_withdraw. The consent\n  functions: owner only (the peer's direct DSN). Only token hashes are stored.",
-    "SEE ALSO": "notifications/ordelo_wa_progress.sql; agent_threads/ordelo_wa_threads.sql;\nplans/ordelo-wa-conversation/marketing-consent.md",
+    "SEE ALSO": "notifications/ordelo_wa_progress.sql; agent_threads/ordelo_wa_threads.sql;\ndocs/ordelo-wa-operations.md",
     "SIDE EFFECTS": "none when applied.",
     "TESTS": "tests/sql/test_ordelo_wa_consent_sql.py; restaurant-agents apps/ordelo_agg/tests/test_consent.py"
    },
    "see_also": [
     "notifications/ordelo_wa_progress.sql; agent_threads/ordelo_wa_threads.sql;",
-    "plans/ordelo-wa-conversation/marketing-consent.md"
+    "docs/ordelo-wa-operations.md"
    ],
    "tests": [
     "tests/sql/test_ordelo_wa_consent_sql.py; restaurant-agents apps/ordelo_agg/tests/test_consent.py"
@@ -7127,13 +7127,13 @@
     "PYTHON MODEL": "ordelo_wa_status JSON is read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py (timing.rider_picked_up_at, payment_state, restaurant_phone).",
     "REQUIRES": "ordering/ordelo_wa_order.sql, food_order, order_item, order_access_grant, delivery_summary,\n  takeaway_summary, delivery_dispatch, order_customer_event, web_payment_release, ordelo_config, order_has_test_item(), thread, pg_cron,\n  ordering/web_session_meta.sql and web_order_request (claim 'town'), core/customer_master.sql (claim name),\n  agent_threads/ordelo_wa_threads.sql (destination and current thread),\n  notifications/ordelo_wa_receipt.sql (redeem -> ordelo_wa_receipt_take; apply that file first),\n  notifications/order_progress.sql (ordelo_wa_progress_state, ordelo_wa_status; apply that file first),\n  core/restaurant_master.sql (status public_phone; claim restaurant name and phone).",
     "SECURITY": "RLS on, no policies. Tables revoked from PUBLIC, anon, authenticated and service_role: queue and\n  destination are reachable only through the SECURITY DEFINER RPCs. RPCs execute: service_role only.\n  ordelo_wa_purge: no role but the owner (pg_cron). The random order-event ticket is an operation-specific claim.",
-    "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md",
+    "SEE ALSO": "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;\n  ordering/ordelo_wa_entry.sql; docs/ordelo-wa-decisions.md",
     "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_purge' (40 3 * * * UTC). The purge clears destination 30 days after\n  stop or expiry, deletes invitations 7 days after expiry (used ones also expire 10 minutes after issue),\n  and deletes order-event rows older than 90 days. It never touches ordelo_wa_order (Sales credit).",
     "TESTS": "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,\n  private link and handover code,\n  no credit for ordinary orders, upgrade from the live S4 shape: tests/sql/fixtures/ordelo_wa_progress_s4.sql)\ntests/sql/test_ordelo_wa_receipt_sql.py (redeem 'receipt' key, once-only with the ticket claim)\ntests/sql/test_order_progress_sql.py (milestone byte-identical to the pre-P4 body, cutover guard)\ntests/sql/test_ordelo_wa_order_event_sql.py (incl. the claim's town slug), tests/utils_common/ordelo_wa/test_progress_wake.py,\n  tests/watomation/routers/test_sweep_hooks.py"
    },
    "see_also": [
     "ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;",
-    "ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md"
+    "ordering/ordelo_wa_entry.sql; docs/ordelo-wa-decisions.md"
    ],
    "tests": [
     "tests/sql/test_ordelo_wa_sql.py (grant fence, retention, scope, repair, STOP, S5 opt-in, rich details,",
@@ -7215,7 +7215,7 @@
     "HOW IT FITS": "Payment authorised -> staged order-event ticket -> peer ordelo_wa_order_event_claim -> peer\n  ordelo_wa_receipt_claim(ticket) -> payment receipt sent directly (no model), then the event run.\nInvitation redeemed after payment -> ordelo_wa_redeem_invitation stages no ticket, so it calls\n  ordelo_wa_receipt_take itself and returns the payload under 'receipt'.\nBoth entries INSERT ... ON CONFLICT (order_number) DO NOTHING: the first wins, the other gets nothing.\nKind (owner Q17, OA ADR 0016 / RA ADR 0027 amendments of 8 Dec 2026): 'full' when the binding came\n  from the chat's own ordering link (an ordelo_wa_entry_checkout claim of the order's checkout thread, ADR-0030, and\n  the same destination) or from a redeemed invitation of an order whose page grant (not\n  chat-issued) is 'full' or 'recovered'; otherwise 'summary'.\nCustomer asks for the receipt again -> peer ordelo_wa_receipt_resend(sender, order or NULL): only a live\n  binding of that sender, the same kind and payload plus payment_state and paid_at. It neither reads nor\n  writes the once-only row. No order given: the only paid live binding, else 'choose' with order_numbers.\n  'not_charged' = the hold was released, or is being released, so there is nothing to receipt.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (IF NOT EXISTS, CREATE OR REPLACE).\n  Apply BEFORE the ordelo_wa_progress.sql that makes ordelo_wa_redeem_invitation call\n  ordelo_wa_receipt_take (plpgsql resolves it only at run time, so the reverse order fails every\n  paid-order redeem until this file is applied). Order: this file, then the P2-PEER code, then\n  ordelo_wa_progress.sql. An older peer ignores 'receipt', so redeem would use up the once-only row.",
     "LIFECYCLE": "receipt: absent -> claimed (once, never updated); deleted only with its food_order.",
-    "LIVE CHECK": "ordelo_wa_receipt_payload and ordelo_wa_receipt_resend applied live 22 Dec 2026 09:58 UTC with owner approval.\nNew 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P2). Live by 8 Dec 2026; the claim-table\n  join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.",
+    "LIVE CHECK": "ordelo_wa_receipt_payload and ordelo_wa_receipt_resend applied live 22 Dec 2026 09:58 UTC with owner approval.\nNew 8 Dec 2026 (receipt in the chat, P2; restaurant-agents ADR 0027). Live by 8 Dec 2026; the claim-table\n  join (ADR-0030) applied live 8 Dec 2026 ~16:22 UTC with owner approval.",
     "OBJECTS": "table  ordelo_wa_receipt          order_number PK -> food_order; subscription_id, ticket (NULL for an\n                                  invitation), kind 'full' | 'summary', claimed_at. One row = sent once.\nfn     ordelo_wa_receipt_payload(uuid) -> jsonb      internal: build a binding's receipt (writes nothing),\n                                  or NULL when the binding is unknown or the order is unpaid.\nfn     ordelo_wa_receipt_take(uuid, uuid) -> jsonb   internal: claim the row for a live binding and\n                                  return the payload, or NULL when unpaid or already claimed.\nfn     ordelo_wa_receipt_claim(uuid) -> jsonb        peer, the event entry: result claimed |\n                                  already_sent | not_paid | dropped | missing.\nfn     ordelo_wa_receipt_resend(text, text) -> jsonb peer, on request (read-only, any number of times):\n                                  result ok | choose | not_charged | no_access.",
     "PYTHON MODEL": "none",
     "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription, ordelo_wa_order_event,\n  ordelo_wa_invitation, ordelo_wa_progress_enabled, ordelo_wa_progress_state), food_order (with\n  final_order_value, service_charge, delivery_fee, small_order_fee), order_item (modifications),\n  restaurant_master, order_access_grant, order_customer_event, ordering/ordelo_wa_entry.sql,\n  ordering/web_order_request.sql.",
@@ -7333,7 +7333,7 @@
     "HOW IT FITS": "Peer tool escalate_to_overwatch -> ordelo_wa_support_raise, or a restaurant app's support tool ->\n  restaurant_support_raise (service role, direct RPC) -> support_case_open records or reminds\n  the case and queues the alert -> OrdeloAgent /customer-support/overwatch-alert answers 204 at once ->\n  background task ordelo_wa_support_claim(ticket) -> one Telegram message per recipient with the rest_admin\n  bot (@OrdeloRestaurantBot) -> ordelo_wa_support_record(case_id, ok, failed).\nThe random one-time ticket is the only authority (same as X-Ordelo-Event); there is no signing scheme.\nDeviation from the shared brief: app_hook_post() cannot set a header, so the POST uses net.http_post like\n  order_progress_changed(), with the same base URL rule as app_hook_post (ORDELO_APP_URL, default\n  https://agent.ordelo.app).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nApply before the peer code and the OrdeloAgent route that call it.",
     "LIFECYCLE": "case: open -> closed (operator SQL via ordelo_wa_support_close); deleted by ordelo_wa_support_purge.\nA reminder is allowed when coalesce(last_reminder_at, raised_at) is 5 minutes old; sooner is 'recent'.",
-    "LIVE CHECK": "New 2026-12 (plans/ordelo-wa-support-release, phase 3). The restaurant-app part and 'refused_delivery' (restaurant-agents\nplans/elas-move-and-delivery-support.md, OA-0) are not applied to live yet.",
+    "LIVE CHECK": "New 2026-12 (WhatsApp support release, phase 3). The restaurant-app part and 'refused_delivery' (restaurant-agents\nADR 0036) are live since 2026-12-21.",
     "OBJECTS": "table  ordelo_wa_support_case\n           One row per escalation: case_key, order_number (NULL for a chat with no order), destination,\n           category, summary, status open|closed, reminder clock, the one-time alert ticket, delivery counters.\nindex  ordelo_wa_support_case_open_uq\n           UNIQUE (case_key) WHERE status = 'open': one open case per key; a closed case allows a new one.\nfn     ordelo_wa_support_recipients() -> TABLE(name text, tcid bigint)\n           internal: overwatch admins with a linked Telegram chat and the telegram channel, read fresh.\nfn     support_case_category_ok(p_category text) -> boolean\n           internal: the category list both raise RPCs accept.\nfn     support_case_open(p_order_number text, p_destination text, p_category text, p_summary text) -> jsonb\n           internal: insert or remind an authorised case and queue the alert.\nfn     ordelo_wa_support_raise(p_sender text, p_order_number text, p_category text, p_summary text) -> jsonb\n           result: raised | reminded | recent | unavailable | no_access | invalid\nfn     restaurant_support_raise(p_brands text[], p_recipient text, p_order_number text, p_category text, p_summary text) -> jsonb\n           result: raised | reminded | recent | unavailable | no_access | invalid\nfn     ordelo_wa_support_claim(p_ticket uuid) -> jsonb\n           result: claimed (case + recipients) | not_found. One-time.\nfn     ordelo_wa_support_record(p_case_id uuid, p_ok int, p_failed int) -> jsonb\n           result: recorded | not_found\nfn     ordelo_wa_support_close(p_case_id uuid) -> jsonb\n           result: closed | not_open\nfn     ordelo_wa_support_purge() -> integer\n           delete cases older than 30 days; returns the number deleted.",
     "PYTHON MODEL": "utils_common/ordelo_wa/support.py (claim and record wrappers; raise is the peer's).",
     "REQUIRES": "restaurant_admin/admin_roster.sql (restaurant_admin, is_overwatch), core/ordelo_config.sql,\ncore/restaurant_master.sql, notifications/ordelo_wa_progress.sql (ordelo_wa_subscription),\nnotifications/order_progress.sql (order_progress; plpgsql, resolved at run time),\nordering/restaurant_order_owned.sql (plpgsql, resolved at run time),\nextension pg_net (net.http_post).",
@@ -7575,7 +7575,7 @@
     "HOW IT FITS": "Page: GET order view -> customer_order_view.get_view() -> order_progress(n) (page keys only) plus the\n  Python detail-level parts (contact, support, page_path, recovered/full block, handover-code guard).\nChat: ordelo_wa_progress_state(n) = order_progress(n)->'milestone'; ordelo_wa_status reads 'timing'.\nSignal: kitchen, rider, payment or customer-event write -> deferred constraint trigger -> at COMMIT\n  order_progress_changed() -> ordelo_wa_stage_order_events(order) (compares the milestone with\n  staged_state; an unchanged order stages nothing) -> net.http_post per pending ticket -> peer\n  /order-event-wake -> Progress.order_event (claim, version guard, send, finish).\nThe pg_cron minute sweep (job_customer_outbox_sweep -> customer_outbox_sweep -> wake_pending) stays\n  as recovery only. ADR 0020. The order page stays pull and needs no signal.",
     "HOW TO RUN": "Supabase SQL editor, whole file, one transaction. Idempotent (CREATE OR REPLACE, DROP TRIGGER IF\n  EXISTS then CREATE CONSTRAINT TRIGGER). Smoke-test pg_net first (docs/ordelo-wa-operations.md).\n  Cutover order: this file -> cutover guard SELECT (expect 0 rows) -> notifications/ordelo_wa_progress.sql.",
     "LIFECYCLE": "none (stateless projection and signal; the ticket lifecycle is in notifications/ordelo_wa_progress.sql).",
-    "LIVE CHECK": "Changed 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0): state 'failed', payment never\n  'refunded'. That change is NOT yet applied live.\nNew 8 Dec 2026 (plans/ordelo-wa-conversation/agent-run-order-events.md P3, P4). NOT yet applied live.\n  Apply this file BEFORE notifications/ordelo_wa_progress.sql (its ordelo_wa_progress_state adapter\n  calls order_progress), and run the cutover guard at the end of this file in between (0 rows).",
+    "LIVE CHECK": "Changed 2026-12 (restaurant-agents ADR 0038): state 'failed', payment never 'refunded'. Live since\n  2026-12-21.\nNew 8 Dec 2026 (ADR 0020, P3 and P4). Live: functions and all 8 triggers checked 2026-12-23.\n  When re-applying, run this file BEFORE notifications/ordelo_wa_progress.sql (its ordelo_wa_progress_state adapter\n  calls order_progress), and run the cutover guard at the end of this file in between (0 rows).",
     "OBJECTS": "fn     order_progress(text, timestamptz) -> jsonb   the single progress projection: display_status\n                                 (page, 14 values), payment, cancel_reason, pickup_time, confirmation,\n                                 timeline, timing, and milestone (the chat state; never depends on p_at).\nfn     order_progress_changed() -> trigger   at commit: stage the chat ticket(s) for a web order with\n                                 a live chat binding, and POST each one to the peer with pg_net.\ntrg    order_progress_changed_insert   AFTER INSERT, deferred, on order_customer_event,\n                                 delivery_dispatch and web_payment_release.\ntrg    order_progress_changed_update   AFTER UPDATE, deferred, on food_order (payment_status),\n                                 delivery_summary (status, restaurant_confirmation_status, pickup_time,\n                                 redispatch_dtts), takeaway_summary (status,\n                                 restaurant_confirmation_status, pickup_time, ready_at), delivery_dispatch\n                                 (status) and web_payment_release (completed_at).",
     "PYTHON MODEL": "none (get_view() copies the page keys into its dict DTO). timing.rider_picked_up_at and payment.state reach the chat through\n  ordelo_wa_status, read by restaurant-agents apps/ordelo_agg/src/ordelo_wa_agent/progress.py.",
     "REQUIRES": "food_order (origin_channel, payment_status), order_customer_event, delivery_summary, takeaway_summary,\n  delivery_dispatch, ordering/web_payment_release.sql, restaurant_admin/restaurant_confirmation_policy.sql,\n  ordelo_config ('ORDELO_WA_APP_URL'), extension pg_net (net.http_post; 0.14.0 on live).\nAt run time only (plpgsql): notifications/ordelo_wa_progress.sql (ordelo_wa_subscription,\n  ordelo_wa_stage_order_events).",
@@ -8323,12 +8323,12 @@
     "PYTHON MODEL": "none",
     "REQUIRES": "pg_cron.",
     "SECURITY": "RLS on, no policies; table revoked from PUBLIC, anon, authenticated and service_role. create/read:\n  service_role only; purge: owner only. Only the token's SHA-256 is stored; the postcode is the\n  only personal data and never appears in a URL or log.",
-    "SEE ALSO": "ordering/ordelo_wa_profile.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S6)",
+    "SEE ALSO": "ordering/ordelo_wa_profile.sql; docs/ordelo-wa-decisions.md (S6)",
     "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_hint_purge' (17 * * * *): deletes expired hints.",
     "TESTS": "tests/sql/test_ordelo_wa_hint_sql.py"
    },
    "see_also": [
-    "ordering/ordelo_wa_profile.sql; plans/ordelo-whatsapp-aggregator/decisions.md (S6)"
+    "ordering/ordelo_wa_profile.sql; docs/ordelo-wa-decisions.md (S6)"
    ],
    "tests": [
     "tests/sql/test_ordelo_wa_hint_sql.py"
@@ -8394,12 +8394,12 @@
     "PYTHON MODEL": "None.",
     "REQUIRES": "core/ordelo_config.sql (key overwatch_list).",
     "SECURITY": "RLS with no direct client access; SECURITY DEFINER with fixed search_path, service-role RPC only.",
-    "SEE ALSO": "restaurant-agents plans/ordelo-wa-prelaunch-interactions.md and apps/ordelo_agg/DEPLOYMENT.md.",
+    "SEE ALSO": "restaurant-agents apps/ordelo_agg/DEPLOYMENT.md (\"WhatsApp public hold\").",
     "SIDE EFFECTS": "None on apply. The RPC inserts a row or fills a missing display name when called.",
     "TESTS": "tests/sql/test_ordelo_wa_hold_interaction_sql.py."
    },
    "see_also": [
-    "restaurant-agents plans/ordelo-wa-prelaunch-interactions.md and apps/ordelo_agg/DEPLOYMENT.md."
+    "restaurant-agents apps/ordelo_agg/DEPLOYMENT.md (\"WhatsApp public hold\")."
    ],
    "tests": [
     "tests/sql/test_ordelo_wa_hold_interaction_sql.py."
@@ -8604,13 +8604,13 @@
     "PYTHON MODEL": "none",
     "REQUIRES": "ordering/web_session_meta.sql, ordering/ordelo_wa_entry.sql (ordelo_wa_entry_checkout), pg_cron.",
     "SECURITY": "RLS on, no policies; tables revoked from PUBLIC, anon, authenticated and service_role. RPCs: service_role\n  only; purge: owner only. Two proofs: (1) the code Ordelo sends to the chat (the unsigned webhook\n  sender is only a claim, never proof); (2) a claimed shopping link: the link was sent only to that\n  chat, so holding it proves the chat (ADR 0031, supersedes \"code only\"). Accepted risk: anyone\n  holding a forwarded link sees that chat's saved address for a checkout with the same postcode and\n  can Remember/Forget it during the link's 24 h. Code limits per chat number: 3 codes per hour, 10 per\n  day; 10 wrong codes in 24 h lock recall for that number. Per check: 5 wrong codes; per checkout: 5.",
-    "SEE ALSO": "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; restaurant-agents docs/adr 0031;\n  plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);\n  docs/ordelo-wa-operations.md",
+    "SEE ALSO": "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; restaurant-agents docs/adr 0031;\n  docs/ordelo-wa-decisions.md (S1a mechanics);\n  docs/ordelo-wa-operations.md",
     "SIDE EFFECTS": "Schedules pg_cron 'job_ordelo_wa_profile_purge' (50 3 * * * UTC): deletes checks older than 1 day and\n  profiles unused for 12 months (owner, 7 Dec 2026).",
     "TESTS": "tests/sql/test_ordelo_wa_profile_sql.py"
    },
    "see_also": [
     "notifications/ordelo_wa_progress.sql; ordering/ordelo_wa_entry.sql; restaurant-agents docs/adr 0031;",
-    "plans/ordelo-whatsapp-aggregator/decisions.md (S1a mechanics);",
+    "docs/ordelo-wa-decisions.md (S1a mechanics);",
     "docs/ordelo-wa-operations.md"
    ],
    "tests": [
@@ -8978,7 +8978,7 @@
     "HOW IT FITS": "A restaurant app sends its own brands and the verified sender; the brand of the order comes from the order-number\nprefix, so a shared account (ELAS answers for CHKS too) reaches both brands and never a third one.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent. Apply before the two files that call it (CALLED BY).",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "New 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0). Not applied to live yet.",
+    "LIVE CHECK": "New 2026-12 (restaurant-agents ADR 0036). Live since 2026-12-21.",
     "OBJECTS": "fn     restaurant_order_owned(p_brands text[], p_recipient text, p_order_number text) -> boolean\n           internal: true when the order is a WhatsApp order of one of the brands, placed by the recipient.",
     "PYTHON MODEL": "none",
     "REQUIRES": "food_order (origin_channel, recipient; owned by restaurant-agents)",
@@ -9082,7 +9082,7 @@
     "HOW IT FITS": "Peer tool update_delivery_instructions -> rider_instruction_save, or a restaurant app's tool ->\n  restaurant_rider_instruction_save (service role, direct RPC) -> rider_instruction_store -> POST ->\n  OrdeloAgent /customer-support/rider-instructions answers 204 -> background task:\n  rider_instruction_claim(ticket) -> Python rebuilds the notes (utils_common/web_ordering/delivery_notes.py,\n  kitchen_note + instruction + pin note, from the claim's kitchen_note and address) ->\n  rider_instruction_apply -> ordelo.rider_instructions.notify_rider (rider agent graph, job card + optional\n  \"Got it\" button) -> rider_instruction_mark_notified. The rider's tap (callback ri1:<dispatch_id>:<revision>,\n  Telegram only) -> rider_instruction_acknowledge -> customer event rider_instructions_acknowledged.\nThe random one-time ticket is the only authority (same as X-Ordelo-Support); there is no signing scheme.\nAddress of the claim: web_order_request.address (jsonb snapshot written at checkout, the same object\n  web_checkout.pin_note reads: pin_precision, street, postcode, ...). NULL for an order with no such row.\nDeviation from the shared brief: app_hook_post() cannot set a header, so the POST uses net.http_post like\n  ordelo_wa_support_raise, with the same base URL rule (ORDELO_APP_URL, default https://agent.ordelo.app).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nApply before the peer code and the OrdeloAgent route and Telegram handler that call it.",
     "LIFECYCLE": "revision: saved -> applied -> notified -> acknowledged (each stamp is optional and set at most once; a\nrevision superseded by a newer one can no longer be applied or acknowledged).",
-    "LIVE CHECK": "New 2026-12 (plans/ordelo-wa-support-release, phase 4). The restaurant-app part and the Failed Delivery late rule\n(restaurant-agents plans/elas-move-and-delivery-support.md, OA-0) are not applied to live yet.",
+    "LIVE CHECK": "New 2026-12 (WhatsApp support release, phase 4). The restaurant-app part and the Failed Delivery late rule\n(restaurant-agents ADRs 0036 and 0038) are live since 2026-12-21.",
     "OBJECTS": "table  rider_instruction_update\n           One row per saved revision (order_number, revision): customer text, the dispatch inflight at save time,\n           applied_at (notes rebuilt), notified_at, acknowledged_at, the one-time ticket.\nindex  rider_instruction_update_ticket_uq\n           UNIQUE (ticket) WHERE ticket IS NOT NULL: a ticket claims once.\nfn     rider_instruction_store(p_order_number text, p_text text) -> jsonb\n           internal: save a revision for an authorised order and queue the POST.\nfn     rider_instruction_save(p_sender text, p_order_number text, p_text text) -> jsonb\n           result: saved | invalid | no_access | not_delivery | too_late | unclear\nfn     restaurant_rider_instruction_save(p_brands text[], p_recipient text, p_order_number text, p_text text) -> jsonb\n           result: saved | invalid | no_access | not_delivery | too_late | unclear\nfn     rider_instruction_claim(p_ticket uuid) -> jsonb\n           result: claimed | not_found. One-time.\nfn     rider_instruction_apply(p_order_number text, p_revision int, p_notes text, p_expected_kitchen text) -> jsonb\n           result: applied | stale | kitchen_changed | too_late | not_found\nfn     rider_instruction_mark_notified(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb\n           result: marked | not_found\nfn     rider_instruction_acknowledge(p_order_number text, p_revision int, p_dispatch_id bigint) -> jsonb\n           result: acknowledged | duplicate | stale | not_found",
     "PYTHON MODEL": "utils_common/ordelo_wa/instructions.py (claim, apply, mark_notified wrappers; save is the peer's);\nordelo/rider_instructions.py (mark_notified, acknowledge, publish_acknowledged, notify_rider).",
     "REQUIRES": "notifications/ordelo_wa_progress.sql (ordelo_wa_subscription), core/ordelo_config.sql, food_order\n(action, kitchen_note, notes; owned by restaurant-agents), ordering/web_order_request.sql (address snapshot),\ndelivery_summary, delivery_dispatch, delivery_inflight, notifications/order_customer_event.sql,\nordering/restaurant_order_owned.sql (all read by\nplpgsql, resolved at run time), extension pg_net (net.http_post).",
@@ -9926,7 +9926,7 @@
     "HOW IT FITS": "Rider accepted (delivery) or pickup confirmed (takeaway) -> OrdeloAgent\n  record_payment_capture(order, 'capture_requested', key) -> 'recorded': call the provider once\n  -> record_payment_capture(order, 'capture_succeeded' | 'capture_failed', key).\n'duplicate' on the request means an earlier call already asked: read payment_capture_state() instead of\n  charging again. 'requested' with no result is an unknown outcome for operations to check at the provider.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (CREATE OR REPLACE). No BEGIN/COMMIT.",
     "LIFECYCLE": "food_order.payment_status is never touched (ADR 0002: no new values). The history is payment_event.",
-    "LIVE CHECK": "New 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0 / OA-3). Not applied to live yet.",
+    "LIVE CHECK": "New 2026-12 (ELAS move to restaurant-agents). Live since 2026-12-21.",
     "OBJECTS": "fn     record_payment_capture(p_order_number text, p_kind text, p_operation_key text, p_payload jsonb) -> jsonb\n           result: recorded | duplicate | unknown_order | invalid\nfn     payment_capture_state(p_order_number text) -> jsonb\n           result: none | requested | succeeded | failed",
     "PYTHON MODEL": "none",
     "REQUIRES": "payment/payment_event.sql, food_order, notifications/order_customer_event.sql,\nnotifications/order_progress.sql (apply its 2026-12 version first, see GOTCHAS)",
@@ -10004,7 +10004,7 @@
     "HOW IT FITS": "pg_cron job_*() -> app_hook_post('/<area>-hooks/<name>', payload) -> thin FastAPI route -> BackgroundTasks.\n  ORDELO_APP_URL decides which server does the work (production, or a local tunnel during tests).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run. No BEGIN/COMMIT.",
     "LIFECYCLE": "none",
-    "LIVE CHECK": "not applied yet (plans/telegram-rider-invite-alert-schedule.md).",
+    "LIVE CHECK": "live (checked 2026-12-23; ADR 0019).",
     "OBJECTS": "fn     app_hook_post(p_path text, p_payload jsonb, p_timeout_secs integer) -> integer\n    POST p_payload to ORDELO_APP_URL + p_path; return the HTTP status, NULL when the call failed. Never raises.",
     "PYTHON MODEL": "watomation/routers/sweep_hooks.py (the routes it calls)",
     "REQUIRES": "core/ordelo_config.sql\nextension http (pgsql-http >= 1.3, with http_set_curlopt / http_reset_curlopt)",
@@ -10506,12 +10506,12 @@
     "PYTHON MODEL": "ordelo_env/switchboard.py (service-role audit reader/writer).",
     "REQUIRES": "Supabase roles anon, authenticated and service_role; core/restaurant_master.sql (mode, mode_since),\ncore/ordelo_config.sql (ORDELO_APP_URL, ORDELO_CONTROL_URL).",
     "SECURITY": "RLS enabled; only service_role can insert/select through the app; no update/delete grants.\nordelo_env_on_test: REVOKE ALL FROM PUBLIC, anon, authenticated; execute for service_role only.",
-    "SEE ALSO": "docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, plans/restaurant-mode/PLAN.md.",
+    "SEE ALSO": "docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md.",
     "SIDE EFFECTS": "Creates the audit table and grants service-role insert/select. ordelo_env_on_test only reads.",
     "TESTS": "tests/sql/test_ordelo_env_switch_log_sql.py, tests/ordelo_env/test_switchboard.py, tests/ordelo_env/test_cli.py."
    },
    "see_also": [
-    "docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, plans/restaurant-mode/PLAN.md."
+    "docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md."
    ],
    "tests": [
     "tests/sql/test_ordelo_env_switch_log_sql.py, tests/ordelo_env/test_switchboard.py, tests/ordelo_env/test_cli.py."
@@ -10578,7 +10578,7 @@
     "HOW IT FITS": "job_env_watch (every 5 minutes, only when due) -> POST {ORDELO_CONTROL_URL}/env-hooks/watch -> the backend reads\n  the status of the services on test (ordelo_env_on_test), checks their test hosts, then\n  env_watch_claim(down) -> one Telegram message per recipient -> env_watch_record(ok, failed).\ndown is the list of names that are on test AND whose test host did not answer. [] = all fine.\n  NULL = the check itself could not run: it counts as neither failed nor fine.\nRules (all times are database time):\n  counting   a check counts when at least 4 minutes (the gap) have passed since the last counted check, so a\n               5-minute schedule always counts and two calls seconds apart count once. Any call inside the gap\n               returns none and changes nothing.\n  clearing   it takes two all-fine checks in a row to clear a failure or end an outage. One lucky answer from a\n               host that comes and goes neither restarts the count nor says \"recovered\".\n  alert      the 2nd failed check with no such clearing in between, when no alert has been delivered in this\n               outage. So failed, fine, failed alerts.\n  repeat     a failed check 29 minutes or more after the last delivered alert or repeat: \"every 30 minutes\",\n               with one minute of slack so that schedule jitter does not push the repeat to the next tick (35).\n  recovered  the 2nd all-fine check in a row after an alert was really delivered (5 to 10 minutes after the\n               fix); then the outage is over and a new one starts again from zero. No alert delivered means\n               no recovered message.\n  names      the repeat always carries the names that are down at that moment. A service that goes down during\n               an outage therefore waits for the next repeat (at most 30 minutes), never longer. It does not\n               alert at once: the simplest rule that hides nothing for more than one repeat interval.\n  claim      one claim at a time. The row lock lets one of two concurrent callers win; the other sees the\n               gap or the open claim and gets none. A claim that is not recorded within 4 minutes (the lease)\n               is dropped by the next claim: a backend that died between claim and record cannot silence the\n               alert for ever. Nothing delivered releases the claim at once and the next run tries again.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Idempotent (IF NOT EXISTS, CREATE OR REPLACE). No BEGIN/COMMIT.\nSafe to apply before the backend has the route; nothing calls these functions until the backend does.",
     "LIFECYCLE": "failed_checks 0 -> 1 -> 2 (alert claimed) -> alert recorded (alerted_at set) -> repeats ->\nthe 2nd all-fine check in a row claims recovered -> recovered recorded -> failed_checks 0, alerted_at NULL.\njob_env_watch counts an outage as open while failed_checks > 0 or alerted_at is set, so the run that\nsees \"all fine\" still happens after the service is back on prod.",
-    "LIVE CHECK": "applied to live 2026-12-23 (environment portal phase 4, plans/2026-12-23-environment-portal.md section 5.2).",
+    "LIVE CHECK": "applied to live 2026-12-23 (docs/restaurant-mode.md section 5.4).",
     "OBJECTS": "table  ordelo_env_watch_state\n    One row: the failed-check counter, the delivered alert and the claim a backend holds while it sends.\nfn     env_watch_recipients() -> jsonb\n    internal: overwatch admins with a linked Telegram chat, as [{name, tuid, tcid}].\nfn     env_watch_claim(p_down text[]) -> jsonb\n    {action: none | alert | repeat | recovered, names, recipients: [{name, tuid, tcid}]}.\nfn     env_watch_record(p_ok int, p_failed int) -> jsonb\n    {result: recorded, applied, released}. Nothing delivered (p_ok = 0) releases the claim.",
     "PYTHON MODEL": "channels/telegram/env_alerts.py (claim, send, record).",
     "REQUIRES": "notifications/ordelo_wa_support_case.sql (ordelo_wa_support_recipients), restaurant_admin/admin_roster.sql\n(restaurant_admin, is_overwatch). platform/ordelo_env_switch_log.sql is needed by job_env_watch.sql, not by this file.",
@@ -11635,8 +11635,8 @@
    "called_by": {},
    "cron": [],
    "folder": "restaurant_admin",
-   "header_lines": 75,
-   "lines": 598,
+   "header_lines": 74,
+   "lines": 597,
    "objects": [
     {
      "description": "Resolve the current hours for one mode.",
@@ -11787,13 +11787,12 @@
     "PYTHON MODEL": "ordelo/restaurant_mode.py (restaurant_set_mode wrapper); ordelo_env/adapters/restaurant.py (options).",
     "REQUIRES": "core/restaurant_master.sql, core/rider_master.sql, restaurant_admin/admin_roster.sql,\nrestaurant_admin/tester_membership.sql, restaurant_admin/admin_membership.sql,\nordering/menu_item_visibility.sql (restaurant_menu_table), ordelo_config and pg_net.",
     "SECURITY": "No new public or authenticated RPCs; explicit service_role grants on callable entry points.",
-    "SEE ALSO": "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,\nplans/restaurant-mode/PLAN.md",
+    "SEE ALSO": "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md",
     "SIDE EFFECTS": "INSERT seeds regular memberships; mode switch upserts the normalised TEST3100 item and may update riders;\nprojections may queue cache resets. restaurant_mode_test_item() owns the shared canonical values.\ntest_riders in ordelo_config stores the shared JSON list of rider IDs and optional return vehicles.",
     "TESTS": "tests/sql/test_restaurant_mode_sql.py, tests/sql/test_order_intake_guard_sql.py,\ntests/sql/test_admin_dashboard_sql.py, tests/sql/test_admin_pauses_sql.py"
    },
    "see_also": [
-    "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,",
-    "plans/restaurant-mode/PLAN.md"
+    "docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md"
    ],
    "tests": [
     "tests/sql/test_restaurant_mode_sql.py, tests/sql/test_order_intake_guard_sql.py,",
@@ -11968,7 +11967,7 @@
    "sections": {
     "CALLED BY": "restaurant_admin_label:\n  sql       restaurant_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       restaurant_order_decide() (restaurant_admin/restaurant_order_decision.sql)\n  sql       restaurant_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       restaurant_order_set_pickup() (restaurant_admin/restaurant_order_decision.sql)\n  sql       t_order_card_snapshot() (telegram/t_order_alerts.sql)\n  sql       t_receipt_snapshot() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nrestaurant_order_decide:\n  sql       t_order_decide() (restaurant_admin/restaurant_order_decision.sql)\n  python    utils_common/order_management/restaurant_decision.py: decide()\n  python    watomation/routers/delivery_hooks.py: _handle_restaurant_decline()\nrestaurant_order_set_pickup:\n  sql       t_order_set_pickup() (restaurant_admin/restaurant_order_decision.sql)\n  python    utils_common/order_management/restaurant_decision.py: set_pickup()\nt_order_admin_phone:\n  sql       t_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_order_decide() (restaurant_admin/restaurant_order_decision.sql)\n  sql       t_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_order_set_pickup() (restaurant_admin/restaurant_order_decision.sql)\nt_order_decide:\n  python    channels/telegram/rest_admin/order_cards/model.py: TapOutcome()\n  python    channels/telegram/rest_admin/order_cards/store.py: CardStore.decide()\n  python    utils_common/order_management/restaurant_decision.py (module-level SQL)\nt_order_set_pickup:\n  python    channels/telegram/rest_admin/order_cards/model.py: TapOutcome()\n  python    channels/telegram/rest_admin/order_cards/store.py: CardStore.set_pickup()\n  python    utils_common/order_management/restaurant_decision.py (module-level SQL)",
     "GOTCHAS": "'restaurant_pickuptime_adjusted' (+10 / +20) is handled by restaurant_admin/restaurant_ready_adjust_notices.sql.\nAuto-decline on timeout (R1) is out of scope: unanswered orders time out to a default pickup instead.",
-    "HOW IT FITS": "Today's WhatsApp callbacks and the Telegram buttons both call these functions, so the decision rule lives once,\n  atomically, in the database (plans/telegram-rest-admin-scaffold-plan.md, D15-D19):\n    restaurant_order_decide()      accept or decline; first decision wins; a decline sets status 'declined' in the\n                                   same UPDATE so a declined delivery can never be dispatched (the R1-a bug)\n    restaurant_order_set_pickup()  pickup time after an accept: delivery -> 'unassigned', takeaway -> 'pickup_confirmed'\n    restaurant_admin_label()       the \"by X\" text shown on cards and messages\n    t_order_admin_phone()          D14: is this Telegram person an admin of the order's restaurant?\n    t_order_decide() / t_order_set_pickup()   Telegram: authorise (D14), then the shared function\n  Tables used (defined elsewhere): delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, telegram/t_invites.sql.\n  trigger_restaurant_updates / trigger_takeaway_restaurant_updates fire on every restaurant_confirmation_status change\n  and POST .../restaurant-confirmation-request, so payment capture/cancel, customer messages and the WhatsApp pickup\n  prompts keep working through that webhook.\n  Python: utils_common/order_management/restaurant_decision.py decide() / set_pickup();\n          channels/telegram/rest_admin/order_cards/store.py CardStore.decide() / set_pickup() (Telegram taps).",
+    "HOW IT FITS": "Today's WhatsApp callbacks and the Telegram buttons both call these functions, so the decision rule lives once,\n  atomically, in the database (docs/telegram-layer.md, D15-D19):\n    restaurant_order_decide()      accept or decline; first decision wins; a decline sets status 'declined' in the\n                                   same UPDATE so a declined delivery can never be dispatched (the R1-a bug)\n    restaurant_order_set_pickup()  pickup time after an accept: delivery -> 'unassigned', takeaway -> 'pickup_confirmed'\n    restaurant_admin_label()       the \"by X\" text shown on cards and messages\n    t_order_admin_phone()          D14: is this Telegram person an admin of the order's restaurant?\n    t_order_decide() / t_order_set_pickup()   Telegram: authorise (D14), then the shared function\n  Tables used (defined elsewhere): delivery/delivery_summary.sql, takeaway/takeaway_summary.sql, telegram/t_invites.sql.\n  trigger_restaurant_updates / trigger_takeaway_restaurant_updates fire on every restaurant_confirmation_status change\n  and POST .../restaurant-confirmation-request, so payment capture/cancel, customer messages and the WhatsApp pickup\n  prompts keep working through that webhook.\n  Python: utils_common/order_management/restaurant_decision.py decide() / set_pickup();\n          channels/telegram/rest_admin/order_cards/store.py CardStore.decide() / set_pickup() (Telegram taps).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_decide:      ok | already_decided | not_found\n  restaurant_order_set_pickup:  ok | already_set | not_accepted | not_found\n  t_order_decide / t_order_set_pickup: the same, plus not_authorised (checked first after not_found)\n  Bad arguments (unknown decision or order type) RAISE: a programming error.",
     "LIVE CHECK": "applied to live 2026-12-12 (ADR 0023 rollout, drift check clean for these objects)\nrestaurant_admin_label, t_order_admin_phone: pending owner rollout of migrations/telegram_rider_invites.sql (now reads bot_key = 'rest_admin' invites only).",
@@ -12251,10 +12250,10 @@
    "sections": {
     "CALLED BY": "restaurant_order_ready:\n  sql       t_order_ready() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: ready()\nrestaurant_order_adjust_pickup:\n  sql       t_order_adjust_pickup() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nrestaurant_order_collected:\n  sql       t_order_collected() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       job_takeaway_auto_collected() (takeaway/job_takeaway_auto_collected.sql)\n  python    utils_common/order_management/restaurant_actions.py: collected()\nt_order_collected:\n  python    utils_common/order_management/restaurant_actions.py: collected()\nt_order_ready:\n  python    utils_common/order_management/restaurant_actions.py: ready()\nt_order_adjust_pickup:\n  python    utils_common/order_management/restaurant_actions.py: adjust_pickup()\nt_receipt_status:\n  sql       t_receipt_sent() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipt_snapshot() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_stale() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipt_snapshot:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.snapshot()\nt_receipt_sent:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.receipt_sent()\nt_receipts_stale:\n  sql       job_t_receipt_refresh() (restaurant_admin/restaurant_ready_adjust_notices.sql)\n  sql       t_receipts_take() (restaurant_admin/restaurant_ready_adjust_notices.sql)\nt_receipts_take:\n  python    channels/telegram/rest_admin/receipts/store.py: ReceiptStore.take_for_refresh()\nt_notice_targets:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.targets()\nt_notice_sent:\n  python    channels/telegram/rest_admin/notices.py: NoticeStore.notice_sent()\njob_t_receipt_refresh:\n  cron      'job_t_receipt_refresh' 5 seconds\n  python    watomation/routers/telegram_order_alerts.py (module-level SQL)",
     "GOTCHAS": "The kitchen columns live in delivery/delivery_summary.sql and takeaway/takeaway_summary.sql, and t_sent_messages.dispatch_id in\n  telegram/t_sent_messages.sql (Gate 1 decision Q6). Re-running this file does not add them.\nNot yet done: takeaway adjust-pickup; group chats (D27); restaurants whose orders use an\n  alias prefix (config/params.py _REST_REF_ALIAS_MAP).",
-    "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'\n           customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still\n           ready 2 h after ready_at (channel 'auto').\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Receipt customer fields and notes use restaurant_customer_disclosure: direct is unchanged, Ordelo is restricted.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
+    "HOW IT FITS": "After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20\n  (docs/telegram-layer.md, D28-D38). One rule for both channels, atomic:\n    Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).\n    Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'\n           customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still\n           ready 2 h after ready_at (channel 'auto').\n    +N:    relative to the original pickup (pickup_time_initial); a repeat that changes nothing writes nothing. The UPDATE sets\n           restaurant_confirmation_status 'restaurant_pickuptime_adjusted', so trigger_restaurant_updates POSTs and Python tells\n           the rider; Ready changes no confirmation status, so no trigger fires and the follow-up is Python's.\n  Gate (D31, same as ordelo/delivery_progress.check_delivery_progress): a delivery_inflight row exists and its dispatch is\n  not 'pickedup' / 'completed'; takeaway: status 'pickup_confirmed'.\n  Receipt customer fields and notes use restaurant_customer_disclosure: direct is unchanged, Ordelo is restricted.\n  Telegram receipts are t_sent_messages rows (kind 'receipt') that follow the database: a WhatsApp tap changes the receipt\n  status key, job_t_receipt_refresh() (5 s) notices and every Telegram copy is edited. Plain notices (auto-accept, rider\n  alerts, delivered, feedback) are recorded as kind 'notice' for audit.\n  Pauses (R6): a NEW receipt or notice goes to t_alert_destinations() (telegram/t_order_alerts.sql), which leaves\n  out admins who paused their alerts (/off on the restaurant bot); receipts already sent keep being refreshed and\n  tapped (t_receipts_stale() still uses t_order_card_destinations()).\n  Tables used: delivery_summary, takeaway_summary, delivery_inflight, delivery_dispatch, rider_master, restaurant_master,\n  food_order / order_item (restaurant-agents), t_invites, t_sent_messages.\n  Python: utils_common/order_management/restaurant_actions.py ready() / adjust_pickup() / collected() (WhatsApp and Telegram actors);\n          channels/telegram/rest_admin/receipts/store.py ReceiptStore; channels/telegram/rest_admin/notices.py Notices;\n          watomation/routers/telegram_order_alerts.py <- job_t_receipt_refresh().",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, ...})\n  restaurant_order_ready:          ok | already_ready | not_ready_state | not_found\n  restaurant_order_adjust_pickup:  ok | unchanged | not_ready_state | not_found\n  restaurant_order_collected:      ok | already_collected | not_ready_state (progress not_ready | not_in_progress) | not_found\n  t_order_ready / t_order_adjust_pickup / t_order_collected: the same, plus not_authorised (checked right after not_found)\nReceipt status keys (must match channels/telegram/rest_admin/receipts/model.py ReceiptStatus):\n  delivery: gone | done | picked_up | ready@HH:MI | open@HH:MI | rider_cancelled ; takeaway: gone | done | ready@HH:MI | open@HH:MI",
-    "LIVE CHECK": "2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): t_receipt_snapshot() gained facts.can_reveal_contact (web customer contact, ADR 0026). It calls\norder_customer_contact() and order_contact_window(), so apply ordering/customer_contact.sql and\nrestaurant_admin/customer_contact_reveal.sql first. Python defaults the key to False, so Python may deploy first.\n2026-12-17: dispatch pickup/completion timestamps and snapshot projection pending targeted migration;\nsupersedes the 14 Dec pickup projection. No backfill.\nThe previous 14 Dec projection used status_update_dtts only while picked up and is superseded.\nPython defaults the absent pickup key to None for old snapshots.\n2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.\n2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and\nt_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nplans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
+    "LIVE CHECK": "2026-12-19 (applied to live 00:45 GMT via migrations/2026-12-web-customer-contact.sql): t_receipt_snapshot() gained facts.can_reveal_contact (web customer contact, ADR 0026). It calls\norder_customer_contact() and order_contact_window(), so apply ordering/customer_contact.sql and\nrestaurant_admin/customer_contact_reveal.sql first. Python defaults the key to False, so Python may deploy first.\n2026-12-17: dispatch pickup/completion timestamps and snapshot projection pending targeted migration;\nsupersedes the 14 Dec pickup projection. No backfill.\nThe previous 14 Dec projection used status_update_dtts only while picked up and is superseded.\nPython defaults the absent pickup key to None for old snapshots.\n2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.\n2026-12-08 (P5): restaurant_order_collected(), t_order_collected() and t_receipt_snapshot() facts.can_collect +\ntakeaway completed_at. Live (checked 2026-12-23).\nPython defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).\n2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,\nD58): read-only, from existing columns. Live.\naccepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); \"accepted by\" is whoever\nlast set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.\nR6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;\nboth now use t_alert_destinations() for new sends. Other objects were last compared on 2026-10-16.",
     "OBJECTS": "fn     restaurant_order_ready(p_order_number text, p_order_type text, p_admin_phone text, p_channel text) -> jsonb\n    Ready, shared by every channel: record the first Ready tap per dispatch (delivery) or per order (takeaway).\nfn     restaurant_order_adjust_pickup(p_order_number text, p_target timestamp with time zone, p_admin_phone text, p_channel text) -> jsonb\n    Move a live delivery's pickup to p_target (+10 / +20 from the original); a no-op repeat writes nothing.\nfn     restaurant_order_collected(p_order_number text, p_admin_phone text, p_channel text) -> jsonb\n    Collected, shared by every channel and the 2-hour fallback job: complete a ready takeaway once.\nfn     t_order_ready(p_bot_key text, p_tuid bigint, p_order_number text, p_order_type text) -> jsonb\n    Telegram Ready: authorise the tapping person (D14), then restaurant_order_ready().\nfn     t_order_adjust_pickup(p_bot_key text, p_tuid bigint, p_order_number text, p_minutes integer) -> jsonb\n    Telegram +N: authorise, compute the target (original pickup + 10 or 20), then restaurant_order_adjust_pickup().\nfn     t_order_collected(p_bot_key text, p_tuid bigint, p_order_number text) -> jsonb\n    Telegram Collected: authorise the tapping person (D14), then restaurant_order_collected().\nfn     t_receipt_status(p_order_number text, p_order_type text, p_dispatch_id integer) -> text\n    Compute the receipt status key for an order from the database (gone, done, picked_up, ready@HH:MI, open@HH:MI, rider_cancelled).\nfn     t_receipt_snapshot(p_bot_key text, p_order_number text, p_order_type text, p_dispatch_id integer) -> jsonb\n    Return everything needed to draw one receipt, plus its destinations and reply targets, in one read.\nfn     t_receipt_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_order_number text, p_order_type text, p_rest_ref text, p_dispatch_id integer, p_status text) -> jsonb\n    Record a sent receipt copy and take OLDER receipt copies in that chat for deletion (D35).\nfn     t_receipts_stale(p_bot_key text, p_order_number text, p_order_type text) -> TABLE(id bigint, order_number text, order_type text, dispatch_id integer, authorised boolean, viewer_phone text)\n    List receipt copies whose status key no longer matches the database (read-only).\nfn     t_receipts_take(p_bot_key text, p_order_number text, p_order_type text) -> jsonb\n    Claim one order's stale receipt copies for one refresh pass (state 'taken').\nfn     t_notice_targets(p_bot_key text, p_rest_ref text, p_order_number text, p_reply_kind text) -> TABLE(tcid bigint, tuid bigint, phone text, reply_to bigint)\n    Return the destinations and reply target for a plain notice to a restaurant's Telegram admins (D36).\nfn     t_notice_sent(p_bot_key text, p_tcid bigint, p_message_id bigint, p_tuid bigint, p_rest_ref text, p_order_number text, p_notice text) -> void\n    Write an audit row for a sent notice, closed at once (nothing to edit or delete later).\nfn     job_t_receipt_refresh() -> boolean\n    POST orders with stale receipt copies to /telegram/rest-admin/order-alerts when any are due.",
     "PYTHON MODEL": "none",
     "REQUIRES": "dispatch/delivery_dispatch.sql\nnotifications/order_customer_event.sql (restaurant_order_collected, t_receipt_snapshot; read at call time)\nrestaurant_admin/restaurant_customer_disclosure.sql\nrestaurant_admin/customer_contact_reveal.sql (order_contact_window; read at call time)\nordering/customer_contact.sql (order_customer_contact; read at call time)\ndispatch/delivery_inflight.sql\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql\ntelegram/t_order_alerts.sql\ntelegram/t_sent_messages.sql",
@@ -12698,7 +12697,7 @@
     "HOW IT FITS": "The practice /demo on the restaurant bot shows a lookalike order card with Accept and Decline buttons in the same\n  chat as real order cards. While the admin has a real order waiting for a decision the demo must not start (and a\n  run in progress must stop at its next tap), so a rehearsal can never be mistaken for the real card. The Python\n  adapter asks this function before each demo step and fails closed when the answer is unknown.\n  \"Awaiting\" is whatever the real card calls awaiting: t_order_card_status(restaurant_confirmation_status,\n  pickup_time) = 'awaiting', so the guard and the card never disagree. Today that is restaurant_unconfirmed, plus\n  restaurant_timedout / auto_accept with no pickup time yet. An accepted, declined, auto-declined or\n  auto-accepted-with-pickup order is not awaiting.\n  Whose orders: the restaurants whose admin list holds the admin's phone (restaurant_admin.tuid -> phone ->\n  admin_roster.rest_ref), so a phone on several restaurants covers all of them. Both delivery_summary and\n  takeaway_summary are read.\n  Window: only orders created in the last 60 minutes (dtts), so a forgotten old restaurant_unconfirmed row cannot\n  block /demo for ever. The reminder job uses 15 minutes; the guard is wider because a card with live buttons\n  can outlive its reminders.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE. Apply the REQUIRES files first.\nNo BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "RESULT VOCABULARY (jsonb {result, count})\n  t_admin_awaiting_order: awaiting    count >= 1 order waiting for Accept / Decline\n                          none        the admin is linked but nothing is waiting (count 0); also an admin who is\n                                      on no restaurant's list\n                          not_linked  no restaurant_admin row for the tuid, or it has no chat id (count 0)\n  No order number is returned.",
-    "LIVE CHECK": "applied to live 10 Dec 2026 (service_role only; anon/authenticated denied). New with the restaurant demo\n(plans/telegram-restaurant-demo-plan.md section 6). Needs restaurant_admin/admin_roster.sql and telegram/t_order_alerts.sql.",
+    "LIVE CHECK": "applied to live 10 Dec 2026 (service_role only; anon/authenticated denied). New with the restaurant demo\n(ADR 0021). Needs restaurant_admin/admin_roster.sql and telegram/t_order_alerts.sql.",
     "OBJECTS": "fn     t_admin_awaiting_order(p_tuid bigint) -> jsonb\n    Count the admin's real orders (delivery and takeaway) still awaiting Accept / Decline; read-only.",
     "PYTHON MODEL": "ordelo_surveys/demo/restaurant/guard.py (AwaitingOutcome: result, count)",
     "REQUIRES": "restaurant_admin/admin_roster.sql (restaurant_admin, admin_roster)\ntelegram/t_order_alerts.sql (t_order_card_status)\ndelivery/delivery_summary.sql\ntakeaway/takeaway_summary.sql",
@@ -13063,7 +13062,7 @@
     "HOW IT FITS": "Chat tool share_rider_location -> ordelo_wa_rider_location_request -> wa_location_demand (the shared rules:\n  5-minute reuse, 5-minute cooldown, at most 2 sent prompts per dispatch for the chat).\n'prompt': POST -> OrdeloAgent /customer-support/rider-location (204) -> background\n  ordelo_wa_rider_location_prompt_claim -> WaLocation.prompt_rider (rider agent, request_rider_current_location).\nThe rider shares -> WaLocation.receive_current_location fulfils every pending row -> route_fulfilled_request:\n  an 'ordelo_wa' row POSTs {ORDELO_WA_APP_URL}/rider-location-wake (X-Ordelo-Location: <request_id>) ->\n  chat ordelo_wa_rider_location_claim -> WhatsApp location pin -> ordelo_wa_rider_location_finish.\n'pin' / 'limit_reached' with an observation: the chat tool claims, sends and finishes in the same turn.\nThe minute sweep (customer_outbox_sweep) re-wakes ordelo_wa_rider_location_unclaimed() tickets.\nThe random request_id is the only authority (same as X-Ordelo-Instructions); there is no signing scheme.",
     "HOW TO RUN": "Supabase SQL editor, whole file, after wa_location.sql. Idempotent (CREATE OR REPLACE). No BEGIN/COMMIT.\nApply before the peer code and the OrdeloAgent route that call it.",
     "LIFECYCLE": "wa_location_request (ordelo_wa): pending -> fulfilled -> (claim: last_route_attempt_time set) -> delivered\n  | fulfilled with route_error 'send_failed' (never claimed again) | expired. A queued prompt is claimed once\n  by setting route_attempt_count 0 -> 1 while pending.",
-    "LIVE CHECK": "New 2026-12-14 (plans/ordelo-wa-rider-location). Applied to live with this change.",
+    "LIVE CHECK": "New 2026-12-14 (docs/ordelo-wa-operations.md section 14). Applied to live with this change.",
     "OBJECTS": "fn     ordelo_wa_rider_location_request(p_sender text, p_order_number text, p_message_id text) -> jsonb\n           result: pin | limit_reached | prompt | waiting | replay | not_picked_up | not_inflight\n                   | no_access | not_delivery | invalid\nfn     ordelo_wa_rider_location_prompt_claim(p_ticket uuid) -> jsonb\n           result: claimed | expired | missing. One-time (OrdeloAgent sends the rider prompt).\nfn     ordelo_wa_rider_location_claim(p_ticket uuid) -> jsonb\n           result: claimed | expired | missing. One-time (the chat sends the pin).\nfn     ordelo_wa_rider_location_finish(p_ticket uuid, p_sent boolean) -> jsonb\n           result: delivered | send_failed | missing\nfn     ordelo_wa_rider_location_unclaimed() -> TABLE(request_id uuid)\n           fulfilled, unclaimed chat tickets of the last 10 minutes (at most 50), for the minute sweep.",
     "PYTHON MODEL": "utils_common/ordelo_wa/rider_location.py (prompt_claim, unclaimed wrappers); ordelo/wa_location.py (WaLocation).",
     "REQUIRES": "rider_location/wa_location.sql (wa_location_request, wa_location_observation, wa_location_demand),\nnotifications/ordelo_wa_progress.sql (ordelo_wa_subscription), agent_threads/ordelo_wa_threads.sql\n(ordelo_wa_thread_for_destination), core/ordelo_config.sql, food_order, delivery_dispatch, delivery_inflight\n(all read by plpgsql, resolved at run time), extension pg_net (net.http_post).",
@@ -13329,7 +13328,7 @@
     "HOW IT FITS": "ordelo/wa_location.py (WaLocation) owns both tables:\n    a customer or restaurant admin asks where the rider is -> wa_location_request (pending; coalesced with an open\n    request for the same order/rider) -> one channel-appropriate 'share your location' prompt to the rider\n    -> the rider shares current location (WhatsApp: watomation/on_wa_location_handler.py; Telegram, R5:\n       channels/telegram/rider/location.py) -> wa_location_observation\n    -> every pending request for that order is fulfilled and routed to its callback_url (delivered).\n  /wa-location-hooks routes (watomation/routers/wa_location_hooks.py) open requests; see docs/location_overview.md.\nEvery ask goes through wa_location_demand (lock, requester and inflight checks, 5-minute reuse, 5-minute\n  cooldown, and for the Ordelo WhatsApp chat ('ordelo_wa') at most 2 sent prompts per dispatch). The chat's\n  rows are routed back through rider_location/ordelo_wa_rider_location.sql, not callback_url.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE ... IF NOT EXISTS / CREATE OR REPLACE / DROP ... IF EXISTS.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "wa_location_observation.source: whatsapp_current (WhatsApp \"Share current location\"), telegram_current (the rider\n  bot's \"Share current location\" button, R5; wa_inbound_message_id holds 'tg:<chat>:<message>'), restaurant_confirmation\n  (inferred at pickup). The callback to requesters keeps its two-value wire vocabulary: telegram_current is sent\n  as 'whatsapp_current' (\"rider's current GPS\"; ordelo_datamodels/wa_location_pymodels.wire_source) until\n  restaurant-agents accepts the new value.\nwa_location_request.location_requested_by: customer | restaurant_admin (the open route) | ordelo_wa (the chat,\n  requester_id = the chat phone, callback_url NULL).\nwa_location_request.status: pending -> fulfilled -> delivered ; pending -> expired | failed\n(wa_location_request_fulfilment_ck keeps observation_id / wa_location_res_time consistent with the status).",
-    "LIVE CHECK": "R5 wa_location_observation_source_check allows 'telegram_current' (verified live on 2026-10-22);\nother objects were last compared with live on 2026-10-16. The 'ordelo_wa' requester and wa_location_demand are\nnew on 2026-12-14 (plans/ordelo-wa-rider-location), applied to live with that change.",
+    "LIVE CHECK": "R5 wa_location_observation_source_check allows 'telegram_current' (verified live on 2026-10-22);\nother objects were last compared with live on 2026-10-16. The 'ordelo_wa' requester and wa_location_demand are\nnew on 2026-12-14 (docs/ordelo-wa-operations.md section 14), applied to live with that change.",
     "OBJECTS": "table  wa_location_observation\n    One rider location received on demand (rider GPS share, or the restaurant location inferred at confirmation).\ntable  wa_location_request\n    One requester waiting for (or already sent) the rider's location for an order.\nfn     wa_location_demand(p_requested_by text, p_requester_id text, p_order_number text, p_idempotency_key text, p_callback_url text) -> jsonb\n    The one rider-location decision. result: not_found | forbidden | conflict | replay | pin | waiting\n    | limit_reached | prompt",
     "PYTHON MODEL": "none",
     "REQUIRES": "dispatch/delivery_dispatch.sql\ndelivery/delivery_summary.sql",
@@ -13481,7 +13480,7 @@
     "HOW IT FITS": "Collection completion (P5): the kitchen taps Collected on the Telegram receipt or WhatsApp (restaurant_order_collected).\n  When nobody taps, this job is the fallback: a WEB takeaway (food_order.origin_channel = 'web') whose status is\n  still 'pickup_confirmed' 2 hours after ready_at is completed with channel 'auto' and no admin.\n  The order progress change signal (notifications/order_progress.sql) then gives the chat its terminal update,\n  and job_t_receipt_refresh() redraws the Telegram receipts (status key ready@ -> done).\n  WhatsApp-origin takeaways are left alone (no web page or chat follows them).",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: CREATE OR REPLACE / cron.schedule() updates a job of the same name.\nApply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.",
     "LIFECYCLE": "takeaway_summary.status: pickup_confirmed (ready_at set, >= 2 h ago) -> completed",
-    "LIVE CHECK": "NEW 2026-12-08 (plans/ordelo-wa-conversation/agent-run-order-events.md P5, owner decision Q16): not applied live yet.\nApply restaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected) first.",
+    "LIVE CHECK": "NEW 2026-12-08 (P5, owner decision Q16). Live and scheduled (checked 2026-12-23).\nWhen re-applying, run restaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected) first.",
     "OBJECTS": "fn     job_takeaway_auto_collected() -> integer\n    Mark web takeaways still ready 2 h after ready_at as collected through restaurant_order_collected(..., 'auto'); returns how many.\ncron   job_takeaway_auto_collected (*/5 * * * *) -> SELECT public.job_takeaway_auto_collected()",
     "PYTHON MODEL": "none",
     "REQUIRES": "takeaway/takeaway_summary.sql\nrestaurant_admin/restaurant_ready_adjust_notices.sql (restaurant_order_collected)\nnotifications/order_customer_event.sql\nrestaurant-agents: food_order (origin_channel)\npg_cron",
@@ -14512,7 +14511,7 @@
     "PYTHON MODEL": "channels/telegram/rider_invites.py (PendingRiderInvite, RiderInviteClaim, RiderInviteAlert)",
     "REQUIRES": "telegram/t_invites.sql (rider columns, scope CHECKs and indexes)\ncore/rider_master.sql (invite_profile_update_id)\ntelegram/t_rider_onboarding.sql (t_rider_phone_digits)\nextension pgcrypto (gen_random_bytes)",
     "SECURITY": "RLS on t_invites; PUBLIC, anon and authenticated revoked; service role only (client_ordelo_service).",
-    "SEE ALSO": "telegram/t_invites.sql\ntelegram/job_rider_invite_alerts.sql\ntelegram/t_rider_onboarding.sql (t_rider_set_invite_profile)\nplans/telegram-rider-invites.md\ndocs/adr/0019-scheduled-work-is-owned-by-pg-cron.md",
+    "SEE ALSO": "telegram/t_invites.sql\ntelegram/job_rider_invite_alerts.sql\ntelegram/t_rider_onboarding.sql (t_rider_set_invite_profile)\ndocs/telegram-layer.md\ndocs/adr/0019-scheduled-work-is-owned-by-pg-cron.md",
     "SIDE EFFECTS": "none when applied (functions only). issue inserts a placeholder rider_master row ('TBD', inactive) if needed.",
     "TESTS": "tests/sql/test_rider_invites_sql.py\ntests/channels/telegram/test_rider_invite_alerts.py\ntests/watomation/test_on_callback_wa_handler.py (WhatsApp simulation reply)"
    },
@@ -14520,7 +14519,7 @@
     "telegram/t_invites.sql",
     "telegram/job_rider_invite_alerts.sql",
     "telegram/t_rider_onboarding.sql (t_rider_set_invite_profile)",
-    "plans/telegram-rider-invites.md",
+    "docs/telegram-layer.md",
     "docs/adr/0019-scheduled-work-is-owned-by-pg-cron.md"
    ],
    "tests": [
@@ -14783,8 +14782,8 @@
    },
    "cron": [],
    "folder": "telegram",
-   "header_lines": 139,
-   "lines": 1353,
+   "header_lines": 136,
+   "lines": 1350,
    "objects": [
     {
      "description": "One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.",
@@ -14945,10 +14944,10 @@
    "sections": {
     "CALLED BY": "all functions:\n  python    ordelo_surveys/storage.py: upsert_survey(), add_recipients(), pending_recipients(), mark_sent(),\n            mark_failed(), retry_failed(), record_response(), remind_targets(), mark_reminded(), close_survey(),\n            survey_report()\n            (from ordelo_surveys/cli.py, the survey sender and the rider router's SurveyTap handler)\nrun functions:\n  python    ordelo_surveys/demo/runs.py: start_run(), active_run(), advance(), answer(), abandon(), run_report()\n            (from the demo engine ordelo_surveys/demo/engine.py: /demo, the DemoTap handler and Replay; the rider\n            adapter ordelo_surveys/demo/rider/router.py: typed codes and the auto-advance; the restaurant adapter\n            ordelo_surveys/demo/restaurant/router.py; and ordelo_surveys/cli.py)\nt_demo_identity:\n  sql       t_survey_run_start(), t_survey_run_active(), t_survey_run_answer(), t_survey_run_report()",
     "GOTCHAS": "t_survey_retry_failed puts failed rows back to pending and the next send resends ALL messages of the survey to those\nriders (message_ids of the partial send are merged, but nothing resumes). t_survey_add_recipients puts a ref whose\ntuid another recipient already holds in duplicate_tuid (not registered) instead of calling it existing.\nText, label and reminder_text need a non-whitespace char (~ '\\S'); ids and keys fullmatch ^[a-z0-9]{1,8}$;\nreminder_text may be absent or JSON null. ordelo_surveys/definition.py applies the same rules.\nt_survey_run: a run is lazily expired (an RPC that finds state 'active' and expires_at <= now() abandons it with reason\n'expired'); every successful start / advance sets expires_at = now() + definition.run_ttl_minutes (default 30). Demo codes\nlive in the JSON, never here. One active run per (survey_id, tuid) (partial unique index). A person who is both a rider\nand a restaurant admin has two independent runs: the rider and restaurant demos are different surveys.\nRuns now serve rider AND rest_admin; surveys proper stay rider-only. t_survey_run_advance accepts any step matching\n^[a-z0-9_]{1,12}$ except 'done' (only t_survey_run_answer completes a run); the adapters own their step vocabulary\n(rider: intro offer card pickup dropoff question; restaurant: intro order pickup finding receipt pickedup question).\nA restaurant admin's name is restaurant_admin.t_first_name and may be NULL. The run report's invite branch is rider-only\n(t_survey_recipient registers riders only). The report's name comes from t_demo_identity, so a person whose link was\nremoved since the run has a NULL name there.\nNo purge: rows are the audit trail. A survey is closed when closed_at IS NOT NULL or closes_at <= now(); a tap on a\nclosed survey records nothing, but an already-answered tap still reports the stored answer. Only the sender\n(a send_state of pending) may change a definition: once anything was sent the definition is locked.",
-    "HOW IT FITS": "python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot\n  sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.\nRider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).\n--remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.\nGuided demo (kind 'guided_demo', plans/telegram-rider-demo-plan.md): /demo -> t_survey_run_start (upserts the survey,\n  abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer\n  (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are\n  never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug\n  (wrong_kind) and a run RPC refuses a survey slug.\nSurveys use bot 'rider' or 'rest_admin' with audience 'rider'. The bot is fixed for each slug.\nGuided demos serve two bots: the run functions read definition.bot_key ('rider' when absent; 'rest_admin' for the\n  restaurant demo) and resolve the person through t_demo_identity. Audience follows the bot (rider -> rider,\n  rest_admin -> restaurant_admin) and t_survey_run.recipient_ref is the rider id or the admin phone digits.\ndefinition = {\"messages\": [{\"id\", \"text\", \"options\"?: [{\"key\", \"label\"}]}], \"reminder_text\"}; a message with\n  options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.\n  A message may include demo_button {label, target: \"rider_demo\"} to open the rider walkthrough.",
+    "HOW IT FITS": "python -m ordelo_surveys FILE --send -> t_survey_upsert -> t_survey_add_recipients -> t_survey_pending -> the bot\n  sends every message to each recipient -> t_survey_mark_sent | t_survey_mark_failed.\nRider taps a SurveyTap button -> t_survey_respond (row-locks the recipient, so two taps cannot both record).\n--remind -> t_survey_remind_targets -> t_survey_mark_reminded.   --close -> t_survey_close.   --report -> t_survey_report.\nGuided demo (kind 'guided_demo', docs/telegram-surveys.md section 10): /demo -> t_survey_run_start (upserts the survey,\n  abandons an active run, opens run N) -> t_survey_run_advance per step (compare-and-set on step) -> t_survey_run_answer\n  (completes the run). t_survey_run_abandon on a live job; t_survey_run_report for the operator. Demo definitions are\n  never locked: the JSON ships in the image and each run stores the sha it saw. A survey RPC refuses a demo slug\n  (wrong_kind) and a run RPC refuses a survey slug.\nSurveys use bot 'rider' or 'rest_admin' with audience 'rider'. The bot is fixed for each slug.\nGuided demos serve two bots: the run functions read definition.bot_key ('rider' when absent; 'rest_admin' for the\n  restaurant demo) and resolve the person through t_demo_identity. Audience follows the bot (rider -> rider,\n  rest_admin -> restaurant_admin) and t_survey_run.recipient_ref is the rider id or the admin phone digits.\ndefinition = {\"messages\": [{\"id\", \"text\", \"options\"?: [{\"key\", \"label\"}]}], \"reminder_text\"}; a message with\n  options is a question and its id is the qid. Ids and option keys match ^[a-z0-9]{1,8}$, 1-6 options.\n  A message may include demo_button {label, target: \"rider_demo\"} to open the rider walkthrough.",
     "HOW TO RUN": "Supabase SQL editor, whole file. Safe to re-run: IF NOT EXISTS / CREATE OR REPLACE. No BEGIN/COMMIT.",
     "LIFECYCLE": "survey: open -> closed (closed_at set, or closes_at passed). recipient: pending -> sent | failed (-> pending by\n  t_survey_retry_failed). A question: unanswered -> answered (final).\nRESULT VOCABULARY (jsonb {result, ...})\n  upsert: created | updated | unchanged | definition_locked | invalid_definition (+ error) | unsupported_audience | wrong_kind\n  add_recipients: ok | unknown_survey | closed | wrong_kind (+ added, existing, not_linked, unknown, duplicate_tuid)\n  pending: ok | unknown_survey | closed | wrong_kind      remind_targets: ok | unknown_survey | closed\n  mark_sent / mark_failed: ok | unknown_recipient | not_pending      mark_reminded: ok | unknown_recipient\n  retry_failed: ok | unknown_survey      close: closed | already_closed | unknown_survey      report: ok | unknown_survey\n  respond: recorded | already_answered | closed | not_recipient | unknown_survey | unknown_question | unknown_option\n  run_start: started | not_linked | invalid_definition (+ error; also an unknown or changed bot_key) | wrong_kind\n  run_active: active | none | expired\n  run_advance: ok | bad_step | unknown_run | not_owner | not_active | expired | stale\n  run_answer: recorded | already_answered | unknown_run | not_owner | not_active | expired | stale | unknown_question | unknown_option\n  run_abandon: abandoned | unknown_run | not_owner | not_active     run_report: ok | unknown_survey | wrong_kind\n  RUN STATE: run: active -> completed (answer) | abandoned (restarted | expired | live_job | live_order | unlinked | caller reason)\n  t_demo_identity returns no row (never an error) for an unknown bot, an unlinked person or, for 'rest_admin', a phone\n  that is on no roster in force and holds no active regular membership; run_start turns that into not_linked.",
-    "LIVE CHECK": "applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);\nrestaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).\nRestaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.\nPENDING OWNER ROLLOUT (restaurant demo, plans/telegram-restaurant-demo-plan.md section 6): t_demo_identity (new) and the\nchanged bodies of t_survey_run_start / _active / _advance / _answer / _report. Not applied to live; apply this file\n(and restaurant_admin/t_admin_awaiting_order.sql) before the code that calls them is deployed.",
+    "LIVE CHECK": "applied to live 9 Dec 2026 (3 tables incl. t_survey_run, t_survey.kind, 17 functions; RLS on, service_role only);\nrestaurant-demo changes (t_demo_identity, run RPCs by bot_key) applied to live 10 Dec 2026. drift_check pending (local scratch Postgres lacks pgvector).\nRestaurant-bot rider survey RPCs applied to shared Supabase and smoke-tested on the local webhook 16 Dec 2026.",
     "OBJECTS": "table  t_survey\n    One survey: slug, bot, audience, kind ('survey' | 'guided_demo'), definition jsonb, closes_at / closed_at.\ntable  t_survey_recipient\n    One row per survey recipient: Telegram ids, send state, message ids and answers.\ntable  t_survey_run\n    One guided-demo run per person (rider or restaurant admin) and attempt: step, state, Telegram message ids, answers, expiry.\nfn     t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb\n    Create or update a survey after validating its definition.\nfn     t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb\n    Register recipients (riders) from rider_master; never updates an existing row.\nfn     t_survey_pending(p_survey_id integer) -> jsonb\n    The definition and the recipients still to be sent.\nfn     t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a completed send.\nfn     t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb\n    Record a failed (possibly partial) send.\nfn     t_survey_retry_failed(p_survey_id integer) -> jsonb\n    Put failed recipients back to pending.\nfn     t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb\n    Record a button tap on the campaign's bot; the first tap per question is final.\n    The four-argument overload keeps deployed rider-bot callers working.\nfn     t_survey_remind_targets(p_survey_id integer) -> jsonb\n    Sent recipients with at least one unanswered question.\nfn     t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb\n    Record a reminder send.\nfn     t_survey_close(p_survey_id integer) -> jsonb\n    Close a survey now.\nfn     t_survey_report(p_slug text) -> jsonb\n    Counts and one row per recipient for the operator (and the survey kind), with tcid and message_ids.\n    Python: ordelo_surveys.storage.survey_report (--report; the sim_offer runner reads answers, tcid and message_ids).\nalter  t_survey ADD COLUMN IF NOT EXISTS kind\n    Applies the new column to the live table.\nfn     t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)\n    Who a Telegram user is for a demo run: a linked rider, or a linked admin who is on a restaurant's admin list.\nfn     t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb\n    Upsert the guided-demo survey, abandon the person's active run and open a new one (bot from definition.bot_key).\nfn     t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb\n    The person's active run (lazy expiry).\nfn     t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb\n    Compare-and-set step change; merges message ids and extends the expiry.\nfn     t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb\n    Record the recap answer and complete the run.\nfn     t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb\n    Abandon an active run (for example a live job started).\nfn     t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb\n    Counts and one row per person for the operator, joined to the invite survey (rider demo only).",
     "PYTHON MODEL": "ordelo_surveys/storage.py (UpsertOutcome, RegisterOutcome, Batch, Recipient, ResponseOutcome, Report)\nordelo_surveys/demo/runs.py (run outcome dataclasses; generic ref / name for both bots)",
     "REQUIRES": "core/rider_master.sql (rider_id, rider_name, tuid, tcid)\nrestaurant_admin/admin_roster.sql (restaurant_admin, admin_roster: read by t_demo_identity, a LANGUAGE sql body checked at create time)\nrestaurant_admin/admin_membership.sql (restaurant_admin_membership: read by t_demo_identity, checked at create time)",
@@ -19651,7 +19650,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 93,
+   "line": 92,
    "role": "definition",
    "signature": "restaurant_mode_apply_projection(p_rest_ref text, p_what text, p_mode text) -> void"
   },
@@ -19661,7 +19660,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 538,
+   "line": 537,
    "role": "definition",
    "signature": "restaurant_mode_basket_has_test_item(p_items jsonb) -> boolean"
   },
@@ -19671,7 +19670,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 78,
+   "line": 77,
    "role": "definition",
    "signature": "restaurant_mode_hours(p_mode text, p_regular jsonb) -> jsonb"
   },
@@ -19681,7 +19680,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 548,
+   "line": 547,
    "role": "definition",
    "signature": "restaurant_mode_intake(p_rest_ref text, p_items jsonb) -> text"
   },
@@ -19691,7 +19690,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 297,
+   "line": 296,
    "role": "definition",
    "signature": "restaurant_mode_master_before on restaurant_master"
   },
@@ -19701,7 +19700,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 161,
+   "line": 160,
    "role": "definition",
    "signature": "restaurant_mode_master_before_fn() -> trigger"
   },
@@ -19711,7 +19710,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 302,
+   "line": 301,
    "role": "definition",
    "signature": "restaurant_mode_master_seed on restaurant_master"
   },
@@ -19721,7 +19720,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 202,
+   "line": 201,
    "role": "definition",
    "signature": "restaurant_mode_master_seed_fn() -> trigger"
   },
@@ -19731,7 +19730,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 307,
+   "line": 306,
    "role": "definition",
    "signature": "restaurant_mode_membership_changed on restaurant_admin_membership"
   },
@@ -19741,7 +19740,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 232,
+   "line": 231,
    "role": "definition",
    "signature": "restaurant_mode_membership_changed_fn() -> trigger"
   },
@@ -19751,7 +19750,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 497,
+   "line": 496,
    "role": "definition",
    "signature": "restaurant_mode_options() -> jsonb"
   },
@@ -19761,7 +19760,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 456,
+   "line": 455,
    "role": "definition",
    "signature": "restaurant_mode_pool_state() -> text"
   },
@@ -19771,7 +19770,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 150,
+   "line": 149,
    "role": "definition",
    "signature": "restaurant_mode_project(p_rest_ref text, p_what text) -> void"
   },
@@ -19781,7 +19780,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 319,
+   "line": 318,
    "role": "definition",
    "signature": "restaurant_mode_queue_reset on restaurant_master"
   },
@@ -19791,7 +19790,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 270,
+   "line": 269,
    "role": "definition",
    "signature": "restaurant_mode_queue_reset_fn() -> trigger"
   },
@@ -19801,7 +19800,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 324,
+   "line": 323,
    "role": "definition",
    "signature": "restaurant_mode_test_item() -> jsonb"
   },
@@ -19811,7 +19810,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "trigger",
-   "line": 314,
+   "line": 313,
    "role": "definition",
    "signature": "restaurant_mode_tester_membership_changed on restaurant_tester_membership"
   },
@@ -19821,7 +19820,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 251,
+   "line": 250,
    "role": "definition",
    "signature": "restaurant_mode_tester_membership_changed_fn() -> trigger"
   },
@@ -19973,7 +19972,7 @@
    "file": "restaurant_admin/restaurant_mode.sql",
    "folder": "restaurant_admin",
    "kind": "function",
-   "line": 336,
+   "line": 335,
    "role": "definition",
    "signature": "restaurant_set_mode(p_rest_ref text, p_mode text, p_by text DEFAULT NULL) -> jsonb"
   },
@@ -21008,7 +21007,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 827,
+   "line": 824,
    "role": "definition",
    "signature": "t_demo_identity(p_bot_key text, p_tuid bigint) -> TABLE (ref text, name text, tcid bigint)"
   },
@@ -21805,7 +21804,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 146,
+   "line": 143,
    "role": "definition",
    "signature": "t_survey"
   },
@@ -21815,7 +21814,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 377,
+   "line": 374,
    "role": "definition",
    "signature": "t_survey_add_recipients(p_survey_id integer, p_recipient_refs text[]) -> jsonb"
   },
@@ -21825,7 +21824,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 746,
+   "line": 743,
    "role": "definition",
    "signature": "t_survey_close(p_survey_id integer) -> jsonb"
   },
@@ -21835,7 +21834,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 524,
+   "line": 521,
    "role": "definition",
    "signature": "t_survey_mark_failed(p_survey_id integer, p_recipient_ref text, p_error text, p_message_ids jsonb) -> jsonb"
   },
@@ -21845,7 +21844,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 718,
+   "line": 715,
    "role": "definition",
    "signature": "t_survey_mark_reminded(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -21855,7 +21854,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 488,
+   "line": 485,
    "role": "definition",
    "signature": "t_survey_mark_sent(p_survey_id integer, p_recipient_ref text, p_message_ids jsonb) -> jsonb"
   },
@@ -21865,7 +21864,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 450,
+   "line": 447,
    "role": "definition",
    "signature": "t_survey_pending(p_survey_id integer) -> jsonb"
   },
@@ -21875,7 +21874,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 164,
+   "line": 161,
    "role": "definition",
    "signature": "t_survey_recipient"
   },
@@ -21885,7 +21884,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 676,
+   "line": 673,
    "role": "definition",
    "signature": "t_survey_remind_targets(p_survey_id integer) -> jsonb"
   },
@@ -21895,7 +21894,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 782,
+   "line": 779,
    "role": "definition",
    "signature": "t_survey_report(p_slug text) -> jsonb"
   },
@@ -21905,7 +21904,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 595,
+   "line": 592,
    "role": "definition",
    "signature": "t_survey_respond(p_survey_id integer, p_tuid bigint, p_qid text, p_opt text, p_bot_key text) -> jsonb"
   },
@@ -21915,7 +21914,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 559,
+   "line": 556,
    "role": "definition",
    "signature": "t_survey_retry_failed(p_survey_id integer) -> jsonb"
   },
@@ -21925,7 +21924,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "table",
-   "line": 192,
+   "line": 189,
    "role": "definition",
    "signature": "t_survey_run"
   },
@@ -21935,7 +21934,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1188,
+   "line": 1185,
    "role": "definition",
    "signature": "t_survey_run_abandon(p_run_id bigint, p_tuid bigint, p_reason text) -> jsonb"
   },
@@ -21945,7 +21944,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 995,
+   "line": 992,
    "role": "definition",
    "signature": "t_survey_run_active(p_slug text, p_tuid bigint) -> jsonb"
   },
@@ -21955,7 +21954,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1049,
+   "line": 1046,
    "role": "definition",
    "signature": "t_survey_run_advance(p_run_id bigint, p_tuid bigint, p_from_step text, p_to_step text, p_message_ids jsonb) -> jsonb"
   },
@@ -21965,7 +21964,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1108,
+   "line": 1105,
    "role": "definition",
    "signature": "t_survey_run_answer(p_run_id bigint, p_tuid bigint, p_qid text, p_opt text) -> jsonb"
   },
@@ -21975,7 +21974,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 1235,
+   "line": 1232,
    "role": "definition",
    "signature": "t_survey_run_report(p_slug text, p_invite_slug text DEFAULT NULL) -> jsonb"
   },
@@ -21985,7 +21984,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 881,
+   "line": 878,
    "role": "definition",
    "signature": "t_survey_run_start(p_slug text, p_definition jsonb, p_definition_sha text, p_tuid bigint, p_created_by text) -> jsonb"
   },
@@ -21995,7 +21994,7 @@
    "file": "telegram/t_surveys.sql",
    "folder": "telegram",
    "kind": "function",
-   "line": 241,
+   "line": 238,
    "role": "definition",
    "signature": "t_survey_upsert(p_slug text, p_bot_key text, p_audience text, p_definition jsonb, p_closes_at timestamptz, p_created_by text) -> jsonb"
   },

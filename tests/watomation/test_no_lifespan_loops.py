@@ -4,7 +4,7 @@ In watomation/fapp_ordelo_agent.py, `lifespan` and every module-level function i
 helpers, its "helpers") must contain no `while True` loop and no `create_task` / `ensure_future` call. No module under
 watomation/ may run a `while True` loop at module level, and no module under channels/, utils_common/, ordelo/ or
 watomation/ may define `run_sweeper`. There are no allowances: since phase 2 of
-plans/telegram-rider-invite-alert-schedule.md the customer notifier sweeps are woken by pg_cron too
+ADR 0019 the customer notifier sweeps are woken by pg_cron too
 (watomation/routers/sweep_hooks.py).
 """
 

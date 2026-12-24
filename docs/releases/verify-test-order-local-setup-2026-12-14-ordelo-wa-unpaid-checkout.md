@@ -1,6 +1,6 @@
 # Verification: unpaid checkouts, checkout grace and order-started chats (14 Dec 2026)
 
-Plan: [2026-12-14-ordelo-wa-unpaid-checkout-and-inactivity.md](../../plans/2026-12-14-ordelo-wa-unpaid-checkout-and-inactivity.md). Code is uncommitted on `feature/wa-support` in OrdeloAgent and restaurant-agents. The local peer (3101, `uvicorn --reload`) served the chat; `ORDELO_WA_APP_URL` = `https://rest-agent-test.ordelo.app`.
+Decision: restaurant-agents [ADR-0033](../../../restaurant-agents/docs/adr/0033-ordelo-unpaid-checkouts-not-chat-orders.md). Code is uncommitted on `feature/wa-support` in OrdeloAgent and restaurant-agents. The local peer (3101, `uvicorn --reload`) served the chat; `ORDELO_WA_APP_URL` = `https://rest-agent-test.ordelo.app`.
 
 ## Evidence levels
 

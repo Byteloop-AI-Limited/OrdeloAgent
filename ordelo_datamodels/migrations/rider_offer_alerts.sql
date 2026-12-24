@@ -5,7 +5,7 @@
 --          previous copy deleted) at RIDER_OFFER_ALERT_OFFSETS_SECS seconds after the offer ('10,20,30,45,60,90,120'),
 --          until any rider of the order accepts, the order leaves 'unassigned', or the rider can no longer take it
 --          (declined, paused, off shift, inactive, on another job, no Telegram chat). Overwatch is told once per order when
---          nobody has accepted by the last offset. Plan: plans/rider-dispatch-alerts-plan.md.
+--          nobody has accepted by the last offset. See docs/delivery_process.md.
 -- The feature files above are the current truth once the implementer creates them from this file; this file only records
 -- the one-off change.
 

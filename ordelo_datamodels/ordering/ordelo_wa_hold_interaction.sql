@@ -19,7 +19,7 @@
 -- SECURITY      RLS with no direct client access; SECURITY DEFINER with fixed search_path, service-role RPC only.
 -- TESTS         tests/sql/test_ordelo_wa_hold_interaction_sql.py.
 -- GOTCHAS       Count numbers, not messages, people or menu visits. wa_name is a self-reported display name.
--- SEE ALSO      restaurant-agents plans/ordelo-wa-prelaunch-interactions.md and apps/ordelo_agg/DEPLOYMENT.md.
+-- SEE ALSO      restaurant-agents apps/ordelo_agg/DEPLOYMENT.md ("WhatsApp public hold").
 -- =============================================================================================
 
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_hold_interaction (

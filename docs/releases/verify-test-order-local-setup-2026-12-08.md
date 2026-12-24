@@ -1,6 +1,6 @@
 # Ordelo WhatsApp thread resolution and retention verification
 
-8 December 2026. Ran against live Supabase with the OrdeloAgent, restaurant storefront and Ordelo WhatsApp peer running locally behind the existing test routes. The Telegram kitchen and rider taps ran through the deployed webhook handlers and the shared database. [Implementation plan](../../plans/ordelo-wa-conversation/thread-resolution-and-retention.md)
+8 December 2026. Ran against live Supabase with the OrdeloAgent, restaurant storefront and Ordelo WhatsApp peer running locally behind the existing test routes. The Telegram kitchen and rider taps ran through the deployed webhook handlers and the shared database. [Implementation plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-conversation/thread-resolution-and-retention.md)
 
 ## Rollout
 

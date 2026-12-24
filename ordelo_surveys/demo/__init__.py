@@ -6,5 +6,5 @@ Guided practice demos (/demo): one shared engine, one adapter per bot. Importing
     . registry.py    bot_key -> adapter package, used by the operator CLI (ordelo_surveys/cli.py)
     . rider/         the rider adapter: definition.py (rules), render.py (bubbles), router.py (story, typed codes, timer)
     . restaurant/    the restaurant-admin adapter: definition.py, builders.py (the one lazy import of the real card/receipt models), render.py, guard.py, router.py
-    . Plans: plans/telegram-rider-demo-plan.md, plans/telegram-restaurant-demo-plan.md
+    . Docs: docs/telegram-surveys.md section 10, ADR 0021
 """

@@ -6,7 +6,7 @@
     restaurant_ready_adjust_notices.sql section 5); the database decides them and Python only reads them:
     delivery gone | done | failed | rider_cancelled | picked_up | ready@HH:MI | open@HH:MI;
     takeaway gone | done | ready@HH:MI | open@HH:MI (HH:MI is the pickup time in Europe/London).
-  . Implements the owner-approved Basic 2 layout (plans/telegram-kitchen-receipt-basic-2.md); the non-functional
+  . Implements the owner-approved Basic 2 layout (docs/telegram-layer.md, 14 Dec 2026); the non-functional
     live-location link is intentionally omitted.
   . `Receipt.phase` is decided once: kitchen while food is being made, handed_over once picked up or collected.
   . `Receipt.timeline(viewer)` is the one shared progress model: done, latest, still to come, skipped Ready and

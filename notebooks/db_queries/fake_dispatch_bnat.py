@@ -1,7 +1,7 @@
 """Interactive WhatsApp template sender for a simulated Burger Nation rider offer.
 
 Run the cells individually with the OrdeloAgent Jupyter kernel. See the
-verification loop in plans/whatsapp-rider-simulation-bnat.md before sending.
+send limit in docs/telegram-layer.md ("Burger Nation WhatsApp rider handoff") before sending.
 """
 
 # %% Setup

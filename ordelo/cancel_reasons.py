@@ -1,5 +1,5 @@
 """
-Rider cancel reasons (plans/telegram-rider-cancel-job-card-plan.md D4, D5, D7d).
+Rider cancel reasons (ADR 0011 Amendment 6; D4, D5, D7d).
     . Typed wrapper over two SQL functions (RPC pattern, CLAUDE.md). The rules live in the database; a reason is chosen from
       fixed buttons, never free text, and is recorded after the cancel, with no agent and no thread.
     . RPCs are DEFINED in: ordelo_datamodels/dispatch/rider_cancel_reason.sql

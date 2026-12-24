@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 10 Dec 2026 (owner decisions in the restaurant-demo grilling session). It becomes Accepted when the restaurant demo's live loop passes (see the "Restaurant demo verification record" in [`docs/telegram-surveys.md`](../telegram-surveys.md#restaurant-demo-verification-record)). The SQL for the restaurant demo is not yet applied to live.
+Accepted. Proposed 10 Dec 2026 (owner decisions). The SQL is live and the restaurant demo's live loop passed the same day (see the "Restaurant demo verification record" in [`docs/telegram-surveys.md`](../telegram-surveys.md#restaurant-demo-verification-record)).
 
 ## Context
 

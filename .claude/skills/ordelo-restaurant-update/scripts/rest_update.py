@@ -2,8 +2,8 @@
 """Change one existing restaurant's settings through the audited database functions (ordelo-restaurant-update skill).
 
 Every write is one RPC whose restaurant is a single, exact rest_ref that was read back first. The script never writes a
-table directly: it calls database functions and runs read-only, equality-filtered selects. Plan:
-plans/restaurant-update-skill-plan.md. Function contracts: ../references/rpc-contracts.md.
+table directly: it calls database functions and runs read-only, equality-filtered selects.
+Function contracts: ../references/rpc-contracts.md.
 
 Paths to the database
   - Admin and roster functions go through the wrappers in ordelo/admin_roster.py (asyncio.run). If that module cannot be

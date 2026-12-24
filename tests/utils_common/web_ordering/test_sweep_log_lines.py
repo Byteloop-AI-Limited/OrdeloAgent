@@ -1,4 +1,4 @@
-"""Log lines of the pg_cron-woken web sweeps (plans/telegram-rider-invite-alert-schedule.md 5.4-5.5, ADR 0019).
+"""Log lines of the pg_cron-woken web sweeps (ADR 0019).
 
 lifecycle.sweep() logs each claimed payment release before cancelling it; monitoring.sweep() logs whether it claimed the
 London day or found it already claimed. Offline, with fake query helpers.

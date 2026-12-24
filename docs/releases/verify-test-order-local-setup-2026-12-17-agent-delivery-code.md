@@ -3,7 +3,7 @@
 Change under test: restaurant-agents `apps/ordelo_agg` (uncommitted, `feature/day1-bugs`): the rider-found update
 with the delivery code is an agent event run (`update_customer`), the code is in the agent's history
 (`DELIVERY_CODE_FACT`), and the prompt lets the agent repeat it. Plan:
-[plans/ordelo-wa-events-through-model.md](../../plans/ordelo-wa-events-through-model.md); decision in restaurant-agents
+[plans/ordelo-wa-events-through-model.md](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-events-through-model.md); decision in restaurant-agents
 ADR-0029 (17 Dec amendment). Codes are masked here.
 
 ## Setup (live local)

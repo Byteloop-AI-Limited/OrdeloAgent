@@ -2,7 +2,7 @@
 -- ordelo_datamodels/payment/record_payment_capture.sql
 -- Payment capture ledger: record a capture request and its result once, with the customer event in the same transaction.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0 / OA-3). Not applied to live yet.
+-- LIVE CHECK    New 2026-12 (ELAS move to restaurant-agents). Live since 2026-12-21.
 -- OBJECTS       fn     record_payment_capture(p_order_number text, p_kind text, p_operation_key text, p_payload jsonb) -> jsonb
 --                          result: recorded | duplicate | unknown_order | invalid
 --               fn     payment_capture_state(p_order_number text) -> jsonb

@@ -15,7 +15,7 @@
 -- SECURITY      RLS enabled; PUBLIC, anon and authenticated revoked; service role only.
 -- TESTS         tests/sql/test_rider_offer_alerts_sql.py; tests/ordelo/test_offer_reminders.py
 -- GOTCHAS       cycle is always 0 for rows seeded since r3; older rows keep the r2 decline count.
--- SEE ALSO      dispatch/delivery_dispatch.sql; plans/rider-dispatch-alerts-plan.md
+-- SEE ALSO      dispatch/delivery_dispatch.sql; docs/delivery_process.md
 -- =============================================================================================
 
 -- job_rider_offer_alerts() -> boolean (r3). Every 5 seconds (pg_cron 'job_rider_offer_alerts').

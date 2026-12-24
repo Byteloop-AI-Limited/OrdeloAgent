@@ -1,6 +1,6 @@
 # Verification: remove `webOrderingEnabled` and `{REST}_WEB_ORDERING_PAUSED` (16 Dec 2026)
 
-Change: [plans/remove-web-ordering-gates.md](../../plans/remove-web-ordering-gates.md). Local working trees only: OrdeloAgent
+Change: [plans/remove-web-ordering-gates.md](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/remove-web-ordering-gates.md). Local working trees only: OrdeloAgent
 `release/15-dec` (base `ca0dc32`), restaurant-frontend `release/15-dec` (base `62588e1`), one comment line in
 restaurant-agents `feature/wa-support`. Nothing committed or deployed.
 

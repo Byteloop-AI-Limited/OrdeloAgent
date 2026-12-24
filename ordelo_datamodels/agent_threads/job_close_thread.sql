@@ -32,7 +32,7 @@
 -- GOTCHAS       The body was taken from live on 2026-10-16 (the previous agent_threads copy differed; the migrations/ordelo_agg_r3.sql copy matched).
 --               ORDELO_WA peer threads (agent 'ORDELO_WA', id 'ORDELO_WA-<uuid>') are excluded: the payload has no agent, and
 --                 close_threads() would otherwise inactivate every thread for that phone and send the operations goodbye.
---                 close_threads() also refuses them (plans/ordelo-whatsapp-aggregator). The peer app owns their expiry.
+--                 close_threads() also refuses them (docs/ordelo-wa-decisions.md). The peer app owns their expiry.
 -- SEE ALSO      agent_threads/job_terminate_stale_active_threads.sql
 --               agent_threads/rider_threads.sql
 -- =============================================================================================

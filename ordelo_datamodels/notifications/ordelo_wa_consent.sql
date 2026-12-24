@@ -2,7 +2,7 @@
 -- ordelo_datamodels/notifications/ordelo_wa_consent.sql
 -- Ordelo WhatsApp marketing consent (Ordelo brand, not a restaurant), STOP suppression and the one-use Yes/No prompt.
 -- =============================================================================================
--- LIVE CHECK    New in the conversational release (plans/ordelo-wa-conversation/marketing-consent.md, ADR-0028).
+-- LIVE CHECK    New in the conversational release (restaurant-agents ADR-0028).
 --               Applied to live 7 Dec 2026.
 -- OBJECTS       table  ordelo_wa_marketing_consent       one row per exact 7-15 digit sender: choice, STOP, pending prompt.
 --               fn     ordelo_wa_dual_stop(p_sender text) -> jsonb
@@ -22,7 +22,7 @@
 -- HOW TO RUN    Supabase SQL editor, whole file, one transaction. Idempotent. New table only.
 -- SIDE EFFECTS  none when applied.
 -- HOW IT FITS   Bare STOP -> peer Progress.reply("stop") -> ordelo_wa_dual_stop (REST, service_role). Legacy: kept for
---                 already-issued STOP cards (retire-stop-plan.md step 2.3); no new STOP cards are issued.
+--                 already-issued STOP cards (restaurant-agents ADR-0035); no new STOP cards are issued.
 --               Marketing withdrawal ("no more offers") -> peer withdraw_marketing tool -> Progress.withdraw_marketing()
 --                 -> ordelo_wa_marketing_withdraw (REST, service_role), no confirmation card, ack after the write.
 --               Idle close (later slice) -> ordelo_wa_consent_due -> ordelo_wa_consent_issue -> peer sends the Yes/No card
@@ -59,7 +59,7 @@
 --                 permission and an Ordelo choice changes no restaurant preference.
 --               'unsubscribe', 'stop updates', 'cancel updates' stay order-progress-only (ordelo_wa_stop), per ADR-0028.
 -- SEE ALSO      notifications/ordelo_wa_progress.sql; agent_threads/ordelo_wa_threads.sql;
---               plans/ordelo-wa-conversation/marketing-consent.md
+--               docs/ordelo-wa-operations.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_marketing_consent (
     sender text PRIMARY KEY CHECK (sender ~ '^[1-9][0-9]{6,14}$'),

@@ -59,7 +59,7 @@
 -- SEE ALSO      telegram/t_invites.sql
 --               telegram/job_rider_invite_alerts.sql
 --               telegram/t_rider_onboarding.sql (t_rider_set_invite_profile)
---               plans/telegram-rider-invites.md
+--               docs/telegram-layer.md
 --               docs/adr/0019-scheduled-work-is-owned-by-pg-cron.md
 -- =============================================================================================
 

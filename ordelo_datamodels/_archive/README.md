@@ -18,4 +18,4 @@ The current definition of every object is in its capability folder (see `../READ
 | `queries/elas_stats.sql` | Ad-hoc ELAS statistics queries; defines no objects | none |
 | `jobs_n_functions_result_export.json`, `misc_sql_result_export.json` | Stray query exports | none |
 
-Moved here on 16 Oct 2026 (plan: `plans/ordelo-database-organisation-plan.md`, map: `plans/ordelo-database-gate1-review.md`).
+Moved here on 16 Oct 2026 (plan and file map: git history `761bdf30`, `plans/ordelo-database-*.md`).

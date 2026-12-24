@@ -1,7 +1,7 @@
 # Verification: day-1 bug fixes, Stage C live local (17 Dec 2026)
 
-Plan: [plans/day1-bugs-plan.md](../../plans/day1-bugs-plan.md) §5 Stage C, requirements in
-[plans/day1-bugs-requirements.md](../../plans/day1-bugs-requirements.md). Local working trees (OrdeloAgent `feature/day1-bugs`
+Plan: [plans/day1-bugs-plan.md](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/day1-bugs-plan.md) §5 Stage C, requirements in
+[plans/day1-bugs-requirements.md](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/day1-bugs-requirements.md). Local working trees (OrdeloAgent `feature/day1-bugs`
 on `719d3e0` plus uncommitted changes, restaurant-frontend, restaurant-agents peer), reloading live. Both migrations
 (`2026-12-day1-dispatch-times.sql`, `2026-12-day1-final-progress.sql`) were already applied to Supabase. Run 01:44–02:32 UTC
 under `verify-test-order-local-setup`; evidence is **live local** unless stated.

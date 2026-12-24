@@ -1,6 +1,6 @@
 # Verify: Telegram rider "Cancel job" on the job card (2026-12-08)
 
-Plan: `plans/telegram-rider-cancel-job-card-plan.md` (slice S7). Code: branch `feature/tg-rider-cancel-job-card`, copied
+Plan: [telegram-rider-cancel-job-card-plan.md](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/telegram-rider-cancel-job-card-plan.md) (slice S7). Code: branch `feature/tg-rider-cancel-job-card`, copied
 uncommitted into the running checkout `/Users/basavaraj/bloop/OrdeloAgent` (uvicorn on 3100 reloaded at 20:01:33).
 Not deployed: this is a local rehearsal on the shared production database.
 

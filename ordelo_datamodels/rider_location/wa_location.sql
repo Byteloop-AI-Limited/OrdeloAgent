@@ -4,7 +4,7 @@
 -- =============================================================================================
 -- LIVE CHECK    R5 wa_location_observation_source_check allows 'telegram_current' (verified live on 2026-10-22);
 --               other objects were last compared with live on 2026-10-16. The 'ordelo_wa' requester and wa_location_demand are
---               new on 2026-12-14 (plans/ordelo-wa-rider-location), applied to live with that change.
+--               new on 2026-12-14 (docs/ordelo-wa-operations.md section 14), applied to live with that change.
 -- OBJECTS       table  wa_location_observation
 --                   One rider location received on demand (rider GPS share, or the restaurant location inferred at confirmation).
 --               table  wa_location_request
@@ -172,7 +172,7 @@ COMMENT ON COLUMN public.wa_location_request.wa_location_prompt_time IS 'Time an
 
 COMMENT ON COLUMN public.wa_location_request.wa_location_res_time IS 'Time this request was paired with an observation.';
 
--- Rider location in the Ordelo WhatsApp chat (plans/ordelo-wa-rider-location, 14 Dec 2026): the chat is a third requester.
+-- Rider location in the Ordelo WhatsApp chat (14 Dec 2026): the chat is a third requester.
 -- The CHECK above for an existing table (CREATE TABLE IF NOT EXISTS does not change it).
 ALTER TABLE public.wa_location_request
     DROP CONSTRAINT IF EXISTS wa_location_request_location_requested_by_check;

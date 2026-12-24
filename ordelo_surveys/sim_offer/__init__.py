@@ -1,4 +1,4 @@
-"""Survey-backed simulated rider offers; see plans/telegram-rider-sim-offer.md.
+"""Survey-backed simulated rider offers; see docs/telegram-surveys.md ("Simulated offers").
 
 The CLI drives runner.py, while router.py records taps and report.py formats results.
 The runner uses t_survey RPCs through ordelo_surveys.storage

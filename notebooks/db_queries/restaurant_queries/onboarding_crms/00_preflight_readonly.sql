@@ -1,6 +1,6 @@
 -- =============================================================================
 -- CRMS onboarding · 00 · PRE-FLIGHT (read-only). Safe to run any time.
--- Plan: plans/onboard-crms-plan.md · Runbook: docs/onboarding-web-only-restaurant.md
+-- Runbook: docs/onboarding-web-only-restaurant.md
 -- Run this before 01. Every check should return the "expected" result.
 -- =============================================================================
 

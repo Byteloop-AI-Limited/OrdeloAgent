@@ -1,7 +1,7 @@
 """Pure Telegram offer rendering, shared with the real rider messenger.
 
 Definition checks: definition.py. Keyboard callbacks: channels.telegram.callbacks.SimOfferTap.
-See plans/telegram-rider-sim-offer.md; no transport or database access here.
+See docs/telegram-surveys.md ("Simulated offers"); no transport or database access here.
 """
 
 from datetime import datetime, timedelta

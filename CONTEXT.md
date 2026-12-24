@@ -142,7 +142,7 @@ sent is the scheduler's bookkeeping, not something the agent needs to believe.
 
 ## Web ordering
 
-Terms introduced by the web ordering plan (`plans/ordelo-agg-plan-cc.md`).
+Terms introduced with web ordering.
 Business terms are defined in the [canonical glossary](GLOSSARY.md). The [payment implementation reference](docs/glossary.md) maps them to service fields.
 
 ### Storefront

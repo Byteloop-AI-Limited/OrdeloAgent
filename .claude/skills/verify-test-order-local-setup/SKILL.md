@@ -155,7 +155,7 @@ Use the dashboard for its audit trail. Send `ac tg send OrdeloRestaurantBot "/ma
 
 ## 7. WhatsApp progress chat (ordelo-wa peer)
 
-For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the opt-in invitation, progress messages, chat questions, STOP and attributed Sales. The design is in [the plan README](../../../plans/ordelo-whatsapp-aggregator/README.md); operations in [docs/ordelo-wa-operations.md](../../../docs/ordelo-wa-operations.md).
+For changes to the Ordelo WhatsApp aggregator: the attributed storefront, the opt-in invitation, progress messages, chat questions, STOP and attributed Sales. Owner decisions are in [docs/ordelo-wa-decisions.md](../../../docs/ordelo-wa-decisions.md); operations in [docs/ordelo-wa-operations.md](../../../docs/ordelo-wa-operations.md).
 
 **No gate (owner, 7 December 2026).** Progress, the ordinary-order opt-in and saved details are live for every eligible order as soon as the SQL and code are in place; the old `ORDELO_WA_*_MODE` rows are not read. So any web order placed on the test storefront can link a chat: keep to STRK `TEST3100` orders anyway, and send STOP in the chat at the end. To rehearse a stop, use the emergency revoke in [docs/ordelo-wa-operations.md §3](../../../docs/ordelo-wa-operations.md#3-stop-sends) (owner approval), never a config row.
 
@@ -227,7 +227,7 @@ It reads `/openapi.json` (FastAPI: schema property or path) and the Next.js page
 
 ## 9. Restaurant WhatsApp agent (ELAS)
 
-For changes to the shared restaurant agent (`restaurant-agents`, `apps/elas`, also `apps/sfcs` and `apps/bnat`): address confirmation, order support, refunds, Failed Delivery. Design: restaurant-agents `plans/elas-move-and-delivery-support.md`.
+For changes to the shared restaurant agent (`restaurant-agents`, `apps/elas`, also `apps/sfcs` and `apps/bnat`): address confirmation, order support, refunds, Failed Delivery. Design: restaurant-agents ADRs 0036 to 0038.
 
 **Where ELAS runs now (21 Dec 2026).** ELAS is deployed as the Fly app `elas-agent` (`https://elas-agent.fly.dev`); `elas_agent` and `elas_waba` `prod` point there (`config/environments.yaml`), and legacy `elai` (`elas-agg.ordelo.app`) is the rollback. `ordelo_env ... --to prod` therefore restores the Fly app, not legacy. A local run still needs the two routes on `test`, then back to `prod`. On a deployed ELAS, test with `TEST3100` orders after `python -m ordelo_env apply --to test ELAS`, and put it back to `live` only when the owner says so.
 

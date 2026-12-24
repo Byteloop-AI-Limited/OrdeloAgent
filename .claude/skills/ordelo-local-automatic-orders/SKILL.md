@@ -18,7 +18,7 @@ For a storefront journey with simulated payment and Telegram actions, use
    `/Users/basavaraj/bloop/OrdeloAgent` and
    `/Users/basavaraj/bloop/restaurant-frontend`.
 2. Read the applicable `AGENTS.md`/`agents.md`, `docs/local-testing-runbook.md`,
-   and the release section of the user's plan (normally `plans/ordelo-agg-plan-cc.md`).
+   and the plan the user names, if there is one.
    Inspect git status to preserve unrelated work.
 3. Inspect only the source needed to resolve the chosen test:
    - Backend entrypoint and routes: `watomation/fapp_ordelo_agent.py`,

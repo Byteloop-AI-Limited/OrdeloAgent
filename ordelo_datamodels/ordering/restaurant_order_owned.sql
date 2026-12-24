@@ -2,7 +2,7 @@
 -- ordelo_datamodels/ordering/restaurant_order_owned.sql
 -- The one rule for "this WhatsApp customer owns this restaurant order".
 -- =============================================================================================
--- LIVE CHECK    New 2026-12 (restaurant-agents plans/elas-move-and-delivery-support.md, OA-0). Not applied to live yet.
+-- LIVE CHECK    New 2026-12 (restaurant-agents ADR 0036). Live since 2026-12-21.
 -- OBJECTS       fn     restaurant_order_owned(p_brands text[], p_recipient text, p_order_number text) -> boolean
 --                          internal: true when the order is a WhatsApp order of one of the brands, placed by the recipient.
 -- REQUIRES      food_order (origin_channel, recipient; owned by restaurant-agents)

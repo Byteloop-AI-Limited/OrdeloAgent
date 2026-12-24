@@ -22,4 +22,4 @@ This amends two earlier decisions:
 - Changes to the switching code take effect in the portal only after a prod deploy, even while testing locally. An environment variable overrides the control host for local work on that code.
 - If the prod backend is down, neither the portal nor the watch can act. The `ordelo_env` CLI remains the way in.
 
-See [the implementation plan](../../plans/2026-12-23-environment-portal.md).
+How it works: [restaurant-mode.md](../restaurant-mode.md), section 5.

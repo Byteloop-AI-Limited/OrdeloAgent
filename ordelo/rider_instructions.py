@@ -1,6 +1,6 @@
 """Phase 4: telling the inflight rider about updated delivery instructions, and the rider's optional acknowledgement.
 
-Flow (plans/ordelo-wa-support-release, decisions 17-20, 28): the customer's instruction is saved and applied to
+Flow (docs/ordelo-wa-operations.md): the customer's instruction is saved and applied to
 food_order.notes by the support route (watomation/routers/customer_support_hooks.py); that route then calls notify_rider().
 This module owns the rider side only:
 

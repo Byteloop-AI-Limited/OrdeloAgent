@@ -2,7 +2,7 @@
 -- ordelo_datamodels/rider_location/ordelo_wa_rider_location.sql
 -- Rider location in the Ordelo WhatsApp chat: the chat's request, the rider prompt ticket and the pin ticket.
 -- =============================================================================================
--- LIVE CHECK    New 2026-12-14 (plans/ordelo-wa-rider-location). Applied to live with this change.
+-- LIVE CHECK    New 2026-12-14 (docs/ordelo-wa-operations.md section 14). Applied to live with this change.
 -- OBJECTS       fn     ordelo_wa_rider_location_request(p_sender text, p_order_number text, p_message_id text) -> jsonb
 --                          result: pin | limit_reached | prompt | waiting | replay | not_picked_up | not_inflight
 --                                  | no_access | not_delivery | invalid

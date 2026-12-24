@@ -13,7 +13,7 @@ Mapping (D45, D49, D50):
     offer_job       send_message with Accept / Decline inline buttons (RiderOffer 'ro1:<dispatch_id>:a|d')
     delete          delete_message (older repeated offer)
     offer_closed    edit the offer in place, buttons removed; NO new message (an edit does not buzz the phone)
-Bot API rules from the restaurant bot apply (plans/telegram-rest-admin-scaffold-plan.md rule 3): the shared session has a
+Bot API rules from the restaurant bot apply (docs/telegram-layer.md): the shared session has a
 10 s timeout; callers decide whether a failed send matters.
 """
 

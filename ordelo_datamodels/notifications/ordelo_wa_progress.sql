@@ -121,7 +121,7 @@
 --                 placeholder. A distinct nonblank customer_master.cust_name is the order recipient's recorded name.
 --                 The backend's direct Postgres role owns these objects; only its code keeps it off the claim path.
 -- SEE ALSO      ordering/ordelo_wa_order.sql; admin_dashboard/ordelo_wa_sales.sql; docs/ordelo-wa-operations.md;
---                 ordering/ordelo_wa_entry.sql; plans/ordelo-whatsapp-aggregator/README.md
+--                 ordering/ordelo_wa_entry.sql; docs/ordelo-wa-decisions.md
 -- =============================================================================================
 CREATE TABLE IF NOT EXISTS public.ordelo_wa_invitation (
     order_number text PRIMARY KEY REFERENCES public.food_order (order_number) ON DELETE CASCADE,

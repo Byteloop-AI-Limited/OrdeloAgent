@@ -70,8 +70,7 @@
 --               restaurant_mode_pool_state repeats restaurant_set_mode's rider-pool checks without the row locks, and
 --               restaurant_mode_options repeats its block rules. Change them together; tests/sql/test_restaurant_mode_sql.py
 --               compares them reason by reason.
--- SEE ALSO      docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md,
---               plans/restaurant-mode/PLAN.md
+-- SEE ALSO      docs/restaurant-mode.md (operator guide), docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md
 -- =============================================================================================
 
 -- Resolve hours without carrying date overrides into test or closed mode.

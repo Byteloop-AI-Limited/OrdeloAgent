@@ -6,7 +6,7 @@ Ordelo records customer events independently of their communication outcomes. A 
 
 A web-page outbox row marked `skipped` is a successful no-op transport choice, not a missing customer event. A restaurant-app row marked `sent` means its HTTP callback returned successfully, not that a customer read a WhatsApp message. Rider timing alerts and payment-cancellation recovery use separate ledgers and policies; this decision does not give them the same guarantees.
 
-Sources: [customer_notifier.py](../../utils_common/notify/customer_notifier.py), [accepted plan R1b implementation update](../../plans/ordelo-agg-plan-cc.md), [alerts and notifications guide](../alerts-and-notifications.md). The older generic retry wording in the plan is narrowed by its explicit R1b implementation update.
+Sources: [customer_notifier.py](../../utils_common/notify/customer_notifier.py), [R1b implementation notes](../releases/ordelo-agg-r1b-2026-10-02.md), [alerts and notifications guide](../alerts-and-notifications.md). The web ordering plan first described generic retries; its R1b update replaced that with no retry, and this decision records the result.
 
 ## Reading this decision in the current workflow
 

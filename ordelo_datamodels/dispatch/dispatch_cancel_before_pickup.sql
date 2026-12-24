@@ -2,7 +2,7 @@
 -- ordelo_datamodels/dispatch/dispatch_cancel_before_pickup.sql
 -- Rider cancels an assigned job before pickup: free the rider and restart dispatch for the order from scratch.
 -- =============================================================================================
--- LIVE CHECK    matched live 2026-12-08 (drift_check, after applying the status check inside the UPDATE, plans/telegram-rider-cancel-job-card-plan.md D7a).
+-- LIVE CHECK    matched live 2026-12-08 (drift_check, after applying the status check inside the UPDATE, ADR 0011 Amendment 6).
 -- OBJECTS       fn     dispatch_cancel_before_pickup(p_dispatch_id bigint) -> text
 --                   Roll back an assigned, not-yet-collected dispatch and reopen the order for a fresh dispatch round; returns a message.
 -- REQUIRES      none

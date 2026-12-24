@@ -23,7 +23,7 @@
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  none when applied (functions only). Each decision UPDATE fires the restaurant trigger webhook.
 -- HOW IT FITS   Today's WhatsApp callbacks and the Telegram buttons both call these functions, so the decision rule lives once,
---                 atomically, in the database (plans/telegram-rest-admin-scaffold-plan.md, D15-D19):
+--                 atomically, in the database (docs/telegram-layer.md, D15-D19):
 --                   restaurant_order_decide()      accept or decline; first decision wins; a decline sets status 'declined' in the
 --                                                  same UPDATE so a declined delivery can never be dispatched (the R1-a bug)
 --                   restaurant_order_set_pickup()  pickup time after an accept: delivery -> 'unassigned', takeaway -> 'pickup_confirmed'

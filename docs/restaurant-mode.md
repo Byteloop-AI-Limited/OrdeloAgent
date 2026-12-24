@@ -1,7 +1,7 @@
 # Restaurant mode: how it works and how to apply settings
 
 Status: built and applied to the live database on 12 Dec 2026 (02:27 UTC). The live checks are recorded in
-[plans/restaurant-mode/PLAN.md](../plans/restaurant-mode/PLAN.md) section 9. The decision is
+the [implementation plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/restaurant-mode/PLAN.md) section 9. The decision is
 [ADR 0023](adr/0023-restaurant-mode-derives-roster-hours-and-city.md). Interactive companion:
 [restaurant-mode-playground.html](restaurant-mode-playground.html).
 
@@ -220,7 +220,7 @@ person saw; if the plan changed it answers `409 plan_changed` with the new plan 
 
 The frontend proxy (`restaurant-frontend/app/api/sys-admin/env/*`), the mode control on the Restaurants page, the
 Environment page (`app/sys-admin/environment`, under the More tab) and the on-test banner on every System page are built.
-All of it is live since 23 Dec 2026. The design is in the [plan](../plans/2026-12-23-environment-portal.md) and
+All of it is live since 23 Dec 2026. The design is in
 [ADR 0027](adr/0027-environment-control-runs-on-a-fixed-control-host.md).
 
 The Environment page switches the seven members of `ordelo_stack` (`ordelo_api`, `restaurant_frontend`, `ordelo_wa_api`,

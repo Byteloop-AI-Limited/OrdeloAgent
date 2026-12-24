@@ -10,11 +10,11 @@
 --               The previous 14 Dec projection used status_update_dtts only while picked up and is superseded.
 --               Python defaults the absent pickup key to None for old snapshots.
 --               2026-12-11: storefront customer disclosure in t_receipt_snapshot applied and compared with the live body.
---               2026-12-08 (P5, agent-run-order-events plan): restaurant_order_collected(), t_order_collected() and
---               t_receipt_snapshot() facts.can_collect + takeaway completed_at are NEW in this file and PENDING until the owner applies it.
+--               2026-12-08 (P5): restaurant_order_collected(), t_order_collected() and t_receipt_snapshot() facts.can_collect +
+--               takeaway completed_at. Live (checked 2026-12-23).
 --               Python defaults can_collect to False, so Python may deploy first (no Collected button until the SQL is live).
 --               2026-10-23: t_receipt_snapshot() gained facts.accepted_by / accepted_at / accepted_auto (receipt progress flow,
---               plans/telegram-receipt-phases-plan.md D58): read-only, from existing columns; PENDING until the owner applies this file.
+--               D58): read-only, from existing columns. Live.
 --               accepted_at is NULL once the pickup was moved (+10/+20 overwrite restaurant_update_dtts); "accepted by" is whoever
 --               last set the pickup time. Python defaults the keys, so Python and SQL can deploy in either order.
 --               R6 t_receipt_snapshot() and t_notice_targets() verified live on 2026-10-22 after the owner applied this file;
@@ -61,7 +61,7 @@
 --               Apply the REQUIRES files first. No BEGIN/COMMIT: each statement stands alone.
 -- SIDE EFFECTS  none when applied (functions + cron). The cron job POSTs stale receipts to /telegram/rest-admin/order-alerts every 5 s.
 -- HOW IT FITS   After a restaurant accepts and a rider takes the job, the kitchen gets one message (the receipt) with Ready, +10 and +20
---                 (plans/telegram-phase-7-8-kitchen-actions-and-notices.md, D28-D38). One rule for both channels, atomic:
+--                 (docs/telegram-layer.md, D28-D38). One rule for both channels, atomic:
 --                   Ready: first tap per dispatch wins (ready_at / ready_by / ready_dispatch_id on delivery_summary; takeaway too).
 --                   Collected (takeaway, P5): only once Ready; first tap wins; sets status 'completed' (+ a web order's 'collected'
 --                          customer event). takeaway/job_takeaway_auto_collected.sql does the same for web takeaways still
@@ -453,7 +453,7 @@ REVOKE ALL ON FUNCTION public.t_order_adjust_pickup (text, bigint, text, int) FR
 -- ---------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------
 -- 4b. restaurant_order_collected(order_number, admin_phone, channel): the customer has collected a takeaway
---     (plans/ordelo-wa-conversation/agent-run-order-events.md P5, owner decision Q16).
+--     (P5, owner decision Q16).
 --    p_channel: 'whatsapp' | 'telegram' | 'manual' | 'auto' (takeaway/job_takeaway_auto_collected.sql, p_admin_phone NULL).
 --    Takeaway only: a delivery is completed by its rider. Allowed only while status 'pickup_confirmed' AND ready_at is set;
 --    one conditional UPDATE decides, so the first tap (or the job) wins.

@@ -1,4 +1,4 @@
-"""ordelo_wa_rider_location.sql (plans/ordelo-wa-rider-location) on isolated Postgres.
+"""ordelo_wa_rider_location.sql on isolated Postgres.
 
 The chat's request (every result, the guarded pg_net POST only on 'prompt', idempotency per message), the one-time prompt
 claim, the one-time pin claim with its recheck (subscription, exact inflight row, pickedup), finish (delivered or

@@ -1,5 +1,5 @@
 ---
-status: accepted; implementation pending; revised 18 Dec 2026 after the adversarial design review
+status: accepted; code merged and SQL live (19 Dec 2026); revised 18 Dec 2026 after the adversarial design review
 ---
 
 # ADR 0025: Web checkout captures customer contact, and the W-id stays the customer key

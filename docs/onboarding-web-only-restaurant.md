@@ -2,7 +2,7 @@
 
 Last verified 2026-12-15 (CHAI).
 
-For an Ordelo web storefront without a WhatsApp agent or restaurant-agents app. The worked example is [CHAI](../plans/onboard-chai-plan.md), with its [reviewable bundle](../notebooks/db_queries/restaurant_queries/onboarding_chai/); [CRDO](../plans/onboard-crdo-plan.md) is historical secondary evidence, not a template of current defaults. Confirm owner approval for each live write, upload, test and deployment. Mask phone numbers in all output. For a WhatsApp restaurant also inspect `notebooks/db_queries/restaurant_queries/onboarding_new_restaurant.sql` and the agent setup.
+For an Ordelo web storefront without a WhatsApp agent or restaurant-agents app. The worked example is [CHAI](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/onboard-chai-plan.md), with its [reviewable bundle](../notebooks/db_queries/restaurant_queries/onboarding_chai/); [CRDO](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/onboard-crdo-plan.md) is historical secondary evidence, not a template of current defaults. Confirm owner approval for each live write, upload, test and deployment. Mask phone numbers in all output. For a WhatsApp restaurant also inspect `notebooks/db_queries/restaurant_queries/onboarding_new_restaurant.sql` and the agent setup.
 
 ## Inputs and gates
 

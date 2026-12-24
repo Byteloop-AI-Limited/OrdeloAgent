@@ -1,7 +1,7 @@
 # Verification: storefront customer privacy, web reminder schedule, live-order pulse (11 Dec 2026)
 
-Plan: [`plans/storefront-privacy-alerts-live-orders/README.md`](../../plans/storefront-privacy-alerts-live-orders/README.md).
-Step-by-step ledger with times and rollback files: [`STATUS.md`](../../plans/storefront-privacy-alerts-live-orders/STATUS.md).
+Plan: [`plans/storefront-privacy-alerts-live-orders/README.md`](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/storefront-privacy-alerts-live-orders/README.md).
+Step-by-step ledger with times and rollback files: [`STATUS.md`](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/storefront-privacy-alerts-live-orders/STATUS.md).
 Run overnight by the conductor (Claude Code) with GPT 6.1 Terra (high) workers in git worktrees. Nothing is committed,
 pushed or deployed. Routing stayed on the local test hosts throughout. All test orders were STRK `TEST3100`.
 

@@ -28,7 +28,7 @@
 -- GOTCHAS       The audit insert is not in the same transaction as a switch; the caller surfaces an audit failure.
 --               The state of a service in this log is only what ordelo_env recorded: a service changed by hand shows only
 --               through app_url_moved (for the app URL) or not at all.
--- SEE ALSO      docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md, plans/restaurant-mode/PLAN.md.
+-- SEE ALSO      docs/restaurant-mode.md section 5.2, docs/adr/0023-restaurant-mode-derives-roster-hours-and-city.md.
 -- =============================================================================================
 
 -- Attempt history: records the destination requested, the outcome, and non-secret response details.

@@ -8,7 +8,7 @@
       may already have been delivered is not sent twice.
     . delete -> 'deleted' | 'gone' | 'retry'
     . 'retry' means "leave the ledger row claimed": the sweep offers it again after 30 seconds
-    . Error mapping (plans/archive/telegram-rest-admin-scaffold-plan-full-2026-10-15.md): "message is not modified" = edited;
+    . Error mapping: "message is not modified" = edited;
       "message to edit/delete not found", "message can't be edited/deleted", "chat not found" and
       TelegramForbiddenError = gone; TelegramRetryAfter = sleep retry_after once, then retry once;
       anything else = retry.

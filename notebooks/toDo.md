@@ -177,7 +177,7 @@ opening browser for antigravity:
 DISPLAY=:0 google-chrome --remote-debugging-port=9222 --user-data-dir=/tmp/chrome-debug-session --no-first-run --no-default-browser-check {{URL}} > /dev/null 2>&1 &
 
 ## Allergens: structured column + menu-service field (deferred)
-The storefront allergen legend ships frontend-only: it parses `Allergens: G, M.` at the end of the description. When allergens need to be queryable or editable, do P2–P4 of `plans/menu-allergen-legend-plan.md`:
+The storefront allergen legend is not built. If it ships frontend-only first, it would parse `Allergens: G, M.` at the end of the description. When allergens need to be queryable or editable, do P2–P4 of `plans/menu-allergen-legend-plan.md`:
 - add `allergens text[]` (UK-14 keys + CHECK) to all 9 menu tables and the onboarding template;
 - add `Allergens []string` to the menu-manager item DTO (`internal/domain/items.go`), with Go tests, then rebuild `function.zip` and upload it;
 - backfill CHAI from the description and strip the suffix, only after the new frontend and API are both live.

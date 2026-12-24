@@ -1,6 +1,6 @@
 # Ordelo WhatsApp progress: operations
 
-How to stop, roll back and reason about the Ordelo WhatsApp (ORDELO_WA) features: the conversational peer agent (section 10), the `?via=wa` shopping link and Ordelo Sales credit, order events in the linked chat thread (automatic for chat-started orders, one Send from the order page for any other web order), saved details (S1a), postcode hints (S6) and order details in the chat (S3). Written for the release on 7 December 2026; feature summary and owner decisions in the [plan README](../plans/ordelo-whatsapp-aggregator/README.md) and [decisions](../plans/ordelo-whatsapp-aggregator/decisions.md).
+How to stop, roll back and reason about the Ordelo WhatsApp (ORDELO_WA) features: the conversational peer agent (section 10), the `?via=wa` shopping link and Ordelo Sales credit, order events in the linked chat thread (automatic for chat-started orders, one Send from the order page for any other web order), saved details (S1a), postcode hints (S6) and order details in the chat (S3). Written for the release on 7 December 2026; the owner's decisions are in [ordelo-wa-decisions.md](ordelo-wa-decisions.md).
 
 The database objects, callers and tests are listed in section 9. Sections 11–13 cover the WhatsApp support release, including how to stop its two write paths. The peer is `restaurant-agents/apps/ordelo_agg` ([DEPLOYMENT.md](../../restaurant-agents/apps/ordelo_agg/DEPLOYMENT.md)).
 
@@ -12,14 +12,12 @@ Paid order-event, rich-details, private-link and handover claims use
 [`ordelo_wa_thread_for_destination`](../ordelo_datamodels/agent_threads/ordelo_wa_threads.sql) to resolve the
 subscription's destination phone under the allocator lock. The unpaid-event guard (applied live 14 Dec 2026) uses the current thread only.
 An order-started thread seeds `wa_name` from the previous checkpoint when available, sends the paid receipt, then greets and states the current status without claiming restaurant acceptance before it happens; customer replies resume that thread. It begins with order context and skips the normal welcome. Entry links and claimed checkouts leave checkpoint retention to the peer. See the
-[implementation plan](../plans/ordelo-wa-conversation/thread-resolution-and-retention.md) and
+[implementation plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-conversation/thread-resolution-and-retention.md) and
 [legacy field cleanup](to-do.md#ordelo-whatsapp-peer-ordelo_wa-fences-added-6-dec-2026).
 
-**16 Dec 2026, planned (not yet applied live):** The claim adds nullable top-level `restaurant_name` and
-`restaurant_phone`; they do not affect the milestone or due comparison. The peer release planned in
-[close collection threads](../plans/ordelo-wa-conversation/close-collection-threads.md) releases a collection order
-only after a due ready-at or ready message send returns; normal idle closure retains the inactivity notice.
-Deployments and live verification remain pending.
+**Closing a collection chat (live).** The claim returns nullable top-level `restaurant_name` and
+`restaurant_phone`; they do not affect the milestone or due comparison. The peer releases a collection order
+only after a due ready-at or ready message send returns; normal idle closure keeps the inactivity notice.
 
 ## ADR-0029 database cutover (applied live 7 Dec 2026)
 
@@ -45,7 +43,7 @@ and return nullable `previous_thread_id` (latest closed peer thread) and `custom
 a typed name, so the name is normally unavailable. The SQL was applied live on 14 December 2026 ~18:05 UTC, before the peer code; it is backward compatible with the older peer, but Fly `ordelo-wa-agg` still runs that older code and needs deployment. The old peer can retain an unpaid order in an active chat and block the menu, lacks the order-started greeting and can return the generic Check status button. Proof claims resolve the thread
 after their eligibility checks and before consuming the secret or grant. Event rows are kept for 90 days.
 
-## Order progress change signal (P3, ADR 0020; NOT yet applied live)
+## Order progress change signal (P3, ADR 0020; live)
 
 [`notifications/order_progress.sql`](../ordelo_datamodels/notifications/order_progress.sql) adds
 `order_progress_changed()` and deferred constraint triggers named `order_progress_changed_insert` /
@@ -87,15 +85,15 @@ To remove it entirely: `DROP TRIGGER IF EXISTS ... ON ...` for the same eight, t
 `DROP FUNCTION IF EXISTS public.order_progress_changed();`. Each `ALTER TABLE` takes a brief
 `SHARE ROW EXCLUSIVE` lock on that table; run with `SET LOCAL lock_timeout = '3s'` in one transaction.
 
-## Order progress projection cutover (P4, ADR 0020; NOT yet applied live)
+## Order progress projection cutover (P4, ADR 0020; live)
 
 `order_progress(order_number, at)` in
 [`notifications/order_progress.sql`](../ordelo_datamodels/notifications/order_progress.sql) is the one progress
 projection. The order page (`customer_order_view.get_view()`) copies its page keys; the chat reads
 `order_progress(n)->'milestone'` through `ordelo_wa_progress_state` and `timing` through `ordelo_wa_status`.
-`milestone` is the pre-P4 `ordelo_wa_progress_state` body unchanged, so live chats must not re-send (plan invariant 8).
+`milestone` is the pre-P4 `ordelo_wa_progress_state` body unchanged, so live chats must not re-send.
 
-- **Apply order (owner approval):** (1) apply `order_progress.sql` (whole file); the old `ordelo_wa_progress_state`
+- **Apply order (done; follow it again for any later change, with owner approval):** (1) apply `order_progress.sql` (whole file); the old `ordelo_wa_progress_state`
   is still live; (2) run the **cutover guard** SELECT from the operator SQL at the end of that file: it lists every
   active binding whose old milestone text differs from the new one and must return **0 rows**; (3) apply
   `notifications/ordelo_wa_progress.sql` (the adapter and `ordelo_wa_status` timing); (4) deploy the backend whose
@@ -396,7 +394,7 @@ The peer calls `rider_instruction_save` for a delivery with an active subscripti
 
 ## 14. Rider location in the chat (14 Dec 2026)
 
-Plan: `plans/ordelo-wa-rider-location/PLAN.md` (owner decisions L1-L7). After pickup, a customer asking where the rider or the food is gets a one-time WhatsApp location pin or a rider prompt. The arrival estimate (D32) is not built.
+Owner decisions L1-L7 are in the [original plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/ordelo-wa-rider-location/PLAN.md). After pickup, a customer asking where the rider or the food is gets a one-time WhatsApp location pin or a rider prompt. The arrival estimate (D32) is not built.
 
 - **One decision, in SQL.** The peer tool `share_rider_location` calls `ordelo_wa_rider_location_request` ([`rider_location/ordelo_wa_rider_location.sql`](../ordelo_datamodels/rider_location/ordelo_wa_rider_location.sql)). It checks the chat's active subscription and that the order is a delivery, then calls `wa_location_demand` ([`rider_location/wa_location.sql`](../ordelo_datamodels/rider_location/wa_location.sql)), the same function `WaLocation.request` uses for the restaurant agents. The rows are `wa_location_request` with `location_requested_by = 'ordelo_wa'`, `requester_id` = the chat phone and no `callback_url`.
 - **Anti-spam.**
@@ -410,12 +408,12 @@ Plan: `plans/ordelo-wa-rider-location/PLAN.md` (owner decisions L1-L7). After pi
 - **Not followed up (accepted).** A rider prompt that fails after the chat said "I've asked your rider" is marked `failed`. It frees the cooldown and does not count toward the cap, but the customer is not told; their next ask prompts again. A lost pg_net POST leaves the ask coalescing for up to 5 minutes. See `docs/to-do.md`. A prompt the rider never answers stays `pending` after delivery until the rider's next share or a new demand expires it; every path rechecks the exact inflight job, so it is never acted on.
 - **Checking a case.** Run `SELECT location_requested_by, status, wa_location_prompt_time, wa_request_message_id, route_attempt_count, last_route_attempt_time, route_error, routed_at FROM wa_location_request WHERE order_number = '<order>' ORDER BY created_at` under `BEGIN READ ONLY`.
 
-## 15. Receipt on request (SQL live 22 Dec 2026, peer not deployed)
+## 15. Receipt on request (SQL and peer released 22 Dec 2026)
 
-Plan: [`plans/customer-receipt-plan.md`](../plans/customer-receipt-plan.md). When a customer asks for a receipt, the peer tool `send_receipt` calls `ordelo_wa_receipt_resend(sender, order or NULL)` ([`ordelo_wa_receipt.sql`](../ordelo_datamodels/notifications/ordelo_wa_receipt.sql)) and sends the result in the chat.
+[Original plan](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/customer-receipt-plan.md). When a customer asks for a receipt, the peer tool `send_receipt` calls `ordelo_wa_receipt_resend(sender, order or NULL)` ([`ordelo_wa_receipt.sql`](../ordelo_datamodels/notifications/ordelo_wa_receipt.sql)) and sends the result in the chat.
 
 - **Results.** `ok` (the receipt, payment state and date paid), `choose` (several orders), `not_charged` (the hold was released) or `no_access` (nothing linked to this sender).
 - **Read-only.** It never writes to `ordelo_wa_receipt`, so it cannot use up the automatic receipt, and it can be repeated.
 - **Access.** Only a live link between this chat and the order counts. A summary-only chat gets no items or prices.
-- **Deploy order.** `ordelo_wa_receipt.sql` was applied live 22 Dec 2026 09:58 UTC (owner approval); the live function bodies and grants were compared with the file and match. Next: deploy the peer. The file also redefines `ordelo_wa_receipt_take`, which the automatic receipt uses; its result is unchanged.
+- **Deploy order.** `ordelo_wa_receipt.sql` was applied live 22 Dec 2026 09:58 UTC (owner approval); the live function bodies and grants were compared with the file and match. The peer followed the same day (Fly v17); a live request in the chat has not been checked yet. The file also redefines `ordelo_wa_receipt_take`, which the automatic receipt uses; its result is unchanged.
 - **Stop.** Revoke `EXECUTE` on `ordelo_wa_receipt_resend(text, text)` from `service_role` (owner approval). The automatic receipt keeps working. Restore with the matching `GRANT`.

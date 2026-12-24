@@ -96,4 +96,4 @@ mapping is `WRAPPERS` in `scripts/rest_update.py`.
 - ADR 0017: portal access is decided per request in SQL. ADR 0001: auto-accept needs defaults.
 - `docs/restaurant-mode.md` §4 (how settings apply), §5.2 (`ordelo_env`), §6 (caches), §13 (troubleshooting).
 - `docs/telegram-layer.md` "Onboarding a restaurant admin (operator SOP)".
-- Plan and decision log: `plans/restaurant-update-skill-plan.md`.
+- Plan and decision log: [git history](https://github.com/Byteloop-AI-Limited/OrdeloAgent/blob/761bdf3001b27460ed41568aa665fb34a8109825/plans/restaurant-update-skill-plan.md).

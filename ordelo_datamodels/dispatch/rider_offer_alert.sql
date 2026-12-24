@@ -21,7 +21,7 @@
 -- SECURITY      RLS enabled; PUBLIC, anon and authenticated revoked; service role only.
 -- TESTS         tests/sql/test_rider_offer_alerts_sql.py; tests/ordelo/test_offer_reminders.py
 -- GOTCHAS       Rider gate mirrors get_available_riders(); dtts uses cron session time zone; no foreign key; accepted_elsewhere is quiet.
--- SEE ALSO      dispatch/delivery_dispatch.sql; plans/rider-dispatch-alerts-plan.md
+-- SEE ALSO      dispatch/delivery_dispatch.sql; docs/delivery_process.md
 -- =============================================================================================
 
 -- ===== STEP 1: TABLE =====

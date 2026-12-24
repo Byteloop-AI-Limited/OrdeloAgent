@@ -234,7 +234,7 @@ class FakeRunDb:
     (t_demo_identity: a restaurant admin is linked AND on a roster; ref = phone digits, name = Telegram first name).
     now: the database clock (tick(minutes) moves it).
 
-    Contract with the restaurant demo (plans/telegram-restaurant-demo-plan.md section 6): bot_key comes from p_definition->>'bot_key' ('rider' when missing; only 'rider' or
+    Contract with the restaurant demo (telegram/t_surveys.sql): bot_key comes from p_definition->>'bot_key' ('rider' when missing; only 'rider' or
     'rest_admin', else invalid_definition; a survey row whose bot_key differs -> invalid_definition); start/active/answer return the
     generic keys ref/name for both bots and rider_id/rider_name only for bot 'rider'; report rows get ref/name (rider_id for riders
     only) and counts get people; a step is any ^[a-z0-9_]{1,12}$ except 'done' (else bad_step; only the answer RPC completes a run).
